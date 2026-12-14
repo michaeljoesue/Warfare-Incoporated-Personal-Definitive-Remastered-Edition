@@ -73,7 +73,10 @@ bool compare(const Grid& map,unsigned changes,unsigned moves,unsigned budget) {
     std::cout<<"T03.4 exchange mask="<<changes<<" after="<<moves<<" budget="<<budget
              <<" waits="<<waits<<" moving="<<moved<<" retries="<<d.retries()
              <<" total="<<d.expanded()<<" last_other="<<last<<" end="<<tick<<" success="<<ok<<'\n';
-    return ok && waits && moved;
+    check(ok,"Diversion did not reach assigned target");
+    if (changes==0xe00u && moves==18)
+        check(waits==12 && moved==waits && last==85 && tick==104,"Split timing regression");
+    return waits && moved;
 }
 void partialStop(const Grid& map) {
     constexpr Cells starts{{{4,3},{4,6},{4,9},{4,14}}};
@@ -98,11 +101,11 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream input(argv[1]);
     const wi::Grid map(input);
-    bool sample=false;
+    unsigned multiStep=0;
     for (const unsigned moves:{8u,18u,25u})
         for (const unsigned mask:{7u,56u,63u,0xe00u})
-            sample|=compare(map,mask,moves,256);
-    check(sample,"No valid local scenario");
+            multiStep+=compare(map,mask,moves,256);
+    check(multiStep>=6,"Insufficient multi-step diversions");
     partialStop(map);
     std::cout<<"T03.4 independent movement passed\n";
 }

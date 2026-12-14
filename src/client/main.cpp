@@ -27,7 +27,7 @@ public:
             SDL_SetWindowTitle(window,"WI / Cannot create frame log in game folder");
             return;
         }
-        out << "frame,interval_ns,simulation_ns,texture_setup_ns,draw_ns,present_ns,steps,pending,tick,alpha,request,gate_version,planning,plan_budget,frame_nodes,request_nodes,plan_slices\n";
+        out << "frame,interval_ns,simulation_ns,texture_setup_ns,draw_ns,present_ns,steps,pending,tick,alpha,request,gate_version,planning,plan_budget,frame_nodes,request_nodes,plan_slices,local_plan,affected_mask,reforecasts\n";
         SDL_SetWindowTitle(window,"WI / Recording frame times [F3 to finish]");
     }
     void write(Nanoseconds start, Nanoseconds last, Nanoseconds sim, Nanoseconds setup,
@@ -39,8 +39,9 @@ public:
             if (const auto* work=scene.squad?scene.squad->dispatch():nullptr)
                 out << ',' << work->serial() << ',' << work->version() << ',' << work->pending()
                     << ',' << scene.squad->budget() << ',' << scene.squad->frameNodes()
-                    << ',' << work->expanded() << ',' << work->slices();
-            else out << ",0,0,0,0,0,0,0";
+                    << ',' << work->expanded() << ',' << work->slices()
+                    << ',' << work->rolling() << ',' << work->affected() << ',' << work->retries();
+            else out << ",0,0,0,0,0,0,0,0,0,0";
             out << '\n';
         }
     }

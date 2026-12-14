@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "wi/relay.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -258,6 +259,51 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_D,45'080*ms);
     s.update(45'160*ms);
     std::puts("T03.3 SDL slices, pause, replace, stop, held pose, reset and fleet swap passed");
+    command(SDLK_P,46'000*ms);
+    check(team.budget()==traffic::Dispatch::normalBudget,"Expected normal search rate");
+    command(SDLK_C,46'000*ms);
+    check(team.splitIn()==18 && team.selection()==4095,"Did not arm split trial");
+    traffic::Fleet reference(map,relay::sides);
+    check(reference.crossing(),"Cannot prepare untouched exchange");
+    unsigned continuous=0;
+    for (int n=1;n<=150;++n) {
+        s.update((46'000+80*n)*ms);
+        if (n>=2) reference.tick();
+        for (unsigned i=0;i<9;++i)
+            check(s.fleet()->lane(i)==reference.lane(i),"SDL changed an unrelated schedule");
+        if (n==19) check(team.selection()==3584 && team.dispatch()->rolling() &&
+                         team.budget()==256,"Wrong split selection or budget");
+        if (team.dispatch()->rolling()) ++continuous;
+        if (n!=25) continue;
+        check(team.dispatch()->rolling() && team.dispatch()->affected()==3584,
+              "Window missed the local request");
+        draw(r,art,s);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(shot && SDL_SavePNG(shot.get(),"split.png"));
+        Uint8 red,green,blue,alpha;
+        require(SDL_ReadSurfacePixel(shot.get(),1182,335,&red,&green,&blue,&alpha));
+        check(red==255 && green==206 && blue==99,"Gold badge missing on car ten");
+        require(SDL_RenderPresent(r));
+        s.presentedNow();
+        check(s.presented.images.size()==12,"Split lost a vehicle");
+        const auto& img=s.presented.images.front();
+        check(s.presented.pick(img.center)==ux::bit(img.slot),"Stale split hit image");
+    }
+    check(continuous>=3 && !team.dispatch()->failed() && s.status=="ARRIVED" &&
+          s.fleet()->lane(9).current.to==beaconB &&
+          team.budget()==traffic::Dispatch::normalBudget,"Split arrival or budget restore failed");
+
+    command(SDLK_C,59'000*ms);
+    command(SDLK_S,59'000*ms);
+    for (int n=1;n<=25;++n) s.update((59'000+80*n)*ms);
+    check(!team.splitIn() && !team.dispatch()->pending() && team.selection()==4095,
+          "Scheduled split survived a manual stop");
+    command(SDLK_C,62'000*ms);
+    for (int n=1;n<=25;++n) s.update((62'000+80*n)*ms);
+    command(SDLK_SPACE,64'000*ms);
+    check(team.dispatch()->rolling() && s.sim.clock.paused(),"F3 split fixture");
+    std::puts("T03.4 SDL split, nine independent lanes, badges, moving hit and override passed");
     return 0;
 }
 } // namespace wi::client

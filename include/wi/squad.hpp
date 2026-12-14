@@ -52,9 +52,15 @@ public:
     const traffic::Dispatch* dispatch() const { return dispatch_ ? &*dispatch_ : nullptr; }
     const traffic::Fleet* fleet() const { return dispatch_ ? &dispatch_->fleet() : nullptr; }
     unsigned budget() const {
-        return slowPlan ? traffic::Dispatch::inspectBudget : traffic::Dispatch::normalBudget;
+        return (slowPlan || preview_)?traffic::Dispatch::inspectBudget:traffic::Dispatch::normalBudget;
     }
     unsigned frameNodes() const { return frameNodes_; }
+    void armSplit() { splitIn_=18; }
+    unsigned splitIn() const { return splitIn_; }
+    void toggleBudget() {
+        slowPlan=budget()==traffic::Dispatch::normalBudget;
+        preview_=false;
+    }
     bool slowPlan = false;
     bool curves = true;
     void advance(FrameStep frame);
@@ -79,7 +85,9 @@ private:
     unsigned substep_ = 0;
     double alpha_ = 1;
     std::optional<traffic::Dispatch> dispatch_;
-    unsigned frameNodes_=0;
+    unsigned frameNodes_=0,splitIn_=0;
+    bool preview_=false;
+    void cancelSplit() { splitIn_=0; preview_=false; }
     void syncFleet();
     void reveal();
 };

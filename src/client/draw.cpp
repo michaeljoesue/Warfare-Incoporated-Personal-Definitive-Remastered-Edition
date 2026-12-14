@@ -124,7 +124,8 @@ struct Paint {
             }
         }
         for (unsigned i=0;i<team.slots();++i) {
-            if (team.dispatch() && team.dispatch()->pending()) break;
+            if (const auto* work=team.dispatch(); work && work->pending() &&
+                (!work->rolling() || (work->affected() & ux::bit(i)))) continue;
             if (!(team.selection() & ux::bit(i))) continue;
             const auto& path = team.rover(i).path;
             for (Cell c : path) {
@@ -153,7 +154,9 @@ struct Paint {
             const double y=p.y-s.view.pixelsPerCell*0.5-16*u;
             const double half=(image.slot>=9?11:7)*u;
             fill({p.x-half,y,half*2,14*u},ink);
-            label({p.x-half+3.5*u,y+2*u},std::to_string(image.slot+1),1.4*u,mint);
+            const auto* work=s.squad->dispatch();
+            const bool rerouting=work && work->rolling() && (work->affected() & id);
+            label({p.x-half+3.5*u,y+2*u},std::to_string(image.slot+1),1.4*u,rerouting?gold:mint);
         }
         if (!s.selecting) return;
         const double x = std::min(s.anchor.x,s.cursor.x)*s.view.dpi.x;
@@ -173,12 +176,15 @@ struct Paint {
         const auto& team = *s.squad;
         const auto mask = team.selection();
         text(1160,250,"TEAM "+std::to_string(std::popcount(mask)),2,ice);
-        auto note=s.status;
+        std::string note(s.status);
         if (s.fleet() && s.fleet()->adjusted() && note=="EN ROUTE") note="ADJUSTED";
-        text(1160,276,note,1.45,note=="PLANNING"?gold:s.rejected?coral:mint);
+        const bool rolling=team.dispatch() && team.dispatch()->rolling();
+        if (team.splitIn() && note=="EN ROUTE") note="SPLIT IN "+std::to_string(team.splitIn());
+        if (rolling) note="REROUTING";
+        text(1160,276,note,1.45,rolling || note=="PLANNING"?gold:s.rejected?coral:mint);
         if (const auto* work=team.dispatch()) {
             text(1094,401,"P",1.6,mint);
-            text(1112,401,std::to_string(team.budget()),1.6,team.slowPlan?gold:ice);
+            text(1112,401,std::to_string(team.budget()),1.6,team.budget()==traffic::Dispatch::inspectBudget?gold:ice);
             text(1160,401,"NODES",1.4,faint);
             text(1215,401,std::to_string(work->expanded()),1.6,work->pending()?gold:mint);
         }
@@ -188,11 +194,12 @@ struct Paint {
             const double y = large?307+27*(i/6):311;
             const double w = large?26:38, h = large?21:28;
             const bool chosen = (mask & ux::bit(i))!=0;
-            box(x,y,w,h,chosen?mint:edge);
+            const bool changing=rolling && (team.dispatch()->affected() & ux::bit(i));
+            box(x,y,w,h,changing?gold:chosen?mint:edge);
             if (s.fleet() && s.fleet()->lane(i).wait) box(x,y+h+1,w,3,gold);
             const double font=large?1.55:2;
             text(x+w*.5-(i>=9?5.5:2.5)*font,y+h*.5-3.5*font,
-                 std::to_string(i+1),font,chosen?ink:ice);
+                 std::to_string(i+1),font,chosen || changing?ink:ice);
         }
         text(1094,366,"GROUPS",1.5,faint);
         for (unsigned n=1;n<=10;++n) {
@@ -295,7 +302,7 @@ struct Paint {
         box(0,52,1280,2,edge);
         for (int j=0;j<3;++j) box(20+j*9,23-j*5,6,14+j*5,mint);
         text(64,17,s.squad?"RELAY PASS":"CANYON PASS",3,ice);
-        text(296,21,s.fleet()?(s.largeFleet?"T03.3 [12]":"T03.3 [4]"):s.squad?"UX01":"T01",2,faint);
+        text(296,21,s.fleet()?(s.largeFleet?"T03.4 [12]":"T03.4 [4]"):s.squad?"UX01":"T01",2,faint);
         text(440,21,s.sim.clock.suspended()?"PAUSED":"LIVE",2,s.sim.clock.suspended()?gold:mint);
         text(594,21,"TAB",2,faint);
         text(648,21,s.fast?"2X":"1X",2,ice);
@@ -308,15 +315,16 @@ struct Paint {
         box(0,666,1280,54,ink);
         box(0,666,1280,2,edge);
         if (const auto* plan=s.fleet()) {
-            text(20,687,"D",2,mint);  text(44,687,"CROSS",2,ice);
-            text(154,687,"G",2,mint); text(178,687,plan->closed()?"GATE SHUT":"GATE OPEN",2,plan->closed()?coral:ice);
-            text(337,687,"V",2,mint); text(361,687,s.squad->curves?"CURVES":"STRAIGHT",2,ice);
-            text(494,687,"SPACE",2,mint); text(560,687,"PAUSE",2,ice);
-            text(656,687,"R",2,mint); text(680,687,"RESET",2,ice);
-            text(780,687,"F5",2,mint); text(813,687,s.largeFleet?"4 CARS":"12 CARS",2,ice);
-            text(927,687,"F4",2,mint); text(962,687,"UX01",2,ice);
-            text(1044,687,"F2",2,mint); text(1078,687,"T01",2,ice);
-            text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
+            text(18,687,"C",2,gold); text(41,687,"SPLIT",2,ice);
+            text(130,687,"D",2,mint); text(153,687,"CROSS",2,ice);
+            text(241,687,"G",2,mint); text(264,687,plan->closed()?"GATE SHUT":"GATE OPEN",2,plan->closed()?coral:ice);
+            text(401,687,"V",2,mint); text(424,687,s.squad->curves?"CURVES":"STRAIGHT",2,ice);
+            text(542,687,"SPACE",2,mint); text(610,687,"PAUSE",2,ice);
+            text(695,687,"R",2,mint); text(718,687,"RESET",2,ice);
+            text(800,687,"F5",2,mint); text(832,687,s.largeFleet?"4 CARS":"12 CARS",2,ice);
+            text(941,687,"F4",2,mint); text(974,687,"UX01",2,ice);
+            text(1048,687,"F2",2,mint); text(1080,687,"T01",2,ice);
+            text(1161,687,"ESC",2,faint); text(1205,687,"EXIT",2,ice);
             return;
         }
         text(20,687,"RMB",2,mint); text(70,687,"MOVE",2,ice);
@@ -324,8 +332,8 @@ struct Paint {
         text(314,687,"CTRL+WHEEL",2,mint); text(450,687,"ZOOM",2,ice);
         text(568,687,"SPACE",2,mint); text(643,687,"PAUSE",2,ice);
         text(778,687,"R",2,mint); text(806,687,"RESET",2,ice);
-        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.3",2,ice); }
-        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.3",2,ice);
+        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.4",2,ice); }
+        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.4",2,ice);
         text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
     }
 };

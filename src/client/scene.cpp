@@ -139,8 +139,15 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
             trial(true,false,now);
         }
         break;
+    case SDLK_C:
+        if (fleet()) {
+            largeFleet=true;
+            trial(true,true,now);
+            squad->armSplit();
+        }
+        break;
     case SDLK_D: if (squad) trial(true,true,now); break;
-    case SDLK_P: if (fleet()) squad->slowPlan=!squad->slowPlan; break;
+    case SDLK_P: if (fleet()) squad->toggleBudget(); break;
     case SDLK_V: if (fleet()) squad->curves=!squad->curves; break;
     case SDLK_G:
         if (fleet()) {

@@ -55,6 +55,7 @@ void Squad::reset(const Grid& map) {
         rovers_[i].previous = rovers_[i].at = starts[i];
     }
     dispatch_.reset();
+    cancelSplit();
     frameNodes_=0;
     ++epoch_;
     selected_ = all;
@@ -100,6 +101,7 @@ void Squad::syncFleet() {
 
 bool Squad::gate() {
     if (!dispatch_ || !dispatch_->toggleGate()) return false;
+    cancelSplit();
     syncFleet();
     return true;
 }
@@ -124,6 +126,14 @@ void Squad::advance(FrameStep frame) {
             dispatch_->tick(budget());
             frameNodes_+=dispatch_->lastSlice();
             if (!dispatch_->waiting()) syncFleet();
+            if (!dispatch_->pending()) {
+                preview_=false;
+                // Trigger on movement ticks, independent of display cadence.
+                if (splitIn_ && !dispatch_->failed() && --splitIn_==0) {
+                    selected_=bit(9)|bit(10)|bit(11);
+                    preview_=dispatch_->order(selected_,{23,11})==Result::accepted;
+                }
+            }
         }
         alpha_=dispatch_->waiting()?1:frame.alpha;
         return;
@@ -146,7 +156,9 @@ void Squad::advance(FrameStep frame) {
 
 Result Squad::order(const Grid& map, Cell target, bool append) {
     if (dispatch_) {
-        return dispatch_->order(selected_,target,append);
+        const auto result=dispatch_->order(selected_,target,append);
+        if (result==Result::accepted || result==Result::already_there) cancelSplit();
+        return result;
     }
     if (!map.contains(target)) return Result::outside;
     if (!map.passable(target)) return Result::blocked;
@@ -189,6 +201,7 @@ Result Squad::order(const Grid& map, Cell target, bool append) {
     return routed ? Result::accepted : Result::already_there;
 }
 void Squad::stop() {
+    cancelSplit();
     if (dispatch_) { dispatch_->stop(selected_); syncFleet(); return; }
     for (unsigned i=0;i<slots();++i) if (selected_ & bit(i)) rovers_[i].path.clear();
 }
@@ -222,6 +235,7 @@ PresentedFrame Squad::compose(const View& view, bool smooth) const {
 }
 bool Squad::select(const PresentedFrame& frame, Mask hits, bool toggle) {
     if (frame.epoch!=epoch_) return false;
+    splitIn_=0;
     const Mask visible = hits & frame.onScreen() & activeMask();
     selected_ = toggle ? selected_^visible : visible;
     return true;
@@ -230,6 +244,7 @@ void Squad::assign(unsigned slot) { groups_.at(slot) = selected_; }
 std::optional<Point> Squad::recall(unsigned slot) {
     const Mask group = groups_.at(slot);
     if (!group) return {};
+    splitIn_=0;
     selected_ = group;
     Point sum{};
     for (unsigned i=0;i<slots();++i) if (group & bit(i)) {
