@@ -16,6 +16,7 @@ void Passage::startRoute(int who) {
     auto& s=*split_;
     const auto& u=team_[who];
     const int from=id(u.motion.to);
+    s.searchTick=stats_.ticks;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
         if (s.solid[k]>=0) continue;
@@ -66,7 +67,12 @@ void Passage::bookRoute(int who) {
             if (!east_.reachable[next] || s.solid[next]>=0) continue;
             if (x && y && (k==entry_ || s.solid[id({p.x,q.y})]>=0 ||
                                       s.solid[id({q.x,p.y})]>=0)) continue;
-            const auto cost=s.cost[k]+(x && y?4:3);
+            // Favor an open parallel lane over waiting behind a long
+            // reservation. This affects route choice only. The exact
+            // launch delay is checked against every overlapping motion.
+            const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
+            const auto backlog=std::max(0LL,s.last[next]-arrival);
+            const auto cost=arrival-s.searchTick+std::min(8LL,(backlog+5)/6);
             if (cost>=s.cost[next]) continue;
             s.cost[next]=cost;
             s.parent[next]=k;

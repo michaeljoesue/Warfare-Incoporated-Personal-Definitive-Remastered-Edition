@@ -6,9 +6,9 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     const auto check=[](bool ok,const char* why) {
         if (!ok) throw std::runtime_error(why);
     };
-    auto key=[&](SDL_Keycode k) {
+    auto key=[&](SDL_Keycode k,SDL_Keymod mod=SDL_KMOD_NONE) {
         SDL_Event e{};
-        e.type=SDL_EVENT_KEY_DOWN; e.key.key=k;
+        e.type=SDL_EVENT_KEY_DOWN; e.key.key=k; e.key.mod=mod;
         v.event(e);
     };
     const auto advance=[&](unsigned steps) {
@@ -107,11 +107,76 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_V); check(v.smooth && v.column.stats().ticks==t,"Restore smooth");
     key(SDLK_SPACE); advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.settled,"Incomplete run");
+    // Stop on a live picture. Mouse hit testing must use its interpolated
+    // centers, including after panning, rather than a logical end tile.
+    key(SDLK_R); key(SDLK_F); advance(640); key(SDLK_SPACE);
+    e.wheel.y=-1; v.event(e);
+    auto left=[&](float x,float y,bool down) {
+        SDL_Event a{};
+        a.type=down?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP;
+        a.button.button=SDL_BUTTON_LEFT;
+        a.button.x=x; a.button.y=y; v.event(a);
+    };
+    auto motion=[&](float x,float y) {
+        SDL_Event a{};
+        a.type=SDL_EVENT_MOUSE_MOTION; a.motion.x=x; a.motion.y=y; v.event(a);
+    };
+    check(v.selected.all() && v.groups[0].none(),"Selection reset");
+    key(SDLK_0); key(SDLK_C);
+    check(v.cue==Cue::empty && v.column.serial()==2,"No selection issued an order");
+    left(30,80,true); motion(438,333);
+    check(v.boxing && !v.dragging,"Marquee");
+    show("selection.png");
+    left(438,333,false);
+    const auto first=v.selected;
+    check(first.any() && !first.all(),"Box selection");
+    key(SDLK_1,SDL_KMOD_CTRL); key(SDLK_C);
+    check(v.groups[0]==first && v.column.split() && v.column.serial()==3,"Store north group");
+    left(438,640,true); left(30,390,false);
+    const auto second=v.selected;
+    check(second.any() && (first&second).none(),"Reverse box");
+    key(SDLK_2,SDL_KMOD_CTRL);
+    right(radar.x+104.5f*radar.w/128,radar.y+87.5f*radar.h/128);
+    check(v.column.serial()==4 && v.column.stats().ticks==640,"Paused subgroup order");
+    key(SDLK_1,SDL_KMOD_SHIFT);
+    check(v.selected==(first|second),"Group union");
+    key(SDLK_1);
+    check(v.selected==first && v.active==0 && v.shownGoal()==p2::north,"Recall stable IDs");
+    key(SDLK_SPACE); key(SDLK_TAB); key(SDLK_TAB); advance(480);
+    show("groups.png");
+    key(SDLK_SPACE);
+    bool hit=false;
+    for (unsigned i=0;i<p2::count;++i) {
+        const auto pos=v.poses.sample(i,v.alpha,v.smooth).center;
+        const float x=centerX+(float(pos.x)-v.cx)*v.scale;
+        const float y=centerY+(float(pos.y)-v.cy)*v.scale;
+        if (!View::inside(x,y,field)) continue;
+        left(x,y,true); left(x,y,false);
+        check(v.selected.count()==1 && v.selected[i],"Click on visible center");
+        key(SDLK_LSHIFT,SDL_KMOD_SHIFT);
+        left(x,y,true); left(x,y,false);
+        check(v.selected.none(),"Shift deselect");
+        hit=true; break;
+    }
+    check(hit,"No unit in field");
+    key(SDLK_2);
+    check(v.selected==second,"Moving recall");
+    key(SDLK_SPACE); advance(p2::timeout);
+    check(v.column.complete() && v.column.stats().passed==500,"Group arrival");
+    for (unsigned i=0;i<p2::count;++i) {
+        const auto& member=v.column.members()[i];
+        const auto target=first[i]?p2::north:second[i]?p2::south:p2::rally;
+        check(member.goal==target && member.arrived,"Unselected order overwritten");
+    }
+    key(SDLK_A); key(SDLK_B);
+    check(v.selected.all() && !v.column.split(),"Regroup");
+    key(SDLK_R);
+    check(v.groups[0].none() && v.groups[1].none() && v.selected.all(),"Stale control groups");
     key(SDLK_D); key(SDLK_C);
     check(v.cue==Cue::baseline && v.column.rally()==p2::rally,"Baseline changed");
     advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.column.stats().ticks==2426,"T03.8 replay");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, map and radar orders, pause, gate, restart and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rejoin and replay passed");
 }
 } // namespace wi::client::pass

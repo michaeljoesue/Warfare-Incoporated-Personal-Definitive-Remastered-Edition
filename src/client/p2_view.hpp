@@ -5,13 +5,16 @@
 #include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <bitset>
 
 namespace wi::client::pass {
 constexpr SDL_FRect field{0,60,960,600}, radar{1008,108,224,224};
 constexpr float centerX=480,centerY=360;
 constexpr unsigned rates[]{1,4,8,16};
 
-enum class Cue { quiet,changed,unchanged,invalid,baseline };
+enum class Cue { quiet,changed,unchanged,invalid,baseline,empty,saved,missing };
+using Selection=std::bitset<p2::count>;
 
 struct View {
     const Grid& grid;
@@ -26,6 +29,11 @@ struct View {
     flow::Merge merge=flow::Merge::pairs;
     double alpha=0;
     float cx=64.5f,cy=64.5f,scale=10;
+    Selection selected=Selection{}.set();
+    std::array<Selection,9> groups{};
+    int active=-1;
+    bool boxing=false,shift=false;
+    float anchorX=0,anchorY=0;
     bool open=true,running=true,dragging=false;
     float lastX=0,lastY=0;
 
@@ -46,14 +54,68 @@ struct View {
         clock.pause(false,time);
         alpha=0;
         open=true;
-        dragging=false;
+        dragging=boxing=shift=false;
+        selected.set(); groups={}; active=-1;
+    }
+
+    void selectAt(float x,float y) {
+        boxing=false;
+        Selection hits;
+        const bool point=std::abs(x-anchorX)<5 && std::abs(y-anchorY)<5;
+        float best=std::max(5.f,scale*.58f);
+        best*=best;
+        for (unsigned i=0;i<p2::count;++i) {
+            const auto pos=poses.sample(i,alpha,smooth).center;
+            const float px=centerX+(float(pos.x)-cx)*scale;
+            const float py=centerY+(float(pos.y)-cy)*scale;
+            if (!inside(px,py,field)) continue;
+            if (point) {
+                const float d=(px-x)*(px-x)+(py-y)*(py-y);
+                if (d<best) { best=d; hits.reset(); hits.set(i); }
+            } else if (px>=std::min(x,anchorX) && px<=std::max(x,anchorX) &&
+                       py>=std::min(y,anchorY) && py<=std::max(y,anchorY)) hits.set(i);
+        }
+        if (!shift) selected=hits;
+        else if (point) selected^=hits;
+        else selected|=hits;
+        active=-1;
+        cue=Cue::quiet;
+    }
+
+    void groupKey(int slot,bool save,bool add) {
+        feedback=1'600'000'000;
+        if (save) {
+            if (selected.none()) { cue=Cue::empty; return; }
+            groups[slot]=selected;
+            active=slot; cue=Cue::saved;
+        } else if (groups[slot].none()) cue=Cue::missing;
+        else {
+            if (add) selected|=groups[slot];
+            else selected=groups[slot];
+            active=selected==groups[slot]?slot:-1;
+            cue=Cue::quiet;
+        }
+    }
+
+    Cell shownGoal() const {
+        Cell point=column.rally();
+        bool found=false;
+        for (unsigned i=0;i<p2::count;++i) if (selected[i]) {
+            const auto p=column.members()[i].goal;
+            if (found && point!=p) return column.rally();
+            point=p; found=true;
+        }
+        return point;
     }
 
     void redirect(Cell target) {
         feedback=1'600'000'000;
         if (routes==flow::Routes::axial) { cue=Cue::baseline; return; }
-        if (target==column.rally()) { cue=Cue::unchanged; return; }
-        if (!column.retarget(target)) { cue=Cue::invalid; return; }
+        if (selected.none()) { cue=Cue::empty; return; }
+        if (!column.canRetarget(target)) { cue=Cue::invalid; return; }
+        std::vector<unsigned> ids;
+        for (unsigned i=0;i<p2::count;++i) if (selected[i]) ids.push_back(i);
+        if (!column.retarget(ids,target)) { cue=Cue::unchanged; return; }
         cue=Cue::changed;
         if (settled) poses.capture(column,true);
         settled=settling=false;
@@ -92,18 +154,29 @@ struct View {
     void event(const SDL_Event& e) {
         switch (e.type) {
         case SDL_EVENT_QUIT: running=false; break;
-        case SDL_EVENT_WINDOW_FOCUS_LOST: dragging=false; clock.focus(false,time); break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            boxing=dragging=shift=false; clock.focus(false,time); break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED: clock.focus(true,time); break;
+        case SDL_EVENT_KEY_UP:
+            shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;
+            break;
         case SDL_EVENT_KEY_DOWN:
+            shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;
             if (e.key.repeat) break;
+            if (e.key.key>=SDLK_1 && e.key.key<=SDLK_9) {
+                groupKey(int(e.key.key-SDLK_1),(e.key.mod&SDL_KMOD_CTRL)!=0,shift);
+                break;
+            }
             switch (e.key.key) {
             case SDLK_ESCAPE: running=false; break;
+            case SDLK_A: selected.set(); active=-1; cue=Cue::quiet; break;
+            case SDLK_0: selected.reset(); active=-1; cue=Cue::quiet; break;
             case SDLK_R: reset(); break;
             case SDLK_B: redirect(p2::rally); break;
             case SDLK_C: redirect(p2::north); break;
             case SDLK_N: redirect(p2::south); break;
             case SDLK_H: {
-                const auto at=column.rally();
+                const auto at=shownGoal();
                 focus(at.x+.5f,at.y+.5f);
                 break;
             }
@@ -126,7 +199,7 @@ struct View {
             break;
         case SDL_EVENT_MOUSE_WHEEL: {
             const auto& w=e.wheel;
-            if (!inside(w.mouse_x,w.mouse_y,field)) break;
+            if (boxing || !inside(w.mouse_x,w.mouse_y,field)) break;
             const float delta=w.direction==SDL_MOUSEWHEEL_FLIPPED?-w.y:w.y;
             const float prior=scale;
             scale=std::clamp(scale*std::pow(1.25f,delta),7.5f,38.f);
@@ -137,6 +210,7 @@ struct View {
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
             if (b.button==SDL_BUTTON_RIGHT) {
+                if (boxing) { boxing=false; break; }
                 if (inside(b.x,b.y,radar))
                     redirect({int((b.x-radar.x)*128/radar.w),int((b.y-radar.y)*128/radar.h)});
                 else if (inside(b.x,b.y,field))
@@ -146,15 +220,22 @@ struct View {
             }
             if (b.button==SDL_BUTTON_LEFT && inside(b.x,b.y,radar))
                 focus((b.x-radar.x)*128/radar.w,(b.y-radar.y)*128/radar.h);
-            if ((b.button==SDL_BUTTON_MIDDLE || b.button==SDL_BUTTON_LEFT) &&
-                inside(b.x,b.y,field)) {
-                dragging=true; lastX=b.x; lastY=b.y;
+            if (inside(b.x,b.y,field)) {
+                if (b.button==SDL_BUTTON_MIDDLE) {
+                    boxing=false; dragging=true; lastX=b.x; lastY=b.y;
+                } else if (b.button==SDL_BUTTON_LEFT && !dragging) {
+                    boxing=true; anchorX=lastX=b.x; anchorY=lastY=b.y;
+                }
             }
             break;
         }
-        case SDL_EVENT_MOUSE_BUTTON_UP: dragging=false; break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.button==SDL_BUTTON_MIDDLE) dragging=false;
+            if (boxing && e.button.button==SDL_BUTTON_LEFT) selectAt(e.button.x,e.button.y);
+            break;
         case SDL_EVENT_MOUSE_MOTION:
-            if (dragging) {
+            if (boxing) { lastX=e.motion.x; lastY=e.motion.y; }
+            else if (dragging) {
                 focus(cx+(lastX-e.motion.x)/scale,cy+(lastY-e.motion.y)/scale);
                 lastX=e.motion.x; lastY=e.motion.y;
             }

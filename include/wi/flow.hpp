@@ -85,7 +85,7 @@ private:
         std::vector<std::vector<Slot>> calendar;
         std::size_t head=0;
         int destination=-1;
-        unsigned yields=0;
+        unsigned yields=0,searchTick=0;
         bool indexed=false,live=false;
     };
     std::optional<Split> split_;

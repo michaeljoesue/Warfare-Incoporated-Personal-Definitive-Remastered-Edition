@@ -38,8 +38,7 @@ struct Painter {
     }
     float x(float a) const { return centerX+(a-v.cx)*v.scale; }
     float y(float b) const { return centerY+(b-v.cy)*v.scale; }
-    const char* flag() const {
-        const auto p=v.column.rally();
+    const char* flag(Cell p) const {
         return p==p2::rally?"B":p==p2::north?"C":p==p2::south?"N":"X";
     }
     void marker(float px,float py,float radius,Uint32 color) const {
@@ -48,6 +47,41 @@ struct Painter {
             box(px-3,py+m*radius-1.5f,6,3,ink);
             box(px+m*radius-1,py-2,2,4,color);
             box(px-2,py+m*radius-1,4,2,color);
+        }
+    }
+
+    void highlight(float px,float py,float d) const {
+        const auto h=std::max(4.f,d*.56f);
+        const float t=h>8?2.f:1.f;
+        const float w=std::max(2.f,h*.68f);
+        for (float a:{-1.f,1.f}) for (float b:{-1.f,1.f}) {
+            box(px+a*h-(a>0?w:0),py+b*h-(b>0?t:0),w,t,mint);
+            box(px+a*h-(a>0?t:0),py+b*h-(b>0?w:0),t,w,mint);
+        }
+    }
+    void flags(bool small) const {
+        const auto active=v.shownGoal();
+        std::vector<Cell> goals;
+        if (v.column.split()) for (const auto& u:v.column.members())
+            if (u.goal!=active && std::find(goals.begin(),goals.end(),u.goal)==goals.end())
+                goals.push_back(u.goal);
+        goals.push_back(active);
+        for (auto goal:goals) {
+            const auto color=goal==active?gold:paper;
+            if (small) {
+                const float k=radar.w/128;
+                const float tx=radar.x+(goal.x+.5f)*k,ty=radar.y+(goal.y+.5f)*k;
+                marker(tx,ty,6,color); box(tx-2,ty-2,4,4,color);
+                continue;
+            }
+            const float tx=x(goal.x+.5f),ty=y(goal.y+.5f);
+            const float radius=std::max(11.f,v.scale*.62f);
+            if (goal==active && v.cue==Cue::changed)
+                marker(tx,ty,radius+float(v.feedback)*1.6e-8f,gold);
+            marker(tx,ty,radius,color);
+            const float tagY=ty-radius-29<field.y?ty+radius+5:ty-radius-27;
+            box(tx-11,tagY,22,22,ink);
+            label(tx-5,tagY+4,flag(goal),2,color);
         }
     }
 
@@ -71,6 +105,7 @@ struct Painter {
         if (!v.open) box(x(64.35f),y(63.8f),.30f*z,z*1.4f,coral);
         box(x(64.5f)-36,y(60.5f)-12,72,24,ink);
         label(x(64.5f)-27,y(60.5f)-6,v.open?"OPEN":"HOLD",1.9f,v.open?mint:coral);
+        const bool partial=!v.selected.all();
         std::size_t i=0;
         for (const auto& u:v.column.members()) {
             const auto [p,angle]=v.poses.sample(i++,v.alpha,v.smooth);
@@ -83,17 +118,15 @@ struct Painter {
             body.x=px-d/2; body.y=py-d/2;
             mod(rover,u.arrived?0xbaffd4:0xffffff);
             require(SDL_RenderTextureRotated(r,rover,nullptr,&body,angle,nullptr,SDL_FLIP_NONE));
+            if (partial && v.selected[i-1]) highlight(px,py,d);
             if (u.wait && !u.arrived) box(px-d*.3f,py-d*.5f,d*.6f,std::max(1.f,d*.09f),gold);
         }
-        const auto goal=v.column.rally();
-        const float tx=x(goal.x+.5f),ty=y(goal.y+.5f);
-        const float radius=std::max(11.f,z*.62f);
-        if (v.cue==Cue::changed)
-            marker(tx,ty,radius+float(v.feedback)*1.6e-8f,gold);
-        marker(tx,ty,radius,gold);
-        const float tagY=ty-radius-29<field.y?ty+radius+5:ty-radius-27;
-        box(tx-11,tagY,22,22,ink);
-        label(tx-5,tagY+4,flag(),2,gold);
+        flags(false);
+        if (v.boxing) {
+            SDL_FRect rect{std::min(v.lastX,v.anchorX),std::min(v.lastY,v.anchorY),
+                           std::abs(v.lastX-v.anchorX),std::abs(v.lastY-v.anchorY)};
+            tint(mint); require(SDL_RenderRect(r,&rect));
+        }
         require(SDL_SetRenderClipRect(r,nullptr));
     }
 
@@ -103,18 +136,19 @@ struct Painter {
         require(SDL_RenderTexture(r,ground,nullptr,&radar));
         mod(ground,0xffffff);
         const float k=radar.w/128;
+        const bool partial=!v.selected.all();
         std::size_t i=0;
         for (const auto& u:v.column.members()) {
             const auto p=v.poses.sample(i++,v.alpha,v.smooth).center;
-            box(radar.x+float(p.x)*k-1,radar.y+float(p.y)*k-1,2,2,u.wait?gold:mint);
+            const bool picked=partial && v.selected[i-1];
+            const float d=picked?3.f:2.f;
+            box(radar.x+float(p.x)*k-d/2,radar.y+float(p.y)*k-d/2,d,d,
+                picked?mint:partial?0xc1c4aa:u.wait?gold:mint);
         }
         const float w=field.w/v.scale,h=field.h/v.scale;
         const SDL_FRect visible{radar.x+(v.cx-w/2)*k,radar.y+(v.cy-h/2)*k,k*w,k*h};
         tint(paper); require(SDL_RenderRect(r,&visible));
-        const auto goal=v.column.rally();
-        const float tx=radar.x+(goal.x+.5f)*k,ty=radar.y+(goal.y+.5f)*k;
-        marker(tx,ty,7,gold);
-        box(tx-2,ty-2,4,4,gold);
+        flags(true);
     }
 
     void meter(float top,std::string_view title,unsigned n,Uint32 color) const {
@@ -129,10 +163,10 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.10 / P2",2,muted);
+        label(300,23,"T03.11 / P2",2,muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
-            v.column.planning()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
+            v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
         label(505,23,state,2,paused || !v.open?gold:mint);
         label(703,23,std::to_string(rates[v.rate])+"X",2,paper);
         label(790,23,"TICK",2,muted);
@@ -148,23 +182,33 @@ struct Painter {
         mini();
         meter(357,"PASSED",s.passed,mint);
         meter(410,"ARRIVED",s.arrived,paper);
-        label(986,472,"WAITING",1.75f,gold);
-        label(1130,472,"PEAK WAIT",1.75f,muted);
-        label(986,498,std::to_string(s.waiting),3,gold);
-        const auto cs=StepClock::period/10'000'000*s.longest;
-        label(1130,499,std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
-              std::to_string(cs%100)+" S",2.35f,paper);
-        box(986,544,268,1,edge);
-        const auto goal=v.column.rally();
-        label(986,564,"ORDER "+std::to_string(v.column.serial()-1),1.8f,muted);
-        label(1123,564,std::string(flag())+" "+std::to_string(goal.x)+" / "+
-              std::to_string(goal.y),1.8f,gold);
-        label(986,594,"NODES",1.65f,muted);
-        number(1256,594,s.expanded,1.75f,paper);
+        unsigned ready=0;
+        for (unsigned i=0;i<p2::count;++i)
+            if (v.selected[i] && v.column.members()[i].arrived) ++ready;
+        box(986,457,268,1,edge);
+        const auto goal=v.shownGoal();
+        const auto group=v.active<0?std::string("SELECTED"):"GROUP "+std::to_string(v.active+1);
+        label(986,474,group,1.75f,mint);
+        number(1255,472,unsigned(v.selected.count()),2.2f,mint);
+        label(986,501,"AT RALLY",1.65f,muted);
+        number(1255,500,ready,1.85f,paper);
+        for (int i=0;i<9;++i) {
+            const float left=986+30.f*i;
+            box(left,525,26,23,v.active==i?mint:v.groups[i].any()?edge:ink);
+            label(left+9,531,std::to_string(i+1),1.6f,
+                  v.active==i?ink:v.groups[i].any()?paper:muted);
+        }
+        label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
+        label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
+              std::to_string(goal.y),1.65f,gold);
+        label(986,591,"WAITING",1.6f,muted);
+        number(1256,590,s.waiting,1.75f,gold);
         const char* tip=v.cue==Cue::changed?"RALLY UPDATED":
             v.cue==Cue::unchanged?"ALREADY TARGETED":
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
-            v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":"RMB ON EAST GROUND";
+            v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
+            v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
+            v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":"CTRL 1 TO 9 SAVES";
         label(986,625,tip,1.8f,v.cue==Cue::invalid || v.cue==Cue::baseline?coral:mint);
         box(0,660,1280,60,ink);
         box(0,660,1280,2,edge);
@@ -172,18 +216,17 @@ struct Painter {
             label(pos,684,k,1.65f,mint);
             label(pos+float(k.size())*10+7,684,action,1.65f,paper);
         };
-        key(22,"RMB","RALLY");
-        key(132,"B C N","FLAGS");
-        key(265,"H","FIND");
-        key(346,"SPACE",paused?"RESUME":"PAUSE");
-        key(490,"TAB","SPEED");
-        key(600,"G",v.open?"CLOSE":"OPEN");
-        key(690,"R","RESET");
-        key(780,"D","ROUTE");
-        key(870,"V","CURVE");
-        key(960,"J","CLOSEUP");
-        key(1070,"M","MERGE");
-        key(1175,"P","PLAN");
+        key(22,"LMB","SELECT");
+        key(146,"RMB","RALLY");
+        key(258,"A","ALL");
+        key(331,"1 TO 9","RECALL");
+        key(489,"B C N","FLAGS");
+        key(623,"H","FIND");
+        key(710,"SPACE",paused?"RESUME":"PAUSE");
+        key(855,"TAB","SPEED");
+        key(970,"G",v.open?"CLOSE":"OPEN");
+        key(1065,"R","RESET");
+        key(1160,"F","CENTER");
     }
 };
 } // namespace
