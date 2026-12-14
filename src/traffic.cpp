@@ -1,0 +1,296 @@
+#include "wi/traffic.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <queue>
+#include <stdexcept>
+#include <tuple>
+
+namespace wi::traffic {
+namespace {
+constexpr int horizon=240, cellCount=30*17;
+constexpr unsigned workLimit=32'000;
+constexpr int id(Cell c) { return c.y*30+c.x; }
+constexpr Cell at(int i) { return {i%30,i/30}; }
+Tick still(Cell c) { return {c,c,1,1}; }
+int estimate(Cell a,Cell b) {
+    const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
+    return 10*std::max(x,y)+4*std::min(x,y);
+}
+void keepCommitted(Lane& lane) {
+    lane.future.clear();
+    const Tick current=lane.current;
+    for (int k=current.part+1;k<=current.duration;++k)
+        lane.future.push_back({current.from,current.to,k,current.duration});
+}
+Cell endOf(const Lane& line) {
+    return line.future.empty()?line.current.to:line.future.back().to;
+}
+
+// A dynamic barrier can disconnect otherwise legal destinations. Test that
+// separately so a closed gate never turns an order into a fallback goal.
+bool connected(const Grid& map,Cell start,Cell goal) {
+    std::array<bool,cellCount> seen{};
+    std::vector<Cell> todo{start};
+    seen[id(start)]=true;
+    for (std::size_t n=0;n<todo.size();++n) {
+        const Cell p=todo[n];
+        if (p==goal) return true;
+        for (Cell d : {Cell{1,0},Cell{-1,0},Cell{0,-1},Cell{0,1}}) {
+            const Cell q{p.x+d.x,p.y+d.y};
+            if (!legal(map,p,q,true) || seen[id(q)]) continue;
+            seen[id(q)]=true;
+            todo.push_back(q);
+        }
+    }
+    return false;
+}
+
+struct Cost { int stamp=0, g=0, parent=-1; };
+struct Search {
+    const Grid& map;
+    bool closed;
+    unsigned& expanded;
+    std::vector<Cost> nodes = std::vector<Cost>(cellCount*(horizon+1));
+    int stamp=0;
+
+    static bool clear(const Lanes& lanes,unsigned ignore,unsigned planned,int time,Tick move) {
+        for (unsigned i=0;i<size;++i) if (i!=ignore) {
+            const auto& line=lanes[i];
+            if (time<int(line.future.size())) {
+                if (!separated(move,line.future[time])) return false;
+            } else if ((planned & (1u<<i)) && !separated(move,still(endOf(line)))) return false;
+        }
+        return true;
+    }
+
+    bool leg(Lanes& lanes,unsigned unit,unsigned planned,Cell goal,bool last) {
+        auto& line=lanes[unit];
+        const int startTime=int(line.future.size());
+        const Cell from=endOf(line);
+        const int first=startTime*cellCount+id(from);
+        // One stamp per search lets all agents and priority retries reuse the same arena.
+        nodes[first]={++stamp,0,-1};
+        using Entry=std::tuple<int,int,int,int>; // f, h, cell, time
+        std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> open;
+        open.emplace(estimate(from,goal),estimate(from,goal),id(from),startTime);
+        while (!open.empty() && expanded<workLimit) {
+            auto [f,h,index,t]=open.top(); open.pop();
+            const int state=t*cellCount+index;
+            if (f-h!=nodes[state].g) continue;
+            ++expanded;
+            const Cell here=at(index);
+            if (here==goal) {
+                bool free=true;
+                // A final parking spot must remain free after the arrival tick.
+                if (last) for (int k=t;k<horizon && free;++k)
+                    free=clear(lanes,unit,planned,k,still(goal));
+                if (free) {
+                    std::vector<Tick> reverse;
+                    for (int s=state;s!=first;) {
+                        const int parent=nodes[s].parent;
+                        const int d=s/cellCount-parent/cellCount;
+                        for (int j=d;j>0;--j)
+                            reverse.push_back({at(parent%cellCount),at(s%cellCount),j,d});
+                        s=parent;
+                    }
+                    line.future.insert(line.future.end(),reverse.rbegin(),reverse.rend());
+                    return true;
+                }
+            }
+            for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
+                const Cell dest{here.x+dx,here.y+dy};
+                const bool wait=!dx && !dy;
+                const int span=wait?1:(dx && dy?4:3);
+                if (t+span>horizon || !legal(map,here,dest,closed)) continue;
+                const int price=f-h+(wait?4:(dx && dy?14:10));
+                auto& next=nodes[(t+span)*cellCount+id(dest)];
+                if (next.stamp==stamp && price>=next.g) continue;
+                bool safe=true;
+                for (int k=1;k<=span && safe;++k)
+                    safe=clear(lanes,unit,planned,t+k-1,{here,dest,k,span});
+                if (!safe) continue;
+                next={stamp,price,state};
+                const int lower=estimate(dest,goal);
+                open.emplace(price+lower,lower,id(dest),t+span);
+            }
+        }
+        return false;
+    }
+};
+} // namespace
+
+Fleet::Fleet(const Grid& map,Cells starts):map_(map) {
+    if (map.width()!=30 || map.height()!=17) throw std::invalid_argument("Traffic fixture must be 30x17");
+    for (unsigned i=0;i<size;++i) {
+        if (!map.passable(starts[i]) || std::count(starts.begin(),starts.end(),starts[i])!=1)
+            throw std::invalid_argument("Invalid traffic start");
+        lanes_[i].current=still(starts[i]);
+    }
+}
+
+bool Fleet::rebuild(Lanes& next) {
+    expanded_=0;
+    std::array<unsigned,size> priority{};
+    std::iota(priority.begin(),priority.end(),0u);
+    unsigned fixed=0;
+    for (unsigned i=0;i<size;++i) {
+        auto& r=next[i];
+        keepCommitted(r);
+        Cell start=r.current.to;
+        while (!r.orders.empty() && r.orders.front()==start) r.orders.pop_front();
+        if (r.orders.empty()) fixed|=1u<<i;
+        // Do not search time layers for a route disconnected by the gate.
+        for (Cell goal:r.orders) {
+            if (closed_ && !connected(map_,start,goal)) { fixed|=1u<<i; break; }
+            start=goal;
+        }
+    }
+    if (fixed==(1u<<size)-1) return true;
+    const auto older=[&](unsigned a,unsigned b) {
+        return next[a].wait!=next[b].wait ? next[a].wait>next[b].wait : a<b;
+    };
+    std::sort(priority.begin(),priority.end(),older);
+    Search search{map_,closed_,expanded_};
+    // Retry different priorities only if a later rover cannot find a safe route.
+    do {
+        auto trial=next;
+        unsigned planned=fixed;
+        bool ok=true;
+        for (unsigned i:priority) {
+            if (planned & (1u<<i)) continue;
+            const auto& q=trial[i].orders;
+            for (std::size_t j=0;j<q.size();++j) {
+                if (!search.leg(trial,i,planned,q[j],j+1==q.size())) { ok=false; break; }
+            }
+            if (!ok) break;
+            planned|=1u<<i;
+        }
+        if (ok) { next.swap(trial); return true; }
+    } while (expanded_<workLimit && std::next_permutation(priority.begin(),priority.end(),older));
+    return false;
+}
+
+Result Fleet::order(unsigned mask,Cell target,bool append) {
+    if (!map_.contains(target)) return Result::outside;
+    if (!map_.passable(target) || (closed_ && target==gate)) return Result::blocked;
+    if (!(mask & ((1u<<size)-1))) return Result::unreachable;
+    auto next=lanes_;
+    std::vector<Cell> taken;
+    for (unsigned i=0;i<size;++i) if (!(mask & (1u<<i)))
+        taken.push_back(next[i].orders.empty()?next[i].current.to:next[i].orders.back());
+    bool moved=false, first=true, changed=false;
+    for (unsigned i=0;i<size;++i) if (mask & (1u<<i)) {
+        auto& line=next[i];
+        auto& orders=line.orders;
+        if (!append) orders.clear();
+        const Cell from=orders.empty()?line.current.to:orders.back();
+        const auto dest=resolve(map_,from,target,taken);
+        if (!dest) return Result::unreachable;
+        if (first) { changed=*dest!=target; first=false; }
+        if (*dest!=from) orders.push_back(*dest);
+        taken.push_back(*dest);
+        moved |= !orders.empty();
+    }
+    if (!rebuild(next)) { limited_=true; return Result::unreachable; }
+    lanes_.swap(next);
+    adjusted_=changed;
+    limited_=false;
+    return moved?Result::accepted:Result::already_there;
+}
+
+void Fleet::replan() {
+    auto next=lanes_;
+    limited_=!rebuild(next);
+    if (!limited_) lanes_.swap(next);
+    else for (auto& line:lanes_) keepCommitted(line);
+}
+void Fleet::stop(unsigned mask) {
+    for (unsigned i=0;i<size;++i) if (mask & (1u<<i)) lanes_[i].orders.clear();
+    replan();
+}
+bool Fleet::toggleGate() {
+    if (!closed_) for (const auto& lane:lanes_)
+        if (!legal(map_,lane.current.from,lane.current.to,true)) return false;
+    closed_=!closed_;
+    replan();
+    return true;
+}
+bool Fleet::crossing() {
+    auto next=lanes_;
+    constexpr Cells goals{{{22,5},{23,11},{4,5},{7,10}}};
+    for (unsigned i=0;i<size;++i) next[i].orders={goals[i]};
+    if (!rebuild(next)) return false;
+    lanes_.swap(next);
+    return true;
+}
+void Fleet::tick() {
+    for (auto& r:lanes_) {
+        const bool continuous = r.current.from!=r.current.to;
+        r.current=still(r.current.to);
+        if (!r.future.empty()) {
+            r.current=r.future.front();
+            r.future.pop_front();
+        }
+        const auto& move=r.current;
+        if (move.from!=move.to) {
+            if (move.part==1) {
+                r.incoming=continuous?r.heading:Cell{};
+                r.heading={move.to.x-move.from.x,move.to.y-move.from.y};
+            }
+            r.wait=0;
+        } else if (!r.orders.empty()) ++r.wait;
+        else { r.wait=0; r.incoming={}; }
+        if (move.part==move.duration && !r.orders.empty() && r.orders.front()==move.to)
+            r.orders.pop_front();
+    }
+}
+State Fleet::state() const {
+    bool held=false;
+    for (const auto& line:lanes_) {
+        if (!line.future.empty()) return State::moving;
+        held |= !line.orders.empty();
+    }
+    if (limited_) return State::limit;
+    return held?State::held:State::ready;
+}
+Pose Fleet::pose(unsigned index,double alpha,bool curves) const {
+    const auto& line=lanes_.at(index);
+    const auto& step=line.current;
+    const double u=(step.part-1+std::clamp(alpha,0.0,1.0))/step.duration;
+    viewport::Point p{step.from.x+0.5+(step.to.x-step.from.x)*u,
+                      step.from.y+0.5+(step.to.y-step.from.y)*u};
+    viewport::Point dir{double(line.heading.x),double(line.heading.y)};
+    // Replace only the short tail and head of adjoining open-space segments
+    // with the same quadratic arc. Use its tangent for heading. Near walls
+    // keep the center on the straight segments and only rotate the sprite.
+    constexpr double radius=0.18;
+    if (curves && step.from!=step.to && (u<radius || u>1-radius)) {
+        const bool entering=u>1-radius;
+        Cell a=line.incoming, b=line.heading;
+        if (entering) {
+            a=b;
+            b={};
+            if (!line.future.empty()) {
+                const auto& next=line.future.front();
+                b={next.to.x-next.from.x,next.to.y-next.from.y};
+            }
+        }
+        const Cell joint=entering?step.to:step.from;
+        if (a!=Cell{} && b!=Cell{} && a.x*b.x+a.y*b.y>=0) {
+            const double k=entering?(u-1+radius)/(2*radius):(u+radius)/(2*radius);
+            dir={a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k};
+            bool clear=true;
+            for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x)
+                clear &= legal(map_,joint,{joint.x+x,joint.y+y},closed_);
+            if (clear) {
+                const double w=std::min(k,1-k);
+                p.x += (b.x-a.x)*radius*w*w;
+                p.y += (b.y-a.y)*radius*w*w;
+            }
+        }
+    }
+    return {p,std::atan2(dir.y,dir.x)*180.0/std::acos(-1.0)};
+}
+} // namespace wi::traffic
