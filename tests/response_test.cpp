@@ -21,7 +21,8 @@ struct Trace {
     std::vector<Cell> actual,control;
     bool paused=false,changed=false,different=false,parked=false;
     bool booked=false,stopped=false;
-    unsigned diverted=0;
+    unsigned diverted=0,gate=0,referenceGate=0;
+    bool assignedRoute=false,waitingWest=false;
 };
 
 // Compare trajectories against an independent continuation of the same
@@ -34,7 +35,11 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     unsigned booked=0;
     for (unsigned i=0;i<count;++i) {
         const auto& u=run.members()[i];
-        traces[i].parked=u.arrived;
+        auto& trace=traces[i];
+        trace.parked=u.arrived;
+        trace.assignedRoute=!response.delay[i] && u.assigned && !u.arrived &&
+                            u.bay<0 && !u.exit.empty();
+        trace.waitingWest=!response.delay[i] && !u.assigned && u.motion.to.x<entry.x;
         traces[i].booked=!response.delay[i] && u.bay>=0 && !u.arrived;
         booked+=traces[i].booked;
     }
@@ -75,6 +80,10 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
                 if (!u.diverted && a.part==1 && a.from!=a.to && a!=b) u.diverted=t;
                 continue;
             }
+            if (u.waitingWest) {
+                if (!u.gate && run.members()[i].passed) u.gate=t;
+                if (!u.referenceGate && control.members()[i].passed) u.referenceGate=t;
+            }
             if (protectedPath[i]) check(a==b,"Existing reservation interrupted");
             check(run.members()[i].goal==control.members()[i].goal,"Lost original goal");
             if (a.part==1 && a.from!=a.to) u.actual.push_back(a.to);
@@ -95,13 +104,23 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
           response.last==starts.back(),"Incorrect start times");
     unsigned routes=0,bays=0,changed=0,early=0,paused=0,woken=0;
     unsigned interrupted=0,stops=0,lastTurn=0;
+    unsigned previous=0,kept=0,west=0,late=0,lag=0,westEarly=0;
     std::ofstream out("p2-response-"+tag+".csv");
-    out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion\n";
+    out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion,assigned_route,waiting_west,pass_tick,control_pass_tick\n";
     for (unsigned i=0;i<count;++i) {
         const auto& u=traces[i];
         const bool selected=response.delay[i]!=0;
         const bool other=!selected && run.members()[i].motion.to!=control.members()[i].motion.to;
         const bool detour=u.actual!=u.control,wake=u.parked && !u.actual.empty();
+        previous+=u.assignedRoute;
+        kept+=u.assignedRoute && !detour;
+        if (u.waitingWest) {
+            check(u.gate && u.referenceGate,"No gate event");
+            ++west;
+            westEarly+=u.different;
+            late+=u.gate>u.referenceGate;
+            if (u.gate>u.referenceGate) lag+=u.gate-u.referenceGate;
+        }
         interrupted+=u.booked && u.changed;
         stops+=u.stopped;
         lastTurn=std::max(lastTurn,u.diverted);
@@ -109,7 +128,8 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         paused+=u.paused; changed+=u.changed; woken+=wake;
         out<<i<<','<<selected<<','<<response.delay[i]<<','<<u.different<<','<<u.changed
            <<','<<u.paused<<','<<detour<<','<<other<<','<<wake<<','<<u.booked
-           <<','<<u.stopped<<','<<u.diverted<<'\n';
+           <<','<<u.stopped<<','<<u.diverted<<','<<u.assignedRoute<<','<<u.waitingWest
+           <<','<<u.gate<<','<<u.referenceGate<<'\n';
     }
     out.close(); check(bool(out),"Trace write");
     std::cout<<"P2 response_"<<tag<<" n="<<ids.size()<<" first="<<response.first
@@ -118,6 +138,9 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
              <<" booked="<<booked<<" interrupted="<<interrupted<<" stops="<<stops
              <<" splice="<<run.stats().diverted<<" turn="<<lastTurn<<" builds="<<run.builds()-control.builds()
              <<" done="<<run.stats().ticks-response.issued<<std::endl;
+    std::cout<<"P2 handoff_"<<tag<<" assigned="<<previous<<" kept="<<kept
+             <<" west="<<west<<" early="<<westEarly<<" late="<<late<<" lag="<<lag
+             <<" nodes="<<run.stats().expanded<<" peak="<<run.stats().peak<<std::endl;
     // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
     // waits in these two paired continuations. Keep the benefit visible.
     if (moving) {
@@ -162,6 +185,16 @@ int main(int argc,char** argv) {
         if (!(i%2)) dense.push_back(i);
     }
     compare(run,"live",batch,north);
+    for (unsigned at:{900u,1400u}) {
+        auto later=run;
+        advance(later,at);
+        compare(later,"first"+std::to_string(at),batch,north);
+    }
+    std::vector<unsigned> incoming;
+    for (unsigned i=0;i<count && incoming.size()<12;++i)
+        if (run.members()[i].motion.to.x<50) incoming.push_back(i);
+    check(incoming.size()==12,"Not enough upstream units");
+    compare(run,"firstWest",incoming,south);
     auto split=run;
     check(split.retarget(batch,north),"Missing split");
     advance(split,1120);
