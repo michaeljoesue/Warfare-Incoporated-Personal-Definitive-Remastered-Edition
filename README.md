@@ -1,13 +1,47 @@
 # Warfare Incoporated Personal Definitive Remastered Edition
 
-独立的 2D 即时战略引擎。新工程单独维护，旧版保留为操作、任务和资源表现的对照版本。
+独立的 2D 即时战略引擎。旧版保留为操作、任务和资源表现的对照版本。新工程不依赖旧版代码、原版资源包或 Dune 2000 数据。
 
-## 两个版本如何协作
+## T01 · 峡谷通行测试
 
-- [旧版主线](https://github.com/michaeljoesue/hostile-takeover-remake-ver.) 继续维护可玩的版本和现有工具。
-- [步兵高清参考版本](https://github.com/michaeljoesue/hostile-takeover-remake-ver./commit/cc5a9952d9c0f41738d921b34b1ab94aaa70210f) 用作首次核对的固定快照。需要调整参考版本时，记录新提交和行为差异。
-- 新引擎独立构建，不引用旧版源码、原版资源包或 Dune 2000 数据。通过同一场景的输入记录核对行为，每次只迁移一个模块。
+下载仓库后双击根目录的 [T01.html](T01.html)，即可离线运行参考预览。地图为自制的 30 × 17 网格。青色探测车初始已选中。
 
-第一项开发目标为 **T01 移动测试**。让一个测试单位绕过障碍，拒绝不可达目标，能在途中改令，并在重开后复现相同结果。
+1. 点击 **A 前往中继站**。探测车通过山脊下方的缺口，在 30 步后抵达 (24, 5)。
+2. 途中点击 **B 测试封闭区**。目标不可达，当前有效路线继续执行。
+3. 右击其他空地更改目的地。左键点击空地取消选择，点击探测车重新选择。触屏可直接点地移动。
+4. 用空格暂停或继续，用 S 停止已选中的车，用 R 重置场景。可单独切换网格和迷雾。
 
-详见[双版本开发与验收](docs/migration.md)。
+当前预览由 JavaScript 参考模型驱动，画面中的迷雾仅用于演示。原生 C++ 核心使用独立的寻路实现，以命令行方式运行。两者共享同一张地图，测试逐步比较命令结果、位置、剩余路径长度与模拟步数。
+
+## 原生版本
+
+依赖 CMake 3.21 以上及支持 C++20 的编译器。下面的命令在项目根目录的 PowerShell 中执行。先安装 Node.js 20 以上可同时运行参考对照测试。核心本身无外部库依赖。
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+"move 24 5", "step", "move 23 11", "stop", "reset" | .\build\Release\wi_t01.exe .\scenarios\T01.map
+```
+
+每一条非空命令输出一行，依次为模拟步、横坐标、纵坐标、剩余步数和结果。坐标原点位于左上角，从 0 开始。每条 `step` 推进一个模拟步，移动中的单位每步走一格。`move` 改令本身不推进时间。
+
+## 复现检查
+
+```powershell
+node tests/reference.test.cjs
+node tests/preview.test.cjs
+node tools/build-preview.cjs --check
+```
+
+修改 `tools/preview`、`tools/reference.cjs` 或地图后，运行 `node tools/build-preview.cjs` 重新生成离线页面。参考测试覆盖所有 510 个目标格，包含 351 个可达格、146 个阻挡格、12 个不可达格和一个起点。传入原生程序路径可比较完整的 7,582 条操作记录。
+
+[Windows 自动化检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml)按提交运行。单独通过参考测试不代表原生构建成功。
+
+## 双版本开发
+
+- [旧版主线](https://github.com/michaeljoesue/hostile-takeover-remake-ver.) 继续维护已有版本及工具。
+- [首次高清参考快照](https://github.com/michaeljoesue/hostile-takeover-remake-ver./commit/cc5a9952d9c0f41738d921b34b1ab94aaa70210f) 固定用于行为对照。
+- [迁移清单](docs/migration.md) 记录已检查的旧版入口、模块顺序和验收方法。
+
+下一阶段计划把选择、地图坐标、视野与小地图接入原生模拟。当前版本只验证单个单位的移动。

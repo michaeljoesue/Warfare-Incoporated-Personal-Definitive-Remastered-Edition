@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T01 · 峡谷通行测试 | Warfare Incoporated Personal Definitive Remastered Edition</title>
+<style>
+:root{color-scheme:dark;--ink:#ecf4f2;--cyan:#64f3d2;--orange:#ffbd68;--line:#31454e}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 44% -15%,#19323b 0,#0b161e 52%,#070e14);min-height:100vh;font:14px/1.5 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+main{width:min(1200px,94vw,calc((100vh - 212px)*1.765));min-width:min(780px,94vw);margin:auto;padding:20px 0 13px}
+header,.controls,.buttons,.readout,.brand,.group{display:flex;align-items:center;gap:12px}
+header,.controls{justify-content:space-between}
+header{margin-bottom:16px}
+.mark{width:49px;height:42px;flex:none}
+small,.label,.num,.letter{font-family:Consolas,monospace;letter-spacing:1.3px}
+small{display:block;font-size:11px;font-weight:600;color:#87a6ad;letter-spacing:1.7px}
+h1{font-size:22px;line-height:1.2;margin:3px 0;font-weight:650;letter-spacing:1.5px}
+h1 span{font:600 23px Consolas,monospace;color:var(--cyan);padding-right:12px}
+.readout{gap:22px;font-size:15px}.num{font-size:18px;color:#cbdfdf;letter-spacing:.6px}
+.readout div{padding-left:16px;border-left:1px solid var(--line)}
+#left{color:var(--cyan)}
+.field{position:relative;border:1px solid #4e6a71;box-shadow:0 12px 46px #0005;overflow:hidden;background:#13252b;border-radius:6px}
+canvas{display:block;width:100%;height:auto;touch-action:manipulation;cursor:crosshair}
+.flags{position:absolute;top:12px;left:12px;display:flex;gap:7px;pointer-events:none}
+.flags.right{left:auto;right:10px}.tag{color:#d6e5e5;font-size:12px;background:#07121de8;box-shadow:inset 0 0 0 1px #496673aa;padding:6px 12px;border-radius:3px;display:flex;align-items:center;gap:8px}
+#state:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 9px var(--cyan)}
+#state[data-warn="true"]:before{background:var(--orange);box-shadow:0 0 10px var(--orange)}
+.controls{margin-top:16px;flex-wrap:wrap;gap:10px}
+.buttons,.group{gap:8px;flex-wrap:wrap}
+button{border:1px solid #435966;border-radius:5px;background:#172832;cursor:pointer;padding:9px 14px;color:#d8ebeb;font:inherit;transition:background .15s}
+button:hover,button:focus-visible{background:#284253;outline:1px solid #9bd6d1}
+button:disabled{opacity:.48;cursor:default}
+#go{border-color:var(--cyan);color:#061e1c;background:var(--cyan);font-weight:700}
+#go:hover{background:#aeffe7}
+#reject{border-color:#926943;color:#ffcf91;background:#30261f}
+.letter{margin-right:7px;font-weight:bold}
+[aria-pressed=true]{border-color:#54d4bc;color:#91ffe0}
+footer{padding-top:12px;color:#94aeb6;font-size:12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+footer strong{color:#d4e4e6;font-weight:500}
+@media(max-width:780px){main{width:96vw;min-width:0;padding-top:13px}h1{font-size:17px}h1 span{font-size:18px;padding-right:5px}.mark{width:30px}.brand{gap:7px}.num{font-size:14px}small{font-size:9px;letter-spacing:1px}.readout{gap:6px}.readout div{padding-left:7px}.readout div:nth-child(2){display:none}.flags{top:4px;left:4px}.tag{font-size:10px;padding:4px 7px}button{font-size:13px;padding:8px 11px}.controls{margin-top:10px}footer{display:block;line-height:1.9}footer span{display:block}}
+@media(max-width:480px){.readout div:first-child{display:none}.mark{display:none}.buttons,.group{gap:5px}button{padding:7px 9px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand">
+<svg class="mark" viewBox="0 0 55 46" aria-hidden="true"><path fill="#67efd1" d="M0 4h10l10 24 5-11-5-13h10l10 24 9-24h6L41 42h-5l-8-17-7 17h-5z"/><path fill="#f4be71" d="M36 4h8l-4 10z"/></svg>
+<div><small>WI &nbsp; / &nbsp; MOVEMENT LAB</small><h1><span>T01</span>峡谷通行测试</h1></div>
+</div>
+<div class="readout">
+<div><small>坐标</small><span class="num" id="pos">04, 07</span></div>
+<div><small>模拟步</small><span class="num" id="tick">0000</span></div>
+<div><small>剩余步数</small><span class="num" id="left">00</span></div>
+</div>
+</header>
+<section class="field" aria-label="测试场景">
+<canvas width="1200" height="680" id="map" aria-label="峡谷地形。A 是可达目标，B 处在封闭区域。也可以使用下方按钮控制单位。"></canvas>
+<div class="flags" id="flags" aria-live="polite"><div id="state" class="tag">已选中</div><div class="tag" id="message">选择 A 点，观察绕行</div></div>
+</section>
+<div class="controls">
+<div class="buttons">
+<button id="go"><span class="letter">A</span>前往中继站</button>
+<button id="reject"><span class="letter">B</span>测试封闭区</button>
+<button id="stop">停止</button>
+</div>
+<div class="group">
+<button id="fog" aria-pressed="false">迷雾</button>
+<button id="grid" aria-pressed="false">网格</button>
+<button id="pause" aria-pressed="false">暂停</button>
+<button id="reset">↺ 重置</button>
+</div>
+</div>
+<footer><span><strong>左键</strong> 选择或取消　<strong>右键</strong> 移动或改令　<strong>触屏</strong> 点地移动　<strong>空格</strong> 暂停　<strong>R</strong> 重置</span><span>30 × 17　·　四向移动　·　离线参考模拟</span></footer>
+</main>
+<script>
+"use strict";
+/*ORACLE*/
+const level = /*SCENARIO*/;
+const g = createReference(level);
+/*RENDER*/
+/*CONTROLS*/
+</script>
+</body>
+</html>

@@ -16,6 +16,10 @@ jobs:
           persist-credentials: false
       - name: Run reference cases
         run: node tests/reference.test.cjs
+      - name: Verify offline preview
+        run: |
+          node tools/build-preview.cjs --check
+          node tests/preview.test.cjs
       - name: Configure
         run: cmake -S . -B build -A x64 -DBUILD_TESTING=ON
       - name: Compile
