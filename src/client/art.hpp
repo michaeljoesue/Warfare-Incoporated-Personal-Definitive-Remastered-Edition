@@ -13,5 +13,5 @@ struct Art {
     Texture terrain, rover, font;
     Art(SDL_Renderer* renderer, const Grid& map);
 };
-void draw(SDL_Renderer* renderer, const Art& art, const Scene& scene);
+void draw(SDL_Renderer* renderer, const Art& art, Scene& scene);
 } // namespace wi::client

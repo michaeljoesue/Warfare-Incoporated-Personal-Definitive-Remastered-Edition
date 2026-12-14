@@ -1,0 +1,128 @@
+#include "app.hpp"
+#include <cmath>
+#include <cstdio>
+
+namespace wi::client {
+namespace {
+constexpr Nanoseconds ms = 1'000'000;
+void check(bool ok, const char* reason) {
+    if (!ok) throw std::runtime_error(reason);
+}
+SDL_Event button(Uint32 type, Uint8 key, Point p, Uint8 clicks=1) {
+    SDL_Event e{};
+    e.type=type;
+    e.button.button=key;
+    e.button.clicks=clicks;
+    e.button.x=float(p.x); e.button.y=float(p.y);
+    return e;
+}
+SDL_Event keypress(SDL_Keycode k) {
+    SDL_Event e{};
+    e.type=SDL_EVENT_KEY_DOWN;
+    e.key.key=k;
+    return e;
+}
+void select(Scene& s, Point a, Point b, SDL_Keymod mods=SDL_KMOD_NONE, Uint8 clicks=1) {
+    s.event(button(SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_BUTTON_LEFT,a,clicks),0,mods);
+    s.event(button(SDL_EVENT_MOUSE_BUTTON_UP,SDL_BUTTON_LEFT,b),0,mods);
+}
+void frame(SDL_Renderer* r, Scene& s, const Art& art, bool capture=false) {
+    draw(r,art,s);
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixels(
+        SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+    require(bool(pixels));
+    if (capture) require(SDL_SavePNG(pixels.get(),"relay.png"));
+    const auto pink = [&](int x,int y) {
+        Uint8 red,green,blue,alpha;
+        require(SDL_ReadSurfacePixel(pixels.get(),x,y,&red,&green,&blue,&alpha));
+        return red==255 && green==144 && blue==226;
+    };
+    const bool visible = s.squad->light({18,7})==ux::Light::visible;
+    check(pink(1201,146)==visible,"Minimap revealed or lost the relay");
+    if (s.view.pixelsPerCell==36 && s.view.content.top==54) {
+        bool found = false;
+        for (int y=309;y<339 && !found;++y) for (int x=651;x<681;++x)
+            if (pink(x,y)) { found=true; break; }
+        check(found==visible,"World and radar disagree");
+    }
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+}
+
+double scroll(const Grid& grid, unsigned hz) {
+    Scene trial(grid,true);
+    trial.resize(1280,720,1280,720,0);
+    trial.event(keypress(SDLK_EQUALS),0,SDL_KMOD_NONE);
+    trial.event(keypress(SDLK_RIGHT),0,SDL_KMOD_NONE);
+    trial.update(0);
+    for (unsigned j=1;j<=hz/5;++j) trial.update(1'000'000'000ULL*j/hz);
+    return trial.view.origin.x;
+}
+} // namespace
+
+int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
+    auto& team = s.squad.value();
+    const auto& map = s.sim.world().map();
+    check(std::abs(scroll(map,30)-scroll(map,120))<1e-8 && scroll(map,30)>3,
+          "Camera speed changed with refresh rate");
+    s.resize(1280,720,1280,720,0);
+    s.update(0);
+    frame(r,s,art);
+    select(s,{162,252},{162,252});
+    check(team.selection()==1,"Single click");
+    select(s,{270,252},{270,252},SDL_KMOD_SHIFT);
+    check(team.selection()==3,"Shift selection");
+    s.event(keypress(SDLK_1),0,SDL_KMOD_CTRL);
+    select(s,{162,432},{162,432},SDL_KMOD_NONE,2);
+    check(team.selection()==ux::all,"Double click");
+    select(s,{295,470},{130,390});
+    check(team.selection()==12,"Upward box");
+    s.event(keypress(SDLK_1),0,SDL_KMOD_NONE);
+    check(team.selection()==3,"Recall group");
+    // Script the approach and click the lead rover during its turn.
+    s.event(button(SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_BUTTON_RIGHT,{882,252}),0,SDL_KMOD_NONE);
+    for (unsigned n=1;n<=17;++n) s.update(80*ms*n);
+    frame(r,s,art);
+    const auto lead = s.presented.radar[0];
+    check(lead.x==9.5 && lead.y>5.5 && lead.y<6.5,"Missing turning sample");
+    const Point drawn{lead.x*36,54+lead.y*36};
+    s.event(keypress(SDLK_EQUALS),1360*ms,SDL_KMOD_NONE);
+    select(s,drawn,drawn);
+    check(team.selection()==1,"Click used a camera not yet presented");
+    s.event(button(SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_BUTTON_MIDDLE,{520,320}),1360*ms,SDL_KMOD_NONE);
+    SDL_Event drag{};
+    drag.type=SDL_EVENT_MOUSE_MOTION;
+    drag.motion.x=475; drag.motion.y=320;
+    s.event(drag,1360*ms,SDL_KMOD_NONE);
+    s.event(button(SDL_EVENT_MOUSE_BUTTON_UP,SDL_BUTTON_MIDDLE,{475,320}),1360*ms,SDL_KMOD_NONE);
+    frame(r,s,art);
+    const Point after{s.view.content.left+(lead.x-s.view.origin.x)*45,
+                      s.view.content.top+(lead.y-s.view.origin.y)*45};
+    select(s,after,after);
+    check(team.selection()==1,"Click after pan");
+    s.event(keypress(SDLK_F),1360*ms,SDL_KMOD_NONE);
+    for (unsigned n=18;n<=45;++n) s.update(80*ms*n);
+    check(team.light({18,7})==ux::Light::visible,"Expected contact in range");
+    s.event(keypress(SDLK_1),3600*ms,SDL_KMOD_NONE);
+    frame(r,s,art,true);
+    for (unsigned n=46;n<=100;++n) s.update(80*ms*n);
+    check(team.light({18,7})==ux::Light::explored,"Expected contact out of range");
+    frame(r,s,art);
+    s.event(button(SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_BUTTON_LEFT,{200,150}),8000*ms,SDL_KMOD_NONE);
+    SDL_Event lost{};
+    lost.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+    s.event(lost,8000*ms,SDL_KMOD_NONE);
+    check(!s.selecting && !s.presented.epoch,"Focus loss retained selection capture");
+    lost.type=SDL_EVENT_WINDOW_FOCUS_GAINED;
+    s.event(lost,8000*ms,SDL_KMOD_NONE);
+    s.resize(1280,720,1920,1080,8000*ms);
+    s.event(keypress(SDLK_R),8000*ms,SDL_KMOD_NONE);
+    check(!team.group(1),"Reset retained old group IDs");
+    s.pending=team.compose(s.view,true);
+    s.presentedNow();
+    select(s,{162,252},{162,252});
+    check(team.selection()==1,"150 percent selection");
+    std::puts("UX01 box, shift, click during turn, camera, fog pixels, focus and DPI passed");
+    return 0;
+}
+} // namespace wi::client

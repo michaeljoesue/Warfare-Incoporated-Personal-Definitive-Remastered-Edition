@@ -51,7 +51,7 @@ endif()
 option(WI_BUILD_CLIENT "Build the optional native T01 client" OFF)
 if(WI_BUILD_CLIENT)
   find_package(SDL3 3.4.22 EXACT CONFIG REQUIRED)
-  add_executable(wi_client WIN32
+  add_executable(wi_client WIN32 src/client/interaction.cpp
     src/client/main.cpp src/client/scene.cpp src/client/art.cpp src/client/draw.cpp)
   target_include_directories(wi_client PRIVATE src/client)
   target_link_libraries(wi_client PRIVATE wi_session SDL3::SDL3)
@@ -60,14 +60,16 @@ if(WI_BUILD_CLIENT)
   endif()
   add_custom_command(TARGET wi_client POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/T01.map"
-      "$<TARGET_FILE_DIR:wi_client>/T01.map" VERBATIM)
+      "$<TARGET_FILE_DIR:wi_client>/T01.map"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/UX01.map"
+      "$<TARGET_FILE_DIR:wi_client>/UX01.map" VERBATIM)
   if(WIN32 AND TARGET SDL3::SDL3-shared)
     add_custom_command(TARGET wi_client POST_BUILD
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
         "$<TARGET_FILE_DIR:wi_client>" VERBATIM)
   endif()
   if(BUILD_TESTING)
-    target_sources(wi_client PRIVATE tests/client_smoke.cpp)
+    target_sources(wi_client PRIVATE tests/client_smoke.cpp tests/squad_smoke.cpp)
     target_compile_definitions(wi_client PRIVATE WI_WITH_SMOKE)
     add_test(NAME canyon_window COMMAND wi_client --smoke)
     set_tests_properties(canyon_window PROPERTIES TIMEOUT 25 ENVIRONMENT "SDL_VIDEODRIVER=dummy")

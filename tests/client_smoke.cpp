@@ -29,7 +29,7 @@ void send(Scene& scene, SDL_Event e, Nanoseconds now, SDL_Keymod mods = SDL_KMOD
     while (SDL_PollEvent(&actual)) scene.event(actual,now,mods);
 }
 
-void capture(SDL_Renderer* renderer, const Scene& scene, const Art& art, bool save) {
+void capture(SDL_Renderer* renderer, Scene& scene, const Art& art, bool save) {
     draw(renderer,art,scene);
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
         SDL_RenderReadPixels(renderer,nullptr),SDL_DestroySurface);

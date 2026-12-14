@@ -1,6 +1,6 @@
 #pragma once
 
-#include "wi/session.hpp"
+#include "wi/squad.hpp"
 #include <SDL3/SDL.h>
 #include <string_view>
 
@@ -15,7 +15,15 @@ constexpr Rect sendA{1094,423,172,42}, sendB{1094,474,172,42};
 constexpr Rect stopButton{1094,525,172,42}, homeButton{1094,588,172,42};
 
 struct Scene {
-    explicit Scene(Grid grid);
+    explicit Scene(Grid grid, bool multi = false);
+    std::optional<ux::Squad> squad;
+    ux::PresentedFrame presented, pending;
+    bool switching = false, selecting = false;
+    Point anchor{};
+    void presentedNow();
+    void cancelInput();
+    void moveCamera(Nanoseconds now);
+    bool squadInput(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods);
     Session sim;
     View view{};
     // Virtual HUD coordinates are fitted to the physical output, including bars.
@@ -33,9 +41,18 @@ struct Scene {
     bool over(Rect box) const;
     void event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods);
     FrameStep update(Nanoseconds now);
-    void order(Cell target);
+    void order(Cell target, bool append = false);
 private:
-    Point grip_{};
+    Point grip_{}, velocity_{};
+    std::optional<Point> focusTarget_;
+    std::array<bool,4> arrows_{};
+    std::optional<Nanoseconds> cameraTime_;
+    std::optional<unsigned> lastGroup_;
+    Nanoseconds groupAt_ = 0;
+    ux::Mask pressed_ = 0;
+    bool toggle_ = false, double_ = false;
+    void focusOn(Point center);
+    void cancelPan();
     unsigned long long orderTick_ = 0;
     void key(SDL_Keycode key, Nanoseconds now);
     void click(Uint8 button);

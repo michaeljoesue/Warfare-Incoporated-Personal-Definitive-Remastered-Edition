@@ -5,11 +5,12 @@
 #include <utility>
 
 namespace wi::client {
-Scene::Scene(Grid grid) : sim(std::move(grid)) {
+Scene::Scene(Grid grid, bool multi) : sim(std::move(grid)) {
     const auto& map = sim.world().map();
     if (map.width() != 30 || map.height() != 17 || !map.passable(beaconA) || !map.passable(beaconB))
         throw std::invalid_argument("Expected the T01 canyon map");
     view.map = {map.width(), map.height()};
+    if (multi) squad.emplace(map);
 }
 
 Rect Scene::pixels(Rect box) const {
@@ -26,7 +27,7 @@ bool Scene::over(Rect box) const {
 }
 void Scene::resize(int w, int h, int pw, int ph, Nanoseconds now) {
     sim.clock.rebase(now);
-    dragging = false;
+    cancelInput();
     valid = false;
     if (w <= 0 || h <= 0 || pw <= 0 || ph <= 0) return;
     const double zoom = view.pixelsPerCell > 0 ? view.pixelsPerCell / (36*scale) : 1;
@@ -49,13 +50,15 @@ void Scene::zoom(Point at, double factor) {
     if (auto next = viewport::zoomAt(view,at,size)) view = *next;
 }
 void Scene::home() {
+    cancelPan();
     view.pixelsPerCell = 36*scale;
     view.origin = {};
     dragging = false;
 }
 
-void Scene::order(Cell target) {
-    const auto response = sim.order(target);
+void Scene::order(Cell target, bool append) {
+    if (squad && !squad->selection()) { status = "SELECT"; return; }
+    const auto response = squad ? squad->order(sim.world().map(),target,append) : sim.order(target);
     rejected.reset();
     switch (response) {
     case Result::accepted:
@@ -70,7 +73,8 @@ void Scene::order(Cell target) {
     }
 }
 void Scene::stop() {
-    sim.stop();
+    if (squad) squad->stop();
+    else sim.stop();
     rejected.reset();
     completedMoves = 0;
     status = "STOPPED";
@@ -78,6 +82,16 @@ void Scene::stop() {
 FrameStep Scene::update(Nanoseconds now) {
     const auto n = sim.world().remaining();
     const auto frame = sim.update(now);
+    if (squad) {
+        moveCamera(now);
+        squad->advance(frame);
+        if (status == "EN ROUTE") {
+            bool active = false;
+            for (unsigned i=0;i<ux::count;++i) active |= !squad->rover(i).path.empty();
+            if (!active) status = "ARRIVED";
+        }
+        return frame;
+    }
     if (n && !sim.world().remaining()) {
         completedMoves = unsigned(sim.world().tick() - orderTick_ - (frame.steps - n));
         status = "ARRIVED";
@@ -88,12 +102,14 @@ FrameStep Scene::update(Nanoseconds now) {
 
 void Scene::key(SDL_Keycode k, Nanoseconds now) {
     switch (k) {
+    case SDLK_F2: switching = true; running = false; break;
     case SDLK_ESCAPE: running = false; break;
     case SDLK_SPACE: sim.clock.pause(!sim.clock.paused(),now); break;
     case SDLK_TAB: fast = !fast; sim.clock.doubleSpeed(fast,now); break;
     case SDLK_I: smooth = !smooth; break;
     case SDLK_R:
         sim.reset(now); rejected.reset(); completedMoves = 0;
+        if (squad) { squad->reset(sim.world().map()); cancelInput(); }
         status = "READY"; home(); break;
     case SDLK_S: stop(); break;
     case SDLK_A: order(beaconA); break;
@@ -138,16 +154,20 @@ void Scene::event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods) {
         if (e.type == SDL_EVENT_WINDOW_MINIMIZED) minimized = true;
         if (e.type == SDL_EVENT_WINDOW_RESTORED) minimized = false;
         sim.clock.focus(focused && !minimized,now);
-        dragging = false;
+        cancelInput();
         cursor = {-1,-1};
         return;
-    case SDL_EVENT_WINDOW_MOVED: sim.clock.rebase(now); return;
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (e.button.button == SDL_BUTTON_MIDDLE) dragging = false;
+    case SDL_EVENT_WINDOW_MOVED: sim.clock.rebase(now); cameraTime_.reset(); return;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        if (!dragging && !selecting) cursor = {-1,-1};
         return;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (e.button.button == SDL_BUTTON_MIDDLE) { dragging = false; return; }
+        break;
     default: break;
     }
     if (!valid || !focused || minimized) return;
+    if (squad && squadInput(e,now,mods)) return;
     switch (e.type) {
     case SDL_EVENT_KEY_DOWN: if (!e.key.repeat) key(e.key.key,now); break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -163,7 +183,8 @@ void Scene::event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods) {
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
         cursor = {e.wheel.mouse_x,e.wheel.mouse_y};
-        if (dragging || !over(board)) return;
+        if (dragging || selecting || !over(board)) return;
+        cancelPan();
         const double sign = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
         const double dy = sign*e.wheel.y;
         if (mods & SDL_KMOD_CTRL) zoom(cursor,std::pow(1.25,dy));

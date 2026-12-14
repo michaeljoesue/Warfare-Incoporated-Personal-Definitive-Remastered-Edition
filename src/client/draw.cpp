@@ -1,6 +1,7 @@
 #include "art.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <string>
 
@@ -64,6 +65,109 @@ struct Paint {
         crosshair(p,15*u,c);
         label({p.x-5*u,p.y-7*u},letter,2*u,c);
     }
+    void vehicle(Point p, Cell dir, bool chosen, bool hot) {
+        const double tile = s.view.pixelsPerCell;
+        const double angle = dir.x == 1 ? 0 : dir.x == -1 ? 180 : dir.y == 1 ? 90 : 270;
+        const Rect body{p.x-tile*0.5,p.y-tile*0.5,tile,tile};
+        auto* t = art.rover.get();
+        require(SDL_SetTextureColorMod(t,65,40,35));
+        image(t,{body.left+tile*.07,body.top+tile*.11,tile,tile},angle);
+        require(SDL_SetTextureColorMod(t,255,255,255));
+        image(t,body,angle);
+        if (chosen || hot) {
+            crosshair(p,tile*.54,ink);
+            crosshair(p,tile*.50,hot?ice:mint);
+        }
+    }
+    void fog(Point origin,double pitch,bool miniature) {
+        require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND));
+        for (int y=0;y<17;++y) for (int x=0;x<30;++x) {
+            const auto light = s.squad->light({x,y});
+            if (light==ux::Light::visible) continue;
+            const double left = std::round(origin.x+pitch*x);
+            const double top = std::round(origin.y+pitch*y);
+            const Rect q{left,top,std::round(origin.x+pitch*(x+1))-left,
+                                 std::round(origin.y+pitch*(y+1))-top};
+            if (light==ux::Light::unknown) {
+                fill(q,0x142932);
+                if (!miniature) {
+                    const double d = pitch*.06;
+                    fill({left,top,d,d},0x31505b);
+                }
+            } else {
+                const auto area = rect(q);
+                require(SDL_SetRenderDrawColor(r,8,24,37,154));
+                require(SDL_RenderFillRect(r,&area));
+            }
+        }
+        require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE));
+    }
+    void teamField(Point origin,double tile) {
+        // Lane markings and posts belong to the map, below the visibility layer.
+        for (int x=8;x<=19;++x) {
+            const auto at = s.screen({x+0.25,8.5});
+            fill({at.x,at.y,tile*.5,tile*.06},0xe8b97c);
+        }
+        fog(origin,tile,false);
+        const auto& team = *s.squad;
+        for (unsigned i=0;i<ux::count;++i) {
+            if (!(team.selection() & ux::bit(i))) continue;
+            const auto& path = team.rover(i).path;
+            for (Cell c : path) {
+                if (team.light(c)==ux::Light::unknown) continue;
+                const auto p = s.screen({c.x+0.5,c.y+0.5});
+                fill({p.x-tile*.055,p.y-tile*.055,tile*.11,tile*.11},0xffeca5);
+            }
+            if (!path.empty()) {
+                const auto c = path.back();
+                crosshair(s.screen({c.x+0.5,c.y+0.5}),tile*.46,gold);
+            }
+        }
+        if (const auto c=s.pending.contact) marker(*c,"X",0xff90e2);
+    }
+    void teamOverlay() {
+        const auto hot = s.dragging || s.selecting ? 0u : s.pending.pick(s.cursor);
+        for (const auto& image : s.pending.images) {
+            const auto id = ux::bit(image.slot);
+            vehicle(image.center,image.heading,(s.squad->selection()&id)!=0,(hot&id)!=0);
+            const double u=s.scale;
+            const auto p=image.center;
+            const double y=p.y-s.view.pixelsPerCell*0.5-16*u;
+            fill({p.x-7*u,y,14*u,14*u},ink);
+            label({p.x-3.5*u,y+2*u},std::to_string(image.slot+1),1.4*u,mint);
+        }
+        if (!s.selecting) return;
+        const double x = std::min(s.anchor.x,s.cursor.x)*s.view.dpi.x;
+        const double y = std::min(s.anchor.y,s.cursor.y)*s.view.dpi.y;
+        const double w = std::abs(s.anchor.x-s.cursor.x)*s.view.dpi.x;
+        const double h = std::abs(s.anchor.y-s.cursor.y)*s.view.dpi.y;
+        if (std::hypot(w,h)<=4*s.scale) return;
+        const Rect area{x,y,w,h};
+        const auto dest=rect(area);
+        require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND));
+        require(SDL_SetRenderDrawColor(r,72,240,204,45));
+        require(SDL_RenderFillRect(r,&dest));
+        require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE));
+        frame(area,mint);
+    }
+    void teamInfo() {
+        const auto& team = *s.squad;
+        const auto mask = team.selection();
+        text(1160,250,"TEAM "+std::to_string(std::popcount(mask)),2,ice);
+        text(1160,276,s.status,1.45,s.rejected?coral:mint);
+        for (unsigned i=0;i<ux::count;++i) {
+            const double x = 1094+44*i;
+            const bool chosen = (mask & ux::bit(i))!=0;
+            box(x,311,38,28,chosen?mint:edge);
+            text(x+13,318,std::to_string(i+1),2,chosen?ink:ice);
+        }
+        text(1094,360,"GROUPS",1.5,faint);
+        for (unsigned n=1;n<=10;++n) {
+            const auto group=team.group(n%10);
+            text(1158+10*(n-1),360,std::to_string(n%10),1.4,
+                 group ? (group==mask?mint:gold) : edge);
+        }
+    }
     void battlefield() {
         const auto& v = s.view;
         const double tile = v.pixelsPerCell, unit = s.scale;
@@ -72,6 +176,7 @@ struct Paint {
         require(SDL_SetRenderClipRect(r,&clip));
         const auto origin = s.screen({0,0});
         image(art.terrain.get(),{origin.x,origin.y,tile*v.map.width,tile*v.map.height});
+        if (s.squad) teamField(origin,tile);
         for (const auto cell : s.sim.world().route()) {
             const auto p = s.screen({cell.x+0.5,cell.y+0.5});
             const double d = tile*0.07;
@@ -86,19 +191,11 @@ struct Paint {
             crosshair(s.screen({s.rejected->x+0.5,s.rejected->y+0.5}),tile*0.49,coral);
         if (!s.dragging) if (auto hover = viewport::pick(v,s.cursor)) {
             const auto p = s.screen({double(hover->x),double(hover->y)});
-            frame({p.x,p.y,tile,tile},s.sim.world().map().passable(*hover)?ice:coral);
+            const bool unknown = s.squad && s.squad->light(*hover)==ux::Light::unknown;
+            if (!s.selecting) frame({p.x,p.y,tile,tile},unknown?faint:(s.sim.world().map().passable(*hover)?ice:coral));
         }
-        const auto p = s.screen(s.sim.center(s.smooth));
-        const auto dir = s.sim.direction();
-        const double angle = dir.x == 1 ? 0 : dir.x == -1 ? 180 : dir.y == 1 ? 90 : 270;
-        const Rect body{p.x-tile*0.5,p.y-tile*0.5,tile,tile};
-        auto* t = art.rover.get();
-        require(SDL_SetTextureColorMod(t,65,40,35));
-        image(t,{body.left+tile*.07,body.top+tile*.11,tile,tile},angle);
-        require(SDL_SetTextureColorMod(t,255,255,255));
-        image(t,body,angle);
-        crosshair(p,tile*.54,ink);
-        crosshair(p,tile*.50,mint);
+        if (s.squad) teamOverlay();
+        else vehicle(s.screen(s.sim.center(s.smooth)),s.sim.direction(),true,false);
         require(SDL_SetRenderClipRect(r,nullptr));
     }
     void button(Rect b, const char* key, const char* caption, Uint32 accent) {
@@ -120,29 +217,39 @@ struct Paint {
         const auto blip = [&](Point p, Uint32 c) {
             box(radar.left+p.x*6-3,radar.top+p.y*6-3,6,6,c);
         };
+        if (s.squad) {
+            fog({m.left,m.top},6*s.scale,true);
+            if (auto c=s.pending.contact) blip({c->x+.5,c->y+.5},0xff90e2);
+        }
         blip({beaconA.x+0.5,beaconA.y+0.5},gold);
         blip({beaconB.x+0.5,beaconB.y+0.5},coral);
-        blip(s.sim.center(s.smooth),mint);
+        if (s.squad) {
+            for (unsigned i=0;i<ux::count;++i)
+                blip(s.pending.radar[i],(s.squad->selection() & ux::bit(i)) ? mint : ice);
+        } else blip(s.sim.center(s.smooth),mint);
         const auto& v = s.view;
         frame({m.left+v.origin.x*6*s.scale,m.top+v.origin.y*6*s.scale,
                m.width*36*s.scale/v.pixelsPerCell,m.height*36*s.scale/v.pixelsPerCell},ice);
         box(1094,226,172,2,edge);
         box(1094,244,54,54,ink);
         image(art.rover.get(),s.pixels({1097,247,48,48}));
-        text(1160,250,"ROVER 01",2,ice);
-        text(1160,276,s.rejected?"REJECTED":s.status,1.6,s.rejected?coral:mint);
-        text(1094,322,"ROUTE",2,faint);
-        const auto& w = s.sim.world();
-        const std::string count = std::to_string(w.remaining());
-        text(1266-12.0*static_cast<double>(count.size()),322,count,2,ice);
-        std::string note = "STANDING BY";
-        if (s.rejected) note = std::string(s.status);
-        else if (w.remaining()) note = "STEPS LEFT";
-        else if (s.completedMoves) note = std::to_string(s.completedMoves)+" STEPS";
-        text(1094,351,note,2,s.rejected?coral:gold);
+        if (s.squad) teamInfo();
+        else {
+            text(1160,250,"ROVER 01",2,ice);
+            text(1160,276,s.rejected?"REJECTED":s.status,1.6,s.rejected?coral:mint);
+            text(1094,322,"ROUTE",2,faint);
+            const auto& w = s.sim.world();
+            const std::string count = std::to_string(w.remaining());
+            text(1266-12.0*static_cast<double>(count.size()),322,count,2,ice);
+            std::string note = "STANDING BY";
+            if (s.rejected) note = std::string(s.status);
+            else if (w.remaining()) note = "STEPS LEFT";
+            else if (s.completedMoves) note = std::to_string(s.completedMoves)+" STEPS";
+            text(1094,351,note,2,s.rejected?coral:gold);
+        }
         box(1094,390,172,2,edge);
         button(sendA,"A","GO TO A",gold);
-        button(sendB,"B","TEST B",coral);
+        button(sendB,"B",s.squad?"GO TO B":"TEST B",coral);
         button(stopButton,"S","STOP",ice);
         button(homeButton,"F","FIT MAP",mint);
     }
@@ -150,8 +257,8 @@ struct Paint {
         box(0,0,1280,54,ink);
         box(0,52,1280,2,edge);
         for (int j=0;j<3;++j) box(20+j*9,23-j*5,6,14+j*5,mint);
-        text(64,17,"CANYON PASS",3,ice);
-        text(296,21,"T01",2,faint);
+        text(64,17,s.squad?"RELAY PASS":"CANYON PASS",3,ice);
+        text(296,21,s.squad?"UX01":"T01",2,faint);
         text(440,21,s.sim.clock.suspended()?"PAUSED":"LIVE",2,s.sim.clock.suspended()?gold:mint);
         text(594,21,"TAB",2,faint);
         text(648,21,s.fast?"2X":"1X",2,ice);
@@ -168,12 +275,14 @@ struct Paint {
         text(314,687,"CTRL+WHEEL",2,mint); text(450,687,"ZOOM",2,ice);
         text(568,687,"SPACE",2,mint); text(643,687,"PAUSE",2,ice);
         text(778,687,"R",2,mint); text(806,687,"RESET",2,ice);
+        text(930,687,"F2",2,mint); text(967,687,s.squad?"T01":"UX01",2,ice);
         text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
     }
 };
 } // namespace
 
-void draw(SDL_Renderer* renderer, const Art& art, const Scene& scene) {
+void draw(SDL_Renderer* renderer, const Art& art, Scene& scene) {
+    if (scene.squad) scene.pending = scene.squad->compose(scene.view,scene.smooth);
     Paint p{renderer,art,scene};
     p.color(0x070f14);
     require(SDL_RenderClear(renderer));
