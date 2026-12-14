@@ -5,7 +5,7 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int queuePolicy,weight; }
+namespace wi::flow { extern int weight,deep,avoid; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -32,6 +32,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     std::vector<Trace> traces(count);
     for (unsigned i=0;i<count;++i) traces[i].parked=run.members()[i].arrived;
     check(response.total==ids.size() && run.retarget(ids,goal),"Missing command");
+    std::vector<bool> protectedPath(count);
     unsigned protectedCount=0;
     const bool local=tag=="west12" || tag=="parked12";
     if (local) {
@@ -41,6 +42,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
             const auto& a=run.members()[i];
             const auto& b=control.members()[i];
             check(a.exit==b.exit && a.bay==b.bay && a.launch==b.launch,"Lost reservation");
+            protectedPath[i]=true;
             if (!b.arrived) ++protectedCount;
         }
         check(protectedCount>0,"No moving bookings tested");
@@ -54,8 +56,6 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         if (g.stats().ticks<tick) m={m.to,m.to,1,1};
         return m;
     };
-    std::vector<bool> protectedPath(count);
-    for (unsigned i=0;i<count;++i) protectedPath[i]=local && control.members()[i].bay>=0;
     for (unsigned t=1;t<=timeout && !(run.complete() && control.complete());++t) {
         step(run); step(control);
         response.sample(run);
@@ -73,6 +73,14 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         }
     }
     check(run.complete() && control.complete() && response.started==ids.size(),"Incomplete replay");
+    std::vector<unsigned> starts;
+    for (auto i:ids) {
+        check(run.members()[i].goal==goal,"Lost selected goal");
+        starts.push_back(response.delay[i]);
+    }
+    std::sort(starts.begin(),starts.end());
+    check(response.first==starts.front() && response.half==starts[(starts.size()-1)/2] &&
+          response.last==starts.back(),"Incorrect start times");
     unsigned routes=0,bays=0,changed=0,early=0,paused=0,woken=0;
     std::ofstream out("p2-response-"+tag+".csv");
     out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken\n";
@@ -101,6 +109,15 @@ int main(int argc,char** argv) {
     auto run=approach(grid);
     run.order(entry,rally,flow::Routes::octile);
     advance(run,640);
+    {
+        Response metric;
+        const unsigned repeated[]{0,1,0,1,1};
+        metric.begin(run,repeated,rally);
+        check(!metric.total,"Ignored target counted");
+        metric.begin(run,repeated,north);
+        metric.sample(run);
+        check(metric.total==2 && !metric.started,"Duplicate ID or same-tick start");
+    }
     std::vector<unsigned> batch,dense,boxed,parked,west;
     for (unsigned i=0;i<count;++i) {
         if (!(i%5)) batch.push_back(i);
@@ -124,10 +141,13 @@ int main(int argc,char** argv) {
     check(run.complete() && boxed.size()==1,"Expected dense parking");
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
-    compare(run,"southern",dense,south);
-    for (int w:{8,24,36}) for (int policy=0;policy<=6;++policy) {
-        flow::queuePolicy=policy;
-        flow::weight=w;
-        compare(run,"q"+std::to_string(policy)+"w"+std::to_string(w),dense,north);
+    for (int w:{8,12,16,20,22,24,26,28,30,32,36,40,48}) {
+        flow::weight=w; flow::deep=w==8?8:0;
+        compare(run,"s"+std::to_string(w),dense,south);
+        compare(run,"n"+std::to_string(w),dense,north);
+    }
+    for (int a:{1,2,3,4,5,6,8,12,18,24,32}) {
+        flow::avoid=a;
+        compare(split,"park"+std::to_string(a),parked,south);
     }
 }

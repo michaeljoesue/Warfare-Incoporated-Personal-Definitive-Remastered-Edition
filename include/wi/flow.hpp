@@ -86,7 +86,7 @@ private:
         std::size_t head=0;
         int destination=-1;
         unsigned yields=0,searchTick=0;
-        bool indexed=false,live=false,drained=false;
+        bool indexed=false,live=false,drained=false,reusing=false;
     };
     std::optional<Split> split_;
     bool amendSplit(std::span<const unsigned char> selected,Cell goal);

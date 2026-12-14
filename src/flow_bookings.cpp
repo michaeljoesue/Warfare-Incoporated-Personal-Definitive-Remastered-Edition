@@ -5,7 +5,7 @@
 #include <stdexcept>
 
 namespace wi::flow {
-extern int weight;
+int weight=24,deep=0,avoid=0;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -21,7 +21,7 @@ void Passage::startRoute(int who) {
     // Keep lateral order in a parked block. Once all units have passed
     // the gate, avoid driving the first rows through the entire target
     // zone. Active gate traffic retains its original far-side bias.
-    const bool fanOut=from!=entry_ && s.work.size()>=32;
+    const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
@@ -31,7 +31,7 @@ void Passage::startRoute(int who) {
         int score=x*x+y*y;
         if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            const int lane=s.drained?weight:8,depth=s.drained?0:8;
+            const int lane=s.drained?weight:8,depth=s.drained?deep:8;
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
@@ -84,7 +84,8 @@ void Passage::bookRoute(int who) {
             // launch delay is checked against every overlapping motion.
             const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
             const auto backlog=std::max(0LL,s.last[next]-arrival);
-            const auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2);
+            const auto busy=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
+            const auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2)+(busy?avoid:0);
             if (cost>=s.cost[next]) continue;
             s.cost[next]=cost;
             s.parent[next]=k;

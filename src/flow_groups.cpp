@@ -5,7 +5,6 @@
 #include <stdexcept>
 
 namespace wi::flow {
-int queuePolicy=0,weight=24;
 namespace {
 constexpr std::array<Cell,4> axes{{{1,0},{-1,0},{0,-1},{0,1}}};
 constexpr long long blocked=1LL<<20;
@@ -67,6 +66,7 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         restart=true;
     }
     if (restart) {
+        s.reusing=true;
         s.work.clear();
         s.head=0;
         s.drained=stats_.passed==team_.size();
@@ -175,18 +175,6 @@ void Passage::buildRoads(unsigned budget) {
                 }
             }
         }
-    }
-    if (queuePolicy && s.drained) {
-        auto score=[&](int i) {
-            const auto& u=team_[i];
-            const auto p=u.motion.to;
-            const int dx=p.x-u.goal.x,dy=p.y-u.goal.y;
-            const int ax=dx<0?-dx:dx,ay=dy<0?-dy:dy;
-            const int rank=queuePolicy==1?ay:queuePolicy==2?-ay:queuePolicy==3?ax:
-                           queuePolicy==4?-ax:queuePolicy==5?ax+ay:-(ax+ay);
-            return std::pair{s.cost[id(p)]/blocked,rank};
-        };
-        std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b){return score(a)<score(b);});
     }
     s.indexed=true;
 }
