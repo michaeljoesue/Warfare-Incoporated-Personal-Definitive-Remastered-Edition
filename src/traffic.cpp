@@ -179,7 +179,10 @@ struct Search {
 
     using Entry=std::tuple<int,int,int,int>; // f, h, cell, time
     std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> open;
-    std::vector<int> distance;
+    // A priority retry changes reservations, not terrain. Retain the
+    // reverse fields within this request only. A gate change discards them.
+    std::vector<std::vector<int>> fields;
+    std::span<const int> distance;
     int first=0, weight=1;
     unsigned limit=0;
     bool searching=false;
@@ -231,7 +234,11 @@ struct Search {
             const Cell from=endOf(line);
             // Reverse terrain distances include walls and detours. They never
             // overestimate the remaining cost of a collision-free path.
-            distance=travelCosts(map,goal,closed);
+            const bool dense=lanes.size()>convoy;
+            if (fields.empty()) fields.resize(dense?cellCount:1);
+            auto& field=fields[dense?id(goal):0];
+            if (!dense || field.empty()) field=travelCosts(map,goal,closed);
+            distance=field;
             if (distance[id(from)]==std::numeric_limits<int>::max()) return false;
             first=startTime*cellCount+id(from);
             // One stamp per search lets all agents and priority retries reuse the same arena.
@@ -333,7 +340,9 @@ struct PlanJob {
     std::vector<unsigned> budgets;
     std::optional<bool> step(unsigned budget) {
         budgets.push_back(std::min(budget,searchBudget));
-        return resume(budget,convoy);
+        // Bound the work both by expanded nodes and by started legs.
+        // Permit a full column's worth of short legs in one slice.
+        return resume(budget,initial.size()>convoy?column:convoy);
     }
 
     PlanJob(const Grid& map,bool closed,const Lanes& request,unsigned pinned=0,

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -15,10 +16,26 @@ void check(bool ok,const char* reason) {
 using Trace=std::vector<std::array<Tick,column>>;
 constexpr unsigned full=(1u<<column)-1;
 constexpr Cell north{24,5},south{23,11};
+void inspect(const Grid& map,const Fleet& fleet) {
+    for (unsigned i=0;i<column;++i) {
+        const auto& m=fleet.lane(i).current;
+        check(legal(map,m.from,m.to,fleet.closed()),"Wall");
+        for (unsigned j=0;j<i;++j) check(separated(m,fleet.lane(j).current),"Swept collision");
+    }
+    for (double alpha:{0.,.25,.50,.75,1.}) {
+        std::array<viewport::Point,column> positions{};
+        for (unsigned i=0;i<column;++i) {
+            const auto p=positions[i]=fleet.pose(i,alpha,true).center;
+            for (unsigned j=0;j<i;++j)
+                check(std::hypot(p.x-positions[j].x,p.y-positions[j].y)>=.82,"Rendered overlap");
+        }
+    }
+}
+
 Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
     Trace trace;
     std::array<Goals,column> remaining;
-    bool planned=false,changed=false;
+    bool planned=false,changed=false,appended=false;
     const bool exchange=trial==0 || trial==4;
     Dispatch d(map,exchange?relay::massSides:relay::massWest);
     if (exchange) check(d.crossing(),"Crossing");
@@ -33,9 +50,14 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
             check(d.order(0xe00000u,south)==Result::accepted && d.rolling(),"Reroute");
             changed=true;
         }
+        if (ticks==18 && trial==5 && !appended) {
+            check(d.order(full,south,true)==Result::accepted,"Moving append");
+            appended=true;
+        }
         const auto start=std::chrono::steady_clock::now();
         const auto slice=changed?Dispatch::inspectBudget:budget;
         d.tick(slice);
+        if (d.failed()) std::cerr<<"T03.7 failed trial="<<trial<<" tick="<<ticks<<" nodes="<<d.expanded()<<'\n';
         check(!d.failed() && d.lastSlice()<=slice && d.expanded()<=searchBudget,"Planning budget");
         const auto cost=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start);
         totalUs+=cost.count();
@@ -44,13 +66,13 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
         peak=std::max(peak,d.lastSlice());
         if (d.waiting()) { check(!changed,"Other 21 stopped"); ++slices; continue; }
         const auto& f=d.fleet();
+        inspect(map,f);
         trace.emplace_back();
         ++ticks;
         for (unsigned i=0;i<column;++i) {
             const auto& l=f.lane(i);
             longest=std::max(longest,l.wait);
             const auto& m=l.current;
-            check(legal(map,m.from,m.to,f.closed()),"Wall");
             trace.back()[i]=m;
             if (!planned) {
                 remaining[i]=l.orders;
@@ -60,6 +82,11 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
                     check(remaining[i].front()==(trial==2?south:north),"Lead destination");
                     if (trial==3) check(remaining[i].back()==south,"Append destination");
                 }
+            }
+            if (appended && ticks==19) {
+                check(l.orders.size()==2 && l.orders.front()==remaining[i].front(),"Lost moving waypoint");
+                remaining[i].push_back(l.orders.back());
+                if (!i) check(remaining[i].back()==south,"Moving append destination");
             }
             if (changed && i>=21 && !d.pending() && !remaining[i].empty() && remaining[i].back().x<gate.x) {
                 remaining[i]=l.orders;
@@ -71,7 +98,6 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
                 if (m.to==gate) through|=1u<<i;
                 if (!remaining[i].empty() && remaining[i].front()==m.to) remaining[i].pop_front();
             }
-            for (unsigned j=0;j<i;++j) check(separated(m,f.lane(j).current),"Collision");
         }
         planned=true;
         if (!d.pending() && f.state()!=State::moving) break;
@@ -131,7 +157,7 @@ int main(int argc,char** argv) {
     std::ifstream input(argv[1]);
     const Grid g(input);
     Trace reference;
-    for (int i=0;i<5;++i) {
+    for (int i=0;i<6;++i) {
         auto normal=run(g,i,Dispatch::columnBudget,reference);
         check(normal==run(g,i,Dispatch::inspectBudget,reference),"Budget changed route");
         if (i==0) reference=normal;
