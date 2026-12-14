@@ -44,6 +44,7 @@ private:
     Grid grid_;
     Merge merge_;
     std::vector<unsigned> load_;
+    std::vector<int> prior_,run_;
     std::vector<Member> team_;
     std::vector<int> parent_,depth_,queue_,places_,occupant_,winner_,moves_,open_;
     std::vector<unsigned char> seen_;
