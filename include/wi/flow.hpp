@@ -3,7 +3,7 @@
 #include <vector>
 
 namespace wi::flow {
-enum class Merge { oldest, pressure };
+enum class Merge { oldest, pressure, pairs };
 
 struct Member {
     traffic::Tick motion{};
@@ -23,7 +23,7 @@ struct Stats {
 // tree and receive a distinct parking space as they reach the entry.
 class Passage {
 public:
-    Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pressure);
+    Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs);
     void order(Cell entry,Cell rally);
     void tick(unsigned budget,bool admit=true);
     const Stats& stats() const { return stats_; }
@@ -44,7 +44,8 @@ private:
     Grid grid_;
     Merge merge_;
     std::vector<unsigned> load_;
-    std::vector<int> prior_,run_;
+    struct Admission { int from=-1; unsigned count=0; };
+    std::vector<Admission> previous_;
     std::vector<Member> team_;
     std::vector<int> parent_,depth_,queue_,places_,occupant_,winner_,moves_,open_;
     std::vector<unsigned char> seen_;

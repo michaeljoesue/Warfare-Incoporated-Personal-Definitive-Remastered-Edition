@@ -7,7 +7,6 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow {extern int option, weight;}
 namespace {
 using namespace wi;
 using Clock=std::chrono::steady_clock;
@@ -87,11 +86,11 @@ struct Audit {
 struct Report {
     std::uint64_t hash;
     std::vector<Cell> final;
-    unsigned longest,steps;
+    unsigned longest,steps,stops;
 };
 
 Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
-           flow::Merge merge=flow::Merge::pressure) {
+           flow::Merge merge=flow::Merge::pairs) {
     auto group=p2::approach(grid,merge);
     Audit audit(group);
     const auto before=Clock::now();
@@ -136,7 +135,7 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
              <<" hash="<<audit.fingerprint<<'\n';
     check(s.passed==p2::count && s.arrived==p2::count && group.complete(),"Stranded units");
     check(s.longest && (!close || s.blocked>0),"Queue was not exercised");
-    Report result{audit.fingerprint,{},s.longest,s.ticks};
+    Report result{audit.fingerprint,{},s.longest,s.ticks,audit.stops};
     for (const auto& u:group.members()) {
         const auto p=u.motion.to;
         check(std::find(result.final.begin(),result.final.end(),p)==result.final.end(),"Overlapping parking");
@@ -175,26 +174,12 @@ int main(int argc,char** argv) {
             check(std::abs(p.x-101)+std::abs(p.y-59)<=16,"Stale destination");
         }
     }
-    for (const int mode:{0,2,3,4,6,8,12,13,14,16,18,22,24,28,31,34,38,42,44,48}) for (const int weight:{6,12,18,24}) {
-        wi::flow::option=mode; wi::flow::weight=weight;
-        auto group=wi::p2::approach(map);
-        group.order(wi::p2::entry,wi::p2::rally);
-        unsigned stops=0,longStops=0,t=0;
-        while (!group.complete() && group.stats().ticks<wi::p2::timeout) {
-            group.tick(wi::p2::sliced);
-            for (const auto& u:group.members()) {
-                stops+=u.wait==1; longStops+=u.wait==125; t+=u.wait!=0;
-            }
-        }
-        const auto& s=group.stats();
-        std::cout<<"P2 pack="<<mode<<" w="<<weight<<" ticks="<<s.ticks<<" peak="<<s.longest
-                 <<" stops="<<stops<<" long="<<longStops<<" total="<<t<<" done="<<s.arrived<<'\n';
-    }
-    wi::flow::option=0; wi::flow::weight=12;
     const auto local=run(map,wi::p2::sliced,false,"local",wi::flow::Merge::oldest);
+    const auto pressure=run(map,wi::p2::sliced,false,"load",wi::flow::Merge::pressure);
     const auto baseline=run(map,wi::p2::full,false,"full");
     const auto batch=run(map,wi::p2::sliced,false,"sliced");
     check(baseline.final==batch.final && batch.hash==baseline.hash,"Slicing changed movement");
+    check(batch.stops<pressure.stops,"More stop-and-go than load-only");
     check(batch.steps<local.steps && batch.longest<local.longest,"Merge regression");
     const auto replay=run(map,wi::p2::sliced,false,"replay");
     check(batch.hash==replay.hash && batch.final==replay.final,"Replay diverged");

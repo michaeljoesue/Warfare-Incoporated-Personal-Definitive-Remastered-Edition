@@ -3,7 +3,6 @@
 #include <stdexcept>
 
 namespace wi::flow {
-int option=0, weight=12;
 Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge):grid_(grid),merge_(merge) {
     const int n=grid.width()*grid.height();
     if (starts.empty() || starts.size()>std::size_t(n))
@@ -28,7 +27,7 @@ void Passage::order(Cell via,Cell goal) {
     // two-way order after the first exit needs a different conflict policy.
     if (taken_) throw std::logic_error("Already distributing a column");
     ++serial_;
-    prior_.assign(parent_.size(),-1); run_.assign(parent_.size(),0);
+    if (merge_==Merge::pairs) previous_.assign(parent_.size(),{});
     stats_={};
     for (auto& u:team_) u.wait=0;
     entry_=id(via); rally_=id(goal);
@@ -119,19 +118,16 @@ void Passage::choose(bool admit) {
             if (merge_==Merge::oldest) return a.wait;
             // Give a busy feeder four movement intervals of base weight.
             // Each skipped slot increases its claim, even for a lone unit.
+            // Let moving through-traffic keep the line for a short burst.
+            // Two successive admissions from one feeder end its preference.
+            // The next claim then competes on load and age as usual.
+            if (merge_==Merge::pairs && !a.wait && previous_[next].count<2) {
+                const Cell center=cell(next),ahead=cell(parent_[next]);
+                if (a.motion.to.x+ahead.x==2*center.x && a.motion.to.y+ahead.y==2*center.y)
+                    return 1ULL<<60;
+            }
             const auto remaining=load_[id(a.motion.to)];
-            const int origin=id(a.motion.to);
-            const auto ahead=cell(parent_[next]);
-            const auto center=cell(next);
-            const bool straight=a.motion.to.x+ahead.x==2*center.x && a.motion.to.y+ahead.y==2*center.y;
-            auto priority=(a.wait+1ULL+weight)*std::max(1u,remaining);
-            if (option>0 && option<10 && prior_[next]==origin && run_[next]<option) priority+=1ULL<<50;
-            if (option>10 && option<20 && straight && prior_[next]==origin && run_[next]<option-10) priority+=1ULL<<50;
-            if (option>20 && option<30 && straight && !a.wait) priority*=option-20;
-            if (option>30 && option<40 && straight && !a.wait && a.heading.x==center.x-a.motion.to.x && a.heading.y==center.y-a.motion.to.y)
-                priority+=static_cast<unsigned long long>(option-30)*300;
-            if (option>40 && option<50 && straight && a.wait==0 && run_[next]<option-40) priority+=1ULL<<50;
-            return priority;
+            return (a.wait+1ULL+4*3)*std::max(1u,remaining);
         };
         if (claim<0 || score(i)>score(claim)) claim=i;
     }
@@ -154,8 +150,11 @@ void Passage::choose(bool admit) {
         const Cell p=u.motion.to,q=cell(moves_[i]);
         u.motion={p,q,1,3};
         u.heading={q.x-p.x,q.y-p.y};
-        if (prior_[moves_[i]]!=id(p)) { prior_[moves_[i]]=id(p); run_[moves_[i]]=0; }
-        ++run_[moves_[i]];
+        if (merge_==Merge::pairs) {
+            auto& last=previous_[moves_[i]];
+            if (last.from!=id(p)) last={id(p),0};
+            ++last.count;
+        }
         if (u.assigned) u.exit.pop_back();
         else --load_[id(p)];
     }

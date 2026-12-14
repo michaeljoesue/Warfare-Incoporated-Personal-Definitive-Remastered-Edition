@@ -11,7 +11,7 @@ inline constexpr unsigned timeout=6000;
 
 // Starts 500 real motions before replacing the entire order, including
 // the route tree, partway through a three-tick edge.
-inline flow::Passage approach(const Grid& grid,flow::Merge merge=flow::Merge::pressure) {
+inline flow::Passage approach(const Grid& grid,flow::Merge merge=flow::Merge::pairs) {
     if (grid.width()!=128 || grid.height()!=128) throw std::invalid_argument("P2 dimensions");
     std::vector<Cell> starts;
     for (unsigned i=0;i<count;++i)

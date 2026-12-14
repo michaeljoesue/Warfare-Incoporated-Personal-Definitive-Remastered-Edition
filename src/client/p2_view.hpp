@@ -16,7 +16,7 @@ struct View {
     StepClock clock;
     Nanoseconds time=0;
     unsigned rate=2, budget=p2::sliced;
-    flow::Merge merge=flow::Merge::pressure;
+    flow::Merge merge=flow::Merge::pairs;
     double alpha=0;
     float cx=64.5f,cy=64.5f,scale=10;
     bool open=true,running=true,dragging=false;
@@ -68,7 +68,8 @@ struct View {
             case SDLK_TAB: rate=(rate+1)%4; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_M:
-                merge=merge==flow::Merge::pressure?flow::Merge::oldest:flow::Merge::pressure;
+                merge=merge==flow::Merge::pairs?flow::Merge::oldest:
+                      merge==flow::Merge::oldest?flow::Merge::pressure:flow::Merge::pairs;
                 reset(); break;
             case SDLK_P: budget=budget==p2::sliced?p2::full:p2::sliced; reset(); break;
             case SDLK_F: scale=10; focus(64.5f,64.5f); break;

@@ -42,7 +42,8 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.scale==10 && v.cx==64.5f && rates[v.rate]==16,"Camera or speed");
     key(SDLK_M); advance(10);
     check(v.merge==flow::Merge::oldest && v.column.stats().ticks==10,"Merge mode");
-    key(SDLK_M);
+    key(SDLK_M); check(v.merge==flow::Merge::pressure,"Load mode");
+    key(SDLK_M); check(v.merge==flow::Merge::pairs,"Pairs mode");
     key(SDLK_P); advance(10);
     check(v.budget==p2::full && v.column.stats().planning==1,"Baseline");
     key(SDLK_P); key(SDLK_R);

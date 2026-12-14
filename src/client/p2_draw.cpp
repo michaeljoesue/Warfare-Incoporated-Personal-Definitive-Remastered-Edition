@@ -123,7 +123,8 @@ struct Painter {
         label(986,22,"COLUMN 01",2.2f,paper);
         label(1184,24,"500",2.2f,mint);
         box(986,58,268,2,edge);
-        label(986,78,v.merge==flow::Merge::pressure?"MERGE / LOAD":"MERGE / WAIT",1.6f,mint);
+        label(986,78,v.merge==flow::Merge::pairs?"MERGE / PAIR":
+              v.merge==flow::Merge::pressure?"MERGE / LOAD":"MERGE / WAIT",1.6f,mint);
         label(1185,78,"128X128",1.6f,muted);
         mini();
         meter(357,"PASSED",s.passed,mint);
