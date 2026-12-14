@@ -1,4 +1,5 @@
 #include "wi/relay.hpp"
+#include "wi/squad.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -116,6 +117,61 @@ void gateChange(const Grid& map) {
     check(d.fleet().state()==State::ready,"Reopen blocked");
     for (unsigned i=0;i<convoy;++i) check(d.fleet().lane(i).current.to.x>14,"Left behind");
 }
+void rates(const Grid& map) {
+    for (unsigned hz:{30u,60u,120u,144u,165u}) for (bool fast:{false,true}) {
+        ux::Squad team(map);
+        check(team.mode(map,true,true,true),"Timed crossing");
+        StepClock clock;
+        clock.clear(0);
+        clock.doubleSpeed(fast,0);
+        unsigned tick=0;
+        for (unsigned k=1;k<=hz*10;++k) {
+            const auto frame=clock.sample(1'000'000'000ULL*k/hz);
+            team.advance(frame);
+            tick+=frame.steps;
+            check(team.frameNodes()<=frame.steps*team.budget(),"Render-only frame spent budget");
+            if (!team.dispatch()->pending() && team.fleet()->state()==State::ready) break;
+        }
+        check(tick==105 && team.dispatch()->expanded()==5513 &&
+              team.dispatch()->slices()==2,"Refresh rate changed arrival");
+    }
+    std::cout<<"T03.3 30/60/120/144/165 Hz, 1x/2x: 105 logical ticks including planning\n";
+}
+
+void mixed(const Grid& map) {
+    constexpr Cells starts{{{4,5},{7,5},{4,10},{7,10}}};
+    Dispatch d(map,starts);
+    unsigned seed=0x8424abcdu;
+    const auto roll=[&]() { seed=seed*1664525u+1013904223u; return seed>>8; };
+    unsigned scheduled=0,failed=0,peak=0;
+    for (int n=0;n<840;++n) {
+        if (n%83==0) d.toggleGate();
+        if (n%47==0) d.stop(1u<<(roll()%4));
+        if (n%11==0) {
+            const unsigned mask=1+roll()%15;
+            const bool append=roll()%4==0;
+            const Cell goal{int(roll()%30),int(roll()%17)};
+            if (d.order(mask,goal,append)==Result::accepted) ++scheduled;
+        }
+        const bool planning=d.pending();
+        d.tick();
+        peak=std::max(peak,d.lastSlice());
+        if (planning && d.failed()) {
+            ++failed;
+            std::cout<<"T03.3 failure at tick "<<n<<" nodes="<<d.expanded()<<'\n';
+        }
+        const Fleet& f=d.fleet();
+        for (unsigned i=0;i<f.count();++i) {
+            const auto& m=f.lane(i).current;
+            check(legal(map,m.from,m.to,f.closed()),"Replay cut corner");
+            for (unsigned j=0;j<i;++j)
+                check(separated(m,f.lane(j).current),"Replay collision");
+        }
+    }
+    std::cout<<"T03.3 mixed 840: scheduled="<<scheduled<<" failed="<<failed<<" peak="<<peak<<'\n';
+    check(peak<=Dispatch::normalBudget && scheduled>40 && !failed,"Mixed replay");
+}
+
 void failedPlan(const Grid& map) {
     const std::array<Cell,2> starts{{gate,{5,8}}};
     Dispatch d(map,starts);
@@ -141,5 +197,7 @@ int main(int argc,char** argv) {
     partial(map);
     gateChange(map);
     failedPlan(map);
+    rates(map);
+    mixed(map);
     std::cout<<"T03.3 command cancellation, partial stop, queue and gate versions passed\n";
 }
