@@ -56,17 +56,15 @@ void Passage::startRoute(int who) {
     const auto& u=team_[who];
     const int from=id(u.motion.to);
     s.origin=from;
-    // A blocked parking route should still end near its original bay.
-    // The other columns use their own goals, even at the same gate.
-    const bool keepPlace=from==entry_ && !s.preferred.empty() && taken_ && id(u.goal)==rally_;
-    const Cell target=keepPlace?cell(places_.at(taken_-1)):u.goal;
+    // Balance lateral alignment and depth in a parked block. Keep
+    // the original scoring while the entry queue is still feeding.
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
         if (s.solid[k]>=0 || (!s.preferred.empty() && s.preferred[k]>=0)) continue;
         const auto p=cell(k);
-        const int x=p.x-target.x,y=p.y-target.y;
+        const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
         if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
@@ -180,11 +178,7 @@ void Passage::bookRoute(int who) {
             const bool crossing=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
             // Rolling diversions check actual passing times below. Apply
             // only a light history bias instead of counting backlog twice.
-            // After a transfer, compare alternative lanes at the gate
-            // against up to sixteen axial moves of predicted waiting.
-            const bool incoming=s.origin==entry_ && !s.preferred.empty();
             const auto penalty=u.diverting ? (crossing?4LL:0LL)
-                : incoming ? std::min(48LL,backlog)
                 : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             auto cost=arrival-s.searchTick+penalty;
             if (!s.fallback.empty()) {
