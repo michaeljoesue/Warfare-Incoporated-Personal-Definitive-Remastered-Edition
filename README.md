@@ -88,7 +88,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，T02.2 至 T03.1 已验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
 | A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.7 已接入 24 人通行试验 |
-| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.6 步兵移动已确认，T03.7 待试玩 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.6 步兵移动和 T03.7 窄门会车已确认 |
 
 ## 当前进度
 

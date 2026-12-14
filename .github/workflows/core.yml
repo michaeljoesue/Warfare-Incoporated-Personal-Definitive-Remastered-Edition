@@ -23,6 +23,15 @@ jobs:
       - name: Test movement, viewport, clock, traffic, convoys and command replay
         run: ctest --preset win-release --verbose
 
+      - name: Preserve per-step P2 traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WI-P2-traces
+          path: build/win-x64/p2-*.csv
+          if-no-files-found: error
+          retention-days: 14
+
   canyon:
     runs-on: windows-latest
     timeout-minutes: 10
