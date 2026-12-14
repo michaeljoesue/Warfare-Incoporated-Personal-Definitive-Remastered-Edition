@@ -384,7 +384,7 @@ int resumeSmoke(SDL_Renderer* r,Scene& s,const Art& art) {
                !control.dispatch()->pending()),"Arrival differs from uninterrupted split");
     }
     check(s.status=="ARRIVED" && !team.dispatch()->failed() && s.fleet()->lane(9).current.to==beaconB &&
-          team.budget()==traffic::Dispatch::normalBudget,"Restart failed to reach B at tick 105");
+          team.budget()==traffic::Dispatch::normalBudget && arrival==86,"Restart arrival or budget changed");
     std::ofstream("arrival.txt")<<arrival<<'\n';
     std::puts("T03.5 process restart matched uninterrupted split through tick 105");
     return 0;

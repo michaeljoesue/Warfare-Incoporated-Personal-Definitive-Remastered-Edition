@@ -76,7 +76,7 @@ bool compare(const Grid& map,unsigned changes,unsigned moves,unsigned budget) {
              <<" total="<<d.expanded()<<" last_other="<<last<<" end="<<tick<<" arrival="<<arrived<<" success="<<ok<<'\n';
     check(ok && arrived,"Diversion did not reach assigned target");
     if (changes==0xe00u && moves==18)
-        check(waits==12 && moved==waits && last==85 && tick==104,"Split timing regression");
+        check(waits==12 && moved==waits && last==85 && arrived==85 && tick==104,"Split timing regression");
     return waits && moved;
 }
 void replaceDuringProjection(const Grid& map) {
