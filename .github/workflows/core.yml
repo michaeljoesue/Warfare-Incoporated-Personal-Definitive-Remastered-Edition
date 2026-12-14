@@ -74,6 +74,7 @@ jobs:
           Copy-Item -LiteralPath build/win-x64/diversion.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/handoff.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/queues.png -Destination trial
+          Write-Host "P2 queue frame blob $(git hash-object trial/queues.png)"
           Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial

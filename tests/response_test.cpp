@@ -198,8 +198,9 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         const unsigned cells=unsigned(run.grid().width()*run.grid().height());
         check(s.searches && s.resetCells<s.searches*cells/8,"Sparse reset regressed");
     }
-    // Original T03.14 paired traces: delay sums are positive-only
-    // differences for the same unselected west-side IDs, in ticks.
+    // Guard the better of the T03.13 and T03.14 delay and completion
+    // results. Delays sum only positive differences, for the same IDs.
+    // Bound search growth separately from the per-tick budget.
     const auto done=run.stats().ticks-response.issued;
     if (tag=="live")
         check(!run.stats().gateTrials && response.last<=165 && lag<=33715 && done<=1588,
