@@ -1,6 +1,7 @@
 #pragma once
 
 #include "wi/session.hpp"
+#include "wi/traffic.hpp"
 #include <array>
 #include <deque>
 #include <vector>
@@ -24,6 +25,7 @@ struct Image {
     Point center; // Physical output pixels, including the viewport offset.
     Cell heading;
     Rect hit;
+    double degrees = 0;
 };
 
 // The renderer and input adapter use the same ordered, clipped set of images.
@@ -43,6 +45,10 @@ class Squad {
 public:
     explicit Squad(const Grid& map);
     void reset(const Grid& map);
+    bool mode(const Grid& map,bool enabled,bool crossing=false);
+    bool gate();
+    const traffic::Fleet* fleet() const { return fleet_ ? &*fleet_ : nullptr; }
+    bool curves = true;
     void advance(FrameStep frame);
     Result order(const Grid& map, Cell target, bool append);
     void stop();
@@ -64,6 +70,8 @@ private:
     unsigned epoch_ = 0;
     unsigned substep_ = 0;
     double alpha_ = 1;
+    std::optional<traffic::Fleet> fleet_;
+    void syncFleet();
     void reveal();
 };
 } // namespace wi::ux

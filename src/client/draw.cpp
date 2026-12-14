@@ -65,9 +65,8 @@ struct Paint {
         crosshair(p,15*u,c);
         label({p.x-5*u,p.y-7*u},letter,2*u,c);
     }
-    void vehicle(Point p, Cell dir, bool chosen, bool hot) {
-        const double tile = s.view.pixelsPerCell;
-        const double angle = dir.x == 1 ? 0 : dir.x == -1 ? 180 : dir.y == 1 ? 90 : 270;
+    void vehicle(Point p, double angle, bool chosen, bool hot) {
+        const double tile = s.view.pixelsPerCell*(s.fleet() ? .78 : 1.0);
         const Rect body{p.x-tile*0.5,p.y-tile*0.5,tile,tile};
         auto* t = art.rover.get();
         require(SDL_SetTextureColorMod(t,65,40,35));
@@ -110,6 +109,20 @@ struct Paint {
         }
         fog(origin,tile,false);
         const auto& team = *s.squad;
+        if (const auto* plan=s.fleet()) {
+            const auto center=s.screen({traffic::gate.x+.5,traffic::gate.y+.5});
+            const double x=center.x, y=center.y;
+            for (int side : {-1,1}) {
+                const double row=y+side*tile*.52;
+                fill({x-tile*.46,row-tile*.08,tile*.92,tile*.16},ink);
+                fill({x-tile*.32,row-tile*.04,tile*.64,tile*.08},plan->closed()?coral:mint);
+            }
+            if (plan->closed()) {
+                fill({x-tile*.25,y-tile*.45,tile*.5,tile*.9},ink);
+                for (int n=-2;n<=2;++n)
+                    fill({x-tile*.19,y+tile*(n*.17-.05),tile*.38,tile*.1},coral);
+            }
+        }
         for (unsigned i=0;i<ux::count;++i) {
             if (!(team.selection() & ux::bit(i))) continue;
             const auto& path = team.rover(i).path;
@@ -129,7 +142,7 @@ struct Paint {
         const auto hot = s.dragging || s.selecting ? 0u : s.pending.pick(s.cursor);
         for (const auto& image : s.pending.images) {
             const auto id = ux::bit(image.slot);
-            vehicle(image.center,image.heading,(s.squad->selection()&id)!=0,(hot&id)!=0);
+            vehicle(image.center,image.degrees,(s.squad->selection()&id)!=0,(hot&id)!=0);
             const double u=s.scale;
             const auto p=image.center;
             const double y=p.y-s.view.pixelsPerCell*0.5-16*u;
@@ -154,11 +167,14 @@ struct Paint {
         const auto& team = *s.squad;
         const auto mask = team.selection();
         text(1160,250,"TEAM "+std::to_string(std::popcount(mask)),2,ice);
-        text(1160,276,s.status,1.45,s.rejected?coral:mint);
+        auto note=s.status;
+        if (s.fleet() && s.fleet()->adjusted() && note=="EN ROUTE") note="ADJUSTED";
+        text(1160,276,note,1.45,s.rejected?coral:mint);
         for (unsigned i=0;i<ux::count;++i) {
             const double x = 1094+44*i;
             const bool chosen = (mask & ux::bit(i))!=0;
             box(x,311,38,28,chosen?mint:edge);
+            if (s.fleet() && s.fleet()->lane(i).wait) box(x,340,38,4,gold);
             text(x+13,318,std::to_string(i+1),2,chosen?ink:ice);
         }
         text(1094,360,"GROUPS",1.5,faint);
@@ -195,7 +211,11 @@ struct Paint {
             if (!s.selecting) frame({p.x,p.y,tile,tile},unknown?faint:(s.sim.world().map().passable(*hover)?ice:coral));
         }
         if (s.squad) teamOverlay();
-        else vehicle(s.screen(s.sim.center(s.smooth)),s.sim.direction(),true,false);
+        else {
+            const auto dir=s.sim.direction();
+            const double angle=dir.x==1?0:dir.x==-1?180:dir.y==1?90:270;
+            vehicle(s.screen(s.sim.center(s.smooth)),angle,true,false);
+        }
         require(SDL_SetRenderClipRect(r,nullptr));
     }
     void button(Rect b, const char* key, const char* caption, Uint32 accent) {
@@ -258,7 +278,7 @@ struct Paint {
         box(0,52,1280,2,edge);
         for (int j=0;j<3;++j) box(20+j*9,23-j*5,6,14+j*5,mint);
         text(64,17,s.squad?"RELAY PASS":"CANYON PASS",3,ice);
-        text(296,21,s.squad?"UX01":"T01",2,faint);
+        text(296,21,s.fleet()?"T03.1":s.squad?"UX01":"T01",2,faint);
         text(440,21,s.sim.clock.suspended()?"PAUSED":"LIVE",2,s.sim.clock.suspended()?gold:mint);
         text(594,21,"TAB",2,faint);
         text(648,21,s.fast?"2X":"1X",2,ice);
@@ -270,12 +290,24 @@ struct Paint {
         text(1164,21,std::to_string(s.sim.world().tick()%10000000),2,ice);
         box(0,666,1280,54,ink);
         box(0,666,1280,2,edge);
+        if (const auto* plan=s.fleet()) {
+            text(20,687,"D",2,mint);  text(44,687,"CROSS",2,ice);
+            text(154,687,"G",2,mint); text(178,687,plan->closed()?"GATE SHUT":"GATE OPEN",2,plan->closed()?coral:ice);
+            text(337,687,"V",2,mint); text(361,687,s.squad->curves?"CURVES":"STRAIGHT",2,ice);
+            text(510,687,"SPACE",2,mint); text(584,687,"PAUSE",2,ice);
+            text(710,687,"R",2,mint); text(736,687,"RESET",2,ice);
+            text(865,687,"F4",2,mint); text(902,687,"T02.3",2,ice);
+            text(1025,687,"F2",2,mint); text(1062,687,"T01",2,ice);
+            text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
+            return;
+        }
         text(20,687,"RMB",2,mint); text(70,687,"MOVE",2,ice);
         text(163,687,"MMB",2,mint); text(213,687,"DRAG",2,ice);
         text(314,687,"CTRL+WHEEL",2,mint); text(450,687,"ZOOM",2,ice);
         text(568,687,"SPACE",2,mint); text(643,687,"PAUSE",2,ice);
         text(778,687,"R",2,mint); text(806,687,"RESET",2,ice);
-        text(930,687,"F2",2,mint); text(967,687,s.squad?"T01":"UX01",2,ice);
+        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.1",2,ice); }
+        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.1",2,ice);
         text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
     }
 };

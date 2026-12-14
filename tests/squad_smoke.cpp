@@ -123,6 +123,55 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     select(s,{162,252},{162,252});
     check(team.selection()==1,"150 percent selection");
     std::puts("UX01 box, shift, click during turn, camera, fog pixels, focus and DPI passed");
+
+    s.resize(1280,720,1280,720,9000*ms);
+    const auto command=[&](SDL_Keycode key,Nanoseconds when) {
+        s.event(keypress(key),when,SDL_KMOD_NONE);
+    };
+    command(SDLK_F4,9000*ms);
+    check(s.fleet() && team.selection()==ux::all,"Enter traffic trial");
+    command(SDLK_A,9000*ms);
+    command(SDLK_G,9000*ms);
+    s.update(9080*ms);
+    check(s.fleet()->closed() && s.status=="HOLD","Gate hold lost");
+    draw(r,art,s);
+    {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(bool(shot));
+        Uint8 red,green,blue,alpha;
+        require(SDL_ReadSurfacePixel(shot.get(),522,360,&red,&green,&blue,&alpha));
+        check(red==255 && green==131 && blue==109,"Closed gate stripe missing");
+    }
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+    command(SDLK_G,9080*ms);
+    check(!s.fleet()->closed() && s.fleet()->state()==traffic::State::moving,"Gate resume");
+    command(SDLK_D,9200*ms);
+    check(s.fleet() && s.status=="EN ROUTE","Crossing start");
+    for (int i=1;i<=90;++i) {
+        const auto t=(9200+80*i)*ms;
+        s.update(t);
+        if (i!=32) continue;
+        const auto before=s.fleet()->lane(0);
+        command(SDLK_V,t);
+        check(!team.curves && s.fleet()->lane(0)==before,"V changed a reserved route");
+        command(SDLK_V,t);
+        draw(r,art,s);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(shot && SDL_SavePNG(shot.get(),"traffic.png"));
+        require(SDL_RenderPresent(r));
+        s.presentedNow();
+        check(s.presented.images.size()==4,"Missing crossing rovers");
+        const auto& target=s.presented.images.back();
+        select(s,target.center,target.center);
+        check(team.selection()==ux::bit(target.slot),"Moving vehicle hit test");
+    }
+    check(s.fleet()->state()==traffic::State::ready && s.status=="ARRIVED","Crossing failed");
+    command(SDLK_F4,17'000*ms);
+    check(!s.fleet() && !s.sim.world().tick(),"Return to T02.3");
+    std::puts("T03.1 crossing, roadblock pixels, moving hit and F4 comparison passed");
     return 0;
 }
 } // namespace wi::client

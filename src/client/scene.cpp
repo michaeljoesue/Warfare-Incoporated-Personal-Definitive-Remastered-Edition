@@ -56,6 +56,16 @@ void Scene::home() {
     dragging = false;
 }
 
+void Scene::trial(bool enabled,bool crossing,Nanoseconds now) {
+    if (!squad) return;
+    cancelInput();
+    home();
+    sim.reset(now);
+    rejected.reset();
+    const bool ok=squad->mode(sim.world().map(),enabled,crossing);
+    status=ok?(crossing?"EN ROUTE":"READY"):"NO PLAN";
+}
+
 void Scene::order(Cell target, bool append) {
     if (squad && !squad->selection()) { status = "SELECT"; return; }
     const auto response = squad ? squad->order(sim.world().map(),target,append) : sim.order(target);
@@ -67,7 +77,10 @@ void Scene::order(Cell target, bool append) {
         status = "EN ROUTE";
         break;
     case Result::already_there: completedMoves = 0; status = "ON SITE"; break;
-    case Result::unreachable: rejected = target; status = "NO ROUTE"; break;
+    case Result::unreachable:
+        rejected=target;
+        status=fleet() && fleet()->state()==traffic::State::limit?"NO PLAN":"NO ROUTE";
+        break;
     case Result::outside:
     case Result::blocked: rejected = target; status = "BLOCKED"; break;
     }
@@ -85,6 +98,14 @@ FrameStep Scene::update(Nanoseconds now) {
     if (squad) {
         moveCamera(now);
         squad->advance(frame);
+        if (const auto* plan=fleet()) {
+            const auto state=plan->state();
+            if (state==traffic::State::held) status="HOLD";
+            else if (state==traffic::State::limit) status="NO PLAN";
+            else if (state==traffic::State::ready && status=="EN ROUTE") status="ARRIVED";
+            else if (state==traffic::State::moving && status=="HOLD") status="EN ROUTE";
+            return frame;
+        }
         if (status == "EN ROUTE") {
             bool active = false;
             for (unsigned i=0;i<ux::count;++i) active |= !squad->rover(i).path.empty();
@@ -103,11 +124,21 @@ FrameStep Scene::update(Nanoseconds now) {
 void Scene::key(SDL_Keycode k, Nanoseconds now) {
     switch (k) {
     case SDLK_F2: switching = true; running = false; break;
+    case SDLK_F4: trial(!fleet(),false,now); break;
+    case SDLK_D: if (squad) trial(true,true,now); break;
+    case SDLK_V: if (fleet()) squad->curves=!squad->curves; break;
+    case SDLK_G:
+        if (fleet()) {
+            if (!squad->gate()) status="GATE BUSY";
+            else status=fleet()->state()==traffic::State::moving?"EN ROUTE":"READY";
+        }
+        break;
     case SDLK_ESCAPE: running = false; break;
     case SDLK_SPACE: sim.clock.pause(!sim.clock.paused(),now); break;
     case SDLK_TAB: fast = !fast; sim.clock.doubleSpeed(fast,now); break;
     case SDLK_I: smooth = !smooth; break;
     case SDLK_R:
+        if (fleet()) { trial(true,false,now); break; }
         sim.reset(now); rejected.reset(); completedMoves = 0;
         if (squad) { squad->reset(sim.world().map()); cancelInput(); }
         status = "READY"; home(); break;

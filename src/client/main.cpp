@@ -140,7 +140,8 @@ int run(bool test) {
         std::ifstream input(directory / file);
         if (!input) throw std::runtime_error(std::string(file)+" missing. Extract the full trial folder.");
         Scene scene{Grid(input),multi};
-        SDL_SetWindowTitle(window.get(),multi?"WI / UX01 - Relay Pass":"WI / T01 - Canyon Pass");
+        if (multi && !test) scene.trial(true,false,SDL_GetTicksNS());
+        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - Vehicle Trials":"WI / T01 - Canyon Pass");
         Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
         if (test) {

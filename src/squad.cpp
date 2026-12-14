@@ -52,6 +52,7 @@ void Squad::reset(const Grid& map) {
         rovers_[i] = Rover{};
         rovers_[i].previous = rovers_[i].at = starts[i];
     }
+    fleet_.reset();
     ++epoch_;
     selected_ = all;
     groups_.fill(0);
@@ -62,6 +63,39 @@ void Squad::reset(const Grid& map) {
     for (int y=0;y<17;++y) for (int x=0;x<=14;++x) fog_[30*y+x] = Light::explored;
     reveal();
 }
+bool Squad::mode(const Grid& map,bool enabled,bool crossing) {
+    reset(map);
+    if (!enabled) return true;
+    static_assert(count==traffic::size);
+    traffic::Cells starts{};
+    for (unsigned i=0;i<count;++i) starts[i]=rovers_[i].at;
+    if (crossing) starts={{{4,5},{7,10},{22,5},{23,11}}};
+    fleet_.emplace(map,starts);
+    const bool ok=!crossing || fleet_->crossing();
+    syncFleet();
+    return ok;
+}
+
+void Squad::syncFleet() {
+    for (unsigned i=0;i<count;++i) {
+        const auto& track=fleet_->lane(i);
+        auto& r=rovers_[i];
+        r.previous=track.current.from;
+        r.at=track.current.to;
+        r.heading=track.heading;
+        r.path.clear();
+        for (const auto& step:track.future)
+            if (step.part==1 && step.from!=step.to) r.path.push_back(step.to);
+    }
+    reveal();
+}
+
+bool Squad::gate() {
+    if (!fleet_ || !fleet_->toggleGate()) return false;
+    syncFleet();
+    return true;
+}
+
 Light Squad::light(Cell c) const {
     if (c.x<0 || c.x>=30 || c.y<0 || c.y>=17) return Light::unknown;
     return fog_[30*c.y+c.x];
@@ -76,6 +110,14 @@ void Squad::reveal() {
     }
 }
 void Squad::advance(FrameStep frame) {
+    if (fleet_) {
+        for (unsigned i=0;i<frame.steps;++i) {
+            fleet_->tick();
+            syncFleet();
+        }
+        alpha_=frame.alpha;
+        return;
+    }
     for (unsigned n=0;n<frame.steps;++n) {
         if (substep_ == 0) {
             for (auto& r : rovers_) {
@@ -93,6 +135,11 @@ void Squad::advance(FrameStep frame) {
 }
 
 Result Squad::order(const Grid& map, Cell target, bool append) {
+    if (fleet_) {
+        const auto outcome=fleet_->order(selected_,target,append);
+        syncFleet();
+        return outcome;
+    }
     if (!map.contains(target)) return Result::outside;
     if (!map.passable(target)) return Result::blocked;
     if (!selected_) return Result::unreachable;
@@ -134,6 +181,7 @@ Result Squad::order(const Grid& map, Cell target, bool append) {
     return routed ? Result::accepted : Result::already_there;
 }
 void Squad::stop() {
+    if (fleet_) { fleet_->stop(selected_); syncFleet(); return; }
     for (unsigned i=0;i<count;++i) if (selected_ & bit(i)) rovers_[i].path.clear();
 }
 
@@ -144,12 +192,19 @@ PresentedFrame Squad::compose(const View& view, bool smooth) const {
     const double tile = view.pixelsPerCell;
     for (unsigned i=0;i<count;++i) {
         const auto& r = rovers_[i];
-        const auto w = interpolate(r.previous,r.at,smooth?alpha_:1);
+        auto w = interpolate(r.previous,r.at,smooth?alpha_:1);
+        double angle = r.heading.x==1 ? 0 : r.heading.x==-1 ? 180 : r.heading.y==1 ? 90 : 270;
+        if (fleet_) {
+            const auto pose=fleet_->pose(i,smooth?alpha_:1,smooth && curves);
+            w=pose.center;
+            angle=pose.degrees;
+        }
         out.radar[i] = w;
         const Point p{view.content.left+(w.x-view.origin.x)*tile,
                       view.content.top+(w.y-view.origin.y)*tile};
-        const Rect box{p.x-tile*.5,p.y-tile*.5,tile,tile};
-        if (intersects(box,view.content)) out.images.push_back({i,p,r.heading,box});
+        const double d=fleet_?tile*.82:tile;
+        const Rect box{p.x-d*.5,p.y-d*.5,d,d};
+        if (intersects(box,view.content)) out.images.push_back({i,p,r.heading,box,angle});
     }
     std::sort(out.images.begin(),out.images.end(),[](const Image& a,const Image& b) {
         return a.center.y != b.center.y ? a.center.y < b.center.y : a.slot < b.slot;

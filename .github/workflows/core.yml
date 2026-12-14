@@ -47,6 +47,23 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^canyon_window$" --verbose
+      - name: Inspect first synthetic test frame
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/traffic.png').Path)
+          $preview = [Drawing.Bitmap]::new($image, 960, 540)
+          $stream = [IO.MemoryStream]::new()
+          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+          $jpeg = [Convert]::ToBase64String($stream.ToArray())
+          Write-Host '::group::Traffic test preview'
+          for ($i = 0; $i -lt $jpeg.Length; $i += 3072) {
+            Write-Host ("T01JPG " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
+          }
+          Write-Host '::endgroup::'
+          $image.Dispose()
+          $preview.Dispose()
+          $stream.Dispose()
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
@@ -54,7 +71,9 @@ jobs:
           foreach ($item in 'wi_client.exe','SDL3.dll','T01.map','UX01.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T02.3-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.1-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T02.3-play.txt -Destination trial/UX01.txt
+          Copy-Item -LiteralPath build/win-x64/traffic.png -Destination trial
           Copy-Item -LiteralPath docs/T02.2-play.txt -Destination trial/T01.txt
           Copy-Item -LiteralPath build/win-x64/relay.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/canyon.png -Destination trial
@@ -78,14 +97,18 @@ jobs:
           if ((Get-FileHash -LiteralPath $relay).Hash -ne (Get-FileHash -LiteralPath 'trial/relay.png').Hash) {
             throw 'Staged UX01 frame differs from the build output'
           }
+          $traffic = Join-Path $outside.FullName 'traffic.png'
+          if ((Get-FileHash -LiteralPath $traffic).Hash -ne (Get-FileHash -LiteralPath 'trial/traffic.png').Hash) {
+            throw 'Staged traffic frame differs from the build output'
+          }
           $csv = @(Get-ChildItem -LiteralPath $outside.FullName -Filter 'frames-*.csv')
           if ($csv.Count -ne 1) { throw 'Expected one F3 capture' }
           $rows = @(Import-Csv -LiteralPath $csv[0].FullName)
           if ($rows.Count -ne 3 -or $rows[2].frame -ne '2') { throw 'Missing frame timing data' }
-          Write-Host 'Staged app, T01 and UX01 frame comparisons and three-frame F3 capture passed'
+          Write-Host 'Staged app, T01, UX01 and traffic frame comparisons and three-frame F3 capture passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T02.3-Windows-x64
+          name: WI-T03.1-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14
