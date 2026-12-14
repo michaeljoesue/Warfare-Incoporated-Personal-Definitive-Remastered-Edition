@@ -4,19 +4,19 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## 试玩 T03.12 · 观察分队什么时候真正起步
+## 试玩 T03.13 · 观察行驶中的车辆怎样改道
 
-从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-12-dispatch) 的最新成功运行下载 **WI-T03.12-Windows-x64**，完整解压后运行 **wi_p2.exe**。使用默认 8 WAY。**wi_client.exe** 仍保留 24 人会车、步兵和存档。
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-13-continuity) 的最新成功运行下载 **WI-T03.13-Windows-x64**，完整解压后运行 **wi_p2.exe**。使用默认 8 WAY。**wi_client.exe** 仍保留 24 人会车、步兵和存档。
 
 1. 按**空格**暂停，在山口左上方按住**左键拖框**。按 **Ctrl+1** 保存第一组，按 **C** 调往北面。
 2. 在左下方框选另一批车，按 **Ctrl+2** 保存，再按 **N** 调往南面。恢复后，没选中的车辆继续去中央 B 点。
 3. 按 **1** 或 **2** 召回移动中的分队。右键点击主地图或小地图的东侧空地，观察 **AT RALLY** 统计当前选中车辆的到达数。
-4. 按 **T** 查看最近一次改令的起步数和首车、半数、末车起步时间。切换选择不重置计时。再按 **T** 返回。
-5. 等北面停好后，选其中几辆按 **N**，观察已排好路线的其他车辆能否继续通行。按 **A** 全选，再按 **B** 调回中央。**R** 重开试场并清除已存编组。
+4. 等部分车辆过门，在东侧选几辆正在行驶的车，按 **T** 再到其他旗帜下令。选中不超过 24 辆时，黄色点标出等待更换的旧路线，青色点标出当前预约。再按 **T** 返回。
+5. **KEPT** 是保留原预约的其他在途车数。**REROUTED** 是这次改令已经换好路线的行驶车辆数。按 **A** 全选，再按 **B** 调回中央。**R** 重开试场并清除已存编组。
 
-初始全选。左键单击选车，Shift 加点击切换单辆，Shift 加框选追加。**中键拖动地图**，滚轮缩放，**H** 查看目标，**I** 切换统计面板。见[完整按键](docs/T03.12-play.txt)、[测试记录](docs/phase-a/A02.md)和[调度设计](docs/phase-a/A04.md)。
+初始全选。左键单击选车，Shift 加点击切换单辆，Shift 加框选追加。**中键拖动地图**，滚轮缩放，**H** 查看目标，**I** 切换统计面板。见[完整按键](docs/T03.13-play.txt)、[测试记录](docs/phase-a/A02.md)和[调度设计](docs/phase-a/A04.md)。
 
-![P2 运行中的分队与最近一次命令的起步计时](docs/phase-a/T03.12.jpg)
+![P2 东侧分队收到新目标后的预约路线与改令计数](docs/phase-a/T03.13.jpg)
 
 ## 已确认的 T03.10 · 整队改令
 
@@ -112,15 +112,15 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令、T03.5 快速存读档、T03.6 八方向步兵、T03.7 的 24 人会车、T03.8 的 500 人单向通行、T03.9 的八方向跟车与过弯、T03.10 的整队改令、T03.11 的分组选择与改令和 T03.12 的起步计时与预约复用。
+[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令、T03.5 快速存读档、T03.6 八方向步兵、T03.7 的 24 人会车、T03.8 的 500 人单向通行、T03.9 的八方向跟车与过弯、T03.10 的整队改令、T03.11 的分组选择与改令、T03.12 的起步计时和 T03.13 的行进中改令。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|
 | A01 | [旧版源码与数据](docs/phase-a/A01.md) | 已核对两个分支、41 个关卡和 23 个高清包 |
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，T02.2 至 T03.1 已验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
-| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.12 已接入分队计时与预约复用 |
-| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.11 后继续开发，T03.12 待试玩 |
+| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.13 已接入行进中局部改令 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.12 后继续开发，T03.13 待试玩 |
 
 ## 当前进度
 
@@ -133,6 +133,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 - **T03.3 分步寻路**　[任务调度](src/traffic.cpp)按逻辑步继续搜索，支持在计算途中停止、替换、追加和改变门状态。F3 记录搜索序号和每帧扩展数。
 - **T03.4 行进中改令**　保留无关车辆的通行安排，按预计接手时刻给改令车辆计算新路线。C 和 D 共用同一个会车场景。
 - **T03.5 快速存读档**　[存档模块](src/quicksave.cpp)保存路点、通行与搜索进度。只重建当前搜索，核对无误后替换场景。
+- **T03.13 行驶中改道**　[预约调度](src/flow_bookings.cpp)按车辆编号管理占用时段。车辆继续走原路线，待新路线能连续通行后接入。[窗口回归](tests/p2_smoke.cpp)覆盖改令读数和路线点。
 - **T03.12 分队起步**　[起步计时](include/wi/response.hpp)按命令接收者记录新的移动路段。[对照回放](tests/response_test.cpp)把每辆车的等待、实际路径和最终车位分开比较。
 - **T03.11 分组操作**　[选择和编组](src/client/p2_view.hpp)保留车辆编号。[分队调度](src/flow_groups.cpp)与[通行预约](src/flow_bookings.cpp)处理不同目标的车辆共用出口、停车区和交叉路线。
 - **T03.10 整队改令**　[新集合点规划](src/flow_retarget.cpp)复用西侧队列，按已承诺路段的终点重算东侧车流。[改令回归](tests/retarget_test.cpp)核对每步移动和最终停车区。

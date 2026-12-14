@@ -56,23 +56,6 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client wi_p2
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^(canyon_window|passage_window)$" --verbose
-      - name: Inspect the synthetic P2 run
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          foreach ($pair in @(@('TEAMMAP','diversion'),@('TEAMBOX','response'))) {
-            $image = [Drawing.Bitmap]::FromFile((Resolve-Path ("build/win-x64/"+$pair[1]+".png")).Path)
-            $preview = [Drawing.Bitmap]::new($image, 960, 540)
-            $stream = [IO.MemoryStream]::new()
-            $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
-            $jpeg = [Convert]::ToBase64String($stream.ToArray())
-            for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
-              Write-Host ($pair[0]+" "+$jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
-            }
-            $image.Dispose()
-            $preview.Dispose()
-            $stream.Dispose()
-          }
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
