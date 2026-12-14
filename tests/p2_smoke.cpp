@@ -235,7 +235,42 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.cue==Cue::baseline && v.column.rally()==p2::rally,"Baseline changed");
     advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.column.stats().ticks==2426,"T03.8 replay");
+    // Both presets stop BEFORE issuing a command, even from another
+    // movement mode or while paused. Compare the live counters to the
+    // scenario, and exercise pause, selection, duplicate and reset paths.
+    for (auto k:{SDLK_F6,SDLK_F7}) {
+        key(k);
+        const unsigned tick=k==SDLK_F6?900:1400;
+        check(v.clock.paused() && v.showQueues && v.queues.units.empty() &&
+              v.column.stats().ticks==tick && v.column.stats().passed==(tick==900?232u:372u) &&
+              v.column.serial()==2 && v.selected.count()==100 && v.groups[0].none() &&
+              v.routes==flow::Routes::octile && v.handoff==flow::Handoff::carry,
+              "Wrong mixed split preset");
+        for (unsigned i=0;i<p2::count;++i) check(v.selected[i]==(i%5==0),"Wrong preset roster");
+        key(SDLK_C); advance(12);
+        check(v.queues.issued==tick && v.queues.last==tick && v.queues.units.size()==500,
+              "Paused queue charged time");
+        key(SDLK_SPACE); advance(160);
+        key(SDLK_C); key(SDLK_A); key(SDLK_Q); advance(10); key(SDLK_Q);
+        check(v.showQueues && v.queues.issued==tick && v.queues.last==tick+170 &&
+              v.column.serial()==3,"Queue counters followed the visible panel");
+        if (tick==1400) show("queues.png");
+        advance(p2::timeout);
+        unsigned gates=0,yields=0;
+        for (const auto& q:v.queues.units) {
+            gates+=q.gate;
+            yields+=q.yielding!=0;
+        }
+        check(v.column.complete() && gates && yields==v.column.yielding() &&
+              v.queues.last==v.column.stats().ticks,"Missing gate or yield time");
+        key(SDLK_I); check(!v.showQueues && v.diagnostics,"Queue overlay conflict");
+        key(SDLK_N);
+        check(v.queues.issued==v.column.stats().ticks && v.queues.units[0].stopped()==0,
+              "New command did not reset queue counters");
+    }
+    key(SDLK_R);
+    check(v.queues.units.empty() && !v.showQueues,"Stale queue data");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, rejoin and replay passed");
 }
 } // namespace wi::client::pass

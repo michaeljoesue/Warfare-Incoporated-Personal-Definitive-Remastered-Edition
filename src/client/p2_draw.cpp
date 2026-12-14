@@ -184,7 +184,7 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.14 / P2",2,muted);
+        label(300,23,"T03.15 / P2",2,muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -208,12 +208,45 @@ struct Painter {
             if (v.selected[i] && v.column.members()[i].arrived) ++ready;
         box(986,457,268,1,edge);
         const auto goal=v.shownGoal();
-        const auto duration=[](unsigned ticks) {
-            const auto cs=StepClock::period/10'000'000*ticks;
+        const auto duration=[](unsigned ticks,unsigned cars=1) {
+            const auto cs=(StepClock::period/10'000'000*ticks+cars/2)/cars;
             return std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
                    std::to_string(cs%100)+" S";
         };
-        if (v.timing) {
+        if (v.showQueues) {
+            const auto& log=v.queues;
+            if (log.units.empty()) {
+                label(986,475,"QUEUE TIMES",1.9f,mint);
+                label(986,511,"SELECTED",1.65f,muted);
+                number(1255,510,unsigned(v.selected.count()),1.8f,paper);
+                if (v.routes==flow::Routes::axial) label(986,546,"D FOR LIVE ORDERS",1.8f,gold);
+                else {
+                    label(986,546,"C  SEND NORTH",1.8f,gold);
+                    label(986,574,"N  SEND SOUTH",1.8f,gold);
+                }
+            } else {
+                // Gate waits are serial in P2. East and west queues can
+                // contain many vehicles, so show per-vehicle averages.
+                unsigned gate=0,peak=0,west=0,east=0,yielded=0;
+                for (const auto& q:log.units) {
+                    gate+=q.gate;
+                    peak=std::max(peak,q.gate);
+                    west+=q.west;
+                    east+=q.unbooked+q.launch;
+                    yielded+=q.yielding!=0;
+                }
+                const auto row=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                    label(986,top,name,1.6f,muted);
+                    label(1255-10.2f*float(value.size()),top,value,1.7f,color);
+                };
+                row(474,"ELAPSED",duration(log.last-log.issued),mint);
+                row(499,"GATE TOTAL",duration(gate),gold);
+                row(524,"GATE MAX",duration(peak),paper);
+                row(549,"WEST AVG",duration(west,p2::count),paper);
+                row(574,"EAST AVG",duration(east,p2::count),paper);
+                row(599,"YIELDED",std::to_string(yielded)+" / 500",mint);
+            }
+        } else if (v.timing) {
             const auto& a=v.response;
             label(986,474,"STARTED",1.75f,mint);
             const auto count=std::to_string(a.started)+" / "+std::to_string(a.total);
@@ -257,7 +290,7 @@ struct Painter {
             label(1255-10.8f*float(kept.size()),561,kept,1.8f,mint);
             label(986,590,"GATE REUSE",1.65f,muted);
             number(1255,589,s.continued,1.8f,mint);
-        } else {
+        } else if (!v.showQueues) {
             label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
             label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
                   std::to_string(goal.y),1.65f,gold);
@@ -269,6 +302,7 @@ struct Painter {
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
+            v.showQueues?(v.queues.units.empty()?"Q FOR SELECTION":"ALL 500 / Q TO CLOSE"):
             v.timing?"T FOR SELECTION":
             v.diagnostics?(v.handoff==flow::Handoff::carry?"F2  CARRY / RESET":"F2  REBUILD / RESET"):
             v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":
@@ -290,7 +324,8 @@ struct Painter {
         key(855,"TAB","SPEED");
         key(970,"G",v.open?"CLOSE":"OPEN");
         key(1065,"R","RESET");
-        key(1160,"I","STATS");
+        key(1152,"I","INFO");
+        key(1220,"Q","LOG");
     }
 };
 } // namespace

@@ -81,7 +81,7 @@ void Passage::startRoute(int who) {
             // window but retain a connected route even in a full lot.
             const int travel=estimate(u.motion.to,p);
             const auto eta=stats_.ticks+unsigned(travel);
-            score+=travel;
+            score+=6*travel;
             if (s.last[k]>=eta) score+=int(std::min(96u,s.last[k]-eta+1))*4;
             if (k==s.fallback.front()) score+=32;
         }
@@ -277,6 +277,11 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     auto launch=earliest(path,s.destination);
     // Accept a delay of at most one axial move for the old gate route.
     if (previous && id(edge.to)==entry_ && launch>now+3) return false;
+    // Reserve the extra search for severe gate holds (over five
+    // simulated seconds). Small edits should not reshuffle a flowing
+    // column just to gain a tick or two.
+    const bool gateJam=!previous && id(edge.to)==entry_ && !s.preferred.empty() &&
+                       launch-now>62;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
@@ -289,7 +294,7 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
             launch=prior;
         }
         s.fallback.clear();
-    } else if ((!previous && id(edge.to)==entry_ && !s.preferred.empty() && launch>now+3) ||
+    } else if (gateJam ||
                (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96)) {
         // At most one alternative under the same tick budget. Keep the
         // first path until the replacement wins on departure and arrival.

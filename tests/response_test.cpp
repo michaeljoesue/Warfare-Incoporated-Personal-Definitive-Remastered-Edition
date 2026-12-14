@@ -11,7 +11,7 @@ using namespace wi;
 using namespace wi::p2;
 
 void check(bool ok,const char* reason) {
-    if (!ok) throw std::logic_error(reason);
+    if (!ok) { std::cerr<<"FAIL P2 response "<<reason<<std::endl; throw std::logic_error(reason); }
 }
 
 void advance(flow::Passage& run,unsigned at) {
@@ -76,7 +76,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     for (unsigned t=1;t<=timeout && !(run.complete() && control.complete());++t) {
         step(run); step(control);
         response.sample(run);
-        if (!run.complete() || queues.last!=run.stats().ticks) stationary+=run.stats().waiting;
+        if (queues.last!=run.stats().ticks) stationary+=run.stats().waiting;
         queues.sample(run);
         for (unsigned i=0;i<count;++i) {
             const auto a=edge(run,i,response.issued+t),b=edge(control,i,response.issued+t);
