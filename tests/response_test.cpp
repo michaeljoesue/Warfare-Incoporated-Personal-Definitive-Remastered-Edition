@@ -20,6 +20,8 @@ void advance(flow::Passage& run,unsigned at) {
 struct Trace {
     std::vector<Cell> actual,control;
     bool paused=false,changed=false,different=false,parked=false;
+    bool booked=false,stopped=false;
+    unsigned diverted=0;
 };
 
 // Compare trajectories against an independent continuation of the same
@@ -29,7 +31,13 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     Response response;
     response.begin(run,ids,goal);
     std::vector<Trace> traces(count);
-    for (unsigned i=0;i<count;++i) traces[i].parked=run.members()[i].arrived;
+    unsigned booked=0;
+    for (unsigned i=0;i<count;++i) {
+        const auto& u=run.members()[i];
+        traces[i].parked=u.arrived;
+        traces[i].booked=!response.delay[i] && u.bay>=0 && !u.arrived;
+        booked+=traces[i].booked;
+    }
     check(response.total==ids.size() && run.retarget(ids,goal),"Missing command");
     std::vector<bool> protectedPath(count);
     unsigned protectedCount=0;
@@ -59,10 +67,14 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         step(run); step(control);
         response.sample(run);
         for (unsigned i=0;i<count;++i) {
-            if (response.delay[i]) continue;
             const auto a=edge(run,i,response.issued+t),b=edge(control,i,response.issued+t);
-            if (protectedPath[i]) check(a==b,"Existing reservation interrupted");
             auto& u=traces[i];
+            if (response.delay[i]) {
+                if (!run.members()[i].arrived && a.from==a.to) u.stopped=true;
+                if (!u.diverted && a.part==1 && a.from!=a.to && a!=b) u.diverted=t;
+                continue;
+            }
+            if (protectedPath[i]) check(a==b,"Existing reservation interrupted");
             check(run.members()[i].goal==control.members()[i].goal,"Lost original goal");
             if (a.part==1 && a.from!=a.to) u.actual.push_back(a.to);
             if (b.part==1 && b.from!=b.to) u.control.push_back(b.to);
@@ -81,23 +93,30 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     check(response.first==starts.front() && response.half==starts[(starts.size()-1)/2] &&
           response.last==starts.back(),"Incorrect start times");
     unsigned routes=0,bays=0,changed=0,early=0,paused=0,woken=0;
+    unsigned interrupted=0,stops=0,lastTurn=0;
     std::ofstream out("p2-response-"+tag+".csv");
-    out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken\n";
+    out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion\n";
     for (unsigned i=0;i<count;++i) {
         const auto& u=traces[i];
         const bool selected=response.delay[i]!=0;
         const bool other=!selected && run.members()[i].motion.to!=control.members()[i].motion.to;
         const bool detour=u.actual!=u.control,wake=u.parked && !u.actual.empty();
+        interrupted+=u.booked && u.changed;
+        stops+=u.stopped;
+        lastTurn=std::max(lastTurn,u.diverted);
         routes+=detour; bays+=other; early+=u.different;
         paused+=u.paused; changed+=u.changed; woken+=wake;
         out<<i<<','<<selected<<','<<response.delay[i]<<','<<u.different<<','<<u.changed
-           <<','<<u.paused<<','<<detour<<','<<other<<','<<wake<<'\n';
+           <<','<<u.paused<<','<<detour<<','<<other<<','<<wake<<','<<u.booked
+           <<','<<u.stopped<<','<<u.diverted<<'\n';
     }
     out.close(); check(bool(out),"Trace write");
     std::cout<<"P2 response_"<<tag<<" n="<<ids.size()<<" first="<<response.first
              <<" half="<<response.half<<" last="<<response.last<<" early="<<early<<" changed="<<changed
              <<" waits="<<paused<<" routes="<<routes<<" bays="<<bays<<" woken="<<woken
-             <<" booked="<<protectedCount<<" done="<<run.stats().ticks-response.issued<<std::endl;
+             <<" booked="<<booked<<" interrupted="<<interrupted<<" stops="<<stops
+             <<" turn="<<lastTurn<<" builds="<<run.builds()-control.builds()
+             <<" done="<<run.stats().ticks-response.issued<<std::endl;
     // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
     // waits in these two paired continuations. Keep the benefit visible.
     if (tag=="west12")
@@ -148,6 +167,21 @@ int main(int argc,char** argv) {
     check(parked.size()==12 && west.size()==12,"Incomplete samples");
     compare(split,"parked12",parked,south);
     compare(split,"west12",west,south);
+    // Change the target in the middle of a booked edge, without
+    // filtering for a convenient handoff cell or a particular heading.
+    auto transit=split;
+    for (unsigned at:{1120u,1400u,1700u}) {
+        advance(transit,at);
+        std::vector<unsigned> moving;
+        for (unsigned i=0;i<count && moving.size()<8;++i) {
+            const auto& u=transit.members()[i];
+            const auto& m=u.motion;
+            if (u.passed && m.from!=m.to && m.part<m.duration && u.exit.size()>=4)
+                moving.push_back(i);
+        }
+        check(moving.size()==8,"Missing live sample");
+        compare(transit,"moving"+std::to_string(at),moving,south);
+    }
     advance(run,1977);
     for (unsigned i=0;i<count;++i)
         if (run.members()[i].motion.to==rally) boxed.push_back(i);
