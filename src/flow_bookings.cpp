@@ -17,12 +17,22 @@ void Passage::startRoute(int who) {
     const auto& u=team_[who];
     const int from=id(u.motion.to);
     s.searchTick=stats_.ticks;
+    // When a parked block departs together, keep its lateral order and
+    // fill the far side first. Incoming single-file gate traffic still
+    // takes the closest free bay to its flag.
+    const bool fanOut=from!=entry_ && s.work.size()>=32;
+    const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
         if (s.solid[k]>=0) continue;
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
-        const int score=x*x+y*y;
+        int score=x*x+y*y;
+        if (fanOut) {
+            const auto sign=[](int v){ return (v>0)-(v<0); };
+            if (std::abs(dy)>=std::abs(dx)) score+=8*(std::abs(x-dx)+sign(dy)*y);
+            else score+=8*(std::abs(y-dy)+sign(dx)*x);
+        }
         if (score<best) { best=score; s.destination=k; }
     }
     if (s.destination<0) throw std::logic_error("Insufficient accessible group parking");
@@ -72,7 +82,7 @@ void Passage::bookRoute(int who) {
             // launch delay is checked against every overlapping motion.
             const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
             const auto backlog=std::max(0LL,s.last[next]-arrival);
-            const auto cost=arrival-s.searchTick+std::min(8LL,(backlog+5)/6);
+            const auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2);
             if (cost>=s.cost[next]) continue;
             s.cost[next]=cost;
             s.parent[next]=k;

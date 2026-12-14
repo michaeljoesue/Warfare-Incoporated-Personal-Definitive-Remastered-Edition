@@ -49,6 +49,7 @@ struct Trial {
     std::vector<int> bucket,link;
     std::vector<bool> crossed,parked;
     std::ofstream trace;
+    unsigned priorYield=0;
     std::vector<Cell> expected=std::vector<Cell>(p2::count,p2::rally);
     unsigned requests=0,released=0,passed=0,first=0,issued=0,oldPassed=0;
     unsigned oblique=0,late=0,priorPlan=0,advance=0,nodes=0;
@@ -69,6 +70,7 @@ struct Trial {
     void select(const std::vector<unsigned>& ids,Cell goal) {
         const auto before=group.stats();
         check(group.retarget(ids,goal),"Subgroup rejected");
+        priorYield=0;
         ++requests;
         for (auto i:ids) expected[i]=goal;
         check(!group.retarget(ids,goal) && !group.retarget(ids,{1,64}) &&
@@ -84,6 +86,7 @@ struct Trial {
     }
 
     void change(Cell goal) {
+        priorYield=0;
         std::fill(expected.begin(),expected.end(),goal);
         const auto s=group.stats();
         priorPlan+=group.planning();
@@ -121,7 +124,7 @@ struct Trial {
             if (!group.planning()) first=s.ticks-issued;
         }
         std::fill(bucket.begin(),bucket.end(),-1);
-        unsigned arrived=0;
+        unsigned arrived=0,woken=0;
         const auto roster=group.members();
         for (unsigned i=0;i<p2::count;++i) {
             const auto& u=roster[i];
@@ -144,7 +147,10 @@ struct Trial {
                 check(!crossed[i] && m.to.x>p2::entry.x,"Double passage");
                 crossed[i]=true; ++passed;
             }
-            if (parked[i] && !(group.split() && group.yielding())) check(u.arrived && m.to==prev.to && m.from==m.to,"Left final cell");
+            if (parked[i]) {
+                if (!u.arrived) ++woken;
+                else check(m.to==prev.to && m.from==m.to,"Left final cell");
+            }
             check(u.passed==crossed[i] && (!u.arrived || u.passed),"Pass counter");
             parked[i]=u.arrived; arrived+=u.arrived;
             const auto view=poses.sample(i,0,true);
@@ -163,6 +169,8 @@ struct Trial {
             hash^=(std::uint64_t(index(m.to))<<8)|(m.part<<4)|m.duration;
             hash*=1099511628211ULL;
         }
+        check(priorYield+woken==group.yielding(),"Unaccounted parking departure");
+        priorYield=group.yielding();
         check(s.passed==passed && s.arrived==arrived,"Incorrect totals");
         trace<<s.ticks<<','<<group.serial()<<','<<group.rally().x<<','<<group.rally().y
              <<','<<s.nodes<<','<<group.routing()<<','<<s.moving<<','<<s.waiting<<','
@@ -256,7 +264,12 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
              <<" peak="<<s.peak<<" hash="<<t.hash<<std::endl;
     check(t.group.complete() && selected==first.size() && t.passed==p2::count,"Group stranded");
     check(radius2<32*32,"Group missed rally");
-    if (tag=="boxed") check(t.group.yielding()>0,"Trapped unit never released");
+    if (tag=="boxed") {
+        check(t.group.yielding()>0 && t.group.yielding()<p2::count-1,"Trapped unit never released");
+        const auto p=t.group.members()[first.front()].motion.to;
+        check(std::abs(p.x-p2::north.x)+std::abs(p.y-p2::north.y)<=3,"Single-unit accuracy");
+    }
+    if (tag=="parked") check(s.longest<1000,"Dense departure stalled");
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;
 }
@@ -279,6 +292,9 @@ int main(int argc,char** argv) {
         groups(map,"join",640,5);
         groups(map,"overlap",900,3);
         groups(map,"hold",180,5);
+        groups(map,"late",1400,4);
+        groups(map,"single",640,501);
+        groups(map,"sliced",750,7,512);
         return 0;
     }
     {

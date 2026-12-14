@@ -52,7 +52,7 @@ struct Painter {
 
     void highlight(float px,float py,float d) const {
         const auto h=std::max(4.f,d*.56f);
-        const float t=h>8?2.f:1.f;
+        const float t=h>8?2.f:1.25f;
         const float w=std::max(2.f,h*.68f);
         for (float a:{-1.f,1.f}) for (float b:{-1.f,1.f}) {
             box(px+a*h-(a>0?w:0),py+b*h-(b>0?t:0),w,t,mint);
@@ -116,7 +116,8 @@ struct Painter {
             mod(rover,0x4c3022);
             require(SDL_RenderTextureRotated(r,rover,nullptr,&body,angle,nullptr,SDL_FLIP_NONE));
             body.x=px-d/2; body.y=py-d/2;
-            mod(rover,u.arrived?0xbaffd4:0xffffff);
+            if (partial && v.selected[i-1]) mod(rover,0x80ffdc);
+            else mod(rover,u.arrived?0xbaffd4:0xffffff);
             require(SDL_RenderTextureRotated(r,rover,nullptr,&body,angle,nullptr,SDL_FLIP_NONE));
             if (partial && v.selected[i-1]) highlight(px,py,d);
             if (u.wait && !u.arrived) box(px-d*.3f,py-d*.5f,d*.6f,std::max(1.f,d*.09f),gold);
