@@ -48,7 +48,7 @@ public:
 private:
     enum class Stage { tree,parking,redistribute,ready };
     struct Distribution {
-        int goal=-1;
+        int goal=-1,unseen=0;
         std::vector<unsigned char> reachable,parking;
         std::vector<int> parent,balance;
     } east_;

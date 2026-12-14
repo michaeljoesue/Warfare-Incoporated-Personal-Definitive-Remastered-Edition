@@ -62,6 +62,13 @@ void Passage::beginDistribution() {
     e.parent.assign(parent_.size(),-1);
     e.balance.assign(parent_.size(),0);
     e.parking.assign(parent_.size(),0);
+    // Credit unfinished edges at their endpoints. Until this plan is
+    // ready the gate cannot issue new exits, so inbound traffic forms
+    // one future supply just east of the gate.
+    for (const auto& u:team_) ++e.balance[u.assigned?id(u.motion.to):entry_];
+    e.parent[entry_]=id({entry().x+1,entry().y});
+    e.balance[e.parent[entry_]]+=e.balance[entry_];
+    e.unseen=int(team_.size());
     queue_.clear(); head_=0;
     queue_.push_back(e.goal);
     e.parent[e.goal]=e.goal;
@@ -74,6 +81,7 @@ void Passage::expandDistribution() {
     auto& e=east_;
     const int here=queue_[head_++];
     const auto p=cell(here);
+    e.unseen-=e.balance[here];
     if (head_<=team_.size()) {
         e.parking[here]=1;
         --e.balance[here];
@@ -86,14 +94,12 @@ void Passage::expandDistribution() {
         e.parent[k]=here;
         queue_.push_back(k);
     }
-    if (head_!=queue_.size()) return;
-
-    // Cars still on approach are a single future supply at the gate.
-    // Credit the endpoint, never the origin, of an unfinished edge.
-    const auto gate=entry();
-    e.parent[entry_]=id({gate.x+1,gate.y});
-    for (const auto& u:team_) ++e.balance[u.assigned?id(u.motion.to):entry_];
-    e.balance[e.parent[entry_]]+=e.balance[entry_];
+    // Unvisited branches carry neither supply nor demand once all
+    // endpoints and all parking cells have been settled.
+    if (head_<team_.size() || e.unseen) {
+        if (head_==queue_.size()) throw std::logic_error("Unreachable rally supply");
+        return;
+    }
     for (auto it=queue_.rbegin();it!=queue_.rend();++it)
         if (*it!=e.goal) e.balance[e.parent[*it]]+=e.balance[*it];
     if (e.balance[e.goal]!=0) throw std::logic_error("Unbalanced rally");

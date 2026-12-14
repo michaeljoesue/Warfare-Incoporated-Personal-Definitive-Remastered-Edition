@@ -49,7 +49,7 @@ struct Trial {
     std::vector<bool> crossed,parked;
     std::ofstream trace;
     unsigned requests=0,released=0,passed=0,first=0,issued=0,oldPassed=0;
-    unsigned oblique=0,late=0,priorPlan=0,advance=0;
+    unsigned oblique=0,late=0,priorPlan=0,advance=0,nodes=0;
     std::uint64_t hash=14695981039346656037ULL;
 
     Trial(const Grid& map,const std::string& name):group(p2::approach(map)),
@@ -86,7 +86,7 @@ struct Trial {
             check(u.motion==last[i] && u.exit.empty() && !u.arrived,"Old route or snapped edge");
             parked[i]=false;
         }
-        first=0;
+        first=nodes=0;
     }
 
     void tick(unsigned budget,bool admit=true) {
@@ -96,7 +96,10 @@ struct Trial {
         group.tick(budget,admit);
         poses.capture(group);
         check(s.nodes<=budget && group.serial()==2+requests,"Budget or stale search");
-        if (requests && !group.planning() && !first) first=s.ticks-issued;
+        if (requests && !first) {
+            nodes+=s.nodes;
+            if (!group.planning()) first=s.ticks-issued;
+        }
         std::fill(bucket.begin(),bucket.end(),-1);
         unsigned arrived=0;
         const auto roster=group.members();
@@ -163,7 +166,7 @@ std::uint64_t run(const Grid& map,std::string name,std::initializer_list<Command
     std::cout<<"P2 change_"<<name<<" orders="<<t.requests<<" at="<<t.issued
              <<" already="<<t.oldPassed<<" released="<<t.released<<" diag="<<t.oblique
              <<" crossing="<<t.late<<" replaced="<<t.priorPlan<<" west="<<t.advance
-             <<" ready="<<t.first<<" finish="<<s.ticks<<" passed="<<s.passed
+             <<" ready="<<t.first<<" nodes="<<t.nodes<<" finish="<<s.ticks<<" passed="<<s.passed
              <<" arrived="<<s.arrived<<" peak="<<s.longest<<" hash="<<t.hash<<std::endl;
     check(s.passed==p2::count && t.group.complete(),"Stranded column");
     if (name=="search") check(t.priorPlan,"Missing partial search");
@@ -185,11 +188,13 @@ int main(int argc,char** argv) {
     run(map,"cross",{{70,north}});
     const auto a=run(map,"live",{{640,north}});
     check(a==run(map,"repeat",{{640,north}}),"Divergent redirect replay");
-    run(map,"full",{{640,north}},full);
+    check(a==run(map,"full",{{640,north}},full),"Typical redirect slipped past one step");
     run(map,"burst",{{640,north},{641,south},{642,{115,16}}},1024);
     run(map,"closed",{{180,south}},sliced,true);
     run(map,"settled",{{1977,north}});
     run(map,"return",{{640,north},{1060,rally}});
+    run(map,"overlap",{{1977,{105,64}}});
+    run(map,"zigzag",{{300,north},{590,south},{1001,north},{1300,rally},{1640,south}});
     run(map,"edge",{{1000,{65,64}}});
     run(map,"far",{{1400,{124,120}}});
 }

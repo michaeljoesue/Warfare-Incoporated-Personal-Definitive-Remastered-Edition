@@ -11,6 +11,8 @@ constexpr SDL_FRect field{0,60,960,600}, radar{1008,108,224,224};
 constexpr float centerX=480,centerY=360;
 constexpr unsigned rates[]{1,4,8,16};
 
+enum class Cue { quiet,changed,unchanged,invalid,baseline };
+
 struct View {
     const Grid& grid;
     flow::Passage column;
@@ -18,7 +20,8 @@ struct View {
     StepClock clock;
     flow::Routes routes=flow::Routes::octile;
     bool smooth=true,settling=false,settled=false;
-    Nanoseconds time=0;
+    Nanoseconds time=0,feedback=0;
+    Cue cue=Cue::quiet;
     unsigned rate=2, budget=p2::sliced;
     flow::Merge merge=flow::Merge::pairs;
     double alpha=0;
@@ -37,6 +40,8 @@ struct View {
         column.order(p2::entry,p2::rally,routes);
         poses.reset(column);
         settling=settled=false;
+        cue=Cue::quiet;
+        feedback=0;
         clock.clear(time);
         clock.pause(false,time);
         alpha=0;
@@ -44,7 +49,19 @@ struct View {
         dragging=false;
     }
 
+    void redirect(Cell target) {
+        feedback=1'600'000'000;
+        if (routes==flow::Routes::axial) { cue=Cue::baseline; return; }
+        if (target==column.rally()) { cue=Cue::unchanged; return; }
+        if (!column.retarget(target)) { cue=Cue::invalid; return; }
+        cue=Cue::changed;
+        if (settled) poses.capture(column,true);
+        settled=settling=false;
+    }
+
     void update(Nanoseconds delta) {
+        feedback-=std::min(delta,feedback);
+        if (!feedback) cue=Cue::quiet;
         time+=std::min<Nanoseconds>(delta,250'000'000)*rates[rate];
         const auto frame=clock.sample(time);
         for (unsigned n=0;n<frame.steps;++n) {
@@ -82,6 +99,14 @@ struct View {
             switch (e.key.key) {
             case SDLK_ESCAPE: running=false; break;
             case SDLK_R: reset(); break;
+            case SDLK_B: redirect(p2::rally); break;
+            case SDLK_C: redirect(p2::north); break;
+            case SDLK_N: redirect(p2::south); break;
+            case SDLK_H: {
+                const auto at=column.rally();
+                focus(at.x+.5f,at.y+.5f);
+                break;
+            }
             case SDLK_D:
                 routes=routes==flow::Routes::octile?flow::Routes::axial:flow::Routes::octile;
                 reset(); break;
@@ -111,6 +136,14 @@ struct View {
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
+            if (b.button==SDL_BUTTON_RIGHT) {
+                if (inside(b.x,b.y,radar))
+                    redirect({int((b.x-radar.x)*128/radar.w),int((b.y-radar.y)*128/radar.h)});
+                else if (inside(b.x,b.y,field))
+                    redirect({int(std::floor(cx+(b.x-centerX)/scale)),
+                              int(std::floor(cy+(b.y-centerY)/scale))});
+                break;
+            }
             if (b.button==SDL_BUTTON_LEFT && inside(b.x,b.y,radar))
                 focus((b.x-radar.x)*128/radar.w,(b.y-radar.y)*128/radar.h);
             if ((b.button==SDL_BUTTON_MIDDLE || b.button==SDL_BUTTON_LEFT) &&

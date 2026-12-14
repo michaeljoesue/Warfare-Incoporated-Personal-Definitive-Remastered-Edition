@@ -57,6 +57,42 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.column.stats().passed>0 && v.column.stats().passed<500,"No crossing");
     e.wheel.y=-1; v.event(e);
     show("passage.png");
+    const auto right=[&](float x,float y) {
+        SDL_Event b{};
+        b.type=SDL_EVENT_MOUSE_BUTTON_DOWN; b.button.button=SDL_BUTTON_RIGHT;
+        b.button.x=x; b.button.y=y;
+        v.event(b);
+    };
+    key(SDLK_SPACE);
+    const auto before=v.column.stats();
+    const auto serial=v.column.serial();
+    right(radar.x+radar.w,radar.y+90);
+    check(v.cue==Cue::quiet,"Outside radar");
+    right(centerX-100,centerY);
+    check(v.cue==Cue::invalid && v.column.serial()==serial,"West click");
+    right(centerX+40*v.scale,centerY-26*v.scale);
+    check(v.column.rally()==p2::north && v.column.serial()==serial+1 &&
+          v.column.stats().passed==before.passed && !v.column.stats().arrived &&
+          !v.dragging && v.cue==Cue::changed,"Map order");
+    advance(2);
+    check(v.column.stats().ticks==before.ticks && v.clock.paused(),"Paused order advanced time");
+    key(SDLK_SPACE); advance(190);
+    show("rally.png");
+    key(SDLK_H);
+    check(v.cx>64.5f && v.cy<64.5f,"Find rally");
+    key(SDLK_N);
+    check(v.column.rally()==p2::south,"South preset");
+    right(radar.x+104.5f*radar.w/128,radar.y+38.5f*radar.h/128);
+    check(v.column.rally()==p2::north,"Radar order");
+    key(SDLK_C);
+    check(v.cue==Cue::unchanged && v.column.serial()==serial+3,"Repeat cancelled route");
+    advance(p2::timeout);
+    check(v.column.stats().arrived==500 && v.settled,"Live orders did not complete");
+    key(SDLK_B);
+    check(!v.settled && !v.column.complete() && v.column.rally()==p2::rally &&
+          v.column.stats().passed==500,"Wake settled column");
+    advance(p2::timeout);
+    check(v.column.complete() && v.column.stats().passed==500,"Resettlement");
     key(SDLK_J);
     check(v.cx==46.5f && v.cy==64.5f && v.scale==32 && rates[v.rate]==1,"Feeder detail");
     key(SDLK_R); advance(375); v.update(StepClock::period/4);
@@ -71,9 +107,11 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_V); check(v.smooth && v.column.stats().ticks==t,"Restore smooth");
     key(SDLK_SPACE); advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.settled,"Incomplete run");
-    key(SDLK_D); advance(p2::timeout);
+    key(SDLK_D); key(SDLK_C);
+    check(v.cue==Cue::baseline && v.column.rally()==p2::rally,"Baseline changed");
+    advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.column.stats().ticks==2426,"T03.8 replay");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, gate, pause, speed, radar, zoom and replay passed");
+    std::puts("P2 SDL: 500 arrived, map and radar orders, pause, gate, restart and replay passed");
 }
 } // namespace wi::client::pass
