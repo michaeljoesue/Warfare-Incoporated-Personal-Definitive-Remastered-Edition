@@ -13,6 +13,24 @@ constexpr View full{{0,0,1080,612},{30,17},{0,0},36};
 void check(bool ok,const char* why) {
     if (!ok) { std::cerr<<"FAIL "<<why<<'\n'; std::exit(1); }
 }
+void support() {
+    // A held key must not drag a planted boot through a full frame.
+    Gait g;
+    g.reset(0);
+    double error=0;
+    for (unsigned k=0;k<4800;++k) {
+        g.phase=k*Gait::stride/4800;
+        g.travel=1;
+        const auto f=g.pose(1);
+        const bool right=f.slot>=4;
+        const auto foot=shoe(f,right);
+        const double planted=(right?.75:.25)*Gait::stride/Gait::cell;
+        check(foot.lift==0,"Planted foot lifted");
+        error=std::max(error,std::abs(double(g.phase)/Gait::cell+foot.forward-planted));
+    }
+    std::cout<<"T03.6 straight support anchor max cell error="<<error<<'\n';
+    check(error<.01001,"Support anchor drift");
+}
 void unit() {
     Gait g;
     g.reset(0);
@@ -174,6 +192,6 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream file(argv[1]);
     const Grid map(file);
-    unit(); march(map); rates(map); blocked(map); crossing(map);
+    support(); unit(); march(map); rates(map); blocked(map); crossing(map);
     std::cout<<"T03.6 gait passed\n";
 }

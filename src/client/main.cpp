@@ -133,7 +133,7 @@ std::filesystem::path trialDirectory() {
     const char* local=SDL_getenv("LOCALAPPDATA");
     if (!local || !*local) return {};
     const std::string_view path(local);
-    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.5";
+    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.6";
 }
 
 int run(bool test,bool resume) {
@@ -158,11 +158,12 @@ int run(bool test,bool resume) {
         if (!input) throw std::runtime_error(std::string(file)+" missing. Extract the full trial folder.");
         Scene scene{Grid(input),multi};
         if (multi) scene.saveDirectory=test?std::filesystem::current_path()/"test-save":trialDirectory();
-        if (multi && !test) scene.trial(true,false,SDL_GetTicksNS());
-        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - Vehicle Trials":"WI / T01 - Canyon Pass");
+        if (multi && !test) scene.march(SDL_GetTicksNS());
+        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - Infantry and Vehicles":"WI / T01 - Canyon Pass");
         Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
         if (test) {
+            if (multi) infantrySmoke(renderer.get(),scene,art,resume);
             if (resume) return resumeSmoke(renderer.get(),scene,art);
             if (multi) {
                 const int rc=squadSmoke(renderer.get(),scene,art);

@@ -10,10 +10,18 @@ constexpr std::array<Cell,8> compass{{
     {0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}
 }};
 struct FootPose {
-    unsigned facing=2,slot=0;
+    static constexpr unsigned samples=8;
+    unsigned facing=2,slot=0,sub=0;
     bool walking() const { return slot>=1 && slot<=6; }
     bool operator==(const FootPose&) const = default;
 };
+
+// Ground plane positions in map cells, before the foot is lifted. The
+// planted half of the stride retreats exactly as fast as the body advances.
+struct Shoe {
+    double forward=0,lift=0;
+};
+Shoe shoe(FootPose pose,bool right);
 
 struct Gait {
     static constexpr unsigned cell=120'000,diagonal=169'706,stride=115'200;

@@ -57,14 +57,27 @@ void Scene::home() {
     dragging = false;
 }
 
-void Scene::trial(bool enabled,bool crossing,Nanoseconds now) {
+void Scene::march(Nanoseconds now) {
     if (!squad) return;
     cancelInput();
     home();
     sim.reset(now);
     notice.clear();
     rejected.reset();
-    const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet);
+    largeFleet=false;
+    view.pixelsPerCell=36*scale*2.125;
+    view.origin={0,2.3};
+    status=squad->march(sim.world().map())?"PLANNING":"NO PLAN";
+}
+
+void Scene::trial(bool enabled,bool crossing,Nanoseconds now,std::optional<bool> foot) {
+    if (!squad) return;
+    cancelInput();
+    home();
+    sim.reset(now);
+    notice.clear();
+    rejected.reset();
+    const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet,foot.value_or(squad->infantry()));
     status=ok?(crossing?"PLANNING":"READY"):"NO PLAN";
 }
 
@@ -179,6 +192,8 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
             trial(true,false,now);
         }
         break;
+    case SDLK_W: if (fleet()) march(now); break;
+    case SDLK_F7: if (fleet()) trial(true,false,now,!squad->infantry()); break;
     case SDLK_C:
         if (fleet()) {
             largeFleet=true;
@@ -188,7 +203,7 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
         break;
     case SDLK_D: if (squad) trial(true,true,now); break;
     case SDLK_P: if (fleet()) squad->toggleBudget(); break;
-    case SDLK_V: if (fleet()) squad->curves=!squad->curves; break;
+    case SDLK_V: if (fleet() && !squad->infantry()) squad->curves=!squad->curves; break;
     case SDLK_G:
         if (fleet()) {
             if (!squad->gate()) status="GATE BUSY";

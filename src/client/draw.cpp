@@ -144,14 +144,54 @@ struct Paint {
         }
         if (const auto c=s.pending.contact) marker(*c,"X",0xff90e2);
     }
+    void scout(const ux::Image& unit,bool chosen,bool hot) {
+        const auto p=unit.center;
+        const double tile=s.view.pixelsPerCell;
+        if (chosen || hot) {
+            SDL_FPoint ring[41];
+            for (int i=0;i<=40;++i) {
+                const double angle=i*std::acos(-1.0)/20;
+                ring[i]={float(p.x+std::cos(angle)*tile*.37),
+                         float(p.y+std::sin(angle)*tile*.163)};
+            }
+            color(ink);
+            require(SDL_RenderLines(r,ring,41));
+            for (auto& q:ring) q.y-=float(std::max(1.,s.scale));
+            color(hot?ice:mint);
+            require(SDL_RenderLines(r,ring,41));
+        }
+        const auto src=infantryClip(unit.feet);
+        const double u=tile/52;
+        const auto dst=rect({p.x-32*u,p.y-52*u,64*u,72*u});
+        require(SDL_RenderTexture(r,art.scout.get(),&src,&dst));
+    }
+
+    unsigned lead() const {
+        return s.squad->selection()?unsigned(std::countr_zero(s.squad->selection())):0u;
+    }
+    void gaitBar() {
+        constexpr const char* names[]{"N","NE","E","SE","S","SW","W","NW"};
+        const auto id=lead();
+        const auto foot=s.squad->feet(id,s.smooth);
+        const auto active=foot.walking();
+        const auto dir=names[foot.facing];
+        const auto tag=active?(foot.slot<=3?"L":"R"):foot.slot?"IDLE":"REST";
+        text(1094,401,std::to_string(id+1)+" "+dir,1.6,ice);
+        text(1148,401,tag,1.45,active?mint:faint);
+        for (unsigned i=0;i<6;++i)
+            box(1190+13*i,401,10,10,active && foot.slot==i+1?(i<3?mint:gold):edge);
+    }
+
     void teamOverlay() {
         const auto hot = s.dragging || s.selecting ? 0u : s.pending.pick(s.cursor);
         for (const auto& image : s.pending.images) {
             const auto id = ux::bit(image.slot);
-            vehicle(image.center,image.degrees,(s.squad->selection()&id)!=0,(hot&id)!=0);
+            const bool foot=s.squad->infantry();
+            if (foot) scout(image,(s.squad->selection()&id)!=0,(hot&id)!=0);
+            else vehicle(image.center,image.degrees,(s.squad->selection()&id)!=0,(hot&id)!=0);
             const double u=s.scale;
             const auto p=image.center;
-            const double y=p.y-s.view.pixelsPerCell*0.5-16*u;
+            const double y=p.y-s.view.pixelsPerCell*(foot?.93:.5)-16*u;
             const double half=(image.slot>=9?11:7)*u;
             fill({p.x-half,y,half*2,14*u},ink);
             const auto* work=s.squad->dispatch();
@@ -182,7 +222,8 @@ struct Paint {
         if (team.splitIn() && note=="EN ROUTE") note="SPLIT IN "+std::to_string(team.splitIn());
         if (rolling) note="REROUTING";
         text(1160,276,note,1.45,rolling || note=="PLANNING"?gold:s.rejected?coral:mint);
-        if (const auto* work=team.dispatch()) {
+        if (team.infantry() && !team.dispatch()->pending()) gaitBar();
+        else if (const auto* work=team.dispatch()) {
             text(1094,401,"P",1.6,mint);
             text(1112,401,std::to_string(team.budget()),1.6,team.budget()==traffic::Dispatch::inspectBudget?gold:ice);
             text(1160,401,"NODES",1.4,faint);
@@ -276,7 +317,11 @@ struct Paint {
                m.width*36*s.scale/v.pixelsPerCell,m.height*36*s.scale/v.pixelsPerCell},ice);
         box(1094,226,172,2,edge);
         box(1094,244,54,54,ink);
-        image(art.rover.get(),s.pixels({1097,247,48,48}));
+        if (s.squad && s.squad->infantry()) {
+            const auto src=infantryClip(s.squad->feet(lead(),s.smooth));
+            const auto dst=rect(s.pixels({1095,244,52,58.5}));
+            require(SDL_RenderTexture(r,art.scout.get(),&src,&dst));
+        } else image(art.rover.get(),s.pixels({1097,247,48,48}));
         if (s.squad) teamInfo();
         else {
             text(1160,250,"ROVER 01",2,ice);
@@ -301,8 +346,9 @@ struct Paint {
         box(0,0,1280,54,ink);
         box(0,52,1280,2,edge);
         for (int j=0;j<3;++j) box(20+j*9,23-j*5,6,14+j*5,mint);
-        text(64,17,s.squad?"RELAY PASS":"CANYON PASS",3,ice);
-        text(296,21,s.fleet()?(s.largeFleet?"T03.5 [12]":"T03.5 [4]"):s.squad?"UX01":"T01",2,faint);
+        const bool boots=s.squad && s.squad->infantry();
+        text(64,17,boots?"INFANTRY":s.squad?"RELAY PASS":"CANYON PASS",3,ice);
+        text(296,21,s.fleet()?(s.largeFleet?"T03.6 [12]":"T03.6 [4]"):s.squad?"UX01":"T01",2,faint);
         text(440,21,s.sim.clock.suspended()?"PAUSED":"LIVE",2,s.sim.clock.suspended()?gold:mint);
         text(594,21,"TAB",2,faint);
         text(648,21,s.fast?"2X":"1X",2,ice);
@@ -319,10 +365,10 @@ struct Paint {
                 text(x,687,key,1.9,tint);
                 text(x+12*static_cast<double>(key.size())+8,687,action,1.9,ice);
             };
-            hotkey(18,"C","SPLIT",gold);
+            hotkey(18,"W","MARCH",gold);
             hotkey(126,"D","CROSS",mint);
             hotkey(234,"G",plan->closed()?"SHUT":"OPEN",mint);
-            hotkey(330,"V",s.squad->curves?"CURVES":"STRAIGHT",mint);
+            hotkey(330,"F7",boots?"CARS":"INFANTRY",mint);
             hotkey(475,"SPACE","PAUSE",mint);
             hotkey(636,"R","RESET",mint);
             hotkey(742,"F5",s.largeFleet?"4 CARS":"12 CARS",mint);
@@ -343,8 +389,8 @@ struct Paint {
         text(314,687,"CTRL+WHEEL",2,mint); text(450,687,"ZOOM",2,ice);
         text(568,687,"SPACE",2,mint); text(643,687,"PAUSE",2,ice);
         text(778,687,"R",2,mint); text(806,687,"RESET",2,ice);
-        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.5",2,ice); }
-        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.5",2,ice);
+        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.6",2,ice); }
+        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.6",2,ice);
         text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
     }
 };

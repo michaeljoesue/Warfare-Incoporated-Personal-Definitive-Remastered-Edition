@@ -1,5 +1,6 @@
 #include "wi/gait.hpp"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace wi::ux {
@@ -50,10 +51,23 @@ FootPose Gait::pose(double alpha) const {
     if (travel) {
         const auto start=(phase+stride-travel%stride)%stride;
         const auto walked=static_cast<unsigned>(travel*std::clamp(alpha,0.,1.));
-        return {facing,1+((start+walked)%stride)/(stride/6)};
+        constexpr unsigned samples=FootPose::samples;
+        const unsigned frame=((start+walked)%stride)*6*samples/stride;
+        return {facing,1+frame/samples,frame%samples};
     }
     // After a 45 degree turn show the matching standing pose first.
     constexpr unsigned glance[]{0,7,8,9,8,7};
     return {facing,idle?glance[(idle-1)/2]:0};
+}
+Shoe shoe(FootPose pose,bool right) {
+    if (!pose.walking()) return {right?-.025:.025,0};
+    // Six authored keys. Bake in-between poses once for the trial atlas.
+    constexpr double forward[]{3,1,-1,-3,-1.7,1.55};
+    constexpr double lift[]{0,0,0,0,.092,.109};
+    const unsigned a=(pose.slot-1+(right?3:0))%6;
+    const unsigned b=(a+1)%6;
+    const double blend=(pose.sub+.5)/FootPose::samples;
+    return {std::lerp(forward[a],forward[b],blend)*Gait::stride/(12.*Gait::cell),
+            std::lerp(lift[a],lift[b],blend)};
 }
 } // namespace wi::ux

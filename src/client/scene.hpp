@@ -48,7 +48,8 @@ struct Scene {
     void event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods);
     FrameStep update(Nanoseconds now);
     void order(Cell target, bool append = false);
-    void trial(bool enabled,bool crossing,Nanoseconds now);
+    void trial(bool enabled,bool crossing,Nanoseconds now,std::optional<bool> foot={});
+    void march(Nanoseconds now);
     const traffic::Fleet* fleet() const { return squad ? squad->fleet() : nullptr; }
 private:
     Point grip_{}, velocity_{};

@@ -47,6 +47,40 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^canyon_window$" --verbose
+      - name: Inspect the infantry scene in the synthetic trial
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/infantry.png').Path)
+          $preview = [Drawing.Bitmap]::new($image, 960, 540)
+          $stream = [IO.MemoryStream]::new()
+          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+          $jpeg = [Convert]::ToBase64String($stream.ToArray())
+          Write-Host '::group::Synthetic frame preview'
+          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
+            Write-Host ("T36JPG " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
+          }
+          Write-Host '::endgroup::'
+          $image.Dispose()
+          $preview.Dispose()
+          $stream.Dispose()
+      - name: Inspect the directional keys in the synthetic trial
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/infantry-keys.png').Path)
+          $preview = [Drawing.Bitmap]::new($image, 960, 540)
+          $stream = [IO.MemoryStream]::new()
+          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+          $jpeg = [Convert]::ToBase64String($stream.ToArray())
+          Write-Host '::group::Synthetic frame preview'
+          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
+            Write-Host ("T36KEY " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
+          }
+          Write-Host '::endgroup::'
+          $image.Dispose()
+          $preview.Dispose()
+          $stream.Dispose()
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
@@ -54,7 +88,9 @@ jobs:
           foreach ($item in 'wi_client.exe','SDL3.dll','T01.map','UX01.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.5-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.6-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/resume.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/split.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/planning.png -Destination trial
@@ -115,6 +151,17 @@ jobs:
               throw "Restored frame mismatch for $name"
             }
           }
+          foreach ($name in 'infantry.png','infantry-restore.png','infantry-restart.png') {
+            $image = Join-Path $outside.FullName $name
+            if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/infantry.png').Hash) {
+              throw "Infantry frame mismatch for $name"
+            }
+          }
+          $sheet = Join-Path $outside.FullName 'infantry-keys.png'
+          if ((Get-FileHash -LiteralPath $sheet).Hash -ne (Get-FileHash -LiteralPath 'trial/infantry-keys.png').Hash) {
+            throw 'Staged infantry sheet mismatch'
+          }
+          Write-Host 'T03.6 infantry walking, reload and restart frame hashes match'
           $arrival = Get-Content -LiteralPath (Join-Path $outside.FullName 'arrival.txt')
           Write-Host "T03.5 fresh process resumed tick 25, matched through 105, arrived at tick $arrival"
           $csv = @(Get-ChildItem -LiteralPath $outside.FullName -Filter 'frames-*.csv')
@@ -130,10 +177,10 @@ jobs:
             }
           }
           if ($captures -ne 1) { throw 'Missing pending planner data in F3 recording' }
-          Write-Host 'Staged T03.5 client, seven PNGs and two F3 traces passed'
+          Write-Host 'Staged T03.6 client, nine PNGs and two F3 traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.5-Windows-x64
+          name: WI-T03.6-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14
