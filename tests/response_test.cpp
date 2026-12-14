@@ -141,12 +141,13 @@ int main(int argc,char** argv) {
     check(run.complete() && boxed.size()==1,"Expected dense parking");
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
-    for (int w:{8,12,16,20,22,24,26,28,30,32,36,40,48}) {
-        flow::weight=w; flow::deep=w==8?8:0;
-        compare(run,"s"+std::to_string(w),dense,south);
-        compare(run,"n"+std::to_string(w),dense,north);
+    for (int w:{8,16,24,32,40,48}) for (int depth:{-12,-8,-4,4,8,12,16,24}) {
+        flow::weight=w; flow::deep=depth;
+        const auto cfg=std::to_string(w)+"d"+std::to_string(depth);
+        compare(run,"s"+cfg,dense,south);
+        compare(run,"n"+cfg,dense,north);
     }
-    for (int a:{1,2,3,4,5,6,8,12,18,24,32}) {
+    for (int a:{9,10,11,13,14,15,16}) {
         flow::avoid=a;
         compare(split,"park"+std::to_string(a),parked,south);
     }
