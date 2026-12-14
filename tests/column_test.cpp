@@ -7,7 +7,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-namespace wi::traffic { extern int comparison; }
 using namespace wi;
 using namespace wi::traffic;
 
@@ -33,9 +32,9 @@ void inspect(const Grid& map,const Fleet& fleet) {
     }
 }
 
-Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
+Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference,unsigned appendAt=18) {
     Trace trace;
-    std::array<Goals,column> original;
+    std::array<std::deque<Tick>,column> original;
     std::array<Goals,column> remaining;
     bool planned=false,changed=false,appended=false,extended=false;
     const bool exchange=trial==0 || trial==4;
@@ -52,10 +51,10 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
             check(d.order(0xe00000u,south)==Result::accepted && d.rolling(),"Reroute");
             changed=true;
         }
-        if (ticks==18 && trial==5 && !appended) {
+        if (ticks==appendAt && trial==5 && !appended) {
             for (unsigned i=0;i<column;++i)
                 for (const auto& step:d.fleet().lane(i).future)
-                    if (step.part==step.duration) original[i].push_back(step.to);
+                    original[i].push_back(step);
             check(d.order(full,south,true)==Result::accepted && d.rolling(),"Moving append");
             appended=true;
         }
@@ -94,12 +93,14 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
                     if (trial==3) check(remaining[i].back()==south,"Append destination");
                 }
             }
-            if (appended && m.part==m.duration && !original[i].empty()) {
-                check(original[i].front()==m.to,"Old route changed on append");
+            if (appended && !original[i].empty()) {
+                check(original[i].front()==m,"Old route changed on append");
                 original[i].pop_front();
             }
             if (appended && !d.pending() && !extended) {
-                check(l.orders.size()==2 && l.orders.front()==remaining[i].front(),"Lost moving waypoint");
+                // Some leading members may already be at A when the new
+                // schedule takes over. Every unit still has to visit B.
+                check(!l.orders.empty(),"Missing tail");
                 remaining[i].push_back(l.orders.back());
                 if (!i) check(remaining[i].back()==south,"Moving append destination");
             }
@@ -118,9 +119,10 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
         planned=true;
         if (!d.pending() && f.state()!=State::moving) break;
     }
-    std::cout<<"T03.7 trial="<<trial<<" budget="<<budget<<" ticks="<<ticks<<" held="<<slices<<" through="<<std::popcount(through)
+    std::cout<<"T03.7 trial="<<trial<<" append_at="<<appendAt<<" budget="<<budget<<" ticks="<<ticks<<" held="<<slices<<" through="<<std::popcount(through)
              <<" wait="<<longest<<" nodes="<<expanded<<" peak="<<peak<<" failed="<<d.failed()<<" total_us="<<totalUs<<" max_us="<<maxUs<<'\n';
-    check(planned && !d.pending() && d.fleet().state()==State::ready && ticks<=horizon,"Did not arrive");
+    check(planned && (!appended || extended) && !d.pending() &&
+          d.fleet().state()==State::ready && ticks<=horizon,"Did not arrive");
     check(through==(trial==4?0x1fffffu:full),"Missing pass");
     check(longest>0 && longest<horizon,"Queue accounting");
     for (unsigned i=0;i<column;++i) check(remaining[i].empty() && original[i].empty(),"Skipped waypoint");
@@ -200,28 +202,13 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream input(argv[1]);
     const Grid g(input);
-    for (int lead:{0,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,60,64,72,80,88,96,104,120,144}) {
-        comparison=lead;
-        Dispatch d(g,relay::massWest);
-        check(d.order(full,north)==Result::accepted,"Compare A");
-        for (int step=0;step<20;++step) d.tick();
-        check(d.order(full,south,true)==Result::accepted,"Compare B");
-        int holds=0,end=0,peak=0;
-        for (int step=0;step<280;++step) {
-            d.tick(256); holds+=d.waiting();
-            for (unsigned i=0;i<column;++i) peak=std::max(peak,int(d.fleet().lane(i).wait));
-            if (!d.pending() && d.fleet().state()==State::ready){end=step+1;break;}
-        }
-        std::cout<<"T03.7 compare="<<comparison<<" nodes="<<d.expanded()
-                 <<" retries="<<d.retries()<<" holds="<<holds<<" ticks="<<end
-                 <<" peak="<<peak<<" b="<<(d.fleet().lane(0).current.to==south)<<'\n';
-    }
-    comparison=0;
     Trace reference;
     for (int i=0;i<6;++i) {
         auto normal=run(g,i,Dispatch::columnBudget,reference);
         check(normal==run(g,i,Dispatch::inspectBudget,reference),"Budget changed route");
         if (i==0) reference=normal;
+        if (i==5) for (const unsigned when:{6u,30u})
+            check(normal==run(g,i,Dispatch::inspectBudget,reference,when),"Append timing changed route");
     }
     gateTest(g);
     movingSave(g);
