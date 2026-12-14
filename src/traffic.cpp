@@ -47,6 +47,18 @@ bool connected(const Grid& map,Cell start,Cell goal) {
     return false;
 }
 
+// A stop can discard every edge except the one already in progress.
+// The earlier finisher must therefore be able to stay on its endpoint
+// without relying on a future move to clear the other rover's way.
+bool canBrake(Tick a,Tick b) {
+    if (!separated(a,b)) return false;
+    if (a.duration-a.part>b.duration-b.part) std::swap(a,b);
+    b.part+=a.duration-a.part;
+    for (++b.part;b.part<=b.duration;++b.part)
+        if (!separated(still(a.to),b)) return false;
+    return true;
+}
+
 struct Cost { int stamp=0, g=0, parent=-1; };
 struct Search {
     const Grid& map;
@@ -59,7 +71,7 @@ struct Search {
         for (unsigned i=0;i<size;++i) if (i!=ignore) {
             const auto& line=lanes[i];
             if (time<int(line.future.size())) {
-                if (!separated(move,line.future[time])) return false;
+                if (!canBrake(move,line.future[time])) return false;
             } else if ((planned & (1u<<i)) && !separated(move,still(endOf(line)))) return false;
         }
         return true;

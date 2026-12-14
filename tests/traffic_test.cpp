@@ -50,6 +50,10 @@ void flow(const Grid& map,bool crossing) {
         a.tick();
         b.tick();
         inspect(map,a);
+        auto braking=a;
+        braking.stop(15);
+        for (int t=0;t<4;++t) { braking.tick(); inspect(map,braking); }
+        expect(braking.state()==State::ready,"Emergency stop still moving");
         for (unsigned i=0;i<size;++i) {
             const auto& l=a.lane(i);
             const auto p=a.pose(i,0.95,true).center;
@@ -110,6 +114,36 @@ void queue(const Grid& map) {
     drain(map,fleet);
     expect(fleet.lane(0).current.to==Cell{6,6},"Destination");
 }
+void replay(const Grid& map) {
+    // Repeat the same changing orders from scratch. This also exercises
+    // replanning between the ticks of diagonal moves and on a closed gate.
+    Fleet one(map,west),two(map,west);
+    unsigned seed=0x8424abcdu;
+    const auto roll=[&]() { seed=seed*1664525u+1013904223u; return seed>>8; };
+    unsigned accepted=0,limited=0;
+    for (int n=0;n<840;++n) {
+        if (n%83==0) expect(one.toggleGate()==two.toggleGate(),"Gate replay drift");
+        if (n%47==0) {
+            const unsigned mask=1u<<(roll()%4);
+            one.stop(mask); two.stop(mask);
+        }
+        if (n%11==0) {
+            const unsigned mask=1+roll()%15;
+            const bool append=roll()%4==0;
+            Cell goal{int(roll()%30),int(roll()%17)};
+            const auto result=one.order(mask,goal,append);
+            expect(result==two.order(mask,goal,append),"Replan drift");
+            if (result==Result::accepted) ++accepted;
+            if (result==Result::unreachable) ++limited;
+        }
+        one.tick(); two.tick();
+        inspect(map,one);
+        for (unsigned i=0;i<size;++i)
+            expect(one.lane(i)==two.lane(i),"Replay divergence");
+    }
+    expect(accepted>=20,"Not enough valid replay samples");
+    std::cout << "Traffic replay: 840 ticks, accepted=" << accepted << " unplanned=" << limited << '\n';
+}
 void corners(const Grid& map,const Grid& canyon) {
     expect(!legal(map,{13,8},{14,9},false),"Wall cut");
     expect(!legal(map,{13,9},{14,8},false),"Diagonal corner cut");
@@ -134,5 +168,6 @@ int main(int argc,char** argv) {
     flow(map,true);
     barrier(map);
     queue(map);
+    replay(map);
     std::cout << "T03.1 traffic tests passed\n";
 }
