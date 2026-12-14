@@ -2,6 +2,7 @@
 
 #include "art.hpp"
 #include "wi/p2.hpp"
+#include "wi/response.hpp"
 #include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,8 @@ struct View {
     flow::Passage column;
     flow::Poses poses;
     StepClock clock;
+    p2::Response response;
+    bool timing=false;
     flow::Routes routes=flow::Routes::octile;
     bool smooth=true,settling=false,settled=false,diagnostics=false;
     Nanoseconds time=0,feedback=0;
@@ -48,6 +51,7 @@ struct View {
         column.order(p2::entry,p2::rally,routes);
         poses.reset(column);
         settling=settled=false;
+        response={};
         cue=Cue::quiet;
         feedback=0;
         clock.clear(time);
@@ -115,7 +119,10 @@ struct View {
         if (!column.canRetarget(target)) { cue=Cue::invalid; return; }
         std::vector<unsigned> ids;
         for (unsigned i=0;i<p2::count;++i) if (selected[i]) ids.push_back(i);
+        p2::Response next;
+        next.begin(column,ids,target);
         if (!column.retarget(ids,target)) { cue=Cue::unchanged; return; }
+        response=std::move(next);
         cue=Cue::changed;
         if (settled) poses.capture(column,true);
         settled=settling=false;
@@ -129,6 +136,7 @@ struct View {
         for (unsigned n=0;n<frame.steps;++n) {
             if (!column.complete()) {
                 column.tick(budget,open);
+                response.sample(column);
                 poses.capture(column);
             } else if (!settling) {
                 poses.capture(column,true);
@@ -184,7 +192,8 @@ struct View {
                 routes=routes==flow::Routes::octile?flow::Routes::axial:flow::Routes::octile;
                 reset(); break;
             case SDLK_V: smooth=!smooth; break;
-            case SDLK_I: diagnostics=!diagnostics; break;
+            case SDLK_I: timing=false; diagnostics=!diagnostics; break;
+            case SDLK_T: diagnostics=false; timing=!timing; break;
             case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;

@@ -79,14 +79,14 @@ private:
         struct Slot { unsigned time; traffic::Tick motion; };
         using Item=std::tuple<long long,int,int>;
         std::priority_queue<Item,std::vector<Item>,std::greater<Item>> frontier;
-        std::vector<int> solid,parent,roads,order,work,bays;
+        std::vector<int> solid,parent,roads,order,work,bays,restarts;
         std::vector<long long> cost;
         std::vector<unsigned> release,last;
         std::vector<std::vector<Slot>> calendar;
         std::size_t head=0;
         int destination=-1;
         unsigned yields=0,searchTick=0;
-        bool indexed=false,live=false;
+        bool indexed=false,live=false,drained=false;
     };
     std::optional<Split> split_;
     bool amendSplit(std::span<const unsigned char> selected,Cell goal);

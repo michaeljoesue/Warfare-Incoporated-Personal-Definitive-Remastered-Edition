@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 namespace wi::flow {
+int queuePolicy=0,weight=24;
 namespace {
 constexpr std::array<Cell,4> axes{{{1,0},{-1,0},{0,-1},{0,1}}};
 constexpr long long blocked=1LL<<20;
@@ -62,12 +63,13 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         if (!u.assigned && id(u.motion.to)!=entry_) continue;
         if (!u.arrived || u.bay<0 || u.bay!=id(u.motion.to) ||
             !s.live || s.solid[u.bay]!=i || s.roads[u.bay] ||
-            s.head!=s.work.size()) return false;
+            s.head!=s.work.size() || !s.restarts.empty()) return false;
         restart=true;
     }
     if (restart) {
         s.work.clear();
         s.head=0;
+        s.drained=stats_.passed==team_.size();
     }
     s.yields=0;
     for (int i=0;i<int(team_.size());++i) {
@@ -76,23 +78,26 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         u.goal=goal;
         if (!u.arrived) continue;
         // Keep the old bay solid until reserve() has booked the departure.
-        s.work.push_back(i);
+        s.restarts.push_back(i);
         u.arrived=false;
         --stats_.arrived;
         u.bay=-1;
         u.launch=0;
     }
+    if (restart) std::reverse(s.restarts.begin(),s.restarts.end());
     return true;
 }
 
 bool Passage::routing() const {
-    return planning() || (split() && (!split_->indexed || split_->head<split_->work.size()));
+    return planning() || (split() && (!split_->indexed || !split_->restarts.empty() ||
+                                      split_->head<split_->work.size()));
 }
 
 unsigned Passage::yielding() const { return split()?split_->yields:0; }
 
 void Passage::beginSplit() {
     auto& s=split_.emplace();
+    s.drained=stats_.passed==team_.size();
     const auto size=parent_.size();
     s.solid.assign(size,-1); s.roads.resize(size);
     s.parent.assign(size,-1);
@@ -171,6 +176,18 @@ void Passage::buildRoads(unsigned budget) {
             }
         }
     }
+    if (queuePolicy && s.drained) {
+        auto score=[&](int i) {
+            const auto& u=team_[i];
+            const auto p=u.motion.to;
+            const int dx=p.x-u.goal.x,dy=p.y-u.goal.y;
+            const int ax=dx<0?-dx:dx,ay=dy<0?-dy:dy;
+            const int rank=queuePolicy==1?ay:queuePolicy==2?-ay:queuePolicy==3?ax:
+                           queuePolicy==4?-ax:queuePolicy==5?ax+ay:-(ax+ay);
+            return std::pair{s.cost[id(p)]/blocked,rank};
+        };
+        std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b){return score(a)<score(b);});
+    }
     s.indexed=true;
 }
 
@@ -192,7 +209,17 @@ void Passage::dispatchTeams(unsigned budget) {
     // The old order may still own part of a diagonal. Never revoke it.
     if (s.indexed && !moving) s.live=true;
     if (s.live) {
-        while (s.head<s.work.size() && stats_.nodes<budget) {
+        // Serve an incoming gate request first. While the gate is still
+        // feeding, admit one parked restart per tick instead of placing
+        // the entire batch in front of the next arrival.
+        bool added=false;
+        while (stats_.nodes<budget) {
+            if (s.head==s.work.size()) {
+                if (s.restarts.empty() || (added && !s.drained)) break;
+                s.work.push_back(s.restarts.back());
+                s.restarts.pop_back();
+                added=true;
+            }
             const int who=s.work[s.head];
             if (s.destination<0) startRoute(who);
             bookRoute(who);

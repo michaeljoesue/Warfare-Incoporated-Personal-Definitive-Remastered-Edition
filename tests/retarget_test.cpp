@@ -273,6 +273,40 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;
 }
+// Trace the reuse path with the same swept clearance, pose, ID and
+// gate-accounting checks as full rebuilds. Exercise sliced replanning
+// and repeated departures from bays booked by an earlier local edit.
+void reuse(const Grid& grid) {
+    Trial t(grid,"reuse");
+    const auto& s=t.group.stats();
+    std::vector<unsigned> batch,parked,west;
+    for (unsigned i=0;i<p2::count;i+=5) batch.push_back(i);
+    while (s.ticks<640) t.tick(p2::sliced);
+    t.select(batch,p2::north);
+    while (s.ticks<1120) t.tick(p2::sliced);
+    const auto builds=t.group.builds();
+    for (unsigned i=0;i<p2::count;++i) {
+        const auto& u=t.group.members()[i];
+        if (u.arrived && u.goal==p2::north && parked.size()<12) parked.push_back(i);
+        if (!u.assigned && u.motion.to.x<50 && west.size()<12) west.push_back(i);
+    }
+    check(parked.size()==12 && west.size()==12,"Bad reuse sample");
+    t.select(parked,p2::south);
+    t.tick(32);
+    t.select(west,p2::south);
+    for (const Cell goal:{p2::north,p2::south,p2::rally}) {
+        const auto end=s.ticks+p2::timeout;
+        while (!t.group.complete() && s.ticks<end) t.tick(512);
+        check(t.group.complete() && t.group.builds()==builds,"Lost local edit or stalled");
+        t.select(parked,goal);
+    }
+    const auto end=s.ticks+p2::timeout;
+    while (!t.group.complete() && s.ticks<end) t.tick(512);
+    check(t.group.complete() && t.passed==p2::count && t.group.builds()==builds,
+          "Repeated bay departure");
+    std::cout<<"P2 reuse finish="<<s.ticks<<" builds="<<builds<<" serial="<<t.group.serial()
+             <<" passed="<<t.passed<<" arrived="<<s.arrived<<std::endl;
+}
 } // namespace
 
 int main(int argc,char** argv) {
@@ -295,6 +329,7 @@ int main(int argc,char** argv) {
         groups(map,"late",1400,4);
         groups(map,"single",640,501);
         groups(map,"sliced",750,7,512);
+        reuse(map);
         return 0;
     }
     {

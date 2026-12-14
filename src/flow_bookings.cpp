@@ -5,7 +5,7 @@
 #include <stdexcept>
 
 namespace wi::flow {
-namespace probe { int lanes=8,depth=8,limit=24,wait=2,shoulder=0; }
+extern int weight;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -18,9 +18,9 @@ void Passage::startRoute(int who) {
     const auto& u=team_[who];
     const int from=id(u.motion.to);
     s.searchTick=stats_.ticks;
-    // When a parked block departs together, keep its lateral order and
-    // fill the far side first. Incoming single-file gate traffic still
-    // takes the closest free bay to its flag.
+    // Keep lateral order in a parked block. Once all units have passed
+    // the gate, avoid driving the first rows through the entire target
+    // zone. Active gate traffic retains its original far-side bias.
     const bool fanOut=from!=entry_ && s.work.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
@@ -31,8 +31,9 @@ void Passage::startRoute(int who) {
         int score=x*x+y*y;
         if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            if (std::abs(dy)>=std::abs(dx)) score+=probe::lanes*std::abs(x-dx)+probe::depth*sign(dy)*y;
-            else score+=probe::lanes*std::abs(y-dy)+probe::depth*sign(dx)*x;
+            const int lane=s.drained?weight:8,depth=s.drained?0:8;
+            if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
+            else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
         if (score<best) { best=score; s.destination=k; }
     }
@@ -82,10 +83,8 @@ void Passage::bookRoute(int who) {
             // reservation. This affects route choice only. The exact
             // launch delay is checked against every overlapping motion.
             const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
-            auto pressure=s.last[next];
-            if (probe::shoulder && x && y) pressure=std::max({pressure,s.last[id({p.x,q.y})],s.last[id({q.x,p.y})]});
-            const auto backlog=std::max(0LL,pressure-arrival);
-            const auto cost=arrival-s.searchTick+std::min<long long>(probe::limit,(backlog+probe::wait-1)/probe::wait);
+            const auto backlog=std::max(0LL,s.last[next]-arrival);
+            const auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2);
             if (cost>=s.cost[next]) continue;
             s.cost[next]=cost;
             s.parent[next]=k;

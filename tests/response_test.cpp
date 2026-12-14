@@ -5,7 +5,7 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow::probe { extern int lanes,depth,limit,wait,shoulder; }
+namespace wi::flow { extern int queuePolicy,weight; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -32,6 +32,19 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     std::vector<Trace> traces(count);
     for (unsigned i=0;i<count;++i) traces[i].parked=run.members()[i].arrived;
     check(response.total==ids.size() && run.retarget(ids,goal),"Missing command");
+    unsigned protectedCount=0;
+    const bool local=tag=="west12" || tag=="parked12";
+    if (local) {
+        check(run.builds()==control.builds(),"Unnecessary rebuild");
+        for (unsigned i=0;i<count;++i) {
+            if (response.delay[i] || control.members()[i].bay<0) continue;
+            const auto& a=run.members()[i];
+            const auto& b=control.members()[i];
+            check(a.exit==b.exit && a.bay==b.bay && a.launch==b.launch,"Lost reservation");
+            if (!b.arrived) ++protectedCount;
+        }
+        check(protectedCount>0,"No moving bookings tested");
+    }
     const auto step=[](flow::Passage& g){
         if (!g.complete()) g.tick(sliced);
         check(g.stats().nodes<=sliced,"Search overspent");
@@ -41,12 +54,15 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         if (g.stats().ticks<tick) m={m.to,m.to,1,1};
         return m;
     };
+    std::vector<bool> protectedPath(count);
+    for (unsigned i=0;i<count;++i) protectedPath[i]=local && control.members()[i].bay>=0;
     for (unsigned t=1;t<=timeout && !(run.complete() && control.complete());++t) {
         step(run); step(control);
         response.sample(run);
         for (unsigned i=0;i<count;++i) {
             if (response.delay[i]) continue;
             const auto a=edge(run,i,response.issued+t),b=edge(control,i,response.issued+t);
+            if (protectedPath[i]) check(a==b,"Existing reservation interrupted");
             auto& u=traces[i];
             check(run.members()[i].goal==control.members()[i].goal,"Lost original goal");
             if (a.part==1 && a.from!=a.to) u.actual.push_back(a.to);
@@ -74,7 +90,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     std::cout<<"P2 response_"<<tag<<" n="<<ids.size()<<" first="<<response.first
              <<" half="<<response.half<<" last="<<response.last<<" early="<<early<<" changed="<<changed
              <<" waits="<<paused<<" routes="<<routes<<" bays="<<bays<<" woken="<<woken
-             <<" done="<<run.stats().ticks-response.issued<<std::endl;
+             <<" booked="<<protectedCount<<" done="<<run.stats().ticks-response.issued<<std::endl;
 }
 } // namespace
 
@@ -108,16 +124,10 @@ int main(int argc,char** argv) {
     check(run.complete() && boxed.size()==1,"Expected dense parking");
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
-    struct Config { int lane,depth,limit,wait,shoulder; };
-    const Config trials[]={{16,8,24,2,0},{32,8,24,2,0},{48,8,24,2,0},{24,0,24,2,0},
-        {16,0,24,2,0},{16,16,24,2,0},{8,8,24,2,1},{16,8,24,2,1},
-        {8,8,6,2,0},{8,8,12,4,0},{8,8,48,1,0},{8,8,0,1,0},
-        {24,8,6,3,0},{24,8,12,4,1},{24,8,48,1,1},{24,8,0,1,0}};
-    int n=0;
-    for (auto c:trials) {
-        namespace probe=wi::flow::probe;
-        probe::lanes=c.lane; probe::depth=c.depth; probe::limit=c.limit;
-        probe::wait=c.wait; probe::shoulder=c.shoulder;
-        compare(run,"trial"+std::to_string(++n),dense,north);
+    compare(run,"southern",dense,south);
+    for (int w:{8,24,36}) for (int policy=0;policy<=6;++policy) {
+        flow::queuePolicy=policy;
+        flow::weight=w;
+        compare(run,"q"+std::to_string(policy)+"w"+std::to_string(w),dense,north);
     }
 }

@@ -164,7 +164,7 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.11 / P2",2,muted);
+        label(300,23,"T03.12 / P2",2,muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -188,11 +188,27 @@ struct Painter {
             if (v.selected[i] && v.column.members()[i].arrived) ++ready;
         box(986,457,268,1,edge);
         const auto goal=v.shownGoal();
-        if (v.diagnostics) {
-            const auto cs=StepClock::period/10'000'000*s.longest;
+        const auto duration=[](unsigned ticks) {
+            const auto cs=StepClock::period/10'000'000*ticks;
+            return std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
+                   std::to_string(cs%100)+" S";
+        };
+        if (v.timing) {
+            const auto& a=v.response;
+            label(986,474,"STARTED",1.75f,mint);
+            const auto count=std::to_string(a.started)+" / "+std::to_string(a.total);
+            label(1255-11.4f*float(count.size()),473,count,1.9f,mint);
+            const auto row=[&](float top,std::string_view title,unsigned ticks) {
+                label(986,top,title,1.65f,muted);
+                const auto value=ticks?duration(ticks):std::string("--");
+                label(1255-10.8f*float(value.size()),top,value,1.8f,ticks?paper:muted);
+            };
+            row(501,"FIRST",a.first);
+            row(529,"HALF",a.half);
+            row(557,"LAST",a.last);
+        } else if (v.diagnostics) {
             label(986,474,"PEAK WAIT",1.7f,muted);
-            label(1155,474,std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
-                  std::to_string(cs%100)+" S",1.7f,gold);
+            label(1155,474,duration(s.longest),1.7f,gold);
             label(986,501,"NODES",1.65f,muted);
             number(1255,500,s.expanded,1.8f,paper);
             label(986,529,"PEAK / TICK",1.65f,muted);
@@ -210,18 +226,24 @@ struct Painter {
                       v.active==i?ink:v.groups[i].any()?paper:muted);
             }
         }
-        label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
-        label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
-              std::to_string(goal.y),1.65f,gold);
-        label(986,591,"WAITING",1.6f,muted);
-        number(1256,590,s.waiting,1.75f,gold);
+        if (v.timing) {
+            label(986,591,v.response.total?"LAST ORDER / SIM TIME":"GIVE A RALLY ORDER",1.6f,gold);
+        } else {
+            label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
+            label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
+                  std::to_string(goal.y),1.65f,gold);
+            label(986,591,"WAITING",1.6f,muted);
+            number(1256,590,s.waiting,1.75f,gold);
+        }
         const char* tip=v.cue==Cue::changed?"RALLY UPDATED":
             v.cue==Cue::unchanged?"ALREADY TARGETED":
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
+            v.timing?"T FOR SELECTION":
             v.diagnostics?"I FOR SELECTION":
-            v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":"CTRL 1 TO 9 SAVES";
+            v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":
+            v.response.total?"T FOR START TIMES":"CTRL 1 TO 9 SAVES";
         label(986,625,tip,1.8f,v.cue==Cue::invalid || v.cue==Cue::baseline?coral:mint);
         box(0,660,1280,60,ink);
         box(0,660,1280,2,edge);

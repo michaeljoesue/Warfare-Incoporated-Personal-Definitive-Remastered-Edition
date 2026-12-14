@@ -138,11 +138,18 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_2,SDL_KMOD_CTRL);
     right(radar.x+104.5f*radar.w/128,radar.y+87.5f*radar.h/128);
     check(v.column.serial()==4 && v.column.stats().ticks==640,"Paused subgroup order");
+    key(SDLK_T);
+    check(v.timing && !v.response.started && v.response.total==second.count() &&
+          v.response.issued==640,"Paused start timer");
     key(SDLK_1,SDL_KMOD_SHIFT);
     check(v.selected==(first|second),"Group union");
     key(SDLK_1);
     check(v.selected==first && v.active==0 && v.shownGoal()==p2::north,"Recall stable IDs");
     key(SDLK_SPACE); key(SDLK_TAB); key(SDLK_TAB); advance(480);
+    check(v.response.started>0 && v.response.first>0 && v.response.total==second.count() &&
+          v.response.issued==640,"Timer followed a selection change");
+    show("response.png");
+    key(SDLK_T);
     show("groups.png");
     const auto order=v.column.serial();
     key(SDLK_I);
@@ -174,15 +181,21 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         const auto target=first[i]?p2::north:second[i]?p2::south:p2::rally;
         check(member.goal==target && member.arrived,"Unselected order overwritten");
     }
+    check(v.response.total==v.response.started && v.response.first<=v.response.half &&
+          v.response.half<=v.response.last,"Missed a start");
+    const auto last=v.response.last;
+    key(SDLK_N);
+    check(v.cue==Cue::unchanged && v.response.last==last,"Duplicate order reset timing");
     key(SDLK_A); key(SDLK_B);
     check(v.selected.all() && !v.column.split(),"Regroup");
     key(SDLK_R);
-    check(v.groups[0].none() && v.groups[1].none() && v.selected.all(),"Stale control groups");
+    check(!v.response.total && v.groups[0].none() && v.groups[1].none() && v.selected.all(),
+          "Stale timer or control groups");
     key(SDLK_D); key(SDLK_C);
     check(v.cue==Cue::baseline && v.column.rally()==p2::rally,"Baseline changed");
     advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.column.stats().ticks==2426,"T03.8 replay");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, start times, rejoin and replay passed");
 }
 } // namespace wi::client::pass
