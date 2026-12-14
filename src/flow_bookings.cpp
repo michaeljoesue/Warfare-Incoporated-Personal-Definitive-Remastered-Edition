@@ -5,8 +5,6 @@
 #include <stdexcept>
 
 namespace wi::flow {
-int movingProbe=0,parallelProbe=4;
-unsigned limitProbe=96;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -35,8 +33,9 @@ void Passage::startRoute(int who) {
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
-        if (u.diverting && movingProbe>=4 && s.last[k]>=stats_.ticks+estimate(cell(from),p))
-            score+=64;
+        // A rolling handoff cannot rely on waiting at a junction.
+        // Favor a free approach to the bay over crossing a later booking.
+        if (u.diverting && s.last[k]>=stats_.ticks+estimate(cell(from),p)) score+=64;
         if (score<best) { best=score; s.destination=k; }
     }
     if (s.destination<0) throw std::logic_error("Insufficient accessible group parking");
@@ -132,16 +131,16 @@ void Passage::bookRoute(int who) {
             // cells with no booking history in this split while the gate
             // is active. Never change the actual duration of a move.
             const bool crossing=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
-            auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2)+(crossing?12:0);
-            if (u.diverting) {
-                const int mode=movingProbe%4;
-                if (mode==1) cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2);
-                if (mode==2) cost=arrival-s.searchTick;
-                if (mode==3) cost=arrival-s.searchTick+(crossing?4:0);
-            }
+            // Rolling diversions check actual passing times below. Apply
+            // only a light history bias instead of counting backlog twice.
+            const auto penalty=u.diverting ? (crossing?4LL:0LL)
+                : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
+            auto cost=arrival-s.searchTick+penalty;
             if (!s.fallback.empty()) {
+                // A second search uses a direct travel-time estimate so a
+                // penalty on an earlier edge cannot hide a congested lane.
                 const auto eta=s.searchTick+estimate(cell(s.origin),q);
-                if (s.last[next]>=eta) cost+=parallelProbe;
+                if (s.last[next]>=eta) cost+=4;
             }
             if (cost>=s.cost[next]) continue;
             const int duration=x && y?4:3;
@@ -223,7 +222,8 @@ bool Passage::reserve(int who,std::vector<int>& route) {
             launch=prior;
         }
         s.fallback.clear();
-    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+limitProbe) {
+    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96) {
+        // At most one more search for this bay, under the same tick budget.
         s.fallback=std::move(route);
         return false;
     }

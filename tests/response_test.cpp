@@ -5,7 +5,6 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int movingProbe,parallelProbe; extern unsigned limitProbe; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -121,8 +120,11 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
              <<" done="<<run.stats().ticks-response.issued<<std::endl;
     // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
     // waits in these two paired continuations. Keep the benefit visible.
-    if (moving)
-        check(run.stats().diverted==ids.size() && !interrupted && !woken,"Motion booking lost");
+    if (moving) {
+        for (auto i:ids) check(traces[i].diverted>0,"No observable course change");
+        check(run.stats().diverted==ids.size() && !interrupted && !woken && !stops &&
+              lastTurn<=24 && early<=8,"Delayed or interrupted rolling diversion");
+    }
     if (tag=="west12")
         check(!early && routes<259 && paused<259 && !woken,"Approach edit disrupted traffic");
     if (tag=="parked12")
@@ -130,10 +132,10 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
               response.half<=16 && response.last<=45,"Parked edit disrupted traffic");
     if (tag=="dense" || tag=="south") {
         const bool northbound=tag=="dense";
-        check(response.first<=2 && response.half<(northbound?180u:192u) &&
-              response.last<(northbound?623u:718u) &&
-              run.stats().ticks-response.issued<(northbound?907u:971u) && woken<=36,
-              "Dense departure regressed against original scheduling");
+        check(response.first<=2 && response.half<=(northbound?157u:186u) &&
+              response.last<(northbound?559u:572u) &&
+              run.stats().ticks-response.issued<(northbound?776u:879u) && woken<=36,
+              "Dense departure regressed against T03.12");
     }
 }
 } // namespace
@@ -185,11 +187,6 @@ int main(int argc,char** argv) {
         }
         check(moving.size()==8,"Missing live sample");
         compare(transit,"moving"+std::to_string(at),moving,south);
-        for (int i=1;i<8;++i) {
-            flow::movingProbe=i;
-            compare(transit,"mv"+std::to_string(at)+"p"+std::to_string(i),moving,south);
-        }
-        flow::movingProbe=0;
     }
     advance(run,1977);
     for (unsigned i=0;i<count;++i)
@@ -198,11 +195,4 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
-    for (unsigned delay:{36u,64u,80u,96u,112u,128u,160u,180u}) for (int i:{2,3,4,5,6}) {
-        flow::limitProbe=delay;
-        flow::parallelProbe=i;
-        const auto name=std::to_string(i)+"d"+std::to_string(delay);
-        compare(run,"n"+name,dense,north);
-        compare(run,"s"+name,dense,south);
-    }
 }

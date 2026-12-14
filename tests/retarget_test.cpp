@@ -325,6 +325,15 @@ std::uint64_t transit(const Grid& grid,const std::string& tag,unsigned at,bool s
     check(ids.size()==8,"Not enough in-flight vehicles");
     const auto builds=t.group.builds();
     t.select(ids,p2::south);
+    if (tag=="takeover") {
+        t.tick(1);
+        t.change(p2::north);
+        check(!t.group.split() && !s.retained && !s.diverted,"Stale split counters");
+        for (const auto& u:t.group.members()) check(!u.diverting,"Retained an old diversion");
+        while (!t.group.complete() && s.ticks<at+p2::timeout) t.tick(p2::sliced);
+        check(t.group.complete() && s.passed==p2::count,"Whole-order takeover stalled");
+        return t.hash;
+    }
     if (stress) {
         t.tick(1);
         t.select(ids,{110,91});
@@ -371,6 +380,7 @@ int main(int argc,char** argv) {
         transit(map,"mid",1400);
         transit(map,"late",1700);
         transit(map,"superseded",1120,true);
+        transit(map,"takeover",1120);
         return 0;
     }
     {
