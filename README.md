@@ -11,7 +11,8 @@
 | A01 | [旧版源码与数据](docs/phase-a/A01.md) | 已核对两个分支、41 个关卡和 23 个高清包 |
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[新版预设](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49218905416)通过。本机工具缺项与可视化验收另列 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
-| A04 | [独立引擎技术设计书 v1.0](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。下一项 T02.1 为视口与输入坐标转换 |
+| A04 | [独立引擎技术设计书 v1.1](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。下一项 T02.1 为视口与输入坐标转换 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。先测过弯时拖图与点选，功能开发与实机验收待完成 |
 
 ## T01 · 峡谷通行测试
 
