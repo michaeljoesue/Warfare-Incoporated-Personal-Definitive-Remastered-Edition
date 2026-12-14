@@ -28,12 +28,14 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
     if (!change) return false;
     if (all) return retarget(goal);
 
+    const bool transfer=handoff_==Handoff::carry && !redirected() &&
+                        stage_==Stage::ready && stats_.passed<team_.size();
     ++serial_;
     stats_.retained=stats_.diverted=0;
     east_.goal=id(goal);
     if (split() && amendSplit(selected,goal)) return true;
     ++builds_;
-    places_.clear();
+    if (!transfer) places_.clear();
     for (std::size_t i=0;i<team_.size();++i) {
         auto& u=team_[i];
         if (selected[i] && u.goal!=goal) {
@@ -43,12 +45,20 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
         u.bay=-1;
         u.launch=0;
         u.diverting=false;
-        u.exit.clear();
+        if (!transfer || selected[i]) u.exit.clear();
     }
     // The approach belongs to the fixed gate. Only the east-side
     // reservations have to be replaced when a subset changes orders.
     if (stage_!=Stage::tree) stage_=Stage::ready;
     beginSplit();
+    if (transfer) {
+        auto& s=*split_;
+        s.preferred.assign(parent_.size(),-1);
+        for (int i=0;i<int(team_.size());++i) {
+            const auto& u=team_[i];
+            if (!u.exit.empty()) s.preferred[u.exit.front()]=i;
+        }
+    }
     return true;
 }
 
@@ -62,7 +72,8 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         const auto& u=team_[i];
         if (!selected[i] || u.goal==goal) continue;
         if (!u.assigned && id(u.motion.to)!=entry_) continue;
-        if (!s.live || u.bay<0 || s.solid[u.bay]!=i || s.roads[u.bay]) return false;
+        if (!s.live || u.bay<0 || s.solid[u.bay]!=i || s.roads[u.bay] ||
+            std::find(s.bays.begin(),s.bays.end(),u.bay)==s.bays.end()) return false;
         // An in-flight car may continue on its old reservation while
         // a replacement is searched. Never freeze it on a shared lane.
         if (!u.arrived) {
@@ -160,7 +171,8 @@ void Passage::buildRoads(unsigned budget) {
         const auto p=cell(k);
         // Connect the open intersections and each occupied origin that
         // must leave. Unrelated parked units stay put whenever possible.
-        if ((cost<blocked && !(p.x%3) && !(p.y%3)) ||
+        if ((cost<blocked && !(p.x%3) && !(p.y%3) &&
+             (s.preferred.empty() || s.preferred[k]<0)) ||
             (s.solid[k]>=0 && !team_[s.solid[k]].arrived)) s.roads[k]=1;
         for (auto d:axes) {
             const Cell q{p.x+d.x,p.y+d.y};
@@ -169,7 +181,8 @@ void Passage::buildRoads(unsigned budget) {
             if (!east_.reachable[next]) continue;
             const int occupant=s.solid[next];
             const auto toll=occupant<0?0LL:blocked*(team_[occupant].arrived?1024:1);
-            const auto candidate=cost+toll+((q.x%3 && q.y%3)?6:1);
+            const bool claimed=!s.preferred.empty() && s.preferred[next]>=0;
+            const auto candidate=cost+toll+(claimed?64:0)+((q.x%3 && q.y%3)?6:1);
             if (candidate>=s.cost[next]) continue;
             s.cost[next]=candidate;
             s.parent[next]=k;
@@ -200,6 +213,15 @@ void Passage::buildRoads(unsigned budget) {
                 }
             }
         }
+    }
+    if (!s.preferred.empty()) {
+        // Clear the front of an outbound column first. Never move a
+        // dependent in front of a car required to open its escape road.
+        const auto rank=[&](int who) {
+            const int k=id(team_[who].motion.to);
+            return std::pair{s.cost[k]/blocked,-depth_[k]};
+        };
+        std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b){return rank(a)<rank(b);});
     }
     s.indexed=true;
 }
@@ -239,7 +261,10 @@ void Passage::dispatchTeams(unsigned budget) {
                 retryDiversion(who);
                 continue;
             }
-            if (s.destination<0) startRoute(who);
+            if (s.destination<0) {
+                if (!s.preferred.empty() && carryRoute(who)) continue;
+                startRoute(who);
+            }
             bookRoute(who);
         }
         for (int i=0;i<int(team_.size());++i) {

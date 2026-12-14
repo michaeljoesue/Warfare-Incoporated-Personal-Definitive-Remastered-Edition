@@ -5,6 +5,7 @@
 #include <iostream>
 #include <string>
 
+namespace wi::flow { extern int retryWeight; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -140,6 +141,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
              <<" done="<<run.stats().ticks-response.issued<<std::endl;
     std::cout<<"P2 handoff_"<<tag<<" assigned="<<previous<<" kept="<<kept
              <<" west="<<west<<" early="<<westEarly<<" late="<<late<<" lag="<<lag
+             <<" carry="<<run.stats().inherited<<" later="<<run.stats().continued
              <<" nodes="<<run.stats().expanded<<" peak="<<run.stats().peak<<std::endl;
     // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
     // waits in these two paired continuations. Keep the benefit visible.
@@ -195,7 +197,10 @@ int main(int argc,char** argv) {
         if (run.members()[i].motion.to.x<50) incoming.push_back(i);
     check(incoming.size()==12,"Not enough upstream units");
     compare(run,"firstWest",incoming,south);
-    auto split=run;
+    // Preserve the exact preconditions of the T03.12/13 regression suite.
+    auto split=approach(grid,flow::Merge::pairs,flow::Handoff::rebuild);
+    split.order(entry,rally,flow::Routes::octile);
+    advance(split,640);
     check(split.retarget(batch,north),"Missing split");
     advance(split,1120);
     for (unsigned i=0;i<count;++i) {
@@ -228,4 +233,9 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
+    for (int w:{5,6,7,8,9,10,12,14,16,20,24,32}) {
+        flow::retryWeight=w;
+        compare(run,"n"+std::to_string(w),dense,north);
+        compare(run,"s"+std::to_string(w),dense,south);
+    }
 }

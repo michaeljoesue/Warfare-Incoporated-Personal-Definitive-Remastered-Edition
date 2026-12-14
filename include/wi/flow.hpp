@@ -10,6 +10,7 @@
 
 namespace wi::flow {
 enum class Routes { axial, octile };
+enum class Handoff { rebuild, carry };
 enum class Merge { oldest, pressure, pairs };
 
 struct Member {
@@ -29,6 +30,7 @@ struct Stats {
     unsigned ticks=0,expanded=0,peak=0,nodes=0,planning=0,held=0;
     unsigned moving=0,waiting=0,longest=0,passed=0,arrived=0;
     unsigned blocked=0;
+    unsigned inherited=0,continued=0;
     unsigned retained=0,diverted=0; // Most recent command, not lifetime counts.
 };
 
@@ -36,7 +38,8 @@ struct Stats {
 // tree and receive a distinct parking space as they reach the entry.
 class Passage {
 public:
-    Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs);
+    Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs,
+            Handoff handoff=Handoff::carry);
     void order(Cell entry,Cell rally,Routes routes=Routes::axial);
     // Keep the gate and incoming queue. Replace the destination on its
     // eastern side, even while distributing or after the last arrival.
@@ -85,6 +88,7 @@ private:
         using Item=std::tuple<long long,int,int>;
         std::priority_queue<Item,std::vector<Item>,std::greater<Item>> frontier;
         std::vector<int> solid,parent,roads,order,work,bays;
+        std::vector<int> preferred;
         std::deque<int> restarts;
         std::vector<long long> cost;
         std::vector<int> fallback;
@@ -100,12 +104,13 @@ private:
     void beginSplit();
     void buildRoads(unsigned budget);
     void dispatchTeams(unsigned budget);
+    bool carryRoute(int who);
     void startRoute(int who);
     void beginSearch(int from);
     bool canSplice(int who,Cell a,Cell b,unsigned start,int duration) const;
     void bookRoute(int who);
     void retryDiversion(int who);
-    bool reserve(int who,std::vector<int>& route);
+    bool reserve(int who,std::vector<int>& route,bool previous=false);
     bool parked(const Member& unit) const;
     bool clear(int who,const traffic::Tick& move) const;
     unsigned long long priority(int unit,int next) const;
@@ -119,6 +124,7 @@ private:
     Routes routes_=Routes::axial;
     Grid grid_;
     Merge merge_;
+    Handoff handoff_;
     std::vector<unsigned> load_;
     struct Admission { int from=-1; unsigned count=0; };
     std::vector<Admission> previous_;

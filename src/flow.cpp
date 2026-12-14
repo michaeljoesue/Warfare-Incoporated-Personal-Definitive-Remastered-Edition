@@ -4,7 +4,8 @@
 #include <cstdlib>
 
 namespace wi::flow {
-Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge):grid_(grid),merge_(merge) {
+Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge,Handoff handoff)
+    :grid_(grid),merge_(merge),handoff_(handoff) {
     const int n=grid.width()*grid.height();
     if (starts.empty() || starts.size()>std::size_t(n))
         throw std::invalid_argument("Invalid formation size");

@@ -55,7 +55,8 @@ struct Trial {
     unsigned oblique=0,late=0,priorPlan=0,advance=0,nodes=0;
     std::uint64_t hash=14695981039346656037ULL;
 
-    Trial(const Grid& map,const std::string& name):group(p2::approach(map)),
+    Trial(const Grid& map,const std::string& name,flow::Handoff policy=flow::Handoff::carry):
+        group(p2::approach(map,flow::Merge::pairs,policy)),
         bucket(map.width()*map.height()),link(p2::count),
         crossed(p2::count),parked(p2::count),trace("p2-change-"+name+".csv") {
         group.order(p2::entry,p2::rally,flow::Routes::octile);
@@ -278,7 +279,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
 // gate-accounting checks as full rebuilds. Exercise sliced replanning
 // and repeated departures from bays booked by an earlier local edit.
 void reuse(const Grid& grid) {
-    Trial t(grid,"reuse");
+    Trial t(grid,"reuse",flow::Handoff::rebuild);
     const auto& s=t.group.stats();
     std::vector<unsigned> batch,parked,west;
     for (unsigned i=0;i<p2::count;i+=5) batch.push_back(i);
@@ -309,7 +310,7 @@ void reuse(const Grid& grid) {
              <<" passed="<<t.passed<<" arrived="<<s.arrived<<std::endl;
 }
 std::uint64_t transit(const Grid& grid,const std::string& tag,unsigned at,bool stress=false) {
-    Trial t(grid,"transit-"+tag);
+    Trial t(grid,"transit-"+tag,flow::Handoff::rebuild);
     const auto& s=t.group.stats();
     std::vector<unsigned> batch,ids;
     for (unsigned i=0;i<p2::count;i+=5) batch.push_back(i);

@@ -5,11 +5,53 @@
 #include <stdexcept>
 
 namespace wi::flow {
+int retryWeight=4;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
     return 3*std::max(x,y)+std::min(x,y);
 }
+}
+
+bool Passage::carryRoute(int who) {
+    auto& s=*split_;
+    auto& u=team_[who];
+    if (u.bay>=0 || u.diverting || s.drained) return false;
+    const int from=id(u.motion.to);
+    const bool assigned=!u.exit.empty();
+    auto route=std::move(u.exit);
+    u.exit.clear();
+    if (assigned) s.preferred[route.front()]=-1;
+    else if (from==entry_ && taken_<places_.size()) {
+        // Consume an ordinal even when this vehicle is leaving the main
+        // column. Later arrivals should not inherit a shifted parking list.
+        const int bay=places_[taken_++];
+        if (id(u.goal)!=rally_ || s.roads[bay] || s.solid[bay]>=0) return false;
+        for (int k=bay;k!=entry_;k=parent_[k]) route.push_back(k);
+    } else return false;
+    if (id(u.goal)!=rally_ || s.roads[route.front()]) return false;
+    Cell p=u.motion.to;
+    for (auto it=route.rbegin();it!=route.rend();++it) {
+        const Cell q=cell(*it);
+        if (!east_.reachable[*it] || s.solid[*it]>=0) return false;
+        if (p.x!=q.x && p.y!=q.y && (id(p)==entry_ ||
+            s.solid[id({p.x,q.y})]>=0 || s.solid[id({q.x,p.y})]>=0)) return false;
+        p=q;
+    }
+    s.destination=route.front();
+    if (!reserve(who,route,true)) {
+        s.destination=-1;
+        return false;
+    }
+    s.solid[from]=-1;
+    s.solid[s.destination]=who;
+    u.exit=std::move(route);
+    u.bay=s.destination;
+    if (assigned) ++stats_.inherited;
+    else ++stats_.continued;
+    s.destination=-1;
+    ++s.head;
+    return true;
 }
 
 void Passage::startRoute(int who) {
@@ -23,7 +65,7 @@ void Passage::startRoute(int who) {
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
-        if (s.solid[k]>=0) continue;
+        if (s.solid[k]>=0 || (!s.preferred.empty() && s.preferred[k]>=0)) continue;
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
@@ -149,7 +191,8 @@ void Passage::bookRoute(int who) {
             s.travel[next]=s.travel[k]+duration;
             s.cost[next]=cost;
             s.parent[next]=k;
-            const int remaining=estimate(q,cell(s.destination));
+            int remaining=estimate(q,cell(s.destination));
+            if (!s.fallback.empty()) remaining=remaining*retryWeight/4;
             s.frontier.emplace(cost+remaining,remaining,next);
         }
         return;
@@ -161,7 +204,7 @@ void Passage::bookRoute(int who) {
     throw std::logic_error("Disconnected group route");
 }
 
-bool Passage::reserve(int who,std::vector<int>& route) {
+bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     auto& s=*split_;
     auto& u=team_[who];
     // The current edge is immutable. On its final tick the earliest
@@ -211,6 +254,7 @@ bool Passage::reserve(int who,std::vector<int>& route) {
     };
     auto path=expandPath(route);
     auto launch=earliest(path);
+    if (previous && id(edge.to)==entry_ && launch>now) return false;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
