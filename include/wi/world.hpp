@@ -1,16 +1,12 @@
 #pragma once
 
+#include "wi/cell.hpp"
+
 #include <cstddef>
 #include <iosfwd>
 #include <vector>
 
 namespace wi {
-struct Cell {
-    int x;
-    int y;
-    bool operator==(const Cell&) const = default;
-};
-
 class Grid {
 public:
     explicit Grid(std::istream& source);

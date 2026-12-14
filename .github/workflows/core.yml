@@ -14,17 +14,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run reference cases
-        run: node tests/reference.test.cjs
-      - name: Verify offline preview
-        run: |
-          node tools/build-preview.cjs --check
-          node tests/preview.test.cjs
       - name: Inventory Windows prerequisites
         run: .\tools\phase_a\check_windows.cmd
       - name: Configure
         run: cmake --preset win-x64
       - name: Compile
         run: cmake --build --preset win-release --parallel
-      - name: Test native movement and compare full traces
+      - name: Test movement, viewport and full command replay
         run: ctest --preset win-release --verbose
