@@ -75,6 +75,16 @@ void Passage::startRoute(int who) {
         // A rolling handoff cannot rely on waiting at a junction.
         // Favor a free approach to the bay over crossing a later booking.
         if (u.diverting && s.last[k]>=stats_.ticks+estimate(cell(from),p)) score+=64;
+        if (from==entry_ && !s.fallback.empty()) {
+            // When a downstream booking would idle the gate, try a
+            // nearby bay on the approach side. Prefer a free arrival
+            // window but retain a connected route even in a full lot.
+            const int travel=estimate(u.motion.to,p);
+            const auto eta=stats_.ticks+unsigned(travel);
+            score+=travel;
+            if (s.last[k]>=eta) score+=int(std::min(96u,s.last[k]-eta+1))*4;
+            if (k==s.fallback.front()) score+=32;
+        }
         if (score<best) { best=score; s.destination=k; }
     }
     if (s.destination<0) throw std::logic_error("Insufficient accessible group parking");
@@ -145,6 +155,7 @@ void Passage::bookRoute(int who) {
             for (int at=k;at!=origin;at=s.parent[at]) route.push_back(at);
             if (!reserve(who,route)) {
                 if (u.diverting) retryDiversion(who);
+                else if (origin==entry_) startRoute(who);
                 else beginSearch(origin);
                 return;
             }
@@ -153,9 +164,9 @@ void Passage::bookRoute(int who) {
                 u.diverting=false;
                 if (u.diversionOrder==serial_) ++stats_.diverted;
             } else s.solid[origin]=-1;
-            s.solid[k]=who;
+            s.solid[s.destination]=who;
             u.exit=std::move(route);
-            u.bay=k;
+            u.bay=s.destination;
             s.destination=-1; s.frontier={}; ++s.head;
             return;
         }
@@ -181,14 +192,21 @@ void Passage::bookRoute(int who) {
             const auto penalty=u.diverting ? (crossing?4LL:0LL)
                 : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             auto cost=arrival-s.searchTick+penalty;
+            const int duration=x && y?4:3;
             if (!s.fallback.empty()) {
-                // A second search uses a direct travel-time estimate so a
-                // penalty on an earlier edge cannot hide a congested lane.
-                const auto eta=s.searchTick+estimate(cell(s.origin),q);
-                if (s.last[next]>=eta) cost+=4;
+                if (s.origin==entry_) {
+                    // Bias the second route away from actual conflicts at
+                    // physical arrival times. A penalty never removes the
+                    // only path and reserve() still checks the full motion.
+                    cost=s.cost[k]+duration;
+                    if (cost>=s.cost[next]) continue;
+                    if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration)) cost+=12;
+                } else {
+                    const auto eta=s.searchTick+estimate(cell(s.origin),q);
+                    if (s.last[next]>=eta) cost+=4;
+                }
             }
             if (cost>=s.cost[next]) continue;
-            const int duration=x && y?4:3;
             if (u.diverting && !u.exit.empty() &&
                 !canSplice(who,p,q,s.searchTick+s.travel[k],duration)) continue;
             s.travel[next]=s.travel[k]+duration;
@@ -234,7 +252,7 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
         }
         return path;
     };
-    const auto earliest=[&](const std::vector<traffic::Tick>& path) {
+    const auto earliest=[&](const std::vector<traffic::Tick>& path,int bay) {
         std::vector<unsigned char> forbidden;
         unsigned launch=now;
         for (unsigned i=0;i<path.size();++i) {
@@ -250,28 +268,31 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
                 }
             });
         }
-        const unsigned end=s.last[s.destination]+1;
+        const unsigned end=s.last[bay]+1;
         if (end>launch+path.size()) launch=end-unsigned(path.size());
         while (launch-now<forbidden.size() && forbidden[launch-now]) ++launch;
         return launch;
     };
     auto path=expandPath(route);
-    auto launch=earliest(path);
+    auto launch=earliest(path,s.destination);
     // Accept a delay of at most one axial move for the old gate route.
     if (previous && id(edge.to)==entry_ && launch>now+3) return false;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
         auto original=expandPath(s.fallback);
-        const auto prior=earliest(original);
+        const auto prior=earliest(original,s.fallback.front());
         if (launch>=prior || launch+path.size()>prior+original.size()) {
+            s.destination=s.fallback.front();
             route.swap(s.fallback);
             path.swap(original);
             launch=prior;
         }
         s.fallback.clear();
-    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96) {
-        // At most one more search for this bay, under the same tick budget.
+    } else if ((!previous && id(edge.to)==entry_ && !s.preferred.empty() && launch>now+3) ||
+               (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96)) {
+        // At most one alternative under the same tick budget. Keep the
+        // first path until the replacement wins on departure and arrival.
         s.fallback=std::move(route);
         return false;
     }
