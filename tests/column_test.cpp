@@ -34,8 +34,9 @@ void inspect(const Grid& map,const Fleet& fleet) {
 
 Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
     Trace trace;
+    std::array<Goals,column> original;
     std::array<Goals,column> remaining;
-    bool planned=false,changed=false,appended=false;
+    bool planned=false,changed=false,appended=false,extended=false;
     const bool exchange=trial==0 || trial==4;
     Dispatch d(map,exchange?relay::massSides:relay::massWest);
     if (exchange) check(d.crossing(),"Crossing");
@@ -51,7 +52,10 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
             changed=true;
         }
         if (ticks==18 && trial==5 && !appended) {
-            check(d.order(full,south,true)==Result::accepted,"Moving append");
+            for (unsigned i=0;i<column;++i)
+                for (const auto& step:d.fleet().lane(i).future)
+                    if (step.part==step.duration) original[i].push_back(step.to);
+            check(d.order(full,south,true)==Result::accepted && d.rolling(),"Moving append");
             appended=true;
         }
         const auto start=std::chrono::steady_clock::now();
@@ -64,7 +68,7 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
         maxUs=std::max<long long>(maxUs,cost.count());
         expanded+=d.lastSlice();
         peak=std::max(peak,d.lastSlice());
-        if (d.waiting()) { check(!changed,"Other 21 stopped"); ++slices; continue; }
+        if (d.waiting()) { check(!changed && !appended,"Interrupted schedule"); ++slices; continue; }
         const auto& f=d.fleet();
         inspect(map,f);
         trace.emplace_back();
@@ -83,7 +87,11 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
                     if (trial==3) check(remaining[i].back()==south,"Append destination");
                 }
             }
-            if (appended && ticks==19) {
+            if (appended && m.part==m.duration && !original[i].empty()) {
+                check(original[i].front()==m.to,"Old route changed on append");
+                original[i].pop_front();
+            }
+            if (appended && !d.pending() && !extended) {
                 check(l.orders.size()==2 && l.orders.front()==remaining[i].front(),"Lost moving waypoint");
                 remaining[i].push_back(l.orders.back());
                 if (!i) check(remaining[i].back()==south,"Moving append destination");
@@ -99,6 +107,7 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
                 if (!remaining[i].empty() && remaining[i].front()==m.to) remaining[i].pop_front();
             }
         }
+        if (appended && !d.pending()) extended=true;
         planned=true;
         if (!d.pending() && f.state()!=State::moving) break;
     }
@@ -107,7 +116,7 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
     check(planned && !d.pending() && d.fleet().state()==State::ready && ticks<=horizon,"Did not arrive");
     check(through==(trial==4?0x1fffffu:full),"Missing pass");
     check(longest>0 && longest<horizon,"Queue accounting");
-    for (unsigned i=0;i<column;++i) check(remaining[i].empty(),"Skipped waypoint");
+    for (unsigned i=0;i<column;++i) check(remaining[i].empty() && original[i].empty(),"Skipped waypoint");
     return trace;
 }
 

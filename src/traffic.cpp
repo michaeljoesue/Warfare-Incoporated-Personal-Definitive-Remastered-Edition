@@ -332,6 +332,21 @@ struct PlanJob {
     Lanes initial,trial;
     unsigned expanded=0,fixed=0,promoted=0;
     std::vector<unsigned> priority;
+    std::array<std::size_t,column> retained{};
+
+    // Preserve an approved schedule when it already covers a prefix of
+    // the new queue. In particular, appending B on the way to A must not
+    // erase the convoy's existing reservations at a crowded entrance.
+    static std::size_t covered(const Lane& lane) {
+        if (lane.orders.size()<2 || lane.future.empty()) return 0;
+        std::size_t n=0;
+        for (const auto& step:lane.future) {
+            if (step.part==step.duration && step.to==lane.orders[n]) {
+                if (++n==lane.orders.size()) return 0;
+            }
+        }
+        return n && endOf(lane)==lane.orders[n-1]?n:0;
+    }
     std::size_t car=0,waypoint=0;
     Search search;
     // Only the live attempt needs a replay log. Failed predictions have
@@ -356,9 +371,10 @@ struct PlanJob {
             // Pinned actors retain their complete time-indexed reservations.
             if (pinned & (1u<<i)) continue;
             auto& r=next[i];
-            keepCommitted(r);
             Cell start=r.current.to;
             while (!r.orders.empty() && r.orders.front()==start) r.orders.pop_front();
+            if (next.size()>convoy) retained[i]=covered(r);
+            if (!retained[i]) keepCommitted(r);
             if (r.orders.empty()) fixed|=1u<<i;
             // Do not search time layers for a route disconnected by the gate.
             for (Cell goal:r.orders) {
@@ -397,6 +413,7 @@ struct PlanJob {
         while (expanded<until) {
             const unsigned i=priority[car];
             const auto& q=trial[i].orders;
+            if (!waypoint) waypoint=retained[i];
             if (!search.searching) {
                 if (!maxLegs) return std::nullopt;
                 --maxLegs;
@@ -585,7 +602,12 @@ Result Dispatch::order(unsigned mask,Cell target,bool append) {
         for (unsigned i=0;i<live_.count();++i)
             if ((mask & (1u<<i)) && next[i].orders.empty() && !next[i].future.empty())
                 next[i].orders.push_back(next[i].current.to);
+        const bool extend=append && live_.count()>convoy && !pending() &&
+            live_.state()==State::moving;
         submit(std::move(next),adjusted,target,mask|affected());
+        // Even when the entire column appends, the approved prefix
+        // remains playable until a replacement schedule can take over.
+        if (extend) rolling_=true;
     }
     return result;
 }

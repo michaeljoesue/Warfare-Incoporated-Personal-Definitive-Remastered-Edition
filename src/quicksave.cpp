@@ -258,7 +258,7 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         d.retries_=data.num(traffic::searchBudget);
         d.rolling_=data.flag(); d.ready_=data.flag();
         check(d.last_<=d.expanded_ && (!d.pending() || (d.affected_ && !d.failed_)));
-        check(!d.rolling_ || (d.pending() && d.affected_!=next.activeMask()));
+        check(!d.rolling_ || (d.pending() && (d.affected_!=next.activeMask() || count==traffic::column)));
         const auto spent=data.num(d.expanded_);
         std::vector<unsigned> history(data.num(d.slices_));
         for (auto& budget:history) budget=data.num(traffic::searchBudget);
