@@ -29,6 +29,12 @@ class Passage {
 public:
     Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs);
     void order(Cell entry,Cell rally,Routes routes=Routes::axial);
+    // Keep the gate and incoming queue. Replace the destination on its
+    // eastern side, even while distributing or after the last arrival.
+    bool retarget(Cell goal);
+    Cell rally() const { return cell(redirected()?east_.goal:rally_); }
+    bool redirected() const { return east_.goal>=0; }
+    bool canRetarget(Cell goal) const;
     Routes routes() const { return routes_; }
     void tick(unsigned budget,bool admit=true);
     const Stats& stats() const { return stats_; }
@@ -40,7 +46,18 @@ public:
     unsigned builds() const { return builds_; }
     Cell entry() const { return cell(entry_); }
 private:
-    enum class Stage { tree,parking,ready };
+    enum class Stage { tree,parking,redistribute,ready };
+    struct Distribution {
+        int goal=-1;
+        std::vector<unsigned char> reachable,parking;
+        std::vector<int> parent,balance;
+    } east_;
+    void indexEast();
+    void beginDistribution();
+    void expandDistribution();
+    int outbound(int here) const;
+    int shortcut(int who,int via) const;
+    void consume(int from,int to);
     int id(Cell p) const { return p.y*grid_.width()+p.x; }
     Cell cell(int i) const { return {i%grid_.width(),i/grid_.width()}; }
     void expand(unsigned budget);

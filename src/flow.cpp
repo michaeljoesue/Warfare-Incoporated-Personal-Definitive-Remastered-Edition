@@ -24,11 +24,11 @@ Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge):grid
 void Passage::order(Cell via,Cell goal,Routes routes) {
     if (!grid_.passable(via) || !grid_.passable(goal) || via==goal)
         throw std::invalid_argument("Bad passage order");
-    // This trial accepts a full replacement on approach only. A new
-    // two-way order after the first exit needs a different conflict policy.
+    // Moving the gate itself requires a fresh trial after distribution.
+    // retarget() keeps the approach tree and its outstanding claims.
     if (routes_==Routes::octile && routes==Routes::axial)
         throw std::logic_error("Reset the trial before returning to synchronized movement");
-    if (taken_) throw std::logic_error("Already distributing a column");
+    if (taken_ || redirected()) throw std::logic_error("Already distributing a column");
     ++serial_;
     if (merge_==Merge::pairs) previous_.assign(parent_.size(),{});
     stats_={};
@@ -38,6 +38,7 @@ void Passage::order(Cell via,Cell goal,Routes routes) {
     ++builds_;
     parent_[entry_]=entry_; depth_[entry_]=0;
     routes_=routes;
+    indexEast();
     queue_.clear();
     frontier_={};
     if (routes_==Routes::octile) {
@@ -61,6 +62,7 @@ void Passage::beginParking() {
     for (const auto& u:team_) ++load_[id(u.motion.to)];
     for (auto it=queue_.rbegin();it!=queue_.rend();++it)
         if (*it!=entry_) load_[parent_[*it]]+=load_[*it];
+    if (redirected()) { beginDistribution(); return; }
     std::fill(seen_.begin(),seen_.end(),0);
     seen_[entry_]=seen_[rally_]=1;
     queue_.clear(); queue_.push_back(rally_); head_=0;
@@ -84,6 +86,11 @@ void Passage::expand(unsigned budget) {
     constexpr Cell dirs[]={{1,0},{-1,0},{0,-1},{0,1}};
     auto& s=stats_;
     while (planning() && s.nodes<budget) {
+        if (stage_==Stage::redistribute) {
+            expandDistribution();
+            ++s.nodes;
+            continue;
+        }
         if (stage_==Stage::tree && routes_==Routes::octile) {
             // Reverse Dijkstra. An axial edge takes three ticks, a
             // diagonal takes four. Never relax across a blocked corner.
@@ -153,7 +160,7 @@ void Passage::assign(Member& u) {
 
 unsigned long long Passage::priority(int j,int next) const {
     const auto& a=team_[j];
-    if (merge_==Merge::oldest) return a.wait;
+    if (merge_==Merge::oldest || (redirected() && a.assigned)) return a.wait;
     // Give a busy feeder four movement intervals of base weight.
     // Each skipped slot increases its claim, even for a lone unit.
     // Let moving through-traffic keep the line for a short burst.
@@ -215,8 +222,8 @@ void Passage::depart(int i,int dest,int duration) {
         if (last.from!=id(p)) last={id(p),0};
         ++last.count;
     }
-    if (u.assigned) u.exit.pop_back();
-    else --load_[id(p)];
+    if (!u.assigned) --load_[id(p)];
+    else if (!redirected()) u.exit.pop_back();
 }
 
 void Passage::tick(unsigned budget,bool admit) {
@@ -241,11 +248,16 @@ void Passage::tick(unsigned budget,bool admit) {
         const auto& m=u.motion;
         if (m.from!=m.to) {
             u.wait=0; ++s.moving;
-            if (m.part==m.duration && u.assigned) {
-                if (!u.passed) { u.passed=true; ++s.passed; }
-                if (u.exit.empty()) { u.arrived=true; ++s.arrived; }
+        }
+        if (m.part==m.duration && u.assigned && !u.arrived) {
+            if (!u.passed && m.from!=m.to) { u.passed=true; ++s.passed; }
+            if (u.passed && !planning() && (redirected() ?
+                (east_.parking[id(m.to)] && outbound(id(m.to))<0) : u.exit.empty())) {
+                u.arrived=true; ++s.arrived;
+                u.wait=0;
             }
-        } else if (!u.arrived) {
+        }
+        if (m.from==m.to && !u.arrived) {
             ++s.waiting;
             s.longest=std::max(s.longest,++u.wait);
         }

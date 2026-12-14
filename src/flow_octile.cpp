@@ -45,7 +45,7 @@ void Passage::chooseOctile(bool admit) {
         advanceOrPark(u.motion);
         advancing|=u.motion.from!=u.motion.to;
     }
-    if (planning()) {
+    if (planning() && stage_!=Stage::redistribute) {
         if (!advancing) ++stats_.held;
         return;
     }
@@ -63,8 +63,11 @@ void Passage::chooseOctile(bool admit) {
         origins_[from]=i;
         occupant_[here]=i;
         if (u.arrived || from!=here) continue;
+        if (redirected() && here==entry_) u.assigned=true;
+        if (u.assigned && planning()) continue;
         if (here==entry_ && !u.assigned) assign(u);
-        const int next=u.assigned?u.exit.back():parent_[here];
+        const int next=!u.assigned?parent_[here]:redirected()?outbound(here):u.exit.back();
+        if (next<0) continue;
         if (!admit && next==entry_) { ++stats_.blocked; continue; }
         // After six seconds let an aging diagonal claim compete for
         // clearance on both shoulders. Lower priority traffic may leave
@@ -100,7 +103,15 @@ void Passage::chooseOctile(bool admit) {
                     if (yield && duration==3) break;
                     continue;
                 }
-                depart(i,dest,duration);
+                if (redirected() && team_[i].assigned) {
+                    const int skip=shortcut(i,dest);
+                    consume(id(p),dest);
+                    if (skip>=0) {
+                        consume(dest,skip);
+                        occupant_[skip]=i;
+                        depart(i,skip,4);
+                    } else depart(i,dest,duration);
+                } else depart(i,dest,duration);
                 advancing=true;
                 if (winner_[id(p)]>=0) open_.push_back(id(p));
                 break;
@@ -111,5 +122,6 @@ void Passage::chooseOctile(bool admit) {
     // A courtesy hold must never be the sole cause of a global standstill.
     // A retry sees the same claims and still checks all swept distances.
     if (!advancing && admit) release(false);
+    if (planning() && !advancing) ++stats_.held;
 }
 } // namespace wi::flow

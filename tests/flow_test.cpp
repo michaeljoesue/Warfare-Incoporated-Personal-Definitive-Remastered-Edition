@@ -273,6 +273,7 @@ int main(int argc,char** argv) {
     using wi::flow::Merge;
     const auto eight=wi::flow::Routes::octile;
     const auto oct=run(map,wi::p2::sliced,false,"oct",Merge::pairs,eight);
+    check(oct.hash==15713138725776832829ULL,"T03.9 eight-way reference changed");
     check(oct.steps<batch.steps && oct.longest<batch.longest && oct.stops<batch.stops &&
           oct.longStops<batch.longStops,"Eight-way queue regression");
     for (auto p:oct.final)

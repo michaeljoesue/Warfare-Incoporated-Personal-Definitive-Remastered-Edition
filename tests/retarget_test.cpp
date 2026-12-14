@@ -1,0 +1,195 @@
+#include "wi/p2.hpp"
+#include "wi/flow_pose.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace {
+using namespace wi;
+using Motion=traffic::Tick;
+using flow::Passage;
+
+void check(bool ok,const char* reason) {
+    if (!ok) { std::cerr<<"FAIL P2 redirect "<<reason<<'\n'; std::exit(1); }
+}
+
+// Compare the final occupied cells to a separate flood from the last
+// accepted flag. No stale reservation may survive, even behind a wall.
+void verifyParking(const Passage& group) {
+    const auto& grid=group.grid();
+    const auto index=[&](Cell p){return p.y*grid.width()+p.x;};
+    std::vector<unsigned char> target(grid.width()*grid.height(),0);
+    std::vector<Cell> search{group.rally()};
+    target[index(search[0])]=1;
+    for (unsigned k=0;k<p2::count;++k) {
+        const auto p=search.at(k);
+        target[index(p)]=2;
+        for (Cell d:{Cell{1,0},Cell{-1,0},Cell{0,-1},Cell{0,1}}) {
+            const Cell q{p.x+d.x,p.y+d.y};
+            if (q.x<=p2::entry.x || !grid.passable(q) || target[index(q)]) continue;
+            search.push_back(q); target[index(q)]=1;
+        }
+    }
+    for (const auto& u:group.members()) {
+        auto& bay=target[index(u.motion.to)];
+        check(u.arrived && u.passed && u.exit.empty() && bay==2,"Stale or duplicate parking");
+        bay=0;
+    }
+}
+
+struct Trial {
+    Passage group;
+    flow::Poses poses;
+    std::vector<Motion> last;
+    std::vector<traffic::Pose> rendered;
+    std::vector<int> bucket,link;
+    std::vector<bool> crossed,parked;
+    std::ofstream trace;
+    unsigned requests=0,released=0,passed=0,first=0,issued=0,oldPassed=0;
+    unsigned oblique=0,late=0,priorPlan=0,advance=0;
+    std::uint64_t hash=14695981039346656037ULL;
+
+    Trial(const Grid& map,const std::string& name):group(p2::approach(map)),
+        bucket(map.width()*map.height()),link(p2::count),
+        crossed(p2::count),parked(p2::count),trace("p2-change-"+name+".csv") {
+        group.order(p2::entry,p2::rally,flow::Routes::octile);
+        poses.reset(group);
+        for (auto& u:group.members()) {
+            last.push_back(u.motion);
+            rendered.push_back(poses.sample(rendered.size(),1,true));
+        }
+        trace<<"tick,serial,x,y,nodes,planning,moving,waiting,passed,arrived,open,hash\n";
+    }
+
+    void change(Cell goal) {
+        const auto s=group.stats();
+        priorPlan+=group.planning();
+        issued=s.ticks; oldPassed=s.passed;
+        released+=s.arrived;
+        for (const auto& m:last) {
+            oblique+=m.duration==4 && m.part<4;
+            late+=m.from==p2::entry && m.from!=m.to && m.part<m.duration;
+        }
+        check(group.retarget(goal),"Change refused");
+        ++requests;
+        check(group.rally()==goal && group.stats().ticks==s.ticks &&
+              group.stats().passed==s.passed && !group.stats().arrived,"Counters on order");
+        check(!group.retarget(goal) && !group.retarget({-1,1}) &&
+              !group.retarget({127,127}) && !group.retarget({20,64}) &&
+              !group.retarget(p2::entry) && group.serial()==2+requests &&
+              group.rally()==goal && group.builds()==group.serial(),"Invalid order changed state");
+        for (unsigned i=0;i<p2::count;++i) {
+            const auto& u=group.members()[i];
+            check(u.motion==last[i] && u.exit.empty() && !u.arrived,"Old route or snapped edge");
+            parked[i]=false;
+        }
+        first=0;
+    }
+
+    void tick(unsigned budget,bool admit=true) {
+        const auto& s=group.stats();
+        const auto& grid=group.grid();
+        const auto index=[&](Cell p){return p.y*grid.width()+p.x;};
+        group.tick(budget,admit);
+        poses.capture(group);
+        check(s.nodes<=budget && group.serial()==2+requests,"Budget or stale search");
+        if (requests && !group.planning() && !first) first=s.ticks-issued;
+        std::fill(bucket.begin(),bucket.end(),-1);
+        unsigned arrived=0;
+        const auto roster=group.members();
+        for (unsigned i=0;i<p2::count;++i) {
+            const auto& u=roster[i];
+            const auto& m=u.motion;
+            const auto prev=last[i];
+            check(traffic::legal(grid,m.from,m.to,false),"Wall or illegal edge");
+            if (prev.part<prev.duration) {
+                check(m.from==prev.from && m.to==prev.to && m.duration==prev.duration &&
+                      m.part==prev.part+1,"Cancelled committed edge");
+            } else check(m.from==prev.to && m.part==1,"Teleport");
+            if (group.redirected()) check(u.exit.empty(),"Reused old route");
+            if (group.redirected() && group.planning() && m.part==1 && m.from!=m.to) {
+                check(m.from.x<p2::entry.x,"Moved on a stale exit field");
+                ++advance;
+            }
+            if (m.part==1 && m.to==p2::entry && m.from!=m.to) check(admit,"Gate leak");
+            if (crossed[i]) check(m.from.x>p2::entry.x && m.to.x>p2::entry.x,"Crossed back");
+            if (m.from==p2::entry && m.to!=p2::entry && m.part==m.duration) {
+                check(!crossed[i] && m.to.x>p2::entry.x,"Double passage");
+                crossed[i]=true; ++passed;
+            }
+            if (parked[i]) check(u.arrived && m.to==prev.to && m.from==m.to,"Left final cell");
+            check(u.passed==crossed[i] && (!u.arrived || u.passed),"Pass counter");
+            parked[i]=u.arrived; arrived+=u.arrived;
+            const auto view=poses.sample(i,0,true);
+            const auto& old=rendered[i];
+            check(std::abs(view.center.x-old.center.x)<1e-9 &&
+                  std::abs(view.center.y-old.center.y)<1e-9 &&
+                  std::abs(std::remainder(view.degrees-old.degrees,360.))<1e-9,"Pose discontinuity");
+            rendered[i]=poses.sample(i,1,true);
+            for (int y=std::max(0,m.from.y-2);y<=std::min(grid.height()-1,m.from.y+2);++y)
+                for (int x=std::max(0,m.from.x-2);x<=std::min(grid.width()-1,m.from.x+2);++x)
+                    for (int j=bucket[index({x,y})];j>=0;j=link[j])
+                        check(traffic::separated(m,roster[j].motion),"Swept collision");
+            link[i]=bucket[index(m.from)];
+            bucket[index(m.from)]=int(i);
+            last[i]=m;
+            hash^=(std::uint64_t(index(m.to))<<8)|(m.part<<4)|m.duration;
+            hash*=1099511628211ULL;
+        }
+        check(s.passed==passed && s.arrived==arrived,"Incorrect totals");
+        trace<<s.ticks<<','<<group.serial()<<','<<group.rally().x<<','<<group.rally().y
+             <<','<<s.nodes<<','<<group.planning()<<','<<s.moving<<','<<s.waiting<<','
+             <<s.passed<<','<<s.arrived<<','<<admit<<','<<hash<<'\n';
+    }
+};
+
+struct Command { unsigned step; Cell target; };
+std::uint64_t run(const Grid& map,std::string name,std::initializer_list<Command> orders,
+                  unsigned budget=p2::sliced,bool close=false) {
+    Trial t(map,name);
+    const auto& s=t.group.stats();
+    for (const auto& cmd:orders) {
+        while (!t.group.complete() && s.ticks<cmd.step) t.tick(budget,!close || s.ticks>=240);
+        if (cmd.step==1977) check(t.group.complete(),"Expected settled column");
+        t.change(cmd.target);
+    }
+    while (!t.group.complete() && s.ticks<t.issued+p2::timeout)
+        t.tick(budget,!close || s.ticks>=240);
+    t.trace.close();
+    check(bool(t.trace),"Missing trace");
+    std::cout<<"P2 change_"<<name<<" orders="<<t.requests<<" at="<<t.issued
+             <<" already="<<t.oldPassed<<" released="<<t.released<<" diag="<<t.oblique
+             <<" crossing="<<t.late<<" replaced="<<t.priorPlan<<" west="<<t.advance
+             <<" ready="<<t.first<<" finish="<<s.ticks<<" passed="<<s.passed
+             <<" arrived="<<s.arrived<<" peak="<<s.longest<<" hash="<<t.hash<<std::endl;
+    check(s.passed==p2::count && t.group.complete(),"Stranded column");
+    if (name=="search") check(t.priorPlan,"Missing partial search");
+    if (name=="live") check(t.oblique && t.released && t.oldPassed<p2::count,"Not a live override");
+    if (name=="cross") check(t.late,"Missing in-flight gate crossing");
+    if (name=="burst") check(t.priorPlan && t.advance,"Stale or frozen planner");
+    if (close) check(s.blocked>0,"Gate not exercised");
+    verifyParking(t.group);
+    return t.hash;
+}
+} // namespace
+
+int main(int argc,char** argv) {
+    if (argc!=2) return 2;
+    std::ifstream source(argv[1]);
+    const wi::Grid map(source);
+    using namespace wi::p2;
+    run(map,"search",{{1,north}});
+    run(map,"cross",{{70,north}});
+    const auto a=run(map,"live",{{640,north}});
+    check(a==run(map,"repeat",{{640,north}}),"Divergent redirect replay");
+    run(map,"full",{{640,north}},full);
+    run(map,"burst",{{640,north},{641,south},{642,{115,16}}},1024);
+    run(map,"closed",{{180,south}},sliced,true);
+    run(map,"settled",{{1977,north}});
+    run(map,"return",{{640,north},{1060,rally}});
+    run(map,"edge",{{1000,{65,64}}});
+    run(map,"far",{{1400,{124,120}}});
+}

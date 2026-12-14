@@ -4,7 +4,7 @@
 
 namespace wi::p2 {
 inline constexpr unsigned count=500, warmup=7;
-inline constexpr Cell entry{64,64},rally{104,64};
+inline constexpr Cell entry{64,64},rally{104,64},north{104,38},south{104,87};
 inline constexpr unsigned full=2*128*128;
 inline constexpr unsigned sliced=4608;
 inline constexpr unsigned timeout=6000;
