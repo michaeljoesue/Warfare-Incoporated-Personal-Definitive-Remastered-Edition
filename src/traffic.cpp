@@ -508,6 +508,23 @@ Result Dispatch::order(unsigned mask,Cell target,bool append) {
     return result;
 }
 
+// Submit relative waypoints for a complete formation in one request.
+// The regular planner still owns every path and reservation.
+bool Dispatch::formationRoute(std::span<const Cell> offsets) {
+    if (offsets.empty() || pending() || live_.state()!=State::ready) return false;
+    auto next=live_.lanes_;
+    for (auto& line:next) {
+        Cell dest=line.current.to;
+        for (const auto delta:offsets) {
+            dest={dest.x+delta.x,dest.y+delta.y};
+            if (!live_.map_.passable(dest) || (live_.closed_ && dest==gate)) return false;
+            line.orders.push_back(dest);
+        }
+    }
+    submit(std::move(next),false,{},(1u<<live_.count())-1);
+    return true;
+}
+
 bool Dispatch::crossing() {
     auto next=live_.lanes_;
     const auto n=live_.count();

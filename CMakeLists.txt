@@ -11,7 +11,7 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/traffic.cpp src/quicksave.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
@@ -58,6 +58,10 @@ if(BUILD_TESTING)
   target_link_libraries(wi_quicksave_tests PRIVATE wi_session)
   add_test(NAME quicksave COMMAND wi_quicksave_tests "${CMAKE_CURRENT_BINARY_DIR}/UX01.map"
     "${CMAKE_CURRENT_BINARY_DIR}/T01.map")
+
+  add_executable(wi_gait_tests tests/gait_test.cpp)
+  target_link_libraries(wi_gait_tests PRIVATE wi_session)
+  add_test(NAME gait COMMAND wi_gait_tests "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "wi/session.hpp"
+#include "wi/gait.hpp"
 #include "wi/traffic.hpp"
 #include <array>
 #include <deque>
@@ -27,6 +28,7 @@ struct Image {
     Cell heading;
     Rect hit;
     double degrees = 0;
+    FootPose feet{};
 };
 
 // The renderer and input adapter use the same ordered, clipped set of images.
@@ -46,7 +48,11 @@ class Squad {
 public:
     explicit Squad(const Grid& map);
     void reset(const Grid& map);
-    bool mode(const Grid& map,bool enabled,bool crossing=false,bool large=false);
+    bool mode(const Grid& map,bool enabled,bool crossing=false,bool large=false,bool infantry=false);
+    bool march(const Grid& map);
+    bool infantry() const { return infantry_; }
+    const Gait& gait(unsigned i) const { return gait_.at(i); }
+    FootPose feet(unsigned i,bool smooth) const { return gait(i).pose(smooth?alpha_:1); }
     unsigned slots() const { return static_cast<unsigned>(rovers_.size()); }
     Mask activeMask() const { return (1u<<slots())-1; }
     bool gate();
@@ -91,6 +97,10 @@ private:
     std::unique_ptr<traffic::Dispatch> dispatch_;
     unsigned frameNodes_=0,splitIn_=0;
     bool preview_=false;
+    bool infantry_=false,secondHalf_=false;
+    std::array<Gait,traffic::convoy> gait_{};
+    void updateGait(bool advanced);
+    void interpolateFleet(double fraction);
     void cancelSplit() { splitIn_=0; preview_=false; }
     void syncFleet();
     void reveal();

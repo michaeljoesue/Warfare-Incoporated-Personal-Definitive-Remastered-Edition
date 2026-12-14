@@ -105,6 +105,7 @@ public:
     void stop(unsigned mask);
     bool toggleGate();
     bool crossing();
+    bool formationRoute(std::span<const Cell> offsets);
     void tick(unsigned budget=normalBudget);
 private:
     friend struct wi::QuickSave;

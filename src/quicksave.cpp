@@ -12,7 +12,7 @@ namespace {
 using namespace traffic;
 using Path=std::filesystem::path;
 constexpr std::string_view magic="WITRIAL";
-constexpr unsigned format=1, rules=0x03050001;
+constexpr unsigned format=2, rules=0x03060001;
 constexpr std::size_t maxBytes=1024*1024;
 constexpr unsigned maxOrders=4096;
 
@@ -153,6 +153,12 @@ std::string QuickSave::encode(const Session& sim,const ux::Squad& team,TrialView
     data.wide(sim.world().tick()); data.wide(sim.clock.balance_);
     data.byte(sim.clock.paused()); data.byte(sim.clock.fast());
     data.byte(team.slots());
+    data.byte(team.infantry_); data.byte(team.secondHalf_);
+    if (team.infantry_) for (unsigned i=0;i<team.slots();++i) {
+        const auto& gait=team.gait_[i];
+        data.num(gait.phase); data.num(gait.travel); data.byte(gait.facing);
+        data.byte(gait.delay); data.byte(gait.idle); data.num(gait.random);
+    }
     data.byte(f.closed_); data.byte(f.adjusted_); data.byte(f.limited_); data.num(f.expanded_);
     data.lanes(f.lanes_);
     data.byte(d.pending());
@@ -206,7 +212,19 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         const auto count=data.byte();
         check(count==traffic::size || count==traffic::convoy);
         ux::Squad next(g);
-        next.mode(g,true,false,count==traffic::convoy);
+        const auto infantry=data.flag();
+        next.mode(g,true,false,count==traffic::convoy,infantry);
+        next.secondHalf_=data.flag();
+        check(infantry || !next.secondHalf_);
+        if (infantry) for (unsigned i=0;i<count;++i) {
+            auto& gait=next.gait_[i];
+            gait.phase=data.num(ux::Gait::stride-1);
+            gait.travel=data.num(ux::Gait::diagonal);
+            gait.facing=data.byte(); gait.delay=data.byte(); gait.idle=data.byte();
+            gait.random=data.num();
+            check(gait.facing<8 && gait.delay<=100 && gait.idle<=12 && gait.random);
+            check(!gait.idle || (!gait.travel && !gait.delay));
+        }
         auto& d=*next.dispatch_;
         auto& f=d.live_;
         f.closed_=data.flag(); f.adjusted_=data.flag(); f.limited_=data.flag();
@@ -254,7 +272,21 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         check(data.data.empty() && ui.data.empty());
         check(d.rebuildJob(spent,history));
         next.epoch_=team.epoch_+1;
-        next.alpha_=d.waiting_?1:restored.alpha_;
+        if (infantry) {
+            check(!d.waiting_ || !next.secondHalf_);
+            for (unsigned i=0;i<count;++i) {
+                const auto& gait=next.gait_[i];
+                const auto& step=f.lane(i).current;
+                if (d.waiting_ || step.from==step.to) check(gait.travel==0);
+                else {
+                    auto expected=gait;
+                    expected.begin(step);
+                    check(expected.travel==gait.travel && expected.facing==gait.facing &&
+                          !gait.idle && !gait.delay);
+                }
+            }
+        }
+        next.interpolateFleet(restored.alpha_);
         // No mutation of the playing session until the last verification.
         sim=std::move(restored);
         team=std::move(next);
