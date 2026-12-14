@@ -85,6 +85,25 @@ struct Painter {
         }
     }
 
+    void routes() const {
+        if (!v.timing || !v.column.split() || v.selected.count()>24) return;
+        const float d=std::clamp(v.scale*.17f,2.f,4.f);
+        const int width=v.grid.width();
+        const auto roster=v.column.members();
+        for (unsigned i=0;i<p2::count;++i) {
+            if (!v.selected[i]) continue;
+            const auto& u=roster[i];
+            if (u.bay<0 || u.arrived) continue;
+            // Only show confirmed reservations, including the old
+            // suffix while a replacement is still pending.
+            for (int k:u.exit) {
+                const auto px=x(float(k%width)+.5f),py=y(float(k/width)+.5f);
+                box(px-d/2-1,py-d/2-1,d+2,d+2,ink);
+                box(px-d/2,py-d/2,d,d,u.diverting?gold:mint);
+            }
+        }
+    }
+
     void terrain() const {
         const SDL_Rect clip{0,60,960,600};
         require(SDL_SetRenderClipRect(r,&clip));
@@ -105,6 +124,7 @@ struct Painter {
         if (!v.open) box(x(64.35f),y(63.8f),.30f*z,z*1.4f,coral);
         box(x(64.5f)-36,y(60.5f)-12,72,24,ink);
         label(x(64.5f)-27,y(60.5f)-6,v.open?"OPEN":"HOLD",1.9f,v.open?mint:coral);
+        routes();
         const bool partial=!v.selected.all();
         std::size_t i=0;
         for (const auto& u:v.column.members()) {
@@ -164,7 +184,7 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.12 / P2",2,muted);
+        label(300,23,"T03.13 / P2",2,muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -227,7 +247,10 @@ struct Painter {
             }
         }
         if (v.timing) {
-            label(986,591,v.response.total?"LAST ORDER / SIM TIME":"GIVE A RALLY ORDER",1.6f,gold);
+            if (v.response.total) {
+                label(986,591,"KEPT "+std::to_string(s.retained),1.6f,mint);
+                label(1103,591,"REROUTED "+std::to_string(s.diverted),1.6f,gold);
+            } else label(986,591,"GIVE A RALLY ORDER",1.6f,gold);
         } else {
             label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
             label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+

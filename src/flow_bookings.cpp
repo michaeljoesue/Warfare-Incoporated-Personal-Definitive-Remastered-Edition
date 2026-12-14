@@ -5,8 +5,8 @@
 #include <stdexcept>
 
 namespace wi::flow {
-unsigned delayProbe=6000;
-int routeProbe=0;
+int movingProbe=0,parallelProbe=4;
+unsigned limitProbe=96;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -35,20 +35,44 @@ void Passage::startRoute(int who) {
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
+        if (u.diverting && movingProbe>=4 && s.last[k]>=stats_.ticks+estimate(cell(from),p))
+            score+=64;
         if (score<best) { best=score; s.destination=k; }
     }
     if (s.destination<0) throw std::logic_error("Insufficient accessible group parking");
     beginSearch(from);
+    if (u.diverting && u.motion.from!=u.motion.to)
+        s.searchTick+=unsigned(u.motion.duration-u.motion.part+1);
 }
 
 void Passage::beginSearch(int from) {
     auto& s=*split_;
     s.frontier={};
     s.searchTick=stats_.ticks;
+    s.travel[from]=0;
     std::fill(s.cost.begin(),s.cost.end(),std::numeric_limits<long long>::max());
     s.cost[from]=0; s.parent[from]=from;
     const int h=estimate(cell(from),cell(s.destination));
     s.frontier.emplace(h,h,from);
+}
+
+// Extra filter for a rolling diversion. Travel is physical time, before
+// any congestion penalties. A conflict here lets A* try a different
+// edge instead of rejecting the entire route at the end of the search.
+bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const {
+    const auto& s=*split_;
+    const auto free=[&](int k) {
+        if (s.release[k]>start) return false;
+        if (s.last[k]<start) return true;
+        for (const auto& slot:s.calendar[k]) {
+            if (slot.time<start || slot.time>=start+duration || slot.owner==who) continue;
+            const traffic::Tick candidate{a,b,int(slot.time-start)+1,duration};
+            if (!traffic::separated(candidate,slot.motion)) return false;
+        }
+        return true;
+    };
+    if (!free(id(a)) || !free(id(b))) return false;
+    return a.x==b.x || a.y==b.y || (free(id({a.x,b.y})) && free(id({b.x,a.y})));
 }
 
 void Passage::retryDiversion(int who) {
@@ -83,7 +107,7 @@ void Passage::bookRoute(int who) {
             if (u.diverting) {
                 s.solid[u.bay]=-1;
                 u.diverting=false;
-                ++stats_.diverted;
+                if (u.diversionOrder==serial_) ++stats_.diverted;
             } else s.solid[origin]=-1;
             s.solid[k]=who;
             u.exit=std::move(route);
@@ -109,18 +133,21 @@ void Passage::bookRoute(int who) {
             // is active. Never change the actual duration of a move.
             const bool crossing=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
             auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2)+(crossing?12:0);
+            if (u.diverting) {
+                const int mode=movingProbe%4;
+                if (mode==1) cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2);
+                if (mode==2) cost=arrival-s.searchTick;
+                if (mode==3) cost=arrival-s.searchTick+(crossing?4:0);
+            }
             if (!s.fallback.empty()) {
                 const auto eta=s.searchTick+estimate(cell(s.origin),q);
-                if (routeProbe==1 && s.last[next]>=eta) cost+=12;
-                if (routeProbe==2 && s.last[next]>=eta) cost+=4;
-                if (routeProbe==3 && s.last[next]>=eta) cost+=24;
-                if (routeProbe==4) cost=arrival-s.searchTick;
-                if (routeProbe==5) cost=arrival-s.searchTick+std::min(48LL,backlog);
-                if (routeProbe==6 && s.last[next]>=s.searchTick) cost+=8;
-                if (routeProbe==7 && s.last[next]>=eta) cost+=48;
-                if (routeProbe==8 && s.last[next]>=eta) cost+=8;
+                if (s.last[next]>=eta) cost+=parallelProbe;
             }
             if (cost>=s.cost[next]) continue;
+            const int duration=x && y?4:3;
+            if (u.diverting && !u.exit.empty() &&
+                !canSplice(who,p,q,s.searchTick+s.travel[k],duration)) continue;
+            s.travel[next]=s.travel[k]+duration;
             s.cost[next]=cost;
             s.parent[next]=k;
             const int remaining=estimate(q,cell(s.destination));
@@ -196,7 +223,7 @@ bool Passage::reserve(int who,std::vector<int>& route) {
             launch=prior;
         }
         s.fallback.clear();
-    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+delayProbe) {
+    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+limitProbe) {
         s.fallback=std::move(route);
         return false;
     }

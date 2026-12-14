@@ -87,6 +87,7 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         }
         u.goal=goal;
         if (!u.arrived) {
+            if (u.assigned) u.diversionOrder=serial_;
             if (u.diverting) {
                 // A second command supersedes the search, not the
                 // currently booked path. Keep a single queue entry.
@@ -126,7 +127,7 @@ void Passage::beginSplit() {
     s.solid.assign(size,-1); s.roads.resize(size);
     s.parent.assign(size,-1);
     s.cost.assign(size,std::numeric_limits<long long>::max());
-    s.calendar.resize(size); s.release.resize(size); s.last.resize(size);
+    s.calendar.resize(size); s.release.resize(size); s.last.resize(size); s.travel.resize(size);
     for (int i=0;i<int(team_.size());++i) {
         const int k=id(team_[i].motion.to);
         if (east_.reachable[k]) s.solid[k]=i;

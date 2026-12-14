@@ -191,11 +191,35 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(!v.response.total && v.groups[0].none() && v.groups[1].none() && v.selected.all(),
           "Stale timer or control groups");
+    // Reproduce the first paired transit sample in the packaged client.
+    key(SDLK_F); advance(640);
+    v.selected.reset();
+    for (unsigned i=0;i<p2::count;i+=5) v.selected.set(i);
+    key(SDLK_C); advance(480);
+    key(SDLK_SPACE);
+    v.selected.reset();
+    for (unsigned i=0;i<p2::count && v.selected.count()<8;++i) {
+        const auto& u=v.column.members()[i];
+        const auto& m=u.motion;
+        if (u.passed && m.from!=m.to && m.part<m.duration && u.exit.size()>=4)
+            v.selected.set(i);
+    }
+    key(SDLK_T); key(SDLK_N);
+    check(v.timing && v.response.total==8 && v.column.stats().retained==24 &&
+          !v.column.stats().diverted,"Invalid in-flight counters");
+    v.scale=17; v.focus(94,73);
+    drawPass(r,art,v);
+    key(SDLK_SPACE); advance(45);
+    check(v.column.stats().retained==24 && v.column.stats().diverted==8,
+          "In-flight reroute panel");
+    show("diversion.png");
+    key(SDLK_T); key(SDLK_R);
+    check(!v.column.stats().retained && !v.column.stats().diverted,"Stale booking counts");
     key(SDLK_D); key(SDLK_C);
     check(v.cue==Cue::baseline && v.column.rally()==p2::rally,"Baseline changed");
     advance(p2::timeout);
     check(v.column.stats().arrived==500 && v.column.stats().ticks==2426,"T03.8 replay");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, start times, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, rejoin and replay passed");
 }
 } // namespace wi::client::pass

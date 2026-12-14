@@ -5,7 +5,7 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern unsigned delayProbe; extern int routeProbe; }
+namespace wi::flow { extern int movingProbe,parallelProbe; extern unsigned limitProbe; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -185,6 +185,11 @@ int main(int argc,char** argv) {
         }
         check(moving.size()==8,"Missing live sample");
         compare(transit,"moving"+std::to_string(at),moving,south);
+        for (int i=1;i<8;++i) {
+            flow::movingProbe=i;
+            compare(transit,"mv"+std::to_string(at)+"p"+std::to_string(i),moving,south);
+        }
+        flow::movingProbe=0;
     }
     advance(run,1977);
     for (unsigned i=0;i<count;++i)
@@ -193,9 +198,9 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
-    for (unsigned delay:{12u,48u,96u,192u,300u}) for (int i=1;i<=8;++i) {
-        flow::delayProbe=delay;
-        flow::routeProbe=i;
+    for (unsigned delay:{36u,64u,80u,96u,112u,128u,160u,180u}) for (int i:{2,3,4,5,6}) {
+        flow::limitProbe=delay;
+        flow::parallelProbe=i;
         const auto name=std::to_string(i)+"d"+std::to_string(delay);
         compare(run,"n"+name,dense,north);
         compare(run,"s"+name,dense,south);

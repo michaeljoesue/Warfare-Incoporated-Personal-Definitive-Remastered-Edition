@@ -22,6 +22,7 @@ struct Member {
     int bay=-1;
     unsigned launch=0;
     bool diverting=false; // Follow the existing booking until a new suffix is safe.
+    unsigned diversionOrder=0;
 };
 
 struct Stats {
@@ -87,7 +88,7 @@ private:
         std::deque<int> restarts;
         std::vector<long long> cost;
         std::vector<int> fallback;
-        std::vector<unsigned> release,last;
+        std::vector<unsigned> release,last,travel;
         std::vector<std::vector<Slot>> calendar;
         std::size_t head=0;
         int destination=-1,origin=-1;
@@ -101,6 +102,7 @@ private:
     void dispatchTeams(unsigned budget);
     void startRoute(int who);
     void beginSearch(int from);
+    bool canSplice(int who,Cell a,Cell b,unsigned start,int duration) const;
     void bookRoute(int who);
     void retryDiversion(int who);
     bool reserve(int who,std::vector<int>& route);
