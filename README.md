@@ -1,6 +1,8 @@
 # Warfare Incoporated Personal Definitive Remastered Edition
 
-独立的 2D 即时战略引擎。旧版保留为操作、任务和资源表现的对照版本。新工程不依赖旧版代码、原版资源包或 Dune 2000 数据。
+个人自用的 Windows 单人 2D 即时战略游戏，无公开发布或商业化计划。以《红色警戒》（Red Alert）和《沙丘 2000》（Dune 2000）为传统 2D RTS 风格参考，采用固定俯视角、手绘方向精灵和鼠标键盘操作。优先做好移动、滚屏与点选的手感。
+
+旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
 ## Phase A · 源码、构建与技术设计
 
@@ -11,7 +13,7 @@
 | A01 | [旧版源码与数据](docs/phase-a/A01.md) | 已核对两个分支、41 个关卡和 23 个高清包 |
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，画面和操作待窗口阶段验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
-| A04 | [独立引擎技术设计书 v1.1](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。下一项 T02.2 接入 SDL3 窗口与事件 |
+| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。下一项 T02.2 接入 SDL3 窗口与事件 |
 | A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。已接入基础坐标变换，过弯时拖图与点选仍待实机验证 |
 
 ## 当前进度
