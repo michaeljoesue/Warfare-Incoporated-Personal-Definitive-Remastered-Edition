@@ -49,9 +49,14 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.open && v.budget==p2::sliced && !v.column.stats().ticks,"Restart");
     advance(920);
     check(v.column.stats().passed>0 && v.column.stats().passed<500,"No crossing");
+    e.wheel.y=-1; v.event(e);
     show("passage.png");
     advance(30); key(SDLK_SPACE);
-    e.wheel.y=4; v.event(e);
+    e.wheel.y=6; v.event(e);
+    e={}; e.type=SDL_EVENT_MOUSE_BUTTON_DOWN; e.button.button=SDL_BUTTON_LEFT;
+    e.button.x=radar.x+56; e.button.y=radar.y+112;
+    v.event(e);
+    check(v.cx==32 && v.cy==64 && v.scale>30,"Feeder detail");
     show("passage-detail.png");
     key(SDLK_SPACE); advance(p2::timeout);
     check(v.column.stats().arrived==500,"Incomplete run");

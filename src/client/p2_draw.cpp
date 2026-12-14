@@ -131,8 +131,9 @@ struct Painter {
         label(986,472,"WAITING",1.75f,gold);
         label(1130,472,"PEAK WAIT",1.75f,muted);
         label(986,498,std::to_string(s.waiting),3,gold);
-        const auto ms=80ULL*s.longest;
-        label(1130,499,std::to_string(ms/1000)+"."+std::to_string((ms%1000)/100)+" S",2.55f,paper);
+        const auto cs=StepClock::period/10'000'000*s.longest;
+        label(1130,499,std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
+              std::to_string(cs%100)+" S",2.35f,paper);
         box(986,544,268,1,edge);
         label(986,566,"SEARCH",1.8f,muted);
         label(1142,566,v.budget==p2::full?"FULL":"SLICED",1.8f,mint);

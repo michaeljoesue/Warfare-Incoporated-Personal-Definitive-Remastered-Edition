@@ -20,6 +20,8 @@ struct Audit {
     std::vector<int> bucket;
     std::vector<unsigned> exits,done,wait;
     unsigned waitMax=0,passed=0,arrived=0;
+    unsigned stops=0,longStops=0,waitingTicks=0;
+    std::vector<unsigned> personalPeak=std::vector<unsigned>(p2::count);
     std::uint64_t fingerprint=14695981039346656037ULL;
     explicit Audit(const flow::Passage& group):bucket(group.grid().width()*group.grid().height()),
         exits(group.members().size()),done(exits.size()),wait(exits.size()) {
@@ -67,6 +69,10 @@ struct Audit {
             if (!moving && !u.arrived) { ++wait[i]; ++waiting; }
             else wait[i]=0;
             waitMax=std::max(waitMax,wait[i]);
+            personalPeak[i]=std::max(personalPeak[i],wait[i]);
+            if (wait[i]==1) ++stops;
+            if (wait[i]==125) ++longStops; // One event per continuous wait of at least 10 game seconds.
+            if (wait[i]) ++waitingTicks;
             check(wait[i]==u.wait && bool(exits[i])==u.passed,"Personal counters");
             previous[i]=m;
             fingerprint^=(std::uint64_t(id(m.to))<<4)|std::uint64_t(m.part);
@@ -116,6 +122,10 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
     check(bool(log),"Write trace");
     std::sort(samples.begin(),samples.end());
     const auto p=[&](unsigned percentile){return samples[(samples.size()*percentile+99)/100-1];};
+    std::sort(audit.personalPeak.begin(),audit.personalPeak.end());
+    std::cout<<"P2 wait_"<<tag<<" stops="<<audit.stops<<" over10s="<<audit.longStops
+             <<" dwell="<<audit.waitingTicks<<" median="<<audit.personalPeak[249]
+             <<" p95="<<audit.personalPeak[474]<<'\n';
     std::cout<<"P2 "<<tag<<" budget="<<budget<<" steps="<<s.ticks<<" plan="<<s.planning
              <<" held="<<s.held<<" nodes="<<s.expanded<<" peak="<<s.peak
              <<" first="<<first<<" passed="<<s.passed<<" arrived="<<s.arrived
@@ -148,6 +158,22 @@ int main(int argc,char** argv) {
     const wi::Grid map(source);
     for (int y=0;y<map.height();++y)
         check(map.passable({wi::p2::entry.x,y})==(y==wi::p2::entry.y),"Bypass");
+    // Replace an unfinished search without allowing a stale field or
+    // retired budget to leak into the next command.
+    {
+        auto group=wi::p2::approach(map);
+        group.order(wi::p2::entry,wi::p2::rally);
+        group.tick(100);
+        check(group.planning() && group.stats().expanded==100,"Partial field");
+        group.order(wi::p2::entry,{101,59});
+        check(group.stats().expanded==0 && group.serial()==3,"Revision reset");
+        while (!group.complete() && group.stats().ticks<wi::p2::timeout) group.tick(wi::p2::sliced);
+        check(group.complete(),"Replacement not completed");
+        for (auto& u:group.members()) {
+            const auto p=u.motion.to;
+            check(std::abs(p.x-101)+std::abs(p.y-59)<=16,"Stale destination");
+        }
+    }
     const auto local=run(map,wi::p2::sliced,false,"local",wi::flow::Merge::oldest);
     const auto baseline=run(map,wi::p2::full,false,"full");
     const auto batch=run(map,wi::p2::sliced,false,"sliced");
