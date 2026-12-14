@@ -16,7 +16,9 @@
 
 [视口模块](../../include/wi/viewport.hpp)使用独立的横纵 DPI 倍率和输出像素矩形。坐标计算保留小数，地图较小时逐轴居中。小地图和战场分别换算。[测试](../../tests/viewport_test.cpp)覆盖 A04 第 10 节的坐标用例。[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534) 的三项原生测试均已通过，T01 的 7,582 条命令与独立参考结果逐条一致。
 
-## T02.2 原生试玩
+## T02.2 原生试玩 · 已验收
+
+2026-12-14，作者确认通过本轮试玩验收。保留 [7ee733a 的完整源码](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/7ee733ab202280c594099923fd183ab0ed58beff)、[Windows 构建与测试记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49232540519)和下方截图，作为后续操作体验的对照。验收范围为 T02.2 单车场景。未提供的硬件、帧率、输入延迟数据仍记为未测。
 
 [试玩说明](../T02.2-play.txt) · [窗口截图](T02.2.jpg) · [验收方法](A02.md)
 
