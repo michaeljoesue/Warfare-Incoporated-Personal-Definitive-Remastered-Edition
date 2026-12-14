@@ -5,7 +5,6 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int weightProbe,costProbe,gateProbe; extern unsigned timeProbe,delayProbe; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -144,19 +143,34 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
              <<" carry="<<run.stats().inherited<<" later="<<run.stats().continued
              <<" searches="<<run.stats().searches<<" reset="<<run.stats().resetCells
              <<" nodes="<<run.stats().expanded<<" peak="<<run.stats().peak<<std::endl;
-    // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
-    // waits in these two paired continuations. Keep the benefit visible.
+    if (tag=="live" || tag=="first900" || tag=="first1400") {
+        const auto& s=run.stats();
+        check(previous && s.candidates==previous && s.inherited && s.inherited<=kept &&
+              s.continued<=west && routes+kept<=count-ids.size(),"Invalid route handoff");
+        const unsigned cells=unsigned(run.grid().width()*run.grid().height());
+        check(s.searches && s.resetCells<s.searches*cells/8,"Sparse reset regressed");
+    }
+    if (tag=="firstWest")
+        check(!early && !westEarly && previous && kept==previous && !woken &&
+              late<west/2 && lag<48281 && run.builds()==control.builds()+1,
+              "Upstream order disturbed the original column");
     if (moving) {
         for (auto i:ids) check(traces[i].diverted>0,"No observable course change");
         check(run.stats().diverted==ids.size() && !interrupted && !woken && !stops &&
               lastTurn<=24 && early<=8,"Delayed or interrupted rolling diversion");
     }
+    // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
+    // waits in these two paired continuations. Keep the benefit visible.
     if (tag=="west12")
         check(!early && routes<259 && paused<259 && !woken,"Approach edit disrupted traffic");
     if (tag=="parked12")
         check(early<204 && routes<273 && paused<272 && !woken &&
               response.half<=16 && response.last<=45,"Parked edit disrupted traffic");
     if (tag=="dense" || tag=="south") {
+        const auto& s=run.stats();
+        check(s.expanded<=(tag=="dense"?301563u:277314u) && s.searches>0 &&
+              s.resetCells<s.searches*unsigned(run.grid().width()*run.grid().height())/8,
+              "Dense search work regressed");
         const bool northbound=tag=="dense";
         check(response.first<=2 && response.half<=(northbound?157u:186u) &&
               response.last<(northbound?559u:572u) &&
@@ -209,6 +223,9 @@ int main(int argc,char** argv) {
         for (int t=0;t<64;++t) {
             hold.tick(sliced,false);
             control.tick(sliced,false);
+            for (unsigned i=0;i<count;++i)
+                check(hold.members()[i].motion==control.members()[i].motion,
+                      "Held gate changed trajectory before activation");
         }
         check(hold.retarget(incoming,rally) && !hold.grouped() && hold.builds()==builds,
               "Cancelling deferred split rebuilt the tree");
@@ -221,18 +238,6 @@ int main(int argc,char** argv) {
         }
         check(hold.complete() && control.complete(),"Incomplete cancellation replay");
     }
-    for (int i=0;i<24;++i) {
-        flow::gateProbe=12+i%4;
-        flow::delayProbe=unsigned(i/4);
-        if (flow::delayProbe==5) flow::delayProbe=8;
-        auto traffic=run;
-        for (unsigned at:{640u,900u,1400u}) {
-            advance(traffic,at);
-            compare(traffic,"g"+std::to_string(i)+"t"+std::to_string(at),batch,north);
-        }
-        compare(run,"g"+std::to_string(i)+"w",incoming,south);
-    }
-    flow::gateProbe=0; flow::delayProbe=3;
     auto transferred=run;
     check(transferred.retarget(batch,north),"Missing handoff");
     for (unsigned at:{1120u,1400u,1700u}) {
@@ -283,12 +288,4 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
-    for (int w:{8,12,14,16,18,20}) for (int c:{3,4,5,6,8}) for (int d:{48,72,120}) {
-        flow::weightProbe=w;
-        flow::costProbe=c;
-        flow::timeProbe=d;
-        const auto tag=std::to_string(w)+"c"+std::to_string(1000*c+d);
-        compare(run,"n"+tag,dense,north);
-        compare(run,"s"+tag,dense,south);
-    }
 }

@@ -254,6 +254,9 @@ void Passage::dispatchTeams(unsigned budget) {
         if (u.assigned && m.from!=m.to) moving=true;
         if (m.from==m.to && id(m.to)==entry_ && u.bay<0 && s.indexed &&
             (s.work.empty() || s.work.back()!=i)) {
+            // A car already assigned at the gate owns its ordinal,
+            // even if its new goal invalidated that route.
+            if (!s.preferred.empty() && !u.assigned) ++taken_;
             u.assigned=true;
             s.work.push_back(i);
         }
