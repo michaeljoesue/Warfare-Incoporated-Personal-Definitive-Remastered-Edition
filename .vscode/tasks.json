@@ -1,0 +1,62 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "A02 | Check Windows prerequisites",
+      "type": "process",
+      "command": "cmd.exe",
+      "args": [
+        "/d",
+        "/c",
+        "tools\\phase_a\\check_windows.cmd"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "WI | Configure x64",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "win-x64"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "WI | Build Release",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "win-release"
+      ],
+      "dependsOn": "WI | Configure x64",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "WI | Build and test",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--preset",
+        "win-release"
+      ],
+      "dependsOn": "WI | Build Release",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "WI | Preview tests (Node)",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "tests/preview.test.cjs"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

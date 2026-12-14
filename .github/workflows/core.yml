@@ -20,9 +20,11 @@ jobs:
         run: |
           node tools/build-preview.cjs --check
           node tests/preview.test.cjs
+      - name: Inventory Windows prerequisites
+        run: .\tools\phase_a\check_windows.cmd
       - name: Configure
-        run: cmake -S . -B build -A x64 -DBUILD_TESTING=ON
+        run: cmake --preset win-x64
       - name: Compile
-        run: cmake --build build --config Release --parallel
+        run: cmake --build --preset win-release --parallel
       - name: Test native movement and compare full traces
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+        run: ctest --preset win-release --verbose
