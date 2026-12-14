@@ -77,7 +77,9 @@ def instrument(src):
 
 def configure_and_build(src, build):
     subprocess.run(["cmake", "-S", str(src), "-B", str(build), "-A", "x64",
-                    "-DHT_BUILD_TOOLS=OFF"], check=True)
+                    "-DHT_BUILD_TOOLS=OFF",
+                    f"-DCMAKE_PROJECT_HostileTakeover_INCLUDE={Path(__file__).resolve().with_name('legacy-msvc.cmake').as_posix()}"],
+                   check=True)
     compile_cmd = ["cmake", "--build", str(build), "--config", "Release", "--parallel", "3"]
     subprocess.run(compile_cmd, check=True)
     out = build / "bin/Release"
@@ -90,8 +92,11 @@ def configure_and_build(src, build):
         installed = out / ("hd" if file.parent.name == "hd" else "") / file.name
         if installed.read_bytes() != file.read_bytes():
             raise RuntimeError(f"Post-build mismatch {file.name}")
-    print("PASS unmodified x64 Release, data and HD copies. EXE SHA256:",
-          hashlib.sha256(exe.read_bytes()).hexdigest(), flush=True)
+    binary = exe.read_bytes()
+    if not all(token in binary for token in [b"PerMonitorV2", b"longPathAware", b"asInvoker"]):
+        raise RuntimeError("Application manifest missing from linked game")
+    print("PASS x64 Release (MSVC manifest adjustment), data and HD copies. EXE SHA256:",
+          hashlib.sha256(binary).hexdigest(), flush=True)
     instrument(src)
     subprocess.run(compile_cmd + ["--target", "HostileTakeover"], check=True)
     return exe
