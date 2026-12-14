@@ -7,7 +7,7 @@ struct Member {
     traffic::Tick motion{};
     Cell heading{0,-1};
     std::vector<int> exit; // From destination back to the next cell.
-    unsigned wait=0;
+    unsigned wait=0,total=0,initial=0;
     bool assigned=false, passed=false, arrived=false;
 };
 
@@ -42,6 +42,7 @@ private:
     std::vector<Member> team_;
     std::vector<int> parent_,depth_,queue_,places_,occupant_,winner_,moves_,open_;
     std::vector<unsigned char> seen_;
+    std::vector<unsigned> load_;
     int entry_=-1,rally_=-1;
     std::size_t head_=0,taken_=0;
     unsigned phase_=0,serial_=0;

@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 namespace wi::flow {
+int comparison=0;
 Passage::Passage(const Grid& grid,std::span<const Cell> starts):grid_(grid) {
     const int n=grid.width()*grid.height();
     if (starts.empty() || starts.size()>std::size_t(n))
@@ -28,7 +29,7 @@ void Passage::order(Cell via,Cell goal) {
     if (taken_) throw std::logic_error("Already distributing a column");
     ++serial_;
     stats_={};
-    for (auto& u:team_) u.wait=0;
+    for (auto& u:team_) u.wait=u.total=0;
     entry_=id(via); rally_=id(goal);
     std::fill(parent_.begin(),parent_.end(),-1);
     parent_[entry_]=entry_; depth_[entry_]=0;
@@ -63,6 +64,13 @@ void Passage::expand(unsigned budget) {
             if (parent_[rally_]<0) throw std::runtime_error("Rally unreachable");
             for (auto& u:team_) if (parent_[id(u.motion.to)]<0)
                 throw std::runtime_error("Entry unreachable");
+            load_.assign(parent_.size(),0);
+            for (auto& u:team_) {
+                ++load_[id(u.motion.to)];
+                u.initial=depth_[id(u.motion.to)];
+            }
+            for (auto it=queue_.rbegin();it!=queue_.rend();++it)
+                if (*it!=entry_) load_[parent_[*it]]+=load_[*it];
             std::fill(seen_.begin(),seen_.end(),0);
             seen_[entry_]=seen_[rally_]=1;
             queue_.clear(); queue_.push_back(rally_); head_=0;
@@ -105,7 +113,33 @@ void Passage::choose(bool admit) {
         if (!admit && next==entry_) { ++stats_.blocked; continue; }
         int& claim=winner_[next];
         // Iteration order supplies a stable ID tie break.
-        if (claim<0 || u.wait>team_[claim].wait) claim=i;
+        const auto score=[&](int j)->unsigned long long {
+            const auto& a=team_[j];
+            const unsigned long long w=a.wait+1,l=load_[id(a.motion.to)];
+            switch (comparison) {
+            case 1:return a.total;
+            case 2:return 10000-a.initial;
+            case 3:return l*w;
+            case 4:return l*w*w;
+            case 5:return l*l*w;
+            case 6:return l;
+            case 7:return (l+4)*w;
+            case 8:return l*l*w*w*w;
+            case 9:return l*l*l*w;
+            case 10:return l*l*l*w*w;
+            case 11:return (l+1)*w*w;
+            case 12:return w+3*l;
+            case 13:return w+10*l;
+            case 14:return w+l;
+            case 15:return w*l/(l+10);
+            case 16:return l*(w+12);
+            case 17:return l*(w+33);
+            case 18:return l*(w+99);
+            case 19:return (l+1)*w;
+            default:return w;
+            }
+        };
+        if (claim<0 || score(i)>score(claim)) claim=i;
     }
     // Only empty targets seed a move. Follow winning claims backwards
     // through straight lines. At a bend leave the corner clear for a step.
@@ -127,6 +161,7 @@ void Passage::choose(bool admit) {
         u.motion={p,q,1,3};
         u.heading={q.x-p.x,q.y-p.y};
         if (u.assigned) u.exit.pop_back();
+        else --load_[id(p)];
     }
 }
 
@@ -155,7 +190,7 @@ void Passage::tick(unsigned budget,bool admit) {
                 if (u.exit.empty()) { u.arrived=true; ++s.arrived; }
             }
         } else if (!u.arrived) {
-            ++s.waiting;
+            ++s.waiting; ++u.total;
             s.longest=std::max(s.longest,++u.wait);
         }
     }

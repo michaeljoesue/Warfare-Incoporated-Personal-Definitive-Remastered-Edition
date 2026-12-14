@@ -7,6 +7,7 @@
 #include <iostream>
 #include <string>
 
+namespace wi::flow { extern int comparison; }
 namespace {
 using namespace wi;
 using Clock=std::chrono::steady_clock;
@@ -146,6 +147,19 @@ int main(int argc,char** argv) {
     const wi::Grid map(source);
     for (int y=0;y<map.height();++y)
         check(map.passable({wi::p2::entry.x,y})==(y==wi::p2::entry.y),"Bypass");
+    for (int policy=0;policy<20;++policy) {
+        wi::flow::comparison=policy;
+        auto q=wi::p2::approach(map);
+        q.order(wi::p2::entry,wi::p2::rally);
+        unsigned delay=0,over=0;
+        while (!q.complete() && q.stats().ticks<wi::p2::timeout) {
+            q.tick(4096);
+            for (auto& u:q.members()) { delay+=u.wait!=0; over+=u.wait==125; }
+        }
+        std::cout<<"P2 option="<<policy<<" total="<<q.stats().ticks<<" wait="<<q.stats().longest
+                 <<" dwell="<<delay<<" visits="<<over<<" done="<<q.stats().arrived<<'\n';
+    }
+    wi::flow::comparison=0;
     const auto baseline=run(map,wi::p2::full,false,"full");
     const auto batch=run(map,wi::p2::sliced,false,"sliced");
     check(baseline.final==batch.final,"Slicing changed destinations");
