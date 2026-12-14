@@ -2,7 +2,7 @@
 
 **项目定位**　个人自用的传统 2D RTS。开发目标是让作者在 Windows 上独立游玩和制作任务。实时 3D、公开发行和商业化均不在计划内。
 
-**当前阶段**　已核对源码和参考实现，旧版在 Windows 测试机上经过构建适配后跑通隔离续局。[A05 流畅度与 PC 操作体验](A05.md) 已纳入开发顺序。T02.2 单车试玩已由作者验收。T02.3 四车操作试验已由作者验收。T03.1 四车通行已验收。T03.2 已通过自动测试，十二车操作和会车手感待作者验收。
+**当前阶段**　已核对源码和参考实现，旧版在 Windows 测试机上经过构建适配后跑通隔离续局。[A05 流畅度与 PC 操作体验](A05.md) 已纳入开发顺序。T02.2 单车试玩已由作者验收。T02.3 四车操作试验已由作者验收。T03.1 四车通行已验收。T03.2 已收到作者确认。T03.3 开始验证分步寻路和取消。
 
 | 工作项 | 完成的证据 | 未覆盖范围 |
 |---|---|---|
@@ -40,7 +40,9 @@
 
 [Windows 自动验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49237230878)中，四车同向 69 步、对向 76 步到达，逐步模拟急停通过。封路后保留目标，开门继续通行。840 步连续改令中有 2 次新路线未排出，详见[测试结果与限制](A02.md)。
 
-## T03.2 十二车通行 · 待试玩验收
+## T03.2 十二车通行 · 已确认
+
+2026-12-14，作者回复「OK」。保留 [5cca387 版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/5cca387511620df0ce37a7934421bec0dd672992)和[Windows 最终构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49239734300)作为同步寻路对照。未提供硬件帧时间或逐项手感反馈。
 
 [按键说明](../T03.2-play.txt) · [会车画面](T03.2.jpg) · [Windows 自动验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49239317863) · [测量方法和结果](A02.md)
 
