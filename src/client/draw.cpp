@@ -125,7 +125,7 @@ struct Paint {
         }
         for (unsigned i=0;i<team.slots();++i) {
             if (const auto* work=team.dispatch(); work && work->pending() &&
-                (!work->rolling() || (work->affected() & ux::bit(i)))) continue;
+                (!work->rolling() || (work->affected()!=team.activeMask() && (work->affected() & ux::bit(i))))) continue;
             if (!(team.selection() & ux::bit(i))) continue;
             // Dense selections show one route. Smaller selections and the
             // hovered member retain individual waypoints and labels.
@@ -194,7 +194,8 @@ struct Paint {
             if (foot) scout(image,(s.squad->selection()&id)!=0,(hot&id)!=0);
             else vehicle(image.center,image.degrees,(s.squad->selection()&id)!=0,(hot&id)!=0);
             const auto* work=s.squad->dispatch();
-            const bool rerouting=work && work->rolling() && (work->affected() & id);
+            const bool rerouting=work && work->rolling() && work->affected()!=s.squad->activeMask() &&
+                (work->affected() & id);
             if (s.squad->slots()==traffic::column && !rerouting && !(hot&id) &&
                 (!(s.squad->selection()&id) || std::popcount(s.squad->selection())>6)) continue;
             const double u=s.scale;
@@ -226,7 +227,7 @@ struct Paint {
         if (s.fleet() && s.fleet()->adjusted() && note=="EN ROUTE") note="ADJUSTED";
         const bool rolling=team.dispatch() && team.dispatch()->rolling();
         if (team.splitIn() && note=="EN ROUTE") note="SPLIT IN "+std::to_string(team.splitIn());
-        if (rolling) note="REROUTING";
+        if (rolling) note=team.dispatch()->affected()==team.activeMask()?"EXTENDING":"REROUTING";
         text(1160,276,note,1.45,rolling || note=="PLANNING"?gold:s.rejected?coral:mint);
         if (team.infantry() && !team.dispatch()->pending()) gaitBar();
         else if (const auto* work=team.dispatch()) {

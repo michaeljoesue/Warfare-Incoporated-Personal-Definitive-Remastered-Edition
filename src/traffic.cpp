@@ -694,6 +694,17 @@ void Dispatch::beginJob() {
         for (const auto& lane:live_.lanes_)
             longest=std::max(longest,static_cast<unsigned>(lane.future.size()));
         lead_=std::min(longest,slices_*2);
+        // A full-column append has a known, conflict-free runway. Use it
+        // to compute the tail once instead of repeatedly missing a local
+        // handover. Leave one complete diagonal before the first arrival.
+        if (affected_==full && live_.count()>convoy) {
+            unsigned common=longest;
+            for (const auto& lane:intent_) {
+                if (!PlanJob::covered(lane)) { common=0; break; }
+                common=std::min(common,static_cast<unsigned>(lane.future.size()));
+            }
+            if (common>4) lead_=std::max(lead_,std::min(24u,common-4));
+        }
         if (!longest) rolling_=false;
     }
     const auto pinned=rolling_?full & ~affected_:0u;

@@ -145,6 +145,34 @@ void restore(const Grid& map,bool foot) {
           right.fleet()->state()==State::ready,"Incomplete restore");
 }
 
+void movingSave(const Grid& map) {
+    Session sim(map),restored(map);
+    ux::Squad a(map),b(map);
+    TrialView view{};
+    sim.reset(0);
+    check(a.deploy(map,column,false,false),"Moving save setup");
+    check(a.order(map,north,false)==Result::accepted,"Moving save A");
+    for (unsigned n=1;n<=20;++n) a.advance(sim.update(n*StepClock::period));
+    check(a.order(map,south,true)==Result::accepted && a.dispatch()->rolling(),"Moving save B");
+    const auto saved=QuickSave::encode(sim,a,view);
+    check(QuickSave::decode(saved,restored,b,view,20*StepClock::period)==SaveResult::ok &&
+          b.dispatch()->rolling() && saved==QuickSave::encode(restored,b,view),"Rolling restore");
+    for (unsigned n=21;n<=300;++n) {
+        if (n==24 || n==32) {
+            const auto partial=QuickSave::encode(sim,a,view);
+            check(QuickSave::decode(partial,restored,b,view,(n-1)*StepClock::period)==SaveResult::ok &&
+                  partial==QuickSave::encode(restored,b,view),"Mid-append save");
+        }
+        a.advance(sim.update(n*StepClock::period));
+        b.advance(restored.update(n*StepClock::period));
+        check(!b.dispatch()->waiting() && !b.dispatch()->failed(),"Restored queue blocked");
+        for (unsigned i=0;i<column;++i)
+            check(a.fleet()->lane(i).current==b.fleet()->lane(i).current,"Restored queue drift");
+    }
+    check(b.fleet()->state()==State::ready && b.rover(0).at==south && b.crossed()==column,
+          "Restored queue incomplete");
+}
+
 void gateTest(const Grid& map) {
     Dispatch d(map,relay::massSides);
     check(d.crossing() && d.toggleGate(),"Close before planning");
@@ -172,6 +200,7 @@ int main(int argc,char** argv) {
         if (i==0) reference=normal;
     }
     gateTest(g);
+    movingSave(g);
     for (bool foot:{false,true}) restore(g,foot);
     std::cout<<"T03.7 gate, schedule isolation and partial restore passed\n";
 }
