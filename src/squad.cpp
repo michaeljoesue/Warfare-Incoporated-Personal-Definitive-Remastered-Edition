@@ -99,6 +99,12 @@ bool Squad::march(const Grid& map) {
     return dispatch_->formationRoute(route);
 }
 
+bool Squad::finishingStride() const {
+    if (!infantry_) return false;
+    for (unsigned i=0;i<slots();++i) if (gait_[i].travel) return true;
+    return false;
+}
+
 void Squad::updateGait(bool advanced) {
     for (unsigned n=0;n<slots();++n) {
         const auto& lane=fleet()->lane(n);
@@ -166,8 +172,11 @@ void Squad::advance(FrameStep frame) {
             frameNodes_+=dispatch_->lastSlice();
             if (!dispatch_->waiting()) syncFleet();
             if (infantry_) {
-                secondHalf_=!dispatch_->waiting();
                 updateGait(true);
+                // A stationary team can accept a new order on the very next
+                // tick. Only active reservations need a second half-step.
+                secondHalf_=!dispatch_->waiting() &&
+                    (fleet()->state()==traffic::State::moving || finishingStride());
             }
             if (!dispatch_->pending()) {
                 preview_=false;

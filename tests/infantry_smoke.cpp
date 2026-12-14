@@ -91,7 +91,10 @@ void infantrySmoke(SDL_Renderer* r,const Scene& base,const Art& art,bool restart
     s.notice.clear();
     s.update(now);
     show(restart?"infantry-restart.png":"infantry-restore.png");
-    for (unsigned n=27;n<=110;++n) { now+=StepClock::period; s.update(now); }
+    for (unsigned n=27;n<=110;++n) {
+        now+=StepClock::period; s.update(now);
+        check(s.status!="ARRIVED" || !team.finishingStride(),"Arrived before the last step");
+    }
     check(s.status=="ARRIVED" && !team.feet(0,true).slot,"Walk did not return to rest");
     key(SDLK_W);
     check(team.infantry() && s.sim.world().tick()==0 && team.dispatch()->pending(),"W replay");

@@ -138,7 +138,7 @@ void Scene::checkpoint(bool save,bool previous,Nanoseconds now) {
         if (plan->pending()) status="PLANNING";
         else if (plan->failed()) { status="NO PLAN"; rejected=plan->target(); }
         else if (fleet()->state()==traffic::State::held) status="HOLD";
-        else status=fleet()->state()==traffic::State::moving?"EN ROUTE":"READY";
+        else status=(fleet()->state()==traffic::State::moving || squad->finishingStride())?"EN ROUTE":"READY";
     }
     notice=save?"SAVED":previous?"BACKUP LOADED":"LOADED";
     notice+="   TICK "+std::to_string(sim.world().tick());
@@ -161,7 +161,8 @@ FrameStep Scene::update(Nanoseconds now) {
             }
             else if (state==traffic::State::held) status="HOLD";
             else if (state==traffic::State::limit) status="NO PLAN";
-            else if (state==traffic::State::ready && (status=="EN ROUTE" || status=="PLANNING"))
+            else if (state==traffic::State::ready && !squad->finishingStride() &&
+                     (status=="EN ROUTE" || status=="PLANNING"))
                 status="ARRIVED";
             else if (state==traffic::State::moving && (status=="HOLD" || status=="PLANNING"))
                 status="EN ROUTE";

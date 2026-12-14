@@ -126,14 +126,25 @@ void rates(const Grid& g) {
     State ref(g);
     check(ref.team.march(g),"Control march");
     std::vector<std::string> samples;
-    for (int i=0;i<60;++i) { ref.advance(tick*3); samples.push_back(ref.bytes()); }
+    std::vector<std::array<FootPose,4>> poses;
+    auto frameAt=[](const Squad& team) {
+        std::array<FootPose,4> result{};
+        for (unsigned i=0;i<4;++i) result[i]=team.feet(i,true);
+        return result;
+    };
+    const auto time=[](unsigned n) { return tick*3*n+(n%4)*17'000'000ULL; };
+    for (unsigned i=1;i<=60;++i) {
+        ref.advance(time(i)-ref.now);
+        samples.push_back(ref.bytes());
+        poses.push_back(frameAt(ref.team));
+    }
     for (int hz:{30,60,120,144,165}) for (int speed:{1,2}) {
         State a(g);
         check(a.team.march(g),"Timed march");
         a.sim.clock.doubleSpeed(speed==2,0);
         unsigned frame=1;
         for (unsigned n=1;n<=samples.size();++n) {
-            const Nanoseconds end=tick*3*n/speed;
+            const Nanoseconds end=time(n)/speed;
             while (frame*1'000'000'000ULL/hz<end) {
                 a.advance(frame*1'000'000'000ULL/hz-a.now);
                 const auto before=a.team.gait(0);
@@ -144,6 +155,7 @@ void rates(const Grid& g) {
                 ++frame;
             }
             a.advance(end-a.now);
+            check(frameAt(a.team)==poses[n-1],"Refresh rate changed interpolated pose");
             a.sim.clock.doubleSpeed(false,end);
             check(a.bytes()==samples[n-1],"Refresh rate changed state");
             a.sim.clock.doubleSpeed(speed==2,end);
@@ -172,6 +184,16 @@ void blocked(const Grid& g) {
     a.team.stop();
     for (int n=0;n<12;++n) a.advance();
     check(!a.team.feet(0,true).slot,"Did not settle on stance zero");
+    // Issuing a command from rest on either half of the old movement
+    // cadence must not waste a whole logic step.
+    for (unsigned idle:{1u,2u}) {
+        State waiting(g);
+        check(waiting.team.mode(g,true,false,false,true),"Rest setup");
+        waiting.advance(tick*idle);
+        check(waiting.team.order(g,{8,6},false)==Result::accepted,"Wake command");
+        waiting.advance();
+        check(waiting.team.dispatch()->slices()>0,"First step after idle lost");
+    }
 }
 void crossing(const Grid& g) {
     State a(g),b(g);

@@ -47,40 +47,6 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^canyon_window$" --verbose
-      - name: Inspect the infantry scene in the synthetic trial
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/infantry.png').Path)
-          $preview = [Drawing.Bitmap]::new($image, 960, 540)
-          $stream = [IO.MemoryStream]::new()
-          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
-          $jpeg = [Convert]::ToBase64String($stream.ToArray())
-          Write-Host '::group::Synthetic frame preview'
-          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
-            Write-Host ("T36JPG " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
-          }
-          Write-Host '::endgroup::'
-          $image.Dispose()
-          $preview.Dispose()
-          $stream.Dispose()
-      - name: Inspect the directional keys in the synthetic trial
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/infantry-keys.png').Path)
-          $preview = [Drawing.Bitmap]::new($image, 960, 540)
-          $stream = [IO.MemoryStream]::new()
-          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
-          $jpeg = [Convert]::ToBase64String($stream.ToArray())
-          Write-Host '::group::Synthetic frame preview'
-          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
-            Write-Host ("T36KEY " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
-          }
-          Write-Host '::endgroup::'
-          $image.Dispose()
-          $preview.Dispose()
-          $stream.Dispose()
       - name: Collect the private Windows trial
         shell: pwsh
         run: |

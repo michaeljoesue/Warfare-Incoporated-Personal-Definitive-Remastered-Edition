@@ -4,17 +4,21 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## 试玩 T03.5 · 途中存档与恢复
+## 试玩 T03.6 · 八方向步兵移动
 
-从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-5-save-resume) 的最新成功运行下载 **WI-T03.5-Windows-x64**。完整解压后运行 `wi_client.exe`。
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-6-infantry-gait) 的最新成功运行下载 **WI-T03.6-Windows-x64**。完整解压后启动 `wi_client.exe`。当前使用原创侦察步兵试验精灵，手绘兵种的方向与触地帧另行验收。
 
-1. **按 C 开始会车。** 当 10、11、12 号车变为金色，右侧出现 REROUTING 时，按空格暂停。记下顶部 TICK 和右侧 NODES。
-2. **按 F6 存档。** 看到 SAVED 后按 R 重置，或者退出再启动。按 F9 读档，核对步数、车辆位置、选中编号和搜索节点数。
-3. **按空格继续。** 确认原有车队继续通过窄门，分出的三辆车到达 B 附近。再存一次后，Shift + F9 可读上一份有效存档。
+1. **看转向。** 开场四人依次走过八个方向。按 W 重播。看从向东到东北的衔接，注意脚底和选中圈。右侧 L / R 表示支撑脚，亮格表示当前步行关键帧。
+2. **看停步。** 途中按 S，已开始的路段走完后回到站姿。静置 4 至 8 秒观察待机。按 R 重置，G 关门，再按 A。受阻时应保持站立，按 G 重新开门后继续行进。
+3. **自己操作。** 左键单选或框选，右键移动，Shift + 右键追加路点。空格暂停，Ctrl + 滚轮缩放。F5 切换 4 人和 12 人，F7 切换车辆和步兵。D 会车，C 分队，详见[按键说明](docs/T03.6-play.txt)。
 
-也可以按 P 切换到每步 256 个节点，再按 D，在整队 PLANNING 期间试存。存档保留暂停、倍速、车队、编队、视野和镜头，详见[按键说明](docs/T03.5-play.txt)。
+F6 保存，F9 读取，Shift + F9 读上一份有效档。本版单独使用 `%LOCALAPPDATA%\WIEngine\T03.6`。可查看[八方向关键姿势表](docs/phase-a/T03.6-keys.jpg)，试玩包内另附原始 `infantry-keys.png`。
 
-存档目录为 `%LOCALAPPDATA%\WIEngine\T03.5`。仅支持本版 UX01 四车和十二车通行场景。单车、F4 操作对照与旧引擎各自独立。
+![T03.6 侦察步兵转向东北时的程序画面](docs/phase-a/T03.6.jpg)
+
+## 已确认的 T03.5 · 途中存档与恢复
+
+保留[确认版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/7ebd7eb693e64fe77f827488f353ed2ea7a24a8f)和[按键说明](docs/T03.5-play.txt)。该版本仍使用独立的 T03.5 存档目录。
 
 ![T03.5 读取第 25 步存档后，10 至 12 号车仍在改令中](docs/phase-a/T03.5.jpg)
 
@@ -44,7 +48,7 @@
 
 ## 已验收的 T02.3 · Relay Pass
 
-从 T03.5 按 **F4** 进入多车操作对照模式。[验收提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/62828d826bfc8659370f9cf1296d225540920453)已保留。
+从 T03.6 按 **F4** 进入多车操作对照模式。[验收提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/62828d826bfc8659370f9cf1296d225540920453)已保留。
 
 1. 拖框选中上方两辆车，按 **Ctrl + 1** 编队。按 **A** 前往东侧，经过拐角时左键点选一辆车。按 **1** 召回两辆，双按 **1** 定位。
 2. 按 **Shift** 点击或框选可以增减选择，双击可选画面内同类。右键改令，**Shift + 右键** 追加路点。**S** 停止当前选择。
@@ -70,15 +74,15 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令和 T03.5 快速存读档。
+[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令、T03.5 快速存读档和 T03.6 八方向步兵。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|
 | A01 | [旧版源码与数据](docs/phase-a/A01.md) | 已核对两个分支、41 个关卡和 23 个高清包 |
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，T02.2 至 T03.1 已验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
-| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.5 已接入途中存档和未完成搜索的恢复 |
-| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.4 局部改令已验收，T03.5 途中存档已确认 |
+| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.6 已接入按距离推进的步兵动作 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.5 途中存档已确认，T03.6 步兵移动待试玩验收 |
 
 ## 当前进度
 
@@ -91,10 +95,11 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 - **T03.3 分步寻路**　[任务调度](src/traffic.cpp)按逻辑步继续搜索，支持在计算途中停止、替换、追加和改变门状态。F3 记录搜索序号和每帧扩展数。
 - **T03.4 行进中改令**　保留无关车辆的通行安排，按预计接手时刻给改令车辆计算新路线。C 和 D 共用同一个会车场景。
 - **T03.5 快速存读档**　[存档模块](src/quicksave.cpp)保存路点、通行与搜索进度。只重建当前搜索，核对无误后替换场景。
+- **T03.6 步兵移动**　[步态](src/gait.cpp)由实际路程推进。[试验精灵](src/client/scout.cpp)启动时生成一次。停步、等待和读档由不同场景覆盖。
 
 ## 云端构建和测试
 
-打开 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 查看 Windows Release 构建结果。提交到 main 或发起拉取请求时，工作流使用 [CMake 预设](CMakePresets.json) 编译，分别执行十项无窗口 CTest 和一项 SDL3 测试。审阅代码无需在个人电脑上安装编译器。
+打开 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 查看 Windows Release 构建结果。提交到 main 或发起拉取请求时，工作流使用 [CMake 预设](CMakePresets.json) 编译，分别执行十一项无窗口 CTest 和一项 SDL3 测试。审阅代码无需在个人电脑上安装编译器。
 
 | 检查 | 验收内容 |
 |---|---|
@@ -105,6 +110,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 | [squad](tests/squad_test.cpp) | 画面命中、遮挡顺序、编队、追加路点、探测范围和重置失效 |
 | [traffic](tests/traffic_test.cpp) | 同向、对向、急停、开关门、改令、不可达回退和 840 步重复模拟 |
 | [convoy](tests/convoy_test.cpp) | 第 143、781 步改令回归、十二车到达和急停、改令、最小间距、重复路线与寻路计时 |
+| [gait](tests/gait_test.cpp) 与 [步兵窗口](tests/infantry_smoke.cpp) | 距离与支撑脚、八方向、停步待机、刷新率、选中位置和途中读档 |
 | [quicksave](tests/quicksave_test.cpp) | 整队和局部搜索、暂停倍速、路点与开关门、校验与备份、10,000 步对照 |
 | [independent](tests/independent_test.cpp) | 12 组局部改令与原会车逐步对照、路径间距、改令替换、追加和路障中断 |
 | [dispatch](tests/dispatch_test.cpp) | 分步预算、同步结果对照、取消、追加、关门、失败回退与多刷新率时序 |

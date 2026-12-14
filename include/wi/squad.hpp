@@ -51,6 +51,7 @@ public:
     bool mode(const Grid& map,bool enabled,bool crossing=false,bool large=false,bool infantry=false);
     bool march(const Grid& map);
     bool infantry() const { return infantry_; }
+    bool finishingStride() const;
     const Gait& gait(unsigned i) const { return gait_.at(i); }
     FootPose feet(unsigned i,bool smooth) const { return gait(i).pose(smooth?alpha_:1); }
     unsigned slots() const { return static_cast<unsigned>(rovers_.size()); }
