@@ -5,7 +5,8 @@
 #include <stdexcept>
 
 namespace wi::flow {
-int retryWeight=4;
+int weightProbe=4,costProbe=4,gateProbe=0;
+unsigned timeProbe=96;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -63,12 +64,20 @@ void Passage::startRoute(int who) {
     // the original scoring while the entry queue is still feeding.
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
+    const bool entering=from==entry_ && !s.preferred.empty() && taken_ && id(u.goal)==rally_;
+    const Cell previous=entering ? cell(places_[taken_-1]) : u.goal;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
         if (s.solid[k]>=0 || (!s.preferred.empty() && s.preferred[k]>=0)) continue;
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
+        if (entering) {
+            const int a=p.x-previous.x,b=p.y-previous.y;
+            if (gateProbe%4==1) score=a*a+b*b;
+            if (gateProbe%4==2) score+=a*a+b*b;
+            if (gateProbe%4==3) score+=4*(a*a+b*b);
+        }
         if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
             const int lane=s.drained?16:8,depth=s.drained?12:8;
@@ -91,7 +100,13 @@ void Passage::beginSearch(int from) {
     s.frontier={};
     s.searchTick=stats_.ticks;
     s.travel[from]=0;
-    std::fill(s.cost.begin(),s.cost.end(),std::numeric_limits<long long>::max());
+    // The tree has settled every reachable cell. Later searches reset
+    // only cells actually written, including an abandoned frontier.
+    ++stats_.searches;
+    stats_.resetCells+=unsigned(s.order.size());
+    for (int k:s.order) s.cost[k]=std::numeric_limits<long long>::max();
+    s.order.clear();
+    s.order.push_back(from);
     s.cost[from]=0; s.parent[from]=from;
     const int h=estimate(cell(from),cell(s.destination));
     s.frontier.emplace(h,h,from);
@@ -182,17 +197,23 @@ void Passage::bookRoute(int who) {
                 // A second search uses a direct travel-time estimate so a
                 // penalty on an earlier edge cannot hide a congested lane.
                 const auto eta=s.searchTick+estimate(cell(s.origin),q);
-                if (s.last[next]>=eta) cost+=4;
+                if (s.last[next]>=eta) cost+=costProbe;
             }
             if (cost>=s.cost[next]) continue;
+            if (!s.preferred.empty() && s.origin==entry_) {
+                if (gateProbe/4==1) cost=arrival-s.searchTick;
+                if (gateProbe/4==2) cost=arrival-s.searchTick+std::min(12LL,(backlog+3)/4);
+                if (gateProbe/4==3) cost=arrival-s.searchTick+std::min(48LL,backlog);
+            }
             const int duration=x && y?4:3;
             if (u.diverting && !u.exit.empty() &&
                 !canSplice(who,p,q,s.searchTick+s.travel[k],duration)) continue;
             s.travel[next]=s.travel[k]+duration;
+            if (s.cost[next]==std::numeric_limits<long long>::max()) s.order.push_back(next);
             s.cost[next]=cost;
             s.parent[next]=k;
             int remaining=estimate(q,cell(s.destination));
-            if (!s.fallback.empty()) remaining=remaining*retryWeight/4;
+            if (!s.fallback.empty()) remaining=remaining*weightProbe/4;
             s.frontier.emplace(cost+remaining,remaining,next);
         }
         return;
@@ -254,7 +275,7 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     };
     auto path=expandPath(route);
     auto launch=earliest(path);
-    if (previous && id(edge.to)==entry_ && launch>now) return false;
+    if (previous && id(edge.to)==entry_ && launch>now+3) return false;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
@@ -266,7 +287,7 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
             launch=prior;
         }
         s.fallback.clear();
-    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96) {
+    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+timeProbe) {
         // At most one more search for this bay, under the same tick budget.
         s.fallback=std::move(route);
         return false;

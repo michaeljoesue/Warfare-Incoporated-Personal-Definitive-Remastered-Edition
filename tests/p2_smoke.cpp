@@ -191,7 +191,21 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(!v.response.total && v.groups[0].none() && v.groups[1].none() && v.selected.all(),
           "Stale timer or control groups");
-    // Reproduce the first paired transit sample in the packaged client.
+    // The default handoff and the rebuild control start from the same state.
+    key(SDLK_F); advance(640);
+    v.selected.reset();
+    for (unsigned i=0;i<p2::count;i+=5) v.selected.set(i);
+    key(SDLK_C); key(SDLK_I); advance(120);
+    const auto& counts=v.column.stats();
+    check(v.diagnostics && counts.candidates==36 && counts.inherited>0 &&
+          counts.inherited<=counts.candidates,"First split counters");
+    v.scale=16; v.focus(82,61);
+    show("handoff.png");
+    key(SDLK_F2);
+    check(v.handoff==flow::Handoff::rebuild && !counts.ticks && !counts.inherited &&
+          !counts.continued && v.selected.all(),"Rebuild reset");
+    key(SDLK_I);
+    // Reproduce the T03.13 paired transit sample with its original policy.
     key(SDLK_F); advance(640);
     v.selected.reset();
     for (unsigned i=0;i<p2::count;i+=5) v.selected.set(i);
@@ -213,7 +227,9 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.column.stats().retained==24 && v.column.stats().diverted==8,
           "In-flight reroute panel");
     show("diversion.png");
-    key(SDLK_T); key(SDLK_R);
+    key(SDLK_T); key(SDLK_F2);
+    check(v.handoff==flow::Handoff::carry && !counts.candidates,"Carry reset");
+    key(SDLK_I);
     check(!v.column.stats().retained && !v.column.stats().diverted,"Stale booking counts");
     key(SDLK_D); key(SDLK_C);
     check(v.cue==Cue::baseline && v.column.rally()==p2::rally,"Baseline changed");

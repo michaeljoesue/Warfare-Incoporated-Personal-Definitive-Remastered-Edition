@@ -35,6 +35,7 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
     east_.goal=id(goal);
     if (split() && amendSplit(selected,goal)) return true;
     ++builds_;
+    stats_.candidates=stats_.inherited=stats_.continued=0;
     if (!transfer) places_.clear();
     for (std::size_t i=0;i<team_.size();++i) {
         auto& u=team_[i];
@@ -56,7 +57,10 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
         s.preferred.assign(parent_.size(),-1);
         for (int i=0;i<int(team_.size());++i) {
             const auto& u=team_[i];
-            if (!u.exit.empty()) s.preferred[u.exit.front()]=i;
+            if (!u.exit.empty()) {
+                ++stats_.candidates;
+                s.preferred[u.exit.front()]=i;
+            }
         }
     }
     return true;

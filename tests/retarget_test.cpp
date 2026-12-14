@@ -310,7 +310,8 @@ void reuse(const Grid& grid) {
              <<" passed="<<t.passed<<" arrived="<<s.arrived<<std::endl;
 }
 std::uint64_t transit(const Grid& grid,const std::string& tag,unsigned at,bool stress=false) {
-    Trial t(grid,"transit-"+tag,flow::Handoff::rebuild);
+    const bool carry=tag.starts_with("carry");
+    Trial t(grid,"transit-"+tag,carry?flow::Handoff::carry:flow::Handoff::rebuild);
     const auto& s=t.group.stats();
     std::vector<unsigned> batch,ids;
     for (unsigned i=0;i<p2::count;i+=5) batch.push_back(i);
@@ -382,6 +383,11 @@ int main(int argc,char** argv) {
         transit(map,"late",1700);
         transit(map,"superseded",1120,true);
         transit(map,"takeover",1120);
+        const auto c=transit(map,"carry",1120);
+        check(c==transit(map,"carry-repeat",1120),"Handoff replay changed");
+        transit(map,"carry-mid",1400);
+        transit(map,"carry-late",1700);
+        transit(map,"carry-stress",1120,true);
         return 0;
     }
     {

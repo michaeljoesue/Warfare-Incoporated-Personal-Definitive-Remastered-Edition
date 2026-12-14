@@ -43,6 +43,7 @@ bool Passage::retarget(Cell goal) {
     }
     split_.reset();
     stats_.retained=stats_.diverted=0;
+    stats_.candidates=stats_.inherited=stats_.continued=0;
     ++serial_; ++builds_;
     east_.goal=id(goal);
     // Keep each already committed edge and the lifetime passage counters.

@@ -184,7 +184,7 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.13 / P2",2,muted);
+        label(300,23,"T03.14 / P2",2,muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -251,6 +251,12 @@ struct Painter {
                 label(986,591,"KEPT "+std::to_string(s.retained),1.6f,mint);
                 label(1103,591,"REROUTED "+std::to_string(s.diverted),1.6f,gold);
             } else label(986,591,"GIVE A RALLY ORDER",1.6f,gold);
+        } else if (v.diagnostics) {
+            label(986,562,"ROUTES KEPT",1.65f,muted);
+            const auto kept=std::to_string(s.inherited)+" / "+std::to_string(s.candidates);
+            label(1255-10.8f*float(kept.size()),561,kept,1.8f,mint);
+            label(986,590,"GATE REUSE",1.65f,muted);
+            number(1255,589,s.continued,1.8f,mint);
         } else {
             label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
             label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
@@ -264,7 +270,7 @@ struct Painter {
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
             v.timing?"T FOR SELECTION":
-            v.diagnostics?"I FOR SELECTION":
+            v.diagnostics?(v.handoff==flow::Handoff::carry?"F2  CARRY / RESET":"F2  REBUILD / RESET"):
             v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":
             v.response.total?"T FOR START TIMES":"CTRL 1 TO 9 SAVES";
         label(986,625,tip,1.8f,v.cue==Cue::invalid || v.cue==Cue::baseline?coral:mint);

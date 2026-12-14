@@ -5,7 +5,7 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int retryWeight; }
+namespace wi::flow { extern int weightProbe,costProbe,gateProbe; extern unsigned timeProbe; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -142,6 +142,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     std::cout<<"P2 handoff_"<<tag<<" assigned="<<previous<<" kept="<<kept
              <<" west="<<west<<" early="<<westEarly<<" late="<<late<<" lag="<<lag
              <<" carry="<<run.stats().inherited<<" later="<<run.stats().continued
+             <<" searches="<<run.stats().searches<<" reset="<<run.stats().resetCells
              <<" nodes="<<run.stats().expanded<<" peak="<<run.stats().peak<<std::endl;
     // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
     // waits in these two paired continuations. Keep the benefit visible.
@@ -197,6 +198,30 @@ int main(int argc,char** argv) {
         if (run.members()[i].motion.to.x<50) incoming.push_back(i);
     check(incoming.size()==12,"Not enough upstream units");
     compare(run,"firstWest",incoming,south);
+    for (int i=0;i<16;++i) {
+        flow::gateProbe=i;
+        auto traffic=run;
+        for (unsigned at:{640u,900u,1400u}) {
+            advance(traffic,at);
+            compare(traffic,"g"+std::to_string(i)+"t"+std::to_string(at),batch,north);
+        }
+        compare(run,"g"+std::to_string(i)+"w",incoming,south);
+    }
+    flow::gateProbe=0;
+    auto transferred=run;
+    check(transferred.retarget(batch,north),"Missing handoff");
+    for (unsigned at:{1120u,1400u,1700u}) {
+        advance(transferred,at);
+        std::vector<unsigned> moving;
+        for (unsigned i=0;i<count && moving.size()<8;++i) {
+            const auto& u=transferred.members()[i];
+            const auto& m=u.motion;
+            if (u.passed && m.from!=m.to && m.part<m.duration && u.exit.size()>=4)
+                moving.push_back(i);
+        }
+        check(moving.size()==8,"Missing transfer sample");
+        compare(transferred,"after"+std::to_string(at),moving,south);
+    }
     // Preserve the exact preconditions of the T03.12/13 regression suite.
     auto split=approach(grid,flow::Merge::pairs,flow::Handoff::rebuild);
     split.order(entry,rally,flow::Routes::octile);
@@ -233,9 +258,11 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
-    for (int w:{5,6,7,8,9,10,12,14,16,20,24,32}) {
-        flow::retryWeight=w;
-        compare(run,"n"+std::to_string(w),dense,north);
-        compare(run,"s"+std::to_string(w),dense,south);
+    for (int w:{12,14,16,20,24,32}) for (int c:{2,3,4,5,6,8,12}) {
+        flow::weightProbe=w;
+        flow::costProbe=c;
+        const auto tag=std::to_string(w)+"c"+std::to_string(c);
+        compare(run,"n"+tag,dense,north);
+        compare(run,"s"+tag,dense,south);
     }
 }

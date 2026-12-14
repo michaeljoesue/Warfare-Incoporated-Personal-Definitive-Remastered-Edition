@@ -30,7 +30,8 @@ struct Stats {
     unsigned ticks=0,expanded=0,peak=0,nodes=0,planning=0,held=0;
     unsigned moving=0,waiting=0,longest=0,passed=0,arrived=0;
     unsigned blocked=0;
-    unsigned inherited=0,continued=0;
+    unsigned candidates=0,inherited=0,continued=0;
+    unsigned searches=0,resetCells=0;
     unsigned retained=0,diverted=0; // Most recent command, not lifetime counts.
 };
 
@@ -87,7 +88,9 @@ private:
         struct Slot { unsigned time; traffic::Tick motion; int owner; };
         using Item=std::tuple<long long,int,int>;
         std::priority_queue<Item,std::vector<Item>,std::greater<Item>> frontier;
-        std::vector<int> solid,parent,roads,order,work,bays;
+        std::vector<int> solid,parent,roads,work,bays;
+        // Road tree settlement order, then the cost entries touched by A*.
+        std::vector<int> order;
         std::vector<int> preferred;
         std::deque<int> restarts;
         std::vector<long long> cost;

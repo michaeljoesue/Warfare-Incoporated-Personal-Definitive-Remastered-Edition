@@ -30,6 +30,7 @@ struct View {
     Cue cue=Cue::quiet;
     unsigned rate=2, budget=p2::sliced;
     flow::Merge merge=flow::Merge::pairs;
+    flow::Handoff handoff=flow::Handoff::carry;
     double alpha=0;
     float cx=64.5f,cy=64.5f,scale=10;
     Selection selected=Selection{}.set();
@@ -47,7 +48,7 @@ struct View {
     }
 
     void reset() {
-        column=p2::approach(grid,merge);
+        column=p2::approach(grid,merge,handoff);
         column.order(p2::entry,p2::rally,routes);
         poses.reset(column);
         settling=settled=false;
@@ -198,6 +199,10 @@ struct View {
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
+            case SDLK_F2:
+                handoff=handoff==flow::Handoff::carry?flow::Handoff::rebuild:flow::Handoff::carry;
+                timing=false; diagnostics=true;
+                reset(); break;
             case SDLK_M:
                 merge=merge==flow::Merge::pairs?flow::Merge::oldest:
                       merge==flow::Merge::oldest?flow::Merge::pressure:flow::Merge::pairs;
