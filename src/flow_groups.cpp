@@ -28,8 +28,10 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
     if (!change) return false;
     if (all) return retarget(goal);
 
-    ++serial_; ++builds_;
+    ++serial_;
     east_.goal=id(goal);
+    if (split() && amendSplit(selected,goal)) return true;
+    ++builds_;
     places_.clear();
     for (std::size_t i=0;i<team_.size();++i) {
         auto& u=team_[i];
@@ -45,6 +47,41 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
     // reservations have to be replaced when a subset changes orders.
     if (stage_!=Stage::tree) stage_=Stage::ready;
     beginSplit();
+    return true;
+}
+
+bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
+    auto& s=*split_;
+    // Validate the entire edit first. An approaching unit has no booking
+    // yet. A finished bay is off the through roads and has remained solid
+    // since booking, so no other path relies on its owner leaving.
+    bool restart=false;
+    for (int i=0;i<int(team_.size());++i) {
+        const auto& u=team_[i];
+        if (!selected[i] || u.goal==goal) continue;
+        if (!u.assigned && id(u.motion.to)!=entry_) continue;
+        if (!u.arrived || u.bay<0 || u.bay!=id(u.motion.to) ||
+            !s.live || s.solid[u.bay]!=i || s.roads[u.bay] ||
+            s.head!=s.work.size()) return false;
+        restart=true;
+    }
+    if (restart) {
+        s.work.clear();
+        s.head=0;
+    }
+    s.yields=0;
+    for (int i=0;i<int(team_.size());++i) {
+        auto& u=team_[i];
+        if (!selected[i] || u.goal==goal) continue;
+        u.goal=goal;
+        if (!u.arrived) continue;
+        // Keep the old bay solid until reserve() has booked the departure.
+        s.work.push_back(i);
+        u.arrived=false;
+        --stats_.arrived;
+        u.bay=-1;
+        u.launch=0;
+    }
     return true;
 }
 

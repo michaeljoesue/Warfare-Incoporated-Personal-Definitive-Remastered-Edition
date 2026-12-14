@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 namespace wi::flow {
+namespace probe { int lanes=8,depth=8,limit=24,wait=2,shoulder=0; }
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -30,8 +31,8 @@ void Passage::startRoute(int who) {
         int score=x*x+y*y;
         if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            if (std::abs(dy)>=std::abs(dx)) score+=8*(std::abs(x-dx)+sign(dy)*y);
-            else score+=8*(std::abs(y-dy)+sign(dx)*x);
+            if (std::abs(dy)>=std::abs(dx)) score+=probe::lanes*std::abs(x-dx)+probe::depth*sign(dy)*y;
+            else score+=probe::lanes*std::abs(y-dy)+probe::depth*sign(dx)*x;
         }
         if (score<best) { best=score; s.destination=k; }
     }
@@ -81,8 +82,10 @@ void Passage::bookRoute(int who) {
             // reservation. This affects route choice only. The exact
             // launch delay is checked against every overlapping motion.
             const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
-            const auto backlog=std::max(0LL,s.last[next]-arrival);
-            const auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2);
+            auto pressure=s.last[next];
+            if (probe::shoulder && x && y) pressure=std::max({pressure,s.last[id({p.x,q.y})],s.last[id({q.x,p.y})]});
+            const auto backlog=std::max(0LL,pressure-arrival);
+            const auto cost=arrival-s.searchTick+std::min<long long>(probe::limit,(backlog+probe::wait-1)/probe::wait);
             if (cost>=s.cost[next]) continue;
             s.cost[next]=cost;
             s.parent[next]=k;

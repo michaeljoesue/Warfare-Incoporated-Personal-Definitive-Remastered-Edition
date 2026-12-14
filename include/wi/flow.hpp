@@ -89,6 +89,7 @@ private:
         bool indexed=false,live=false;
     };
     std::optional<Split> split_;
+    bool amendSplit(std::span<const unsigned char> selected,Cell goal);
     void beginSplit();
     void buildRoads(unsigned budget);
     void dispatchTeams(unsigned budget);

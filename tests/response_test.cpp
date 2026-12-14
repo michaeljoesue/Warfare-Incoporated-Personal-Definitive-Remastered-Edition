@@ -5,6 +5,7 @@
 #include <iostream>
 #include <string>
 
+namespace wi::flow::probe { extern int lanes,depth,limit,wait,shoulder; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -107,4 +108,16 @@ int main(int argc,char** argv) {
     check(run.complete() && boxed.size()==1,"Expected dense parking");
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
+    struct Config { int lane,depth,limit,wait,shoulder; };
+    const Config trials[]={{16,8,24,2,0},{32,8,24,2,0},{48,8,24,2,0},{24,0,24,2,0},
+        {16,0,24,2,0},{16,16,24,2,0},{8,8,24,2,1},{16,8,24,2,1},
+        {8,8,6,2,0},{8,8,12,4,0},{8,8,48,1,0},{8,8,0,1,0},
+        {24,8,6,3,0},{24,8,12,4,1},{24,8,48,1,1},{24,8,0,1,0}};
+    int n=0;
+    for (auto c:trials) {
+        namespace probe=wi::flow::probe;
+        probe::lanes=c.lane; probe::depth=c.depth; probe::limit=c.limit;
+        probe::wait=c.wait; probe::shoulder=c.shoulder;
+        compare(run,"trial"+std::to_string(++n),dense,north);
+    }
 }
