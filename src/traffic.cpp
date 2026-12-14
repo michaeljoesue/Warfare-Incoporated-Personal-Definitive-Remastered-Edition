@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <queue>
 #include <stdexcept>
@@ -134,6 +135,15 @@ struct Reservations {
 };
 
 struct Cost { int stamp=0, g=0, parent=-1; };
+// For larger groups, a cell reached earlier can be held for free in
+// search-space terms up to the next conflicting reservation. Different
+// safe intervals of that cell must remain distinct.
+struct Windows {
+    static_assert(horizon<255);
+    int stamp=0;
+    std::array<std::uint8_t,horizon+1> until{},earliest{};
+};
+
 struct Search {
     const Grid& map;
     bool closed;
@@ -162,6 +172,44 @@ struct Search {
     unsigned limit=0;
     bool searching=false;
 
+    std::vector<Windows> windows;
+    Windows& intervals(Cell p,unsigned unit) {
+        auto& cell=windows[id(p)];
+        if (cell.stamp!=stamp) {
+            cell.stamp=stamp;
+            cell.earliest.fill(horizon+1);
+            cell.until[horizon]=horizon;
+            const auto stay=still(p);
+            for (int t=horizon-1;t>=0;--t)
+                cell.until[t]=slots[t].clear(unit,stay)?cell.until[t+1]:std::uint8_t(t);
+        }
+        return cell;
+    }
+
+    // Find the first feasible entry into each reachable safe interval.
+    // A failed move only rules out this departure time. Never jump across
+    // an unsafe wait or infer that an edge is clear from its endpoints.
+    void visit(unsigned unit,Cell here,Cell dest,int state,int t,int span) {
+        const int last=std::min<int>(windows[id(here)].until[t],horizon-span);
+        auto& target=intervals(dest,unit);
+        for (int depart=t;depart<=last;) {
+            const int arrival=depart+span;
+            const int end=target.until[arrival];
+            if (target.earliest[end]>arrival) {
+                bool clear=true;
+                for (int k=1;k<=span && clear;++k)
+                    clear=slots[depart+k-1].clear(unit,{here,dest,k,span});
+                if (!clear) { ++depart; continue; }
+                target.earliest[end]=std::uint8_t(arrival);
+                const int price=arrival*3;
+                nodes[arrival*cellCount+id(dest)]={stamp,price,state};
+                const int lower=distance[id(dest)];
+                open.emplace(price+weight*lower,lower,id(dest),arrival);
+            }
+            depart=end+1-span;
+        }
+    }
+
     // A null result suspends a leg without rebuilding the frontier or
     // counting the same state twice on the next simulation tick.
     std::optional<bool> leg(Lanes& lanes,unsigned unit,Cell goal,bool last,unsigned until) {
@@ -176,6 +224,11 @@ struct Search {
             first=startTime*cellCount+id(from);
             // One stamp per search lets all agents and priority retries reuse the same arena.
             nodes[first]={++stamp,0,-1};
+            if (lanes.size()>convoy) {
+                if (windows.empty()) windows.resize(cellCount);
+                auto& start=intervals(from,unit);
+                start.earliest[start.until[startTime]]=std::uint8_t(startTime);
+            }
             open={};
             // Dense trials trade optimality for input responsiveness. Weight
             // the terrain estimate, but still validate every occupied interval.
@@ -190,6 +243,8 @@ struct Search {
             auto [f,h,index,t]=open.top(); open.pop();
             const int state=t*cellCount+index;
             if (f-weight*h!=nodes[state].g) continue;
+            if (!windows.empty() && windows[index].earliest[windows[index].until[t]]!=t)
+                continue;
             ++expanded;
             const Cell here=at(index);
             if (here==goal) {
@@ -201,9 +256,11 @@ struct Search {
                     std::vector<Tick> reverse;
                     for (int s=state;s!=first;) {
                         const int parent=nodes[s].parent;
-                        const int d=s/cellCount-parent/cellCount;
-                        for (int j=d;j>0;--j)
-                            reverse.push_back({at(parent%cellCount),at(s%cellCount),j,d});
+                        const Cell a=at(parent%cellCount),b=at(s%cellCount);
+                        const int elapsed=s/cellCount-parent/cellCount;
+                        const int d=a==b?1:(a.x!=b.x && a.y!=b.y?4:3);
+                        for (int j=d;j>0;--j) reverse.push_back({a,b,j,d});
+                        for (int j=elapsed;j>d;--j) reverse.push_back(still(a));
                         s=parent;
                     }
                     line.future.insert(line.future.end(),reverse.rbegin(),reverse.rend());
@@ -216,6 +273,10 @@ struct Search {
                 const bool wait=!dx && !dy;
                 const int span=wait?1:(dx && dy?4:3);
                 if (t+span>horizon || !legal(map,here,dest,closed)) continue;
+                if (!windows.empty()) {
+                    if (!wait) visit(unit,here,dest,state,t,span);
+                    continue;
+                }
                 // Waiting costs less than marching in a loop to burn time.
                 const int price=f-weight*h+(wait?3:(dx && dy?14:10));
                 auto& next=nodes[(t+span)*cellCount+id(dest)];

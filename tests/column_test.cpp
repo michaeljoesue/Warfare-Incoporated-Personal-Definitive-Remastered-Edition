@@ -1,6 +1,7 @@
 #include "wi/relay.hpp"
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -20,10 +21,15 @@ void run(const Grid& map,int trial) {
         if (trial==3) check(d.order(all,{23,11},true)==Result::accepted,"Append");
     }
     unsigned ticks=0,through=0,peak=0,longest=0,slices=0,expanded=0;
+    long long maxUs=0,totalUs=0;
     for (unsigned n=0;n<450;++n) {
         if (ticks==18 && trial==4 && d.serial()==1)
             check(d.order(0xe00000u,{23,11})==Result::accepted,"Reroute");
+        const auto start=std::chrono::steady_clock::now();
         d.tick();
+        const auto cost=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start);
+        totalUs+=cost.count();
+        maxUs=std::max<long long>(maxUs,cost.count());
         expanded+=d.lastSlice();
         peak=std::max(peak,d.lastSlice());
         if (d.waiting()) {++slices; continue;}
@@ -40,7 +46,7 @@ void run(const Grid& map,int trial) {
         if (d.failed() || (!d.pending() && f.state()!=State::moving)) break;
     }
     std::cout<<"T03.7 trial="<<trial<<" ticks="<<ticks<<" held="<<slices<<" through="<<std::popcount(through)
-             <<" wait="<<longest<<" nodes="<<expanded<<" peak="<<peak<<" failed="<<d.failed()<<'\n';
+             <<" wait="<<longest<<" nodes="<<expanded<<" peak="<<peak<<" failed="<<d.failed()<<" total_us="<<totalUs<<" max_us="<<maxUs<<'\n';
     check(peak<=Dispatch::normalBudget,"Slice cap");
 }
 int main(int argc,char** argv) {
