@@ -89,6 +89,9 @@ public:
     const Fleet& fleet() const { return live_; }
     bool pending() const { return !intent_.empty(); }
     bool waiting() const { return waiting_; }
+    bool rolling() const { return pending() && rolling_; }
+    unsigned affected() const { return pending()?affected_:0; }
+    unsigned retries() const { return retries_; }
     bool failed() const { return failed_; }
     unsigned serial() const { return serial_; }
     unsigned version() const { return version_; }
@@ -108,7 +111,11 @@ private:
     std::optional<Cell> target_;
     unsigned serial_=0,version_=0,last_=0,expanded_=0,slices_=0;
     bool adjusted_=false,waiting_=false,failed_=false;
-    void submit(Lanes next,bool adjusted,std::optional<Cell> target);
+    unsigned affected_=0,lead_=0,retries_=0;
+    bool rolling_=false,ready_=false;
+    void submit(Lanes next,bool adjusted,std::optional<Cell> target,unsigned changed);
+    void beginJob();
+    void proceed();
     void interrupt(unsigned stopped);
 };
 } // namespace wi::traffic

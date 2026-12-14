@@ -56,6 +56,59 @@ bool canBrake(Tick a,Tick b) {
     return true;
 }
 
+void advanceLane(Lane& r) {
+    const bool continuous = r.current.from!=r.current.to;
+    r.current=still(r.current.to);
+    if (!r.future.empty()) {
+        r.current=r.future.front();
+        r.future.pop_front();
+    }
+    const auto& move=r.current;
+    if (move.from!=move.to) {
+        if (move.part==1) {
+            r.incoming=continuous?r.heading:Cell{};
+            r.heading={move.to.x-move.from.x,move.to.y-move.from.y};
+        }
+        r.wait=0;
+    } else if (!r.orders.empty()) ++r.wait;
+    else { r.wait=0; r.incoming={}; }
+    if (move.part==move.duration && !r.orders.empty() && r.orders.front()==move.to)
+        r.orders.pop_front();
+}
+
+// During a local request the last approved schedule keeps running. The
+// draft follows the exact same motion, consuming any waypoints passed
+// en route. Keep the final target if the old path would go past it.
+void advanceRequest(Lanes& draft,unsigned changes) {
+    for (unsigned i=0;i<draft.size();++i) {
+        auto& r=draft[i];
+        const bool keep=(changes & (1u<<i)) && r.orders.size()==1 &&
+                        r.orders.front()!=endOf(r);
+        const Cell target=keep?r.orders.front():Cell{};
+        advanceLane(r);
+        if (keep && r.orders.empty()) r.orders.push_back(target);
+    }
+}
+
+// Stationary endpoints matter even after a path ends. Check both a
+// rendezvous on the same cell and an unsafe stop between grid centers.
+bool compatible(const Lanes& lines,unsigned changes) {
+    for (unsigned i=0;i<lines.size();++i) if (changes & (1u<<i)) {
+        const auto& a=lines[i];
+        for (unsigned j=0;j<lines.size();++j) if (!(changes & (1u<<j))) {
+            const auto& b=lines[j];
+            if (endOf(a)==endOf(b)) return false;
+            const auto length=std::max(a.future.size(),b.future.size());
+            for (std::size_t t=0;t<length;++t) {
+                const auto x=t<a.future.size()?a.future[t]:still(endOf(a));
+                const auto y=t<b.future.size()?b.future[t]:still(endOf(b));
+                if (!canBrake(x,y)) return false;
+            }
+        }
+    }
+    return true;
+}
+
 // A one-cell move stays inside the square one cell from its origin,
 // including the final braking position. If origins differ by >= 3 on
 // either axis the centers can never come closer than a cell. Keep the
@@ -202,10 +255,16 @@ struct PlanJob {
     std::size_t car=0,waypoint=0;
     Search search;
 
-    PlanJob(const Grid& map,bool closed,const Lanes& request)
-        :initial(request),search{map,closed,expanded} {
+    PlanJob(const Grid& map,bool closed,const Lanes& request,unsigned pinned=0,
+            unsigned ahead=0,unsigned spent=0)
+        :initial(request),expanded(spent),fixed(pinned),search{map,closed,expanded} {
+        // The projected state is only a scratch copy. Never pop a live
+        // waypoint or advance an actor merely to estimate a handover.
+        for (unsigned t=0;t<ahead;++t) advanceRequest(initial,~pinned);
         auto& next=initial;
         for (unsigned i=0;i<next.size();++i) {
+            // Pinned actors retain their complete time-indexed reservations.
+            if (pinned & (1u<<i)) continue;
             auto& r=next[i];
             keepCommitted(r);
             Cell start=r.current.to;
@@ -343,25 +402,7 @@ bool Fleet::crossing() {
     return true;
 }
 void Fleet::tick() {
-    for (auto& r:lanes_) {
-        const bool continuous = r.current.from!=r.current.to;
-        r.current=still(r.current.to);
-        if (!r.future.empty()) {
-            r.current=r.future.front();
-            r.future.pop_front();
-        }
-        const auto& move=r.current;
-        if (move.from!=move.to) {
-            if (move.part==1) {
-                r.incoming=continuous?r.heading:Cell{};
-                r.heading={move.to.x-move.from.x,move.to.y-move.from.y};
-            }
-            r.wait=0;
-        } else if (!r.orders.empty()) ++r.wait;
-        else { r.wait=0; r.incoming={}; }
-        if (move.part==move.duration && !r.orders.empty() && r.orders.front()==move.to)
-            r.orders.pop_front();
-    }
+    for (auto& r:lanes_) advanceLane(r);
 }
 State Fleet::state() const {
     bool held=false;
@@ -414,10 +455,14 @@ Pose Fleet::pose(unsigned index,double alpha,bool curves) const {
 Dispatch::Dispatch(const Grid& map,std::span<const Cell> starts):live_(map,starts) {}
 Dispatch::~Dispatch()=default;
 
-void Dispatch::submit(Lanes next,bool adjusted,std::optional<Cell> target) {
+void Dispatch::submit(Lanes next,bool adjusted,std::optional<Cell> target,unsigned changed) {
     job_.reset();
     ++serial_;
-    last_=expanded_=slices_=0;
+    last_=expanded_=slices_=lead_=retries_=0;
+    affected_=changed & ((1u<<live_.count())-1);
+    ready_=rolling_=false;
+    for (unsigned i=0;i<live_.count();++i)
+        if (!(affected_ & (1u<<i)) && !live_.lane(i).future.empty()) rolling_=true;
     failed_=false;
     intent_=std::move(next);
     target_=target;
@@ -429,7 +474,7 @@ Result Dispatch::order(unsigned mask,Cell target,bool append) {
     bool adjusted=false;
     const auto result=live_.prepare(next,mask,target,append,adjusted);
     if (result==Result::accepted || result==Result::already_there)
-        submit(std::move(next),adjusted,target);
+        submit(std::move(next),adjusted,target,mask|affected());
     return result;
 }
 
@@ -438,7 +483,7 @@ bool Dispatch::crossing() {
     const auto n=live_.count();
     if (n%2) return false;
     for (unsigned i=0;i<n;++i) next[i].orders={next[(i+n/2)%n].current.to};
-    submit(std::move(next),false,{});
+    submit(std::move(next),false,{},(1u<<n)-1);
     return true;
 }
 
@@ -456,12 +501,29 @@ void Dispatch::interrupt(unsigned stopped) {
     }
     live_.lanes_=next;
     live_.limited_=live_.adjusted_=false;
-    submit(std::move(next),false,{});
+    submit(std::move(next),false,{},(1u<<live_.count())-1);
     if (!remaining) intent_.clear();
 }
 
 void Dispatch::stop(unsigned mask) {
-    if (mask & ((1u<<live_.count())-1)) interrupt(mask);
+    mask&=(1u<<live_.count())-1;
+    if (!mask) return;
+    const unsigned outstanding=affected() & ~mask;
+    auto stopped=live_.lanes_;
+    for (unsigned i=0;i<live_.count();++i) if (mask & (1u<<i)) {
+        keepCommitted(stopped[i]);
+        stopped[i].orders.clear();
+    }
+    // A stop on a shared route may force another car to brake. In that
+    // case revoke the affected schedule before any vehicle moves.
+    if (!compatible(stopped,mask)) { interrupt(mask); return; }
+    live_.lanes_.swap(stopped);
+    live_.limited_=live_.adjusted_=false;
+    auto next=live_.lanes_;
+    for (unsigned i=0;i<live_.count();++i) if (outstanding & (1u<<i))
+        next[i].orders=intent_[i].orders;
+    submit(std::move(next),false,{},outstanding);
+    if (!outstanding) intent_.clear();
 }
 bool Dispatch::toggleGate() {
     if (!live_.closed_) for (const auto& lane:live_.lanes_)
@@ -472,24 +534,59 @@ bool Dispatch::toggleGate() {
     return true;
 }
 
+void Dispatch::beginJob() {
+    const unsigned full=(1u<<live_.count())-1;
+    if (rolling_) {
+        // Try the current tick first. On a miss reserve a wider window,
+        // but never project past the end of all previously approved motion.
+        unsigned longest=0;
+        for (const auto& lane:live_.lanes_)
+            longest=std::max(longest,static_cast<unsigned>(lane.future.size()));
+        lead_=std::min(longest,slices_*2);
+        if (!longest) rolling_=false;
+    }
+    const auto pinned=rolling_?full & ~affected_:0u;
+    job_=std::make_unique<PlanJob>(live_.map_,live_.closed_,intent_,pinned,lead_,expanded_);
+}
+
+void Dispatch::proceed() {
+    // Do not splice predictions into a different tick. If a search misses
+    // its window, discard it and charge its work to the same 32k cap.
+    if (lead_) --lead_;
+    else { job_.reset(); ++retries_; }
+    advanceRequest(intent_,affected_);
+    live_.tick();
+    waiting_=false;
+}
+
 void Dispatch::tick(unsigned budget) {
     last_=0;
     if (pending()) {
         if (!budget) throw std::invalid_argument("Empty path budget");
-        if (!job_) job_=std::make_unique<PlanJob>(live_.map_,live_.closed_,intent_);
-        const auto done=job_->resume(budget,convoy);
-        last_=job_->expanded-expanded_;
-        expanded_=job_->expanded;
-        ++slices_;
-        if (!done) {
-            // World time and input keep advancing. Hold the fleet on the
-            // captured tick so a completed reservation never starts late.
-            waiting_=true;
-            return;
+        if (!job_) beginJob();
+        if (!ready_) {
+            const auto done=job_->resume(budget,convoy);
+            last_=job_->expanded-expanded_;
+            expanded_=job_->expanded;
+            ++slices_;
+            if (!done) {
+                if (rolling_) proceed();
+                else waiting_=true;
+                return;
+            }
+            ready_=*done;
         }
-        failed_=!*done;
+        if (ready_ && lead_) { proceed(); return; }
+        // The unaffected lanes have already played their predicted prefix.
+        // Retain the live instances even on success, including wait/heading.
+        if (ready_ && rolling_) {
+            for (unsigned i=0;i<live_.count();++i)
+                if (!(affected_ & (1u<<i))) job_->trial[i]=live_.lane(i);
+            ready_=compatible(job_->trial,affected_);
+        }
+        failed_=!ready_;
         live_.expanded_=expanded_;
-        if (*done) {
+        if (ready_) {
             live_.lanes_.swap(job_->trial);
             live_.adjusted_=adjusted_;
             live_.limited_=false;
