@@ -461,6 +461,22 @@ void Dispatch::submit(Lanes next,bool adjusted,std::optional<Cell> target,unsign
     last_=expanded_=slices_=lead_=retries_=0;
     affected_=changed & ((1u<<live_.count())-1);
     ready_=rolling_=false;
+    // A planned stop on the pass is part of any trip that needs to
+    // traverse it. Let the parking car yield before it becomes a wall.
+    bool needsPass=false;
+    for (unsigned i=0;i<live_.count();++i) if (affected_ & (1u<<i)) {
+        auto from=next[i].current.to;
+        for (const auto goal:next[i].orders) {
+            if ((from.x-gate.x)*(goal.x-gate.x)<0) needsPass=true;
+            from=goal;
+        }
+    }
+    if (needsPass) for (unsigned i=0;i<live_.count();++i) {
+        const auto& lane=next[i];
+        if (lane.orders.empty()) continue;
+        const auto park=lane.orders.back();
+        if (park.y==gate.y && std::abs(park.x-gate.x)<=1) affected_|=1u<<i;
+    }
     for (unsigned i=0;i<live_.count();++i)
         if (!(affected_ & (1u<<i)) && !live_.lane(i).future.empty()) rolling_=true;
     failed_=false;
@@ -583,6 +599,22 @@ void Dispatch::tick(unsigned budget) {
             for (unsigned i=0;i<live_.count();++i)
                 if (!(affected_ & (1u<<i))) job_->trial[i]=live_.lane(i);
             ready_=compatible(job_->trial,affected_);
+        }
+        if (!ready_ && rolling_ && expanded_<searchBudget) {
+            // A dense turn can leave no exit at this exact handover tick.
+            // Retry from the moving schedule before coordinating a yield.
+            const bool retry=retries_<3 && expanded_<6'000;
+            job_.reset();
+            ++retries_;
+            lead_=0;
+            if (!retry) {
+                rolling_=false;
+                affected_=(1u<<live_.count())-1;
+            }
+            advanceRequest(intent_,affected_);
+            live_.tick();
+            waiting_=false;
+            return;
         }
         failed_=!ready_;
         live_.expanded_=expanded_;
