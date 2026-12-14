@@ -130,7 +130,7 @@ struct Audit {
 struct Report {
     std::uint64_t hash;
     std::vector<Cell> final;
-    unsigned longest,steps,stops;
+    unsigned longest,steps,stops,longStops;
 };
 
 Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
@@ -144,7 +144,7 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
     const auto request=group.builds();
     check(group.serial()==2 && request==2,"Request serial");
     std::ofstream log("p2-"+tag+".csv");
-    log<<"step,nodes,total_nodes,planning,held_steps,move_count,waiting,max_wait,passed,arrived,blocked,replans,tick_ns\n";
+    log<<"step,nodes,total_nodes,planning,held_steps,move_count,waiting,max_wait,passed,arrived,blocked,replans,tick_ns,stops,long_stops,diagonals,turns\n";
     std::vector<long long> samples;
     const auto& s=group.stats();
     unsigned first=0;
@@ -161,7 +161,8 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
         audit.verify(group);
         log<<s.ticks<<','<<s.nodes<<','<<s.expanded<<','<<group.planning()<<','<<s.held
            <<','<<s.moving<<','<<s.waiting<<','<<s.longest<<','<<s.passed<<','<<s.arrived
-           <<','<<s.blocked<<','<<(group.builds()-request)<<','<<elapsed<<'\n';
+           <<','<<s.blocked<<','<<(group.builds()-request)<<','<<elapsed
+           <<','<<audit.stops<<','<<audit.longStops<<','<<audit.diagonals<<','<<audit.turns<<'\n';
     }
     log.close();
     if (!audit.centers.empty()) {
@@ -192,7 +193,7 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
              <<" hash="<<audit.fingerprint<<'\n';
     check(s.passed==p2::count && s.arrived==p2::count && group.complete(),"Stranded units");
     check(s.longest && (!close || s.blocked>0),"Queue was not exercised");
-    Report result{audit.fingerprint,{},s.longest,s.ticks,audit.stops};
+    Report result{audit.fingerprint,{},s.longest,s.ticks,audit.stops,audit.longStops};
     for (const auto& u:group.members()) {
         const auto p=u.motion.to;
         check(std::find(result.final.begin(),result.final.end(),p)==result.final.end(),"Overlapping parking");
@@ -272,7 +273,10 @@ int main(int argc,char** argv) {
     using wi::flow::Merge;
     const auto eight=wi::flow::Routes::octile;
     const auto oct=run(map,wi::p2::sliced,false,"oct",Merge::pairs,eight);
-    check(oct.steps<batch.steps && oct.longest<batch.longest && oct.stops<batch.stops,"Eight-way queue regression");
+    check(oct.steps<batch.steps && oct.longest<batch.longest && oct.stops<batch.stops &&
+          oct.longStops<batch.longStops,"Eight-way queue regression");
+    for (auto p:oct.final)
+        check(std::find(batch.final.begin(),batch.final.end(),p)!=batch.final.end(),"Parking set changed");
     const auto full=run(map,wi::p2::full,false,"octfull",Merge::pairs,eight);
     const auto repeat=run(map,wi::p2::sliced,false,"octreplay",Merge::pairs,eight);
     check(oct.hash==full.hash && oct.hash==repeat.hash &&
