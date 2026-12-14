@@ -47,6 +47,23 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^canyon_window$" --verbose
+      - name: Inspect the rendered job indicator
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/planning.png').Path)
+          $preview = [Drawing.Bitmap]::new($image, 960, 540)
+          $stream = [IO.MemoryStream]::new()
+          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+          $jpeg = [Convert]::ToBase64String($stream.ToArray())
+          Write-Host '::group::Planning frame preview'
+          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
+            Write-Host ("T33JPG " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
+          }
+          Write-Host '::endgroup::'
+          $image.Dispose()
+          $preview.Dispose()
+          $stream.Dispose()
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
@@ -54,7 +71,8 @@ jobs:
           foreach ($item in 'wi_client.exe','SDL3.dll','T01.map','UX01.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.2-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.3-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath build/win-x64/planning.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/convoy.png -Destination trial
           Copy-Item -LiteralPath docs/T02.3-play.txt -Destination trial/UX01.txt
           Copy-Item -LiteralPath build/win-x64/traffic.png -Destination trial
@@ -89,14 +107,26 @@ jobs:
           if ((Get-FileHash -LiteralPath $convoy).Hash -ne (Get-FileHash -LiteralPath 'trial/convoy.png').Hash) {
             throw 'Staged convoy frame differs from the build output'
           }
+          $planning = Join-Path $outside.FullName 'planning.png'
+          if ((Get-FileHash -LiteralPath $planning).Hash -ne (Get-FileHash -LiteralPath 'trial/planning.png').Hash) {
+            throw 'Staged planning frame differs from the build output'
+          }
           $csv = @(Get-ChildItem -LiteralPath $outside.FullName -Filter 'frames-*.csv')
-          if ($csv.Count -ne 1) { throw 'Expected one F3 capture' }
-          $rows = @(Import-Csv -LiteralPath $csv[0].FullName)
-          if ($rows.Count -ne 3 -or $rows[2].frame -ne '2') { throw 'Missing frame timing data' }
-          Write-Host 'Staged app, T01, UX01, traffic and convoy frame comparisons and three-frame F3 capture passed'
+          if ($csv.Count -ne 2) { throw 'Expected two F3 captures' }
+          $captures = 0
+          foreach ($capture in $csv) {
+            $rows = @(Import-Csv -LiteralPath $capture.FullName)
+            if ($rows.Count -ne 3 -or $rows[2].frame -ne '2') { throw 'Missing frame timing data' }
+            if ($rows[0].plan_budget -eq '256' -and $rows[0].planning -eq '1' -and
+                [int]$rows[0].request_nodes -ge 256 -and [int]$rows[0].plan_slices -ge 1) {
+              $captures++
+            }
+          }
+          if ($captures -ne 1) { throw 'Missing pending planner data in F3 recording' }
+          Write-Host 'Staged T03.3 client, five PNGs and two F3 traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.2-Windows-x64
+          name: WI-T03.3-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

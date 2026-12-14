@@ -49,7 +49,13 @@ public:
     unsigned slots() const { return static_cast<unsigned>(rovers_.size()); }
     Mask activeMask() const { return (1u<<slots())-1; }
     bool gate();
-    const traffic::Fleet* fleet() const { return fleet_ ? &*fleet_ : nullptr; }
+    const traffic::Dispatch* dispatch() const { return dispatch_ ? &*dispatch_ : nullptr; }
+    const traffic::Fleet* fleet() const { return dispatch_ ? &dispatch_->fleet() : nullptr; }
+    unsigned budget() const {
+        return slowPlan ? traffic::Dispatch::inspectBudget : traffic::Dispatch::normalBudget;
+    }
+    unsigned frameNodes() const { return frameNodes_; }
+    bool slowPlan = false;
     bool curves = true;
     void advance(FrameStep frame);
     Result order(const Grid& map, Cell target, bool append);
@@ -72,7 +78,8 @@ private:
     unsigned epoch_ = 0;
     unsigned substep_ = 0;
     double alpha_ = 1;
-    std::optional<traffic::Fleet> fleet_;
+    std::optional<traffic::Dispatch> dispatch_;
+    unsigned frameNodes_=0;
     void syncFleet();
     void reveal();
 };

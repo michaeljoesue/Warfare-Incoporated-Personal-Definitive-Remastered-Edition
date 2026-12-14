@@ -159,9 +159,11 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     require(SDL_RenderPresent(r));
     s.presentedNow();
     command(SDLK_G,9080*ms);
-    check(!s.fleet()->closed() && s.fleet()->state()==traffic::State::moving,"Gate resume");
+    check(!s.fleet()->closed() && team.dispatch()->pending(),"Gate resume missing");
+    s.update(9160*ms);
+    check(s.fleet()->state()==traffic::State::moving,"Gate resumed without route");
     command(SDLK_D,9200*ms);
-    check(s.fleet() && s.status=="EN ROUTE","Crossing start");
+    check(s.fleet() && s.status=="PLANNING","Crossing start");
     for (int i=1;i<=90;++i) {
         const auto t=(9200+80*i)*ms;
         s.update(t);
@@ -188,9 +190,13 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_F4,17'100*ms);
     command(SDLK_F5,17'100*ms);
     command(SDLK_D,17'100*ms);
-    check(team.slots()==12 && s.status=="EN ROUTE","Twelve rover exchange refused");
+    check(team.slots()==12 && s.status=="PLANNING","Twelve rover exchange refused");
     for (int n=1;n<=240;++n) {
         s.update((17'100+80*n)*ms);
+        if (n==1) check(team.dispatch()->pending() && team.frameNodes()==3072 &&
+                        s.status=="PLANNING","First search slice missing");
+        if (n==2) check(!team.dispatch()->pending() && s.status=="EN ROUTE" &&
+                        team.dispatch()->slices()==2,"Did not commit the exchange");
         if (n!=26) continue;
         draw(r,art,s);
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
@@ -206,6 +212,52 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_R,37'000*ms);
     check(team.slots()==12 && !s.sim.world().tick(),"Lost fleet size during reset");
     std::puts("T03.2 twelve-unit selection, switching, moving hits and exchange passed");
+    command(SDLK_P,37'000*ms);
+    command(SDLK_D,37'000*ms);
+    s.update(37'080*ms);
+    check(team.budget()==256 && team.frameNodes()==256 && s.status=="PLANNING","Low budget");
+    command(SDLK_SPACE,37'080*ms);
+    s.update(38'000*ms);
+    check(team.frameNodes()==0 && team.dispatch()->expanded()==256,"Pause spent budget");
+    command(SDLK_SPACE,38'000*ms);
+    s.update(38'160*ms);
+    check(team.frameNodes()==512 && team.dispatch()->slices()==3,"Catch-up budget");
+    command(SDLK_B,38'160*ms);
+    s.update(38'240*ms);
+    check(team.dispatch()->target()==beaconB && team.dispatch()->slices()==1,"B did not replace D");
+    command(SDLK_S,38'240*ms);
+    check(!team.dispatch()->pending(),"Stop ignored");
+    for (int i=1;i<=30;++i) s.update((38'240+80*i)*ms);
+    check(s.fleet()->state()==traffic::State::ready,"Cancelled exchange revived");
+    command(SDLK_D,41'000*ms);
+    for (int i=1;i<=46;++i) s.update((41'000+80*i)*ms);
+    check(s.status=="EN ROUTE","Low budget exchange never moved");
+    command(SDLK_B,44'680*ms);
+    s.update(44'760*ms);
+    check(team.dispatch()->pending() && s.status=="PLANNING","Moving B unexpectedly complete");
+    draw(r,art,s);
+    {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(shot && SDL_SavePNG(shot.get(),"planning.png"));
+    }
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+    const auto held=s.presented.radar;
+    s.update(44'800*ms);
+    const auto midway=team.compose(s.view,true);
+    for (unsigned i=0;i<12;++i)
+        check(held[i].x==midway.radar[i].x && held[i].y==midway.radar[i].y,"Pending pose rewound");
+    command(SDLK_F5,44'800*ms);
+    check(team.slots()==4 && !team.dispatch()->pending() && !team.dispatch()->serial(),"Stale roster job");
+    command(SDLK_F5,45'000*ms);
+    command(SDLK_D,45'000*ms);
+    s.update(45'080*ms);
+    command(SDLK_R,45'080*ms);
+    check(!team.dispatch()->pending() && !team.dispatch()->serial(),"Stale job after reset");
+    command(SDLK_D,45'080*ms);
+    s.update(45'160*ms);
+    std::puts("T03.3 SDL slices, pause, replace, stop, held pose, reset and fleet swap passed");
     return 0;
 }
 } // namespace wi::client

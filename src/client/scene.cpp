@@ -63,7 +63,7 @@ void Scene::trial(bool enabled,bool crossing,Nanoseconds now) {
     sim.reset(now);
     rejected.reset();
     const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet);
-    status=ok?(crossing?"EN ROUTE":"READY"):"NO PLAN";
+    status=ok?(crossing?"PLANNING":"READY"):"NO PLAN";
 }
 
 void Scene::order(Cell target, bool append) {
@@ -74,9 +74,9 @@ void Scene::order(Cell target, bool append) {
     case Result::accepted:
         orderTick_ = sim.world().tick();
         completedMoves = 0;
-        status = "EN ROUTE";
+        status = fleet()?"PLANNING":"EN ROUTE";
         break;
-    case Result::already_there: completedMoves = 0; status = "ON SITE"; break;
+    case Result::already_there: completedMoves = 0; status = fleet()?"PLANNING":"ON SITE"; break;
     case Result::unreachable:
         rejected=target;
         status=fleet() && fleet()->state()==traffic::State::limit?"NO PLAN":"NO ROUTE";
@@ -100,10 +100,18 @@ FrameStep Scene::update(Nanoseconds now) {
         squad->advance(frame);
         if (const auto* plan=fleet()) {
             const auto state=plan->state();
-            if (state==traffic::State::held) status="HOLD";
+            const auto* work=squad->dispatch();
+            if (work->pending()) status="PLANNING";
+            else if (work->failed()) {
+                rejected=work->target();
+                status="NO PLAN";
+            }
+            else if (state==traffic::State::held) status="HOLD";
             else if (state==traffic::State::limit) status="NO PLAN";
-            else if (state==traffic::State::ready && status=="EN ROUTE") status="ARRIVED";
-            else if (state==traffic::State::moving && status=="HOLD") status="EN ROUTE";
+            else if (state==traffic::State::ready && (status=="EN ROUTE" || status=="PLANNING"))
+                status="ARRIVED";
+            else if (state==traffic::State::moving && (status=="HOLD" || status=="PLANNING"))
+                status="EN ROUTE";
             return frame;
         }
         if (status == "EN ROUTE") {
@@ -132,11 +140,12 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
         }
         break;
     case SDLK_D: if (squad) trial(true,true,now); break;
+    case SDLK_P: if (fleet()) squad->slowPlan=!squad->slowPlan; break;
     case SDLK_V: if (fleet()) squad->curves=!squad->curves; break;
     case SDLK_G:
         if (fleet()) {
             if (!squad->gate()) status="GATE BUSY";
-            else status=fleet()->state()==traffic::State::moving?"EN ROUTE":"READY";
+            else { rejected.reset(); status=squad->dispatch()->pending()?"PLANNING":"READY"; }
         }
         break;
     case SDLK_ESCAPE: running = false; break;

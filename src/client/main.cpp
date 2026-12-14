@@ -27,15 +27,21 @@ public:
             SDL_SetWindowTitle(window,"WI / Cannot create frame log in game folder");
             return;
         }
-        out << "frame,interval_ns,simulation_ns,texture_setup_ns,draw_ns,present_ns,steps,pending,tick,alpha\n";
-        SDL_SetWindowTitle(window,"WI / T01 - Recording frame times [F3 to finish]");
+        out << "frame,interval_ns,simulation_ns,texture_setup_ns,draw_ns,present_ns,steps,pending,tick,alpha,request,gate_version,planning,plan_budget,frame_nodes,request_nodes,plan_slices\n";
+        SDL_SetWindowTitle(window,"WI / Recording frame times [F3 to finish]");
     }
     void write(Nanoseconds start, Nanoseconds last, Nanoseconds sim, Nanoseconds setup,
-               Nanoseconds drawn, Nanoseconds end, FrameStep info, unsigned long long tick) {
+               Nanoseconds drawn, Nanoseconds end, FrameStep info, const Scene& scene) {
         if (out.is_open()) {
             out << serial++ << ',' << start-last << ',' << sim-start << ',' << setup-sim
                 << ',' << drawn-setup << ',' << end-drawn << ',' << info.steps << ','
-                << info.pending << ',' << tick << ',' << info.alpha << '\n';
+                << info.pending << ',' << scene.sim.world().tick() << ',' << info.alpha;
+            if (const auto* work=scene.squad?scene.squad->dispatch():nullptr)
+                out << ',' << work->serial() << ',' << work->version() << ',' << work->pending()
+                    << ',' << scene.squad->budget() << ',' << scene.squad->frameNodes()
+                    << ',' << work->expanded() << ',' << work->slices();
+            else out << ",0,0,0,0,0,0,0";
+            out << '\n';
         }
     }
 private:
@@ -111,7 +117,7 @@ void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
         scene.presentedNow();
         cursors.update(scene);
         const auto end = SDL_GetTicksNS();
-        log.write(start,last,sim,setup,drawn,end,f,scene.sim.world().tick());
+        log.write(start,last,sim,setup,drawn,end,f,scene);
         last = start;
         if (frameLimit && --frameLimit == 0) break;
         if (!scene.focused) SDL_Delay(30);
@@ -145,7 +151,16 @@ int run(bool test) {
         Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
         if (test) {
-            if (multi) return squadSmoke(renderer.get(),scene,art);
+            if (multi) {
+                const int rc=squadSmoke(renderer.get(),scene,art);
+                if (rc!=0) return rc;
+                SDL_Event capture{};
+                capture.type=SDL_EVENT_KEY_DOWN;
+                capture.key.key=SDLK_F3;
+                require(SDL_PushEvent(&capture));
+                play(window.get(),renderer.get(),scene,art,std::filesystem::current_path(),3);
+                return 0;
+            }
             const int rc = smoke(renderer.get(),scene,art);
             if (rc != 0) return rc;
             scene.running = true;
