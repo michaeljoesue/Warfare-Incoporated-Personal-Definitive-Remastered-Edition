@@ -144,6 +144,12 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.selected==first && v.active==0 && v.shownGoal()==p2::north,"Recall stable IDs");
     key(SDLK_SPACE); key(SDLK_TAB); key(SDLK_TAB); advance(480);
     show("groups.png");
+    const auto order=v.column.serial();
+    key(SDLK_I);
+    check(v.diagnostics && v.selected==first && v.column.serial()==order,"Stats changed group");
+    drawPass(r,art,v);
+    key(SDLK_I);
+    check(!v.diagnostics && v.active==0,"Restore group panel");
     key(SDLK_SPACE);
     bool hit=false;
     for (unsigned i=0;i<p2::count;++i) {

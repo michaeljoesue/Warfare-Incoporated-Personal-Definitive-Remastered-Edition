@@ -188,16 +188,27 @@ struct Painter {
             if (v.selected[i] && v.column.members()[i].arrived) ++ready;
         box(986,457,268,1,edge);
         const auto goal=v.shownGoal();
-        const auto group=v.active<0?std::string("SELECTED"):"GROUP "+std::to_string(v.active+1);
-        label(986,474,group,1.75f,mint);
-        number(1255,472,unsigned(v.selected.count()),2.2f,mint);
-        label(986,501,"AT RALLY",1.65f,muted);
-        number(1255,500,ready,1.85f,paper);
-        for (int i=0;i<9;++i) {
-            const float left=986+30.f*i;
-            box(left,525,26,23,v.active==i?mint:v.groups[i].any()?edge:ink);
-            label(left+9,531,std::to_string(i+1),1.6f,
-                  v.active==i?ink:v.groups[i].any()?paper:muted);
+        if (v.diagnostics) {
+            const auto cs=StepClock::period/10'000'000*s.longest;
+            label(986,474,"PEAK WAIT",1.7f,muted);
+            label(1155,474,std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
+                  std::to_string(cs%100)+" S",1.7f,gold);
+            label(986,501,"NODES",1.65f,muted);
+            number(1255,500,s.expanded,1.8f,paper);
+            label(986,529,"PEAK / TICK",1.65f,muted);
+            number(1255,528,s.peak,1.8f,paper);
+        } else {
+            const auto group=v.active<0?std::string("SELECTED"):"GROUP "+std::to_string(v.active+1);
+            label(986,474,group,1.75f,mint);
+            number(1255,472,unsigned(v.selected.count()),2.2f,mint);
+            label(986,501,"AT RALLY",1.65f,muted);
+            number(1255,500,ready,1.85f,paper);
+            for (int i=0;i<9;++i) {
+                const float left=986+30.f*i;
+                box(left,525,26,23,v.active==i?mint:v.groups[i].any()?edge:ink);
+                label(left+9,531,std::to_string(i+1),1.6f,
+                      v.active==i?ink:v.groups[i].any()?paper:muted);
+            }
         }
         label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
         label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
@@ -209,6 +220,7 @@ struct Painter {
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
+            v.diagnostics?"I FOR SELECTION":
             v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":"CTRL 1 TO 9 SAVES";
         label(986,625,tip,1.8f,v.cue==Cue::invalid || v.cue==Cue::baseline?coral:mint);
         box(0,660,1280,60,ink);
@@ -227,7 +239,7 @@ struct Painter {
         key(855,"TAB","SPEED");
         key(970,"G",v.open?"CLOSE":"OPEN");
         key(1065,"R","RESET");
-        key(1160,"F","CENTER");
+        key(1160,"I","STATS");
     }
 };
 } // namespace

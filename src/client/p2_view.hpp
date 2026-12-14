@@ -22,7 +22,7 @@ struct View {
     flow::Poses poses;
     StepClock clock;
     flow::Routes routes=flow::Routes::octile;
-    bool smooth=true,settling=false,settled=false;
+    bool smooth=true,settling=false,settled=false,diagnostics=false;
     Nanoseconds time=0,feedback=0;
     Cue cue=Cue::quiet;
     unsigned rate=2, budget=p2::sliced;
@@ -184,6 +184,7 @@ struct View {
                 routes=routes==flow::Routes::octile?flow::Routes::axial:flow::Routes::octile;
                 reset(); break;
             case SDLK_V: smooth=!smooth; break;
+            case SDLK_I: diagnostics=!diagnostics; break;
             case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;
