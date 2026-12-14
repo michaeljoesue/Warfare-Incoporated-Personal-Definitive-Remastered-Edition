@@ -4,22 +4,25 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## 试玩 T03.9 · 500 辆车的八方向汇流
+## 试玩 T03.10 · 让 500 辆车在途中换集合点
 
-在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-9-octile) 的最新成功运行中下载 **WI-T03.9-Windows-x64**，完整解压。打开 **wi_p2.exe**，500 辆车会在途中改令，穿过一格宽的山口，到 B 点附近停放。手动编组、24 人会车、步兵和存档仍从 **wi_client.exe** 进入。
+在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-10-retarget) 的最新成功运行下载 **WI-T03.10-Windows-x64**。完整解压后运行 **wi_p2.exe**。默认使用八方向路线，车队向东通过山口，前往 B 点。手动编组、24 人会车、步兵与存档仍从 **wi_client.exe** 进入。
 
-| 想观察的内容 | 操作 |
-|---|---|
-| 斜向汇入和车距 | 按 **J** 跳到西侧近景，以正常速度看转弯和跟车。按 **F** 回到入口 |
-| 车头和刹车 | 按 **V** 切换平滑与原始画面。可以暂停对照，进度不变 |
-| 四向与八向 | 按 **D** 在同一地图重播。看右侧最长等待和 500 辆全部到达时的步数 |
-| 让行规则与关口 | **M** 切换汇流规则，**G** 暂停或恢复放行，**P** 切换规划预算 |
+1. 等右侧 **PASSED** 显示约 150，按 **C** 调往北面的集合点。前车会离开旧停车区，后车继续过门。已过门数保留，**ARRIVED** 改为统计新目标的停车数。
+2. 在主地图或小地图**右键点击山口东侧的空地**。金色标记是最新目标，按 **H** 跳到附近。也可以按 **N** 调往南面，按 **B** 调回中央。
+3. 看两项计数是否最终都到 500。全队停稳后仍能下令。按 **R** 回到原始试场。
 
-默认 8 倍速。**Tab** 调速，**空格** 暂停，**R** 重播。详见[按键说明](docs/T03.9-play.txt)、[测量报告](docs/phase-a/A02.md)和[移动设计](docs/phase-a/A04.md)。本轮仅验证单向固定命令。
+默认 8 倍速。**Tab** 调速，**空格** 暂停。**D** 切换四向与八向并重开，四方向仅供对照。详见[按键说明](docs/T03.10-play.txt)、[测试记录](docs/phase-a/A02.md)和[设计说明](docs/phase-a/A04.md)。
+
+![部分车队过门后改到北面集合点](docs/phase-a/T03.10.jpg)
+
+## 已确认的 T03.9 · 500 辆车的八方向汇流
+
+按 **J** 查看 1 倍速近景，**V** 切换视觉平滑。参见[当时的试场说明](docs/T03.9-play.txt)。
 
 ![八方向车队在山口西侧汇流](docs/phase-a/T03.9.jpg)
 
-## 上一版 T03.8 · 四方向对照
+## T03.8 · 四方向对照
 
 新版按 **D** 回到四方向路线。另见[当时的试场说明](docs/T03.8-play.txt)。
 
@@ -101,15 +104,15 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令、T03.5 快速存读档、T03.6 八方向步兵、T03.7 的 24 人会车、T03.8 的 500 人单向通行和 T03.9 的八方向跟车与过弯。
+[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令、T03.5 快速存读档、T03.6 八方向步兵、T03.7 的 24 人会车、T03.8 的 500 人单向通行、T03.9 的八方向跟车与过弯和 T03.10 的整队改令。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|
 | A01 | [旧版源码与数据](docs/phase-a/A01.md) | 已核对两个分支、41 个关卡和 23 个高清包 |
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，T02.2 至 T03.1 已验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
-| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.9 已接入 P2 八方向对照 |
-| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.8 保留为对照，T03.9 待试玩 |
+| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.10 已接入过门后整队改令 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.9 已确认，T03.10 待试玩 |
 
 ## 当前进度
 
@@ -122,6 +125,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 - **T03.3 分步寻路**　[任务调度](src/traffic.cpp)按逻辑步继续搜索，支持在计算途中停止、替换、追加和改变门状态。F3 记录搜索序号和每帧扩展数。
 - **T03.4 行进中改令**　保留无关车辆的通行安排，按预计接手时刻给改令车辆计算新路线。C 和 D 共用同一个会车场景。
 - **T03.5 快速存读档**　[存档模块](src/quicksave.cpp)保存路点、通行与搜索进度。只重建当前搜索，核对无误后替换场景。
+- **T03.10 整队改令**　[新集合点规划](src/flow_retarget.cpp)复用西侧队列，按已承诺路段的终点重算东侧车流。[改令回归](tests/retarget_test.cpp)核对每步移动和最终停车区。
 - **T03.9 八方向试验**　[汇流与车距检查](src/flow_octile.cpp)负责每步通行。[画面平滑](src/flow_pose.cpp)负责显示位置与车头方向，不参与占格判断。
 - **T03.8 规模试验**　[汇流调度](src/flow.cpp)使用共享路径树与动态占用表。[试验条件](include/wi/p2.hpp)固定初始位置和改令时机。每步测量 CSV 可从同一构建的 **WI-P2-traces** 获取。
 - **T03.7 车队与步兵拥堵**　[预约调度](src/traffic.cpp)按连续安全等待时段搜索。[无窗口测试](tests/column_test.cpp)逐步核对到达与碰撞，[窗口测试](tests/column_smoke.cpp)核对操作、图像和重启。
@@ -129,7 +133,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## 云端构建和测试
 
-打开 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 查看 Windows Release 构建结果。提交到 main 或发起拉取请求时，工作流使用 [CMake 预设](CMakePresets.json) 编译，分别执行十三项无窗口 CTest 和两项 SDL3 测试。审阅代码无需在个人电脑上安装编译器。
+打开 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 查看 Windows Release 构建结果。提交到 main 或发起拉取请求时，工作流使用 [CMake 预设](CMakePresets.json) 编译，分别执行十四项无窗口 CTest 和两项 SDL3 测试。审阅代码无需在个人电脑上安装编译器。
 
 | 检查 | 验收内容 |
 |---|---|
