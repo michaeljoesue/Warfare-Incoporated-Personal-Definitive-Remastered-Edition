@@ -115,7 +115,7 @@ bool compatible(const Lanes& lines,unsigned changes) {
 // exact swept test for every remaining candidate.
 struct Reservations {
     unsigned columns[30]{},rows[17]{};
-    std::array<Tick,convoy> moves{};
+    std::array<Tick,column> moves{};
     void add(unsigned unit,Tick move) {
         moves[unit]=move;
         const auto [x,y]=move.from;
@@ -236,7 +236,7 @@ struct Search {
 } // namespace
 
 Fleet::Fleet(const Grid& map,std::span<const Cell> starts):map_(map) {
-    if (starts.empty() || starts.size()>convoy) throw std::invalid_argument("Invalid fleet size");
+    if (starts.empty() || starts.size()>column) throw std::invalid_argument("Invalid fleet size");
     lanes_.resize(starts.size());
     if (map.width()!=30 || map.height()!=17) throw std::invalid_argument("Traffic fixture must be 30x17");
     for (unsigned i=0;i<count();++i) {

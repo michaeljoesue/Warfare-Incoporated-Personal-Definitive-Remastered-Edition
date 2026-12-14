@@ -63,6 +63,10 @@ if(BUILD_TESTING)
   target_link_libraries(wi_gait_tests PRIVATE wi_session)
   add_test(NAME gait COMMAND wi_gait_tests "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
 
+  add_executable(wi_column_tests tests/column_test.cpp)
+  target_link_libraries(wi_column_tests PRIVATE wi_session)
+  add_test(NAME column COMMAND wi_column_tests "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
+
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)
   target_compile_features(wi_reference PRIVATE cxx_std_20)

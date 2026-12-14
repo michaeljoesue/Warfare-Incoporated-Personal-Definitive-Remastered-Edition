@@ -13,6 +13,8 @@ namespace wi::traffic {
 // Fixed scenario counters, not a limit imposed on the World or T01.
 constexpr unsigned size = 4;
 constexpr unsigned convoy = 12;
+constexpr unsigned column = 24;
+static_assert(column<32); // One bit per unit in a trial selection.
 constexpr unsigned searchBudget = 32'000;
 constexpr int horizon = 240;
 constexpr Cell gate{14,8};
