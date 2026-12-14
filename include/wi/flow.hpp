@@ -86,6 +86,7 @@ private:
         std::vector<int> solid,parent,roads,order,work,bays;
         std::deque<int> restarts;
         std::vector<long long> cost;
+        std::vector<int> fallback;
         std::vector<unsigned> release,last;
         std::vector<std::vector<Slot>> calendar;
         std::size_t head=0;
@@ -99,9 +100,10 @@ private:
     void buildRoads(unsigned budget);
     void dispatchTeams(unsigned budget);
     void startRoute(int who);
+    void beginSearch(int from);
     void bookRoute(int who);
     void retryDiversion(int who);
-    bool reserve(int who,const std::vector<traffic::Tick>& path);
+    bool reserve(int who,std::vector<int>& route);
     bool parked(const Member& unit) const;
     bool clear(int who,const traffic::Tick& move) const;
     unsigned long long priority(int unit,int next) const;

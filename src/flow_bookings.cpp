@@ -5,6 +5,8 @@
 #include <stdexcept>
 
 namespace wi::flow {
+unsigned delayProbe=6000;
+int routeProbe=0;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -17,7 +19,6 @@ void Passage::startRoute(int who) {
     const auto& u=team_[who];
     const int from=id(u.motion.to);
     s.origin=from;
-    s.searchTick=stats_.ticks;
     // Balance lateral alignment and depth in a parked block. Keep
     // the original scoring while the entry queue is still feeding.
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
@@ -37,6 +38,13 @@ void Passage::startRoute(int who) {
         if (score<best) { best=score; s.destination=k; }
     }
     if (s.destination<0) throw std::logic_error("Insufficient accessible group parking");
+    beginSearch(from);
+}
+
+void Passage::beginSearch(int from) {
+    auto& s=*split_;
+    s.frontier={};
+    s.searchTick=stats_.ticks;
     std::fill(s.cost.begin(),s.cost.end(),std::numeric_limits<long long>::max());
     s.cost[from]=0; s.parent[from]=from;
     const int h=estimate(cell(from),cell(s.destination));
@@ -67,16 +75,9 @@ void Passage::bookRoute(int who) {
             const int origin=id(u.motion.to);
             std::vector<int> route;
             for (int at=k;at!=origin;at=s.parent[at]) route.push_back(at);
-            std::vector<traffic::Tick> path;
-            auto a=u.motion.to;
-            for (auto it=route.rbegin();it!=route.rend();++it) {
-                const auto b=cell(*it);
-                const int ticks=a.x!=b.x && a.y!=b.y?4:3;
-                for (int t=1;t<=ticks;++t) path.push_back({a,b,t,ticks});
-                a=b;
-            }
-            if (!reserve(who,path)) {
-                retryDiversion(who);
+            if (!reserve(who,route)) {
+                if (u.diverting) retryDiversion(who);
+                else beginSearch(origin);
                 return;
             }
             if (u.diverting) {
@@ -107,7 +108,18 @@ void Passage::bookRoute(int who) {
             // cells with no booking history in this split while the gate
             // is active. Never change the actual duration of a move.
             const bool crossing=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
-            const auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2)+(crossing?12:0);
+            auto cost=arrival-s.searchTick+std::min(24LL,(backlog+1)/2)+(crossing?12:0);
+            if (!s.fallback.empty()) {
+                const auto eta=s.searchTick+estimate(cell(s.origin),q);
+                if (routeProbe==1 && s.last[next]>=eta) cost+=12;
+                if (routeProbe==2 && s.last[next]>=eta) cost+=4;
+                if (routeProbe==3 && s.last[next]>=eta) cost+=24;
+                if (routeProbe==4) cost=arrival-s.searchTick;
+                if (routeProbe==5) cost=arrival-s.searchTick+std::min(48LL,backlog);
+                if (routeProbe==6 && s.last[next]>=s.searchTick) cost+=8;
+                if (routeProbe==7 && s.last[next]>=eta) cost+=48;
+                if (routeProbe==8 && s.last[next]>=eta) cost+=8;
+            }
             if (cost>=s.cost[next]) continue;
             s.cost[next]=cost;
             s.parent[next]=k;
@@ -123,7 +135,7 @@ void Passage::bookRoute(int who) {
     throw std::logic_error("Disconnected group route");
 }
 
-bool Passage::reserve(int who,const std::vector<traffic::Tick>& path) {
+bool Passage::reserve(int who,std::vector<int>& route) {
     auto& s=*split_;
     auto& u=team_[who];
     // The current edge is immutable. On its final tick the earliest
@@ -139,24 +151,55 @@ bool Passage::reserve(int who,const std::vector<traffic::Tick>& path) {
             fn(id({m.from.x,m.to.y})); fn(id({m.to.x,m.from.y}));
         }
     };
-    std::vector<unsigned char> forbidden;
-    unsigned launch=now;
-    for (unsigned i=0;i<path.size();++i) {
-        const auto& m=path[i];
-        visit(m,[&](int k) {
-            if (s.release[k]>launch+i) launch=s.release[k]-i;
-            if (s.last[k]<now+i) return;
-            for (const auto& slot:s.calendar[k]) {
-                if (slot.time<now+i || slot.owner==who || traffic::separated(m,slot.motion)) continue;
-                const auto offset=slot.time-now-i;
-                if (offset>=forbidden.size()) forbidden.resize(offset+1);
-                forbidden[offset]=1;
-            }
-        });
+    const auto expandPath=[&](const std::vector<int>& cells) {
+        std::vector<traffic::Tick> path;
+        auto a=u.motion.to;
+        for (auto it=cells.rbegin();it!=cells.rend();++it) {
+            const auto b=cell(*it);
+            const int ticks=a.x!=b.x && a.y!=b.y?4:3;
+            for (int t=1;t<=ticks;++t) path.push_back({a,b,t,ticks});
+            a=b;
+        }
+        return path;
+    };
+    const auto earliest=[&](const std::vector<traffic::Tick>& path) {
+        std::vector<unsigned char> forbidden;
+        unsigned launch=now;
+        for (unsigned i=0;i<path.size();++i) {
+            const auto& m=path[i];
+            visit(m,[&](int k) {
+                if (s.release[k]>launch+i) launch=s.release[k]-i;
+                if (s.last[k]<now+i) return;
+                for (const auto& slot:s.calendar[k]) {
+                    if (slot.time<now+i || slot.owner==who || traffic::separated(m,slot.motion)) continue;
+                    const auto offset=slot.time-now-i;
+                    if (offset>=forbidden.size()) forbidden.resize(offset+1);
+                    forbidden[offset]=1;
+                }
+            });
+        }
+        const unsigned end=s.last[s.destination]+1;
+        if (end>launch+path.size()) launch=end-unsigned(path.size());
+        while (launch-now<forbidden.size() && forbidden[launch-now]) ++launch;
+        return launch;
+    };
+    auto path=expandPath(route);
+    auto launch=earliest(path);
+    if (!s.fallback.empty()) {
+        // Time may have advanced during the second search. Re-evaluate
+        // both candidates against the same calendar and departure tick.
+        auto original=expandPath(s.fallback);
+        const auto prior=earliest(original);
+        if (launch>=prior || launch+path.size()>prior+original.size()) {
+            route.swap(s.fallback);
+            path.swap(original);
+            launch=prior;
+        }
+        s.fallback.clear();
+    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+delayProbe) {
+        s.fallback=std::move(route);
+        return false;
     }
-    const unsigned end=s.last[s.destination]+1;
-    if (end>launch+path.size()) launch=end-unsigned(path.size());
-    while (launch-now<forbidden.size() && forbidden[launch-now]) ++launch;
     if (u.diverting) {
         // An intermediate cell was never reserved for a stop. Either
         // splice at full speed or follow the old booking and try later.

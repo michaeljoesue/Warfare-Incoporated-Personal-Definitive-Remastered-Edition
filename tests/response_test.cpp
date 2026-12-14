@@ -5,6 +5,7 @@
 #include <iostream>
 #include <string>
 
+namespace wi::flow { extern unsigned delayProbe; extern int routeProbe; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -192,4 +193,11 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
+    for (unsigned delay:{12u,48u,96u,192u,300u}) for (int i=1;i<=8;++i) {
+        flow::delayProbe=delay;
+        flow::routeProbe=i;
+        const auto name=std::to_string(i)+"d"+std::to_string(delay);
+        compare(run,"n"+name,dense,north);
+        compare(run,"s"+name,dense,south);
+    }
 }
