@@ -283,6 +283,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(std::abs(p.x-p2::north.x)+std::abs(p.y-p2::north.y)<=3,"Single-unit accuracy");
     }
     if (tag=="parked") check(s.longest<1000,"Dense departure stalled");
+    if (tag=="cross") check(s.ticks<=2769 && s.longest<=535,"Early multi-order queue regressed");
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;
 }

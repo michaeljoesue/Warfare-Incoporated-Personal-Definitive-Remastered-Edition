@@ -279,8 +279,9 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     if (previous && id(edge.to)==entry_ && launch>now+3) return false;
     // Four axial travel intervals are just under a second in P2.
     // Ignore short gaps to keep a flowing column on its original plan.
-    const bool gateJam=!previous && id(edge.to)==entry_ && !s.preferred.empty() &&
-                       launch-now>4*3;
+    constexpr unsigned fourMoves=4*3;
+    const bool gateJam=s.denseHandoff && !previous && id(edge.to)==entry_ &&
+                       launch-now>fourMoves;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.

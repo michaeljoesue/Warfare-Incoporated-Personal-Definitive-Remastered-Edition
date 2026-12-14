@@ -103,6 +103,7 @@ private:
         int destination=-1,origin=-1;
         unsigned yields=0,searchTick=0;
         bool indexed=false,live=false,drained=false,reusing=false;
+        bool denseHandoff=false;
     };
     std::optional<Split> split_;
     bool amendSplit(std::span<const unsigned char> selected,Cell goal);

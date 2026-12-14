@@ -198,6 +198,19 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         const unsigned cells=unsigned(run.grid().width()*run.grid().height());
         check(s.searches && s.resetCells<s.searches*cells/8,"Sparse reset regressed");
     }
+    // Original T03.14 paired traces: delay sums are positive-only
+    // differences for the same unselected west-side IDs, in ticks.
+    const auto done=run.stats().ticks-response.issued;
+    if (tag=="live")
+        check(!run.stats().gateTrials && response.last<=165 && lag<=33715 && done<=1588,
+              "A light handoff reshuffled the early column");
+    if (tag=="first900" || tag=="first1400") {
+        const bool mid=tag=="first900";
+        check(west==(mid?208u:101u) && lag<(mid?40354u:33277u) &&
+              done<(mid?1381u:999u) && gate<(mid?386u:430u) && maxGate<=(mid?75u:234u) &&
+              kept>=(mid?23u:9u) && run.stats().gateChanges &&
+              run.stats().expanded<(mid?100000u:130000u),"Mixed gate regression");
+    }
     if (tag=="firstWest")
         check(!early && !westEarly && previous && kept==previous && !woken &&
               late<west/2 && lag<48281 && run.builds()==control.builds()+1,

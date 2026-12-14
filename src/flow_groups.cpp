@@ -68,6 +68,10 @@ void Passage::startSplit(int goal,bool transfer) {
     beginSplit();
     if (transfer) {
         auto& s=*split_;
+        // Sample after the commanded vehicles have given up their
+        // spaces, before any bystander is asked to move. Keep the
+        // policy stable for this split as the rest of the fleet arrives.
+        s.denseHandoff=4ULL*stats_.arrived>=team_.size();
         s.preferred.assign(parent_.size(),-1);
         for (int i=0;i<int(team_.size());++i) {
             const auto& u=team_[i];

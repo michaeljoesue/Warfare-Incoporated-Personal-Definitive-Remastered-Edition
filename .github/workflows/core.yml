@@ -74,11 +74,6 @@ jobs:
           Copy-Item -LiteralPath build/win-x64/diversion.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/handoff.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/queues.png -Destination trial
-          # One-time export of the synthetic P2 frame for the T03.15 guide.
-          $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes('trial/queues.png'))
-          for ($i=0; $i -lt $frame.Length; $i+=4096) {
-            Write-Host ('P2_FRAME ' + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
-          }
           Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial
