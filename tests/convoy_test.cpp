@@ -59,6 +59,12 @@ int finish(const Grid& map,Fleet& f,bool through=false) {
         f.tick();
         ++ticks;
         inspect(map,f);
+        if (through && ticks%7==0) {
+            auto braking=f;
+            braking.stop(all);
+            for (int n=0;n<4;++n) { braking.tick(); inspect(map,braking); }
+            check(braking.state()==State::ready,"Incomplete twelve-car stop");
+        }
         for (unsigned i=0;i<f.count();++i) {
             const auto& l=f.lane(i);
             maxWait=std::max(maxWait,l.wait);
@@ -100,14 +106,29 @@ bool reproduce(const Grid& map,int tick) {
 }
 bool run(const Grid& map,int scenario) {
     const bool exchange=scenario==2;
+    const auto plan=[&](Fleet& fleet) {
+        return exchange ? fleet.crossing() :
+            fleet.order(all,scenario?Cell{23,11}:Cell{24,5})==Result::accepted;
+    };
     Fleet f(map,exchange?relay::sides:relay::west);
-    const auto begin=std::chrono::steady_clock::now();
-    const bool ok=exchange ? f.crossing() : f.order(all,scenario?Cell{23,11}:Cell{24,5})==Result::accepted;
-    const auto elapsed=std::chrono::steady_clock::now()-begin;
-    std::cout<<"Twelve "<<(exchange?"exchange":scenario?"B":"A")<<" accepted="<<ok
-             <<" expansions="<<f.expansions()<<" plan_us="
-             <<std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()<<'\n';
-    if (!ok) return false;
+    const auto name=exchange?"exchange":scenario?"B":"A";
+    if (!plan(f)) {
+        std::cerr<<"FAIL Twelve "<<name<<" expansions="<<f.expansions()<<'\n';
+        return false;
+    }
+    std::array<long long,9> samples{};
+    for (auto& us:samples) {
+        Fleet copy(map,exchange?relay::sides:relay::west);
+        const auto begin=std::chrono::steady_clock::now();
+        check(plan(copy),"Replan rejected");
+        const auto elapsed=std::chrono::steady_clock::now()-begin;
+        us=std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
+        for (unsigned i=0;i<convoy;++i)
+            check(copy.lane(i)==f.lane(i),"Twelve rover replay differs");
+    }
+    std::sort(samples.begin(),samples.end());
+    std::cout<<"Twelve "<<name<<" expansions="<<f.expansions()<<" median_us="<<samples[4]
+             <<" max_us="<<samples.back()<<'\n';
     if (scenario==0) {
         auto other=f;
         for (int n=0;n<8;++n) other.tick();
@@ -117,6 +138,13 @@ bool run(const Grid& map,int scenario) {
         check(other.toggleGate() && other.state()==State::moving,"Resume failed");
         finish(map,other,true);
     }
+    if (scenario==0) {
+        auto diverted=f;
+        for (int n=0;n<12;++n) diverted.tick();
+        check(diverted.order(all,{23,11})==Result::accepted,"Moving diversion to B");
+        std::cout<<"Divert A to B expansions="<<diverted.expansions()<<'\n';
+        finish(map,diverted,true);
+    }
     finish(map,f,true);
     return true;
 }
@@ -125,6 +153,14 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream input(argv[1]);
     const wi::Grid map(input);
+    const std::array<wi::Cell,2> parked{{{14,8},{5,8}}};
+    wi::traffic::Fleet blocked(map,parked);
+    const auto before=blocked.lane(1);
+    check(blocked.order(2,{24,5})==wi::Result::unreachable && blocked.lane(1)==before,
+          "Drove through a parked vehicle");
+    check(blocked.order(1,{19,5})==wi::Result::accepted &&
+          blocked.order(2,{24,5})==wi::Result::accepted,"Did not recover after clearing the gate");
+    finish(map,blocked);
     bool ok=reproduce(map,143);
     ok &= reproduce(map,781);
     for (int n=0;n<3;++n) ok &= run(map,n);

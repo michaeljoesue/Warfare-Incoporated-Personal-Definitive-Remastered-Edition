@@ -1,6 +1,7 @@
 #include "wi/traffic.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <queue>
@@ -54,6 +55,30 @@ bool canBrake(Tick a,Tick b) {
     return true;
 }
 
+// A one-cell move stays inside the square one cell from its origin,
+// including the final braking position. If origins differ by >= 3 on
+// either axis the centers can never come closer than a cell. Keep the
+// exact swept test for every remaining candidate.
+struct Reservations {
+    unsigned columns[30]{},rows[17]{};
+    std::array<Tick,convoy> moves{};
+    void add(unsigned unit,Tick move) {
+        moves[unit]=move;
+        const auto [x,y]=move.from;
+        for (int j=std::max(0,x-2);j<=std::min(29,x+2);++j) columns[j]|=1u<<unit;
+        for (int j=std::max(0,y-2);j<=std::min(16,y+2);++j) rows[j]|=1u<<unit;
+    }
+    bool clear(unsigned unit,Tick move) const {
+        unsigned candidates=columns[move.from.x] & rows[move.from.y] & ~(1u<<unit);
+        while (candidates) {
+            const auto other=std::countr_zero(candidates);
+            if (!canBrake(move,moves[other])) return false;
+            candidates&=candidates-1;
+        }
+        return true;
+    }
+};
+
 struct Cost { int stamp=0, g=0, parent=-1; };
 struct Search {
     const Grid& map;
@@ -62,17 +87,21 @@ struct Search {
     std::vector<Cost> nodes = std::vector<Cost>(cellCount*(horizon+1));
     int stamp=0;
 
-    static bool clear(const Lanes& lanes,unsigned ignore,unsigned planned,int time,Tick move) {
-        for (unsigned i=0;i<lanes.size();++i) if (i!=ignore) {
-            const auto& line=lanes[i];
-            if (time<int(line.future.size())) {
-                if (!canBrake(move,line.future[time])) return false;
-            } else if ((planned & (1u<<i)) && !separated(move,still(endOf(line)))) return false;
+    std::vector<Reservations> slots = std::vector<Reservations>(horizon);
+    void reserve(unsigned i,const Lane& line,bool park) {
+        int k=0;
+        for (const auto& step:line.future) slots[k++].add(i,step);
+        if (park) {
+            const Tick final=still(endOf(line));
+            for (;k<horizon;++k) slots[k].add(i,final);
         }
-        return true;
+    }
+    void start(const Lanes& lanes,unsigned fixed) {
+        std::fill(slots.begin(),slots.end(),Reservations{});
+        for (unsigned i=0;i<lanes.size();++i) reserve(i,lanes[i],fixed & (1u<<i));
     }
 
-    bool leg(Lanes& lanes,unsigned unit,unsigned planned,Cell goal,bool last) {
+    bool leg(Lanes& lanes,unsigned unit,Cell goal,bool last) {
         auto& line=lanes[unit];
         const int startTime=int(line.future.size());
         const Cell from=endOf(line);
@@ -85,20 +114,23 @@ struct Search {
         nodes[first]={++stamp,0,-1};
         using Entry=std::tuple<int,int,int,int>; // f, h, cell, time
         std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> open;
-        open.emplace(distance[id(from)],distance[id(from)],id(from),startTime);
+        // Dense trials trade optimality for input responsiveness. Weight
+        // the terrain estimate, but still validate every occupied interval.
+        const int weight=lanes.size()>size?2:1;
+        open.emplace(weight*distance[id(from)],distance[id(from)],id(from),startTime);
         // Leave room to change priorities if one reservation blocks a whole leg.
         const auto limit=std::min(searchBudget,expanded+6'000u);
         while (!open.empty() && expanded<limit) {
             auto [f,h,index,t]=open.top(); open.pop();
             const int state=t*cellCount+index;
-            if (f-h!=nodes[state].g) continue;
+            if (f-weight*h!=nodes[state].g) continue;
             ++expanded;
             const Cell here=at(index);
             if (here==goal) {
                 bool free=true;
                 // A final parking spot must remain free after the arrival tick.
                 if (last) for (int k=t;k<horizon && free;++k)
-                    free=clear(lanes,unit,planned,k,still(goal));
+                    free=slots[k].clear(unit,still(goal));
                 if (free) {
                     std::vector<Tick> reverse;
                     for (int s=state;s!=first;) {
@@ -117,16 +149,17 @@ struct Search {
                 const bool wait=!dx && !dy;
                 const int span=wait?1:(dx && dy?4:3);
                 if (t+span>horizon || !legal(map,here,dest,closed)) continue;
-                const int price=f-h+(wait?4:(dx && dy?14:10));
+                // Waiting costs less than marching in a loop to burn time.
+                const int price=f-weight*h+(wait?3:(dx && dy?14:10));
                 auto& next=nodes[(t+span)*cellCount+id(dest)];
                 if (next.stamp==stamp && price>=next.g) continue;
                 bool safe=true;
                 for (int k=1;k<=span && safe;++k)
-                    safe=clear(lanes,unit,planned,t+k-1,{here,dest,k,span});
+                    safe=slots[t+k-1].clear(unit,{here,dest,k,span});
                 if (!safe) continue;
                 next={stamp,price,state};
                 const int lower=distance[id(dest)];
-                open.emplace(price+lower,lower,id(dest),t+span);
+                open.emplace(price+weight*lower,lower,id(dest),t+span);
             }
         }
         return false;
@@ -181,15 +214,15 @@ bool Fleet::rebuild(Lanes& next) {
     unsigned promoted=0;
     while (expanded_<searchBudget) {
         auto trial=next;
-        unsigned planned=fixed;
+        search.start(trial,fixed);
         unsigned failed=count();
         for (unsigned i:priority) {
             const auto& q=trial[i].orders;
             for (std::size_t j=0;j<q.size();++j) {
-                if (!search.leg(trial,i,planned,q[j],j+1==q.size())) { failed=i; break; }
+                if (!search.leg(trial,i,q[j],j+1==q.size())) { failed=i; break; }
             }
             if (failed!=count()) break;
-            planned|=1u<<i;
+            search.reserve(i,trial[i],true);
         }
         if (failed==count()) { next.swap(trial); return true; }
         if (failed==priority.front() || (promoted & (1u<<failed))) break;
