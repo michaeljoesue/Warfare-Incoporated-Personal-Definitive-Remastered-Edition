@@ -11,12 +11,13 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
 target_link_libraries(wi_t01 PRIVATE wi_core)
 configure_file(scenarios/T01.map T01.map COPYONLY)
+configure_file(scenarios/UX01.map UX01.map COPYONLY)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -31,6 +32,10 @@ if(BUILD_TESTING)
   add_executable(wi_session_tests tests/session_test.cpp)
   target_link_libraries(wi_session_tests PRIVATE wi_session)
   add_test(NAME session COMMAND wi_session_tests "${CMAKE_CURRENT_BINARY_DIR}/T01.map")
+
+  add_executable(wi_squad_tests tests/squad_test.cpp)
+  target_link_libraries(wi_squad_tests PRIVATE wi_session)
+  add_test(NAME squad COMMAND wi_squad_tests "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)

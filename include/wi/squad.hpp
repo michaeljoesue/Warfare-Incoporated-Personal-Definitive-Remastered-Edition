@@ -1,0 +1,69 @@
+#pragma once
+
+#include "wi/session.hpp"
+#include <array>
+#include <deque>
+#include <vector>
+
+namespace wi::ux {
+using viewport::Point;
+using viewport::Rect;
+using viewport::View;
+using Mask = unsigned;
+constexpr unsigned count = 4;
+constexpr Mask all = (1u << count) - 1;
+constexpr Mask bit(unsigned slot) { return 1u << slot; }
+
+struct Rover {
+    Cell at{}, previous{}, heading{1,0};
+    std::deque<Cell> path;
+};
+enum class Light { unknown, explored, visible };
+struct Image {
+    unsigned slot;
+    Point center; // Physical output pixels, including the viewport offset.
+    Cell heading;
+    Rect hit;
+};
+
+// The renderer and input adapter use the same ordered, clipped set of images.
+// A reset changes the epoch and invalidates all four slot IDs together.
+struct PresentedFrame {
+    View view{};
+    unsigned epoch = 0;
+    std::vector<Image> images;
+    std::array<Point,count> radar{};
+    std::optional<Cell> contact;
+    Mask pick(Point window) const;
+    Mask within(Point first, Point last) const;
+    Mask onScreen() const;
+};
+
+class Squad {
+public:
+    explicit Squad(const Grid& map);
+    void reset(const Grid& map);
+    void advance(FrameStep frame);
+    Result order(const Grid& map, Cell target, bool append);
+    void stop();
+    const Rover& rover(unsigned id) const { return rovers_.at(id); }
+    Light light(Cell c) const;
+    PresentedFrame compose(const View& view, bool smooth) const;
+    bool select(const PresentedFrame& frame, Mask hits, bool toggle);
+    Mask selection() const { return selected_; }
+    void assign(unsigned slot);
+    Mask group(unsigned slot) const { return groups_.at(slot); }
+    std::optional<Point> recall(unsigned slot);
+    unsigned epoch() const { return epoch_; }
+
+private:
+    std::array<Rover,count> rovers_{};
+    std::array<Mask,10> groups_{};
+    std::array<Light,30*17> fog_{};
+    Mask selected_ = all;
+    unsigned epoch_ = 0;
+    unsigned substep_ = 0;
+    double alpha_ = 1;
+    void reveal();
+};
+} // namespace wi::ux
