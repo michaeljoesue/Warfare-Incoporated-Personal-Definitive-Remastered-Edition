@@ -11,6 +11,9 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_library(wi_session src/session.cpp)
+target_link_libraries(wi_session PUBLIC wi_core)
+
 add_executable(wi_t01 src/scenario.cpp)
 target_link_libraries(wi_t01 PRIVATE wi_core)
 configure_file(scenarios/T01.map T01.map COPYONLY)
@@ -24,6 +27,10 @@ if(BUILD_TESTING)
   add_executable(wi_viewport_tests tests/viewport_test.cpp)
   target_link_libraries(wi_viewport_tests PRIVATE wi_core)
   add_test(NAME viewport COMMAND wi_viewport_tests)
+
+  add_executable(wi_session_tests tests/session_test.cpp)
+  target_link_libraries(wi_session_tests PRIVATE wi_session)
+  add_test(NAME session COMMAND wi_session_tests "${CMAKE_CURRENT_BINARY_DIR}/T01.map")
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)
