@@ -32,7 +32,7 @@ void Passage::order(Cell via,Cell goal,Routes routes) {
     ++serial_;
     if (merge_==Merge::pairs) previous_.assign(parent_.size(),{});
     stats_={};
-    for (auto& u:team_) u.wait=0;
+    for (auto& u:team_) { u.wait=0; u.goal=goal; }
     entry_=id(via); rally_=id(goal);
     std::fill(parent_.begin(),parent_.end(),-1);
     ++builds_;
@@ -62,6 +62,7 @@ void Passage::beginParking() {
     for (const auto& u:team_) ++load_[id(u.motion.to)];
     for (auto it=queue_.rbegin();it!=queue_.rend();++it)
         if (*it!=entry_) load_[parent_[*it]]+=load_[*it];
+    if (split()) { stage_=Stage::ready; return; }
     if (redirected()) { beginDistribution(); return; }
     std::fill(seen_.begin(),seen_.end(),0);
     seen_[entry_]=seen_[rally_]=1;
@@ -235,6 +236,12 @@ void Passage::depart(int i,int dest,int duration) {
     else if (!redirected()) u.exit.pop_back();
 }
 
+bool Passage::parked(const Member& u) const {
+    if (split()) return id(u.motion.to)==u.bay && u.exit.empty();
+    if (!redirected()) return u.exit.empty();
+    return east_.parking[id(u.motion.to)] && outbound(id(u.motion.to))<0;
+}
+
 void Passage::tick(unsigned budget,bool admit) {
     if (!serial_ || !budget) throw std::invalid_argument("Missing order or budget");
     auto& s=stats_;
@@ -242,7 +249,7 @@ void Passage::tick(unsigned budget,bool admit) {
     s.nodes=s.moving=s.waiting=0;
     if (planning()) { ++s.planning; expand(budget); }
     if (routes_==Routes::octile) {
-        chooseOctile(admit);
+        chooseOctile(admit,budget);
     } else if (!phase_) {
         if (!planning()) choose(admit);
         else {
@@ -260,8 +267,7 @@ void Passage::tick(unsigned budget,bool admit) {
         }
         if (m.part==m.duration && u.assigned && !u.arrived) {
             if (!u.passed && m.from!=m.to) { u.passed=true; ++s.passed; }
-            if (u.passed && !planning() && (redirected() ?
-                (east_.parking[id(m.to)] && outbound(id(m.to))<0) : u.exit.empty())) {
+            if (u.passed && !planning() && parked(u)) {
                 u.arrived=true; ++s.arrived;
                 u.wait=0;
             }

@@ -1,0 +1,177 @@
+#include "wi/flow.hpp"
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <stdexcept>
+
+namespace wi::flow {
+namespace {
+constexpr std::array<Cell,4> axes{{{1,0},{-1,0},{0,-1},{0,1}}};
+constexpr long long blocked=1LL<<20;
+}
+
+bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
+    if (ids.empty() || !canRetarget(goal)) return false;
+    std::vector<unsigned char> selected(team_.size());
+    for (auto i:ids) {
+        if (i>=team_.size()) return false;
+        selected[i]=1;
+    }
+    bool change=false,all=true;
+    for (std::size_t i=0;i<team_.size();++i) {
+        const auto& u=team_[i];
+        if (u.assigned && id(u.motion.to)!=entry_ && !east_.reachable[id(u.motion.to)]) return false;
+        if (u.goal==goal) continue;
+        if (selected[i]) change=true;
+        else all=false;
+    }
+    if (!change) return false;
+    if (all) return retarget(goal);
+
+    ++serial_; ++builds_;
+    east_.goal=id(goal);
+    places_.clear();
+    for (std::size_t i=0;i<team_.size();++i) {
+        auto& u=team_[i];
+        if (selected[i] && u.goal!=goal) {
+            u.goal=goal;
+            if (u.arrived) { u.arrived=false; --stats_.arrived; }
+        }
+        u.bay=-1;
+        u.launch=0;
+        u.exit.clear();
+    }
+    // The approach belongs to the fixed gate. Only the east-side
+    // reservations have to be replaced when a subset changes orders.
+    if (stage_!=Stage::tree) stage_=Stage::ready;
+    beginSplit();
+    return true;
+}
+
+bool Passage::routing() const {
+    return planning() || (split() && (!split_->indexed || split_->head<split_->work.size()));
+}
+
+unsigned Passage::yielding() const { return split()?split_->yields:0; }
+
+void Passage::beginSplit() {
+    auto& s=split_.emplace();
+    const auto size=parent_.size();
+    s.solid.assign(size,-1); s.roads.resize(size);
+    s.parent.assign(size,-1);
+    s.cost.assign(size,std::numeric_limits<long long>::max());
+    s.calendar.resize(size); s.release.resize(size); s.last.resize(size);
+    for (int i=0;i<int(team_.size());++i) {
+        const int k=id(team_[i].motion.to);
+        if (east_.reachable[k]) s.solid[k]=i;
+    }
+    // Start on open pavement. The tree prefers continuous aisles over
+    // parking rows and penalizes crossing a parked unit most heavily.
+    int root=-1;
+    for (int k=0;k<int(size);++k) {
+        if (!east_.reachable[k] || s.solid[k]>=0) continue;
+        root=k;
+        const auto p=cell(k);
+        if (p.x%3 || p.y%3) continue;
+        if (std::all_of(axes.begin(),axes.end(),[&](Cell d){
+            const Cell q{p.x+d.x,p.y+d.y};
+            return grid_.contains(q) && east_.reachable[id(q)] && s.solid[id(q)]<0;
+        })) break;
+    }
+    if (root<0) throw std::logic_error("No free road in split sector");
+    s.cost[root]=0; s.parent[root]=root;
+    s.frontier.emplace(0,0,root);
+}
+
+void Passage::buildRoads(unsigned budget) {
+    auto& s=*split_;
+    while (!s.frontier.empty() && stats_.nodes<budget) {
+        const auto [cost,unused,k]=s.frontier.top(); s.frontier.pop();
+        if (cost!=s.cost[k]) continue;
+        ++stats_.nodes;
+        s.order.push_back(k);
+        const auto p=cell(k);
+        // Connect the open intersections and each occupied origin that
+        // must leave. Unrelated parked units stay put whenever possible.
+        if ((cost<blocked && !(p.x%3) && !(p.y%3)) ||
+            (s.solid[k]>=0 && !team_[s.solid[k]].arrived)) s.roads[k]=1;
+        for (auto d:axes) {
+            const Cell q{p.x+d.x,p.y+d.y};
+            if (!grid_.contains(q)) continue;
+            const int next=id(q);
+            if (!east_.reachable[next]) continue;
+            const int occupant=s.solid[next];
+            const auto toll=occupant<0?0LL:blocked*(team_[occupant].arrived?1024:1);
+            const auto candidate=cost+toll+((q.x%3 && q.y%3)?6:1);
+            if (candidate>=s.cost[next]) continue;
+            s.cost[next]=candidate;
+            s.parent[next]=k;
+            s.frontier.emplace(candidate,0,next);
+        }
+    }
+    if (!s.frontier.empty()) return;
+    s.roads[id({entry().x+1,entry().y})]=1;
+    for (auto it=s.order.rbegin();it!=s.order.rend();++it)
+        if (s.roads[*it]) s.roads[s.parent[*it]]=1;
+
+    // Parent before child lets a boxed-in unit use an aisle opened by
+    // its neighbors. A yielding neighbor retains its own rally.
+    for (int k:s.order) {
+        if (s.roads[k]) {
+            const int who=s.solid[k];
+            if (who<0) continue;
+            auto& u=team_[who];
+            if (u.arrived) { u.arrived=false; --stats_.arrived; ++s.yields; }
+            s.work.push_back(who);
+        } else if (s.solid[k]<0) {
+            const auto p=cell(k);
+            for (auto d:axes) {
+                const Cell q{p.x+d.x,p.y+d.y};
+                if (grid_.contains(q) && s.roads[id(q)] && s.cost[id(q)]<blocked) {
+                    s.bays.push_back(k);
+                    break;
+                }
+            }
+        }
+    }
+    s.indexed=true;
+}
+
+void Passage::dispatchTeams(unsigned budget) {
+    auto& s=*split_;
+    const auto before=stats_.nodes;
+    if (!s.indexed) buildRoads(budget);
+    bool moving=false;
+    for (int i=0;i<int(team_.size());++i) {
+        auto& u=team_[i];
+        const auto& m=u.motion;
+        if (u.assigned && m.from!=m.to) moving=true;
+        if (m.from==m.to && id(m.to)==entry_ && u.bay<0 && s.indexed &&
+            (s.work.empty() || s.work.back()!=i)) {
+            u.assigned=true;
+            s.work.push_back(i);
+        }
+    }
+    // The old order may still own part of a diagonal. Never revoke it.
+    if (s.indexed && !moving) s.live=true;
+    if (s.live) {
+        while (s.head<s.work.size() && stats_.nodes<budget) {
+            const int who=s.work[s.head];
+            if (s.destination<0) startRoute(who);
+            bookRoute(who);
+        }
+        for (int i=0;i<int(team_.size());++i) {
+            auto& u=team_[i];
+            if (u.bay<0 || u.exit.empty() || u.motion.from!=u.motion.to || u.launch>stats_.ticks)
+                continue;
+            const auto p=u.motion.to,q=cell(u.exit.back());
+            depart(i,u.exit.back(),p.x!=q.x && p.y!=q.y?4:3);
+            u.exit.pop_back();
+        }
+    }
+    const auto work=stats_.nodes-before;
+    if (work && !before) ++stats_.planning;
+    stats_.expanded+=work;
+    stats_.peak=std::max(stats_.peak,stats_.nodes);
+}
+} // namespace wi::flow

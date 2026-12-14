@@ -36,11 +36,12 @@ bool Passage::canRetarget(Cell goal) const {
 }
 
 bool Passage::retarget(Cell goal) {
-    if (!canRetarget(goal) || goal==rally()) return false;
+    if (!canRetarget(goal) || (!split() && goal==rally())) return false;
     for (const auto& u:team_) {
         const int endpoint=id(u.motion.to);
         if (u.assigned && endpoint!=entry_ && !east_.reachable[endpoint]) return false;
     }
+    split_.reset();
     ++serial_; ++builds_;
     east_.goal=id(goal);
     // Keep each already committed edge and the lifetime passage counters.
@@ -48,6 +49,7 @@ bool Passage::retarget(Cell goal) {
     stats_.arrived=0;
     places_.clear();
     for (auto& u:team_) {
+        u.goal=goal; u.bay=-1; u.launch=0;
         u.arrived=false;
         u.exit.clear();
     }

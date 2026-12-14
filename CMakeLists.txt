@@ -11,7 +11,7 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
@@ -74,7 +74,8 @@ if(BUILD_TESTING)
   add_executable(wi_retarget_tests tests/retarget_test.cpp)
   target_link_libraries(wi_retarget_tests PRIVATE wi_session)
   add_test(NAME passage_redirect COMMAND wi_retarget_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
-  set_tests_properties(passage_500 passage_redirect PROPERTIES TIMEOUT 90)
+  add_test(NAME passage_groups COMMAND wi_retarget_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map" --groups)
+  set_tests_properties(passage_500 passage_redirect passage_groups PROPERTIES TIMEOUT 90)
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)

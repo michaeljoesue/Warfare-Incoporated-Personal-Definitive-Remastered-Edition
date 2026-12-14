@@ -1,6 +1,8 @@
 #pragma once
 #include "wi/traffic.hpp"
 #include <vector>
+#include <tuple>
+#include <optional>
 #include <functional>
 #include <queue>
 #include <utility>
@@ -15,6 +17,9 @@ struct Member {
     std::vector<int> exit; // From destination back to the next cell.
     unsigned wait=0;
     bool assigned=false, passed=false, arrived=false;
+    Cell goal{};
+    int bay=-1;
+    unsigned launch=0;
 };
 
 struct Stats {
@@ -32,6 +37,10 @@ public:
     // Keep the gate and incoming queue. Replace the destination on its
     // eastern side, even while distributing or after the last arrival.
     bool retarget(Cell goal);
+    bool retarget(std::span<const unsigned> ids,Cell goal);
+    bool split() const { return split_.has_value(); }
+    bool routing() const;
+    unsigned yielding() const;
     Cell rally() const { return cell(redirected()?east_.goal:rally_); }
     bool redirected() const { return east_.goal>=0; }
     bool canRetarget(Cell goal) const;
@@ -63,7 +72,30 @@ private:
     void expand(unsigned budget);
     void assign(Member&);
     void choose(bool admit);
-    void chooseOctile(bool admit);
+    void chooseOctile(bool admit,unsigned budget);
+    // The roster index is the persistent vehicle ID. Control groups
+    // belong to the client and never become part of a path search.
+    struct Split {
+        struct Slot { unsigned time; traffic::Tick motion; };
+        using Item=std::tuple<long long,int,int>;
+        std::priority_queue<Item,std::vector<Item>,std::greater<Item>> frontier;
+        std::vector<int> solid,parent,roads,order,work,bays;
+        std::vector<long long> cost;
+        std::vector<unsigned> release,last;
+        std::vector<std::vector<Slot>> calendar;
+        std::size_t head=0;
+        int destination=-1;
+        unsigned yields=0;
+        bool indexed=false,live=false;
+    };
+    std::optional<Split> split_;
+    void beginSplit();
+    void buildRoads(unsigned budget);
+    void dispatchTeams(unsigned budget);
+    void startRoute(int who);
+    void bookRoute(int who);
+    void reserve(int who,const std::vector<traffic::Tick>& path);
+    bool parked(const Member& unit) const;
     bool clear(int who,const traffic::Tick& move) const;
     unsigned long long priority(int unit,int next) const;
     void depart(int unit,int dest,int duration);
