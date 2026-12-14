@@ -4,6 +4,7 @@
 #include "wi/traffic.hpp"
 #include <array>
 #include <deque>
+#include <memory>
 #include <vector>
 
 namespace wi::ux {
@@ -49,7 +50,7 @@ public:
     unsigned slots() const { return static_cast<unsigned>(rovers_.size()); }
     Mask activeMask() const { return (1u<<slots())-1; }
     bool gate();
-    const traffic::Dispatch* dispatch() const { return dispatch_ ? &*dispatch_ : nullptr; }
+    const traffic::Dispatch* dispatch() const { return dispatch_.get(); }
     const traffic::Fleet* fleet() const { return dispatch_ ? &dispatch_->fleet() : nullptr; }
     unsigned budget() const {
         return (slowPlan || preview_)?traffic::Dispatch::inspectBudget:traffic::Dispatch::normalBudget;
@@ -84,7 +85,10 @@ private:
     unsigned epoch_ = 0;
     unsigned substep_ = 0;
     double alpha_ = 1;
-    std::optional<traffic::Dispatch> dispatch_;
+    friend struct wi::QuickSave;
+    // PlanJob holds references into Dispatch. Swapping sessions must keep
+    // the dispatcher's address stable, including during checkpoint restore.
+    std::unique_ptr<traffic::Dispatch> dispatch_;
     unsigned frameNodes_=0,splitIn_=0;
     bool preview_=false;
     void cancelSplit() { splitIn_=0; preview_=false; }

@@ -14,6 +14,7 @@ namespace wi::traffic {
 constexpr unsigned size = 4;
 constexpr unsigned convoy = 12;
 constexpr unsigned searchBudget = 32'000;
+constexpr int horizon = 240;
 constexpr Cell gate{14,8};
 using Cells = std::array<Cell,size>;
 using Goals = std::deque<Cell>;
@@ -65,6 +66,7 @@ public:
     Pose pose(unsigned id,double alpha,bool curves) const;
 private:
     friend class Dispatch;
+    friend struct wi::QuickSave;
     Result prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& changed) const;
     friend struct FleetFixture; // Tests can restore in-flight segments from captured traces.
     Grid map_;
@@ -105,6 +107,10 @@ public:
     bool crossing();
     void tick(unsigned budget=normalBudget);
 private:
+    friend struct wi::QuickSave;
+    unsigned startCost() const;
+    std::span<const unsigned> budgets() const;
+    bool rebuildJob(unsigned spent,std::span<const unsigned> history);
     Fleet live_;
     Lanes intent_;
     std::unique_ptr<PlanJob> job_;

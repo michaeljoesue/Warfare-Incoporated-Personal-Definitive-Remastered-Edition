@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace wi {
+struct QuickSave;
 class Grid {
 public:
     explicit Grid(std::istream& source);
@@ -41,6 +42,7 @@ public:
     unsigned long long tick() const { return tick_; }
     const Grid& map() const { return grid_; }
 private:
+    friend struct QuickSave;
     Grid grid_;
     Cell position_;
     std::vector<Cell> route_;

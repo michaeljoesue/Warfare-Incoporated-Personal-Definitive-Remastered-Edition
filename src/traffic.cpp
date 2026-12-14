@@ -11,7 +11,7 @@
 
 namespace wi::traffic {
 namespace {
-constexpr int horizon=240, cellCount=30*17;
+constexpr int cellCount=30*17;
 constexpr int id(Cell c) { return c.y*30+c.x; }
 constexpr Cell at(int i) { return {i%30,i/30}; }
 Tick still(Cell c) { return {c,c,1,1}; }
@@ -254,10 +254,18 @@ struct PlanJob {
     std::vector<unsigned> priority;
     std::size_t car=0,waypoint=0;
     Search search;
+    // Only the live attempt needs a replay log. Failed predictions have
+    // already consumed their cost and have no remaining search state.
+    unsigned startCost;
+    std::vector<unsigned> budgets;
+    std::optional<bool> step(unsigned budget) {
+        budgets.push_back(std::min(budget,searchBudget));
+        return resume(budget,convoy);
+    }
 
     PlanJob(const Grid& map,bool closed,const Lanes& request,unsigned pinned=0,
             unsigned ahead=0,unsigned spent=0)
-        :initial(request),expanded(spent),fixed(pinned),search{map,closed,expanded} {
+        :initial(request),expanded(spent),fixed(pinned),search{map,closed,expanded},startCost(spent) {
         // The projected state is only a scratch copy. Never pop a live
         // waypoint or advance an actor merely to estimate a handover.
         for (unsigned t=0;t<ahead;++t) advanceRequest(initial,~pinned);
@@ -581,13 +589,35 @@ void Dispatch::proceed() {
     waiting_=false;
 }
 
+unsigned Dispatch::startCost() const { return job_?job_->startCost:expanded_; }
+std::span<const unsigned> Dispatch::budgets() const {
+    if (job_) return job_->budgets;
+    return {};
+}
+
+bool Dispatch::rebuildJob(unsigned spent,std::span<const unsigned> history) {
+    if (history.empty()) return !ready_ && !lead_ && spent==expanded_;
+    if (!pending() || spent>expanded_ || history.size()>slices_ ||
+        (rolling_ && waiting_) || (!rolling_ && (lead_ || ready_ || !waiting_))) return false;
+    // The live draft has already consumed the elapsed prefix. Project only
+    // the remaining lead to recreate exactly the original handover state.
+    const auto pinned=rolling_?((1u<<live_.count())-1)&~affected_:0u;
+    job_=std::make_unique<PlanJob>(live_.map_,live_.closed_,intent_,pinned,lead_,spent);
+    std::optional<bool> result;
+    for (const auto budget:history) {
+        if (result || !budget || budget>searchBudget) return false;
+        result=job_->step(budget);
+    }
+    return job_->expanded==expanded_ && (result?(*result && ready_):!ready_);
+}
+
 void Dispatch::tick(unsigned budget) {
     last_=0;
     if (pending()) {
         if (!budget) throw std::invalid_argument("Empty path budget");
         if (!job_) beginJob();
         if (!ready_) {
-            const auto done=job_->resume(budget,convoy);
+            const auto done=job_->step(budget);
             last_=job_->expanded-expanded_;
             expanded_=job_->expanded;
             ++slices_;

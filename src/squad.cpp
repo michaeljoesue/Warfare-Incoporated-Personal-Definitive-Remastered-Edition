@@ -75,9 +75,9 @@ bool Squad::mode(const Grid& map,bool enabled,bool crossing,bool large) {
     for (unsigned i=0;i<slots();++i) starts[i]=rovers_[i].at;
     if (large) {
         rovers_.resize(traffic::convoy);
-        dispatch_.emplace(map,crossing?relay::sides:relay::west);
+        dispatch_=std::make_unique<traffic::Dispatch>(map,crossing?relay::sides:relay::west);
     } else {
-        dispatch_.emplace(map,crossing?relay::fourSides:starts);
+        dispatch_=std::make_unique<traffic::Dispatch>(map,crossing?relay::fourSides:starts);
     }
     selected_=activeMask();
     const bool ok=!crossing || dispatch_->crossing();
