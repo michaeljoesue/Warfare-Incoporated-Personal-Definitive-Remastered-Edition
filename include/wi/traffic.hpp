@@ -4,6 +4,7 @@
 #include "wi/world.hpp"
 #include <array>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -63,6 +64,8 @@ public:
     unsigned expansions() const { return expanded_; }
     Pose pose(unsigned id,double alpha,bool curves) const;
 private:
+    friend class Dispatch;
+    Result prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& changed) const;
     friend struct FleetFixture; // Tests can restore in-flight segments from captured traces.
     Grid map_;
     Lanes lanes_{};
@@ -70,5 +73,42 @@ private:
     unsigned expanded_ = 0;
     bool rebuild(Lanes& next);
     void replan();
+};
+
+// A single fixed-step owner. Replacing a request destroys its entire
+// search, so a superseded route has no callback into the live fleet.
+struct PlanJob;
+class Dispatch {
+public:
+    static constexpr unsigned normalBudget=3'072, inspectBudget=256;
+    Dispatch(const Grid& map,std::span<const Cell> starts);
+    ~Dispatch();
+    Dispatch(const Dispatch&)=delete;
+    Dispatch& operator=(const Dispatch&)=delete;
+
+    const Fleet& fleet() const { return live_; }
+    bool pending() const { return !intent_.empty(); }
+    bool waiting() const { return waiting_; }
+    bool failed() const { return failed_; }
+    unsigned serial() const { return serial_; }
+    unsigned version() const { return version_; }
+    unsigned lastSlice() const { return last_; }
+    unsigned expanded() const { return expanded_; }
+    unsigned slices() const { return slices_; }
+    std::optional<Cell> target() const { return target_; }
+    Result order(unsigned mask,Cell target,bool append=false);
+    void stop(unsigned mask);
+    bool toggleGate();
+    bool crossing();
+    void tick(unsigned budget=normalBudget);
+private:
+    Fleet live_;
+    Lanes intent_;
+    std::unique_ptr<PlanJob> job_;
+    std::optional<Cell> target_;
+    unsigned serial_=0,version_=0,last_=0,expanded_=0,slices_=0;
+    bool adjusted_=false,waiting_=false,failed_=false;
+    void submit(Lanes next,bool adjusted,std::optional<Cell> target);
+    void interrupt(unsigned stopped);
 };
 } // namespace wi::traffic
