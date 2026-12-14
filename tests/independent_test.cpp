@@ -78,6 +78,60 @@ bool compare(const Grid& map,unsigned changes,unsigned moves,unsigned budget) {
         check(waits==12 && moved==waits && last==85 && tick==104,"Split timing regression");
     return waits && moved;
 }
+void replaceDuringProjection(const Grid& map) {
+    Dispatch d(map,relay::sides);
+    start(d,18);
+    auto ref=d.fleet();
+    constexpr unsigned changed=0xe00;
+    check(d.order(changed,{23,11})==Result::accepted,"Original diversion");
+    for (int i=0;i<2;++i) { d.tick(256); ref.tick(); }
+    const auto id=d.serial();
+    check(d.pending() && d.retries()>0 && d.order(changed,{14,7})==Result::blocked &&
+          d.serial()==id,"Invalid target replaced an in-flight request");
+    check(d.order(changed,{24,5})==Result::accepted && d.serial()==id+1,"Replacement");
+    for (int i=0;i<160;++i) {
+        d.tick(256); ref.tick();
+        safe(d.fleet(),map);
+        identical(d.fleet(),ref,changed);
+    }
+    check(!d.failed() && !d.pending() && d.fleet().lane(9).current.to==Cell{24,5},
+          "Superseded destination revived");
+}
+void appendDuringMotion(const Grid& map) {
+    const std::array<Cell,3> starts{{{3,4},{3,9},{3,13}}};
+    Dispatch d(map,starts);
+    check(d.order(1,{7,4})==Result::accepted && d.order(2,{9,9})==Result::accepted &&
+          d.order(4,{9,13})==Result::accepted,"Parallel starts");
+    d.tick();
+    auto ref=d.fleet();
+    check(d.order(1,{7,1},true)==Result::accepted,"Append pending stop");
+    bool passed=false;
+    for (int n=0;n<100;++n) {
+        d.tick(1); ref.tick();
+        safe(d.fleet(),map); identical(d.fleet(),ref,1);
+        const auto m=d.fleet().lane(0).current;
+        if (m.to==Cell{7,4} && m.part==m.duration) passed=true;
+        if (m.to.y<4) check(passed,"Skipped earlier waypoint");
+    }
+    check(!d.failed() && passed && d.fleet().lane(0).current.to==Cell{7,1},"Append was lost");
+}
+void gateInterrupt(const Grid& map) {
+    Dispatch d(map,relay::sides);
+    start(d,8);
+    check(d.order(0xe00,{23,11})==Result::accepted,"Before gate");
+    d.tick(256);
+    check(d.rolling() && d.toggleGate() && !d.rolling(),"Gate did not invalidate projection");
+    for (int i=0;i<80;++i) {
+        d.tick();
+        safe(d.fleet(),map);
+        for (unsigned j=0;j<convoy;++j)
+            check(d.fleet().lane(j).current.to!=gate,"Old reservation crossed a closed gate");
+    }
+    check(d.fleet().state()==State::held && d.toggleGate(),"Gate order lost");
+    for (int i=0;i<250;++i) { d.tick(); safe(d.fleet(),map); }
+    check(!d.failed() && d.fleet().state()==State::ready &&
+          d.fleet().lane(9).current.to==Cell{23,11},"Lost diversion after reopening");
+}
 void partialStop(const Grid& map) {
     constexpr Cells starts{{{4,3},{4,6},{4,9},{4,14}}};
     Dispatch d(map,starts);
@@ -107,5 +161,8 @@ int main(int argc,char** argv) {
             multiStep+=compare(map,mask,moves,256);
     check(multiStep>=6,"Insufficient multi-step diversions");
     partialStop(map);
+    replaceDuringProjection(map);
+    appendDuringMotion(map);
+    gateInterrupt(map);
     std::cout<<"T03.4 independent movement passed\n";
 }

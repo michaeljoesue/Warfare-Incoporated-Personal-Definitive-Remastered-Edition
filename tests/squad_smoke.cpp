@@ -263,14 +263,15 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     check(team.budget()==traffic::Dispatch::normalBudget,"Expected normal search rate");
     command(SDLK_C,46'000*ms);
     check(team.splitIn()==18 && team.selection()==4095,"Did not arm split trial");
-    traffic::Fleet reference(map,relay::sides);
+    // Run the unmodified D exchange with the same initial planning delay as C.
+    traffic::Dispatch reference(map,relay::sides);
     check(reference.crossing(),"Cannot prepare untouched exchange");
     unsigned continuous=0;
     for (int n=1;n<=150;++n) {
         s.update((46'000+80*n)*ms);
-        if (n>=2) reference.tick();
+        reference.tick();
         for (unsigned i=0;i<9;++i)
-            check(s.fleet()->lane(i)==reference.lane(i),"SDL changed an unrelated schedule");
+            check(s.fleet()->lane(i)==reference.fleet().lane(i),"SDL changed an unrelated schedule");
         if (n==19) check(team.selection()==3584 && team.dispatch()->rolling() &&
                          team.budget()==256,"Wrong split selection or budget");
         if (team.dispatch()->rolling()) ++continuous;

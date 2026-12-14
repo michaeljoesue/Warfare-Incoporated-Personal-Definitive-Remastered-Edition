@@ -489,8 +489,14 @@ Result Dispatch::order(unsigned mask,Cell target,bool append) {
     auto next=pending()?intent_:live_.lanes_;
     bool adjusted=false;
     const auto result=live_.prepare(next,mask,target,append,adjusted);
-    if (result==Result::accepted || result==Result::already_there)
+    if (result==Result::accepted || result==Result::already_there) {
+        // An order to the current cell is a real destination when the
+        // approved path can carry that car past it before the handover.
+        for (unsigned i=0;i<live_.count();++i)
+            if ((mask & (1u<<i)) && next[i].orders.empty() && !next[i].future.empty())
+                next[i].orders.push_back(next[i].current.to);
         submit(std::move(next),adjusted,target,mask|affected());
+    }
     return result;
 }
 
