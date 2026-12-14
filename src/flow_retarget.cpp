@@ -42,6 +42,7 @@ bool Passage::retarget(Cell goal) {
         if (u.assigned && endpoint!=entry_ && !east_.reachable[endpoint]) return false;
     }
     split_.reset();
+    stats_.retained=stats_.diverted=0;
     ++serial_; ++builds_;
     east_.goal=id(goal);
     // Keep each already committed edge and the lifetime passage counters.
@@ -49,7 +50,7 @@ bool Passage::retarget(Cell goal) {
     stats_.arrived=0;
     places_.clear();
     for (auto& u:team_) {
-        u.goal=goal; u.bay=-1; u.launch=0;
+        u.goal=goal; u.bay=-1; u.launch=0; u.diverting=false;
         u.arrived=false;
         u.exit.clear();
     }

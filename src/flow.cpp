@@ -237,7 +237,7 @@ void Passage::depart(int i,int dest,int duration) {
 }
 
 bool Passage::parked(const Member& u) const {
-    if (split()) return id(u.motion.to)==u.bay && u.exit.empty();
+    if (split()) return !u.diverting && id(u.motion.to)==u.bay && u.exit.empty();
     if (!redirected()) return u.exit.empty();
     return east_.parking[id(u.motion.to)] && outbound(id(u.motion.to))<0;
 }

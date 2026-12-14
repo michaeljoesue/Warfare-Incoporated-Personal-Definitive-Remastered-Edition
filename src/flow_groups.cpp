@@ -29,6 +29,7 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
     if (all) return retarget(goal);
 
     ++serial_;
+    stats_.retained=stats_.diverted=0;
     east_.goal=id(goal);
     if (split() && amendSplit(selected,goal)) return true;
     ++builds_;
@@ -41,6 +42,7 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
         }
         u.bay=-1;
         u.launch=0;
+        u.diverting=false;
         u.exit.clear();
     }
     // The approach belongs to the fixed gate. Only the east-side
@@ -60,23 +62,44 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         const auto& u=team_[i];
         if (!selected[i] || u.goal==goal) continue;
         if (!u.assigned && id(u.motion.to)!=entry_) continue;
-        if (!u.arrived || u.bay<0 || u.bay!=id(u.motion.to) ||
-            !s.live || s.solid[u.bay]!=i || s.roads[u.bay] ||
-            s.head!=s.work.size() || !s.restarts.empty()) return false;
+        if (!s.live || u.bay<0 || s.solid[u.bay]!=i || s.roads[u.bay]) return false;
+        // An in-flight car may continue on its old reservation while
+        // a replacement is searched. Never freeze it on a shared lane.
+        if (!u.arrived) {
+            if (!u.passed || (u.motion.from==u.motion.to && !u.diverting)) return false;
+        } else if (u.bay!=id(u.motion.to)) return false;
         restart=true;
     }
     if (restart) {
         s.reusing=true;
-        s.work.clear();
-        s.head=0;
+        if (s.head==s.work.size()) {
+            s.work.clear();
+            s.head=0;
+        }
         s.drained=stats_.passed==team_.size();
     }
     s.yields=0;
     for (int i=0;i<int(team_.size());++i) {
         auto& u=team_[i];
-        if (!selected[i] || u.goal==goal) continue;
+        if (!selected[i] || u.goal==goal) {
+            if (!u.arrived && u.bay>=0 && !u.diverting) ++stats_.retained;
+            continue;
+        }
         u.goal=goal;
-        if (!u.arrived) continue;
+        if (!u.arrived) {
+            if (u.diverting) {
+                // A second command supersedes the search, not the
+                // currently booked path. Keep a single queue entry.
+                if (s.head<s.work.size() && s.work[s.head]==i) {
+                    s.frontier={};
+                    s.destination=-1;
+                }
+            } else if (u.assigned) {
+                u.diverting=true;
+                s.restarts.push_back(i);
+            }
+            continue;
+        }
         // Keep the old bay solid until reserve() has booked the departure.
         s.restarts.push_back(i);
         u.arrived=false;
@@ -84,7 +107,6 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         u.bay=-1;
         u.launch=0;
     }
-    if (restart) std::reverse(s.restarts.begin(),s.restarts.end());
     return true;
 }
 
@@ -202,15 +224,20 @@ void Passage::dispatchTeams(unsigned budget) {
         // Serve an incoming gate request first. While the gate is still
         // feeding, admit one parked restart per tick instead of placing
         // the entire batch in front of the next arrival.
-        bool added=false;
+        auto allowance=s.drained?s.restarts.size():std::size_t{1};
         while (stats_.nodes<budget) {
             if (s.head==s.work.size()) {
-                if (s.restarts.empty() || (added && !s.drained)) break;
-                s.work.push_back(s.restarts.back());
-                s.restarts.pop_back();
-                added=true;
+                if (s.restarts.empty() || !allowance) break;
+                s.work.push_back(s.restarts.front());
+                s.restarts.pop_front();
+                --allowance;
             }
             const int who=s.work[s.head];
+            if (s.destination>=0 && s.origin!=id(team_[who].motion.to)) {
+                // A sliced search lost its junction while the old route ran.
+                retryDiversion(who);
+                continue;
+            }
             if (s.destination<0) startRoute(who);
             bookRoute(who);
         }

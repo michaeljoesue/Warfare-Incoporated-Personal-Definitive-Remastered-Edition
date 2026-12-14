@@ -16,6 +16,7 @@ void Passage::startRoute(int who) {
     auto& s=*split_;
     const auto& u=team_[who];
     const int from=id(u.motion.to);
+    s.origin=from;
     s.searchTick=stats_.ticks;
     // Balance lateral alignment and depth in a parked block. Keep
     // the original scoring while the entry queue is still feeding.
@@ -42,6 +43,16 @@ void Passage::startRoute(int who) {
     s.frontier.emplace(h,h,from);
 }
 
+void Passage::retryDiversion(int who) {
+    auto& s=*split_;
+    // Keep the previous reservation intact, and let the other vehicles
+    // try a junction before revisiting this one.
+    s.frontier={};
+    s.destination=-1;
+    s.work.erase(s.work.begin()+s.head);
+    s.restarts.push_back(who);
+}
+
 void Passage::bookRoute(int who) {
     auto& s=*split_;
     auto& u=team_[who];
@@ -54,17 +65,27 @@ void Passage::bookRoute(int who) {
         const auto p=cell(k);
         if (k==s.destination) {
             const int origin=id(u.motion.to);
-            for (int at=k;at!=origin;at=s.parent[at]) u.exit.push_back(at);
+            std::vector<int> route;
+            for (int at=k;at!=origin;at=s.parent[at]) route.push_back(at);
             std::vector<traffic::Tick> path;
             auto a=u.motion.to;
-            for (auto it=u.exit.rbegin();it!=u.exit.rend();++it) {
+            for (auto it=route.rbegin();it!=route.rend();++it) {
                 const auto b=cell(*it);
                 const int ticks=a.x!=b.x && a.y!=b.y?4:3;
                 for (int t=1;t<=ticks;++t) path.push_back({a,b,t,ticks});
                 a=b;
             }
-            reserve(who,path);
-            s.solid[origin]=-1; s.solid[k]=who;
+            if (!reserve(who,path)) {
+                retryDiversion(who);
+                return;
+            }
+            if (u.diverting) {
+                s.solid[u.bay]=-1;
+                u.diverting=false;
+                ++stats_.diverted;
+            } else s.solid[origin]=-1;
+            s.solid[k]=who;
+            u.exit=std::move(route);
             u.bay=k;
             s.destination=-1; s.frontier={}; ++s.head;
             return;
@@ -95,13 +116,20 @@ void Passage::bookRoute(int who) {
         }
         return;
     }
+    if (u.diverting && !u.exit.empty()) {
+        retryDiversion(who);
+        return;
+    }
     throw std::logic_error("Disconnected group route");
 }
 
-void Passage::reserve(int who,const std::vector<traffic::Tick>& path) {
+bool Passage::reserve(int who,const std::vector<traffic::Tick>& path) {
     auto& s=*split_;
     auto& u=team_[who];
-    const auto now=stats_.ticks;
+    // The current edge is immutable. On its final tick the earliest
+    // possible departure on the next edge is still one tick away.
+    const auto& edge=u.motion;
+    const auto now=stats_.ticks+(edge.from==edge.to?0u:unsigned(edge.duration-edge.part+1));
     // Only intersecting unit-edge boxes can violate one cell of clearance.
     // Record conflicting launch offsets once, instead of repeatedly trying
     // whole paths. A parked endpoint remains blocked by the solid table.
@@ -119,7 +147,7 @@ void Passage::reserve(int who,const std::vector<traffic::Tick>& path) {
             if (s.release[k]>launch+i) launch=s.release[k]-i;
             if (s.last[k]<now+i) return;
             for (const auto& slot:s.calendar[k]) {
-                if (slot.time<now+i || traffic::separated(m,slot.motion)) continue;
+                if (slot.time<now+i || slot.owner==who || traffic::separated(m,slot.motion)) continue;
                 const auto offset=slot.time-now-i;
                 if (offset>=forbidden.size()) forbidden.resize(offset+1);
                 forbidden[offset]=1;
@@ -129,14 +157,35 @@ void Passage::reserve(int who,const std::vector<traffic::Tick>& path) {
     const unsigned end=s.last[s.destination]+1;
     if (end>launch+path.size()) launch=end-unsigned(path.size());
     while (launch-now<forbidden.size() && forbidden[launch-now]) ++launch;
+    if (u.diverting) {
+        // An intermediate cell was never reserved for a stop. Either
+        // splice at full speed or follow the old booking and try later.
+        // Waiting is safe at the exclusively held original bay.
+        if (launch!=now && !u.exit.empty()) return false;
+        auto from=u.motion.to;
+        for (auto it=u.exit.rbegin();it!=u.exit.rend();++it) {
+            const auto to=cell(*it);
+            visit({from,to,1,1},[&](int k) {
+                auto& slots=s.calendar[k];
+                if (!std::erase_if(slots,[&](const Split::Slot& t) {
+                    return t.owner==who && t.time>=now;
+                })) return;
+                s.last[k]=0;
+                for (const auto& t:slots) s.last[k]=std::max(s.last[k],t.time);
+            });
+            from=to;
+        }
+    }
     u.launch=launch;
-    s.release[id(u.motion.to)]=launch;
+    auto& released=s.release[id(u.motion.to)];
+    released=std::max(released,launch);
     for (unsigned i=0;i<path.size();++i) {
         visit(path[i],[&](int k) {
-            if (s.last[k]<now) s.calendar[k].clear();
-            s.calendar[k].push_back({launch+i,path[i]});
+            if (s.last[k]<stats_.ticks) s.calendar[k].clear();
+            s.calendar[k].push_back({launch+i,path[i],who});
             s.last[k]=std::max(s.last[k],launch+i);
         });
     }
+    return true;
 }
 } // namespace wi::flow

@@ -41,7 +41,8 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     check(response.total==ids.size() && run.retarget(ids,goal),"Missing command");
     std::vector<bool> protectedPath(count);
     unsigned protectedCount=0;
-    const bool local=tag=="west12" || tag=="parked12";
+    const bool moving=tag.starts_with("moving");
+    const bool local=tag=="west12" || tag=="parked12" || moving;
     if (local) {
         check(run.builds()==control.builds(),"Unnecessary rebuild");
         for (unsigned i=0;i<count;++i) {
@@ -52,7 +53,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
             protectedPath[i]=true;
             if (!b.arrived) ++protectedCount;
         }
-        check(protectedCount>0,"No moving bookings tested");
+        check(protectedCount>0 && run.stats().retained==protectedCount,"Untracked bookings");
     }
     const auto step=[](flow::Passage& g){
         if (!g.complete()) g.tick(sliced);
@@ -115,10 +116,12 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
              <<" half="<<response.half<<" last="<<response.last<<" early="<<early<<" changed="<<changed
              <<" waits="<<paused<<" routes="<<routes<<" bays="<<bays<<" woken="<<woken
              <<" booked="<<booked<<" interrupted="<<interrupted<<" stops="<<stops
-             <<" turn="<<lastTurn<<" builds="<<run.builds()-control.builds()
+             <<" splice="<<run.stats().diverted<<" turn="<<lastTurn<<" builds="<<run.builds()-control.builds()
              <<" done="<<run.stats().ticks-response.issued<<std::endl;
     // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
     // waits in these two paired continuations. Keep the benefit visible.
+    if (moving)
+        check(run.stats().diverted==ids.size() && !interrupted && !woken,"Motion booking lost");
     if (tag=="west12")
         check(!early && routes<259 && paused<259 && !woken,"Approach edit disrupted traffic");
     if (tag=="parked12")

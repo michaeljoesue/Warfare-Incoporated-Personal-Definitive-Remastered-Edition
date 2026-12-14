@@ -96,6 +96,7 @@ struct Trial {
             oblique+=m.duration==4 && m.part<4;
             late+=m.from==p2::entry && m.from!=m.to && m.part<m.duration;
         }
+        const auto builds=group.builds();
         check(group.retarget(goal),"Change refused");
         ++requests;
         check(group.rally()==goal && group.stats().ticks==s.ticks &&
@@ -103,7 +104,7 @@ struct Trial {
         check(!group.retarget(goal) && !group.retarget({-1,1}) &&
               !group.retarget({127,127}) && !group.retarget({20,64}) &&
               !group.retarget(p2::entry) && group.serial()==2+requests &&
-              group.rally()==goal && group.builds()==group.serial(),"Invalid order changed state");
+              group.rally()==goal && group.builds()==builds+1,"Invalid order changed state");
         for (unsigned i=0;i<p2::count;++i) {
             const auto& u=group.members()[i];
             check(u.motion==last[i] && u.exit.empty() && !u.arrived,"Old route or snapped edge");
@@ -307,6 +308,40 @@ void reuse(const Grid& grid) {
     std::cout<<"P2 reuse finish="<<s.ticks<<" builds="<<builds<<" serial="<<t.group.serial()
              <<" passed="<<t.passed<<" arrived="<<s.arrived<<std::endl;
 }
+std::uint64_t transit(const Grid& grid,const std::string& tag,unsigned at,bool stress=false) {
+    Trial t(grid,"transit-"+tag);
+    const auto& s=t.group.stats();
+    std::vector<unsigned> batch,ids;
+    for (unsigned i=0;i<p2::count;i+=5) batch.push_back(i);
+    while (s.ticks<640) t.tick(p2::sliced);
+    t.select(batch,p2::north);
+    while (s.ticks<at) t.tick(p2::sliced);
+    for (unsigned i=0;i<p2::count && ids.size()<8;++i) {
+        const auto& u=t.group.members()[i];
+        const auto& m=u.motion;
+        if (u.passed && m.from!=m.to && m.part<m.duration && u.exit.size()>=4)
+            ids.push_back(i);
+    }
+    check(ids.size()==8,"Not enough in-flight vehicles");
+    const auto builds=t.group.builds();
+    t.select(ids,p2::south);
+    if (stress) {
+        t.tick(1);
+        t.select(ids,{110,91});
+        for (int i=0;i<80;++i) t.tick(32);
+    }
+    while (!t.group.complete() && s.ticks<at+p2::timeout) t.tick(p2::sliced);
+    check(t.group.complete() && s.passed==p2::count && t.group.builds()==builds &&
+          s.diverted==ids.size(),"Diversion stalled or rebuilt the split");
+    for (auto i:ids) {
+        const auto& u=t.group.members()[i];
+        const int x=u.motion.to.x-u.goal.x,y=u.motion.to.y-u.goal.y;
+        check(!u.diverting && x*x+y*y<32*32,"Stale diversion");
+    }
+    std::cout<<"P2 transit_"<<tag<<" retained="<<s.retained<<" diverted="<<s.diverted
+             <<" finish="<<s.ticks<<" hash="<<t.hash<<std::endl;
+    return t.hash;
+}
 } // namespace
 
 int main(int argc,char** argv) {
@@ -331,6 +366,11 @@ int main(int argc,char** argv) {
         groups(map,"single",640,501);
         groups(map,"sliced",750,7,512);
         reuse(map);
+        const auto t=transit(map,"live",1120);
+        check(t==transit(map,"repeat",1120),"Diversion replay changed");
+        transit(map,"mid",1400);
+        transit(map,"late",1700);
+        transit(map,"superseded",1120,true);
         return 0;
     }
     {

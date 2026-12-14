@@ -1,6 +1,7 @@
 #pragma once
 #include "wi/traffic.hpp"
 #include <vector>
+#include <deque>
 #include <tuple>
 #include <optional>
 #include <functional>
@@ -20,12 +21,14 @@ struct Member {
     Cell goal{};
     int bay=-1;
     unsigned launch=0;
+    bool diverting=false; // Follow the existing booking until a new suffix is safe.
 };
 
 struct Stats {
     unsigned ticks=0,expanded=0,peak=0,nodes=0,planning=0,held=0;
     unsigned moving=0,waiting=0,longest=0,passed=0,arrived=0;
     unsigned blocked=0;
+    unsigned retained=0,diverted=0; // Most recent command, not lifetime counts.
 };
 
 // A one-way group order through one entry. Members share a shortest-path
@@ -77,15 +80,16 @@ private:
     // The roster index is the persistent vehicle ID. Control groups
     // belong to the client and never become part of a path search.
     struct Split {
-        struct Slot { unsigned time; traffic::Tick motion; };
+        struct Slot { unsigned time; traffic::Tick motion; int owner; };
         using Item=std::tuple<long long,int,int>;
         std::priority_queue<Item,std::vector<Item>,std::greater<Item>> frontier;
-        std::vector<int> solid,parent,roads,order,work,bays,restarts;
+        std::vector<int> solid,parent,roads,order,work,bays;
+        std::deque<int> restarts;
         std::vector<long long> cost;
         std::vector<unsigned> release,last;
         std::vector<std::vector<Slot>> calendar;
         std::size_t head=0;
-        int destination=-1;
+        int destination=-1,origin=-1;
         unsigned yields=0,searchTick=0;
         bool indexed=false,live=false,drained=false,reusing=false;
     };
@@ -96,7 +100,8 @@ private:
     void dispatchTeams(unsigned budget);
     void startRoute(int who);
     void bookRoute(int who);
-    void reserve(int who,const std::vector<traffic::Tick>& path);
+    void retryDiversion(int who);
+    bool reserve(int who,const std::vector<traffic::Tick>& path);
     bool parked(const Member& unit) const;
     bool clear(int who,const traffic::Tick& move) const;
     unsigned long long priority(int unit,int next) const;
