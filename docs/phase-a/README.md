@@ -2,7 +2,7 @@
 
 **项目定位**　个人自用的传统 2D RTS。开发目标是让作者在 Windows 上独立游玩和制作任务。实时 3D、公开发行和商业化均不在计划内。
 
-**当前阶段**　已核对源码和参考实现，旧版在 Windows 测试机上经过构建适配后跑通隔离续局。[A05 流畅度与 PC 操作体验](A05.md) 已纳入开发顺序。T02.2 单车试玩已由作者验收。T02.3 四车操作试验已由作者验收。T03.1 四车通行已验收。T03.2 已收到作者确认。T03.3 分步寻路已接入，待作者试玩。
+**当前阶段**　已核对源码和参考实现，旧版在 Windows 测试机上经过构建适配后跑通隔离续局。[A05 流畅度与 PC 操作体验](A05.md) 已纳入开发顺序。T02.2 单车试玩已由作者验收。T02.3 四车操作试验已由作者验收。T03.1 四车通行已验收。T03.2 已收到作者确认。T03.3 收到作者确认。T03.4 开始检查局部改令对其他车辆的影响。
 
 | 工作项 | 完成的证据 | 未覆盖范围 |
 |---|---|---|
@@ -49,7 +49,9 @@
 - 两次超限都使用 T03.1 出错前的车辆状态重新下令。现在第 143 步扩展 457 个节点，第 781 步扩展 12,458 个节点，均保留有效路点并最终到达。840 步完整回放不再出现未排出的路线。
 - 默认十二车。D 让两侧各六辆车交换位置，R 后按 A 或 B 测整队通行，F5 在十二车和四车间切换。切换时会重置地图和编队。T03.1 原构建独立保留。
 
-## T03.3 分步寻路与取消 · 待试玩验收
+## T03.3 分步寻路与取消 · 已确认
+
+2026-12-14，作者回复「OK」。保留[当次源码](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/a58bc44b23ee304d3462434aa5dc13014ea3f564)和[最终 Windows 构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49243984651)。该版本需要跨步规划时整队等待，作为后续通行对照。
 
 [试玩按键](../T03.3-play.txt) · [改令时的程序画面](T03.3.jpg) · [Windows 窗口检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49243373466) · [测试方法](A02.md)
 
