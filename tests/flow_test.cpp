@@ -7,7 +7,6 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int comparison; }
 namespace {
 using namespace wi;
 using Clock=std::chrono::steady_clock;
@@ -81,16 +80,18 @@ struct Audit {
 struct Report {
     std::uint64_t hash;
     std::vector<Cell> final;
+    unsigned longest,steps;
 };
 
-Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag) {
-    auto group=p2::approach(grid);
+Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
+           flow::Merge merge=flow::Merge::pressure) {
+    auto group=p2::approach(grid,merge);
     Audit audit(group);
     const auto before=Clock::now();
     group.order(p2::entry,p2::rally);
     const auto command=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-before).count();
-    const auto request=group.serial();
-    check(request==2,"Request serial");
+    const auto request=group.builds();
+    check(group.serial()==2 && request==2,"Request serial");
     std::ofstream log("p2-"+tag+".csv");
     log<<"step,nodes,total_nodes,planning,held_steps,move_count,waiting,max_wait,passed,arrived,blocked,replans,tick_ns\n";
     std::vector<long long> samples;
@@ -109,7 +110,7 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag) {
         audit.verify(group);
         log<<s.ticks<<','<<s.nodes<<','<<s.expanded<<','<<group.planning()<<','<<s.held
            <<','<<s.moving<<','<<s.waiting<<','<<s.longest<<','<<s.passed<<','<<s.arrived
-           <<','<<s.blocked<<','<<(group.serial()-request)<<','<<elapsed<<'\n';
+           <<','<<s.blocked<<','<<(group.builds()-request)<<','<<elapsed<<'\n';
     }
     log.close();
     check(bool(log),"Write trace");
@@ -118,13 +119,13 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag) {
     std::cout<<"P2 "<<tag<<" budget="<<budget<<" steps="<<s.ticks<<" plan="<<s.planning
              <<" held="<<s.held<<" nodes="<<s.expanded<<" peak="<<s.peak
              <<" first="<<first<<" passed="<<s.passed<<" arrived="<<s.arrived
-             <<" longest="<<s.longest<<" reroutes="<<(group.serial()-request)<<" blocks="<<s.blocked
+             <<" longest="<<s.longest<<" reroutes="<<(group.builds()-request)<<" blocks="<<s.blocked
              <<" order_ns="<<command<<" plan_max_ns="<<planPeak
              <<" p95_ns="<<p(95)<<" p99_ns="<<p(99)<<" max_ns="<<samples.back()
              <<" hash="<<audit.fingerprint<<'\n';
     check(s.passed==p2::count && s.arrived==p2::count && group.complete(),"Stranded units");
     check(s.longest && (!close || s.blocked>0),"Queue was not exercised");
-    Report result{audit.fingerprint,{}};
+    Report result{audit.fingerprint,{},s.longest,s.ticks};
     for (const auto& u:group.members()) {
         const auto p=u.motion.to;
         check(std::find(result.final.begin(),result.final.end(),p)==result.final.end(),"Overlapping parking");
@@ -147,25 +148,14 @@ int main(int argc,char** argv) {
     const wi::Grid map(source);
     for (int y=0;y<map.height();++y)
         check(map.passable({wi::p2::entry.x,y})==(y==wi::p2::entry.y),"Bypass");
-    for (int policy=0;policy<20;++policy) {
-        wi::flow::comparison=policy;
-        auto q=wi::p2::approach(map);
-        q.order(wi::p2::entry,wi::p2::rally);
-        unsigned delay=0,over=0;
-        while (!q.complete() && q.stats().ticks<wi::p2::timeout) {
-            q.tick(4096);
-            for (auto& u:q.members()) { delay+=u.wait!=0; over+=u.wait==125; }
-        }
-        std::cout<<"P2 option="<<policy<<" total="<<q.stats().ticks<<" wait="<<q.stats().longest
-                 <<" dwell="<<delay<<" visits="<<over<<" done="<<q.stats().arrived<<'\n';
-    }
-    wi::flow::comparison=0;
+    const auto local=run(map,wi::p2::sliced,false,"local",wi::flow::Merge::oldest);
     const auto baseline=run(map,wi::p2::full,false,"full");
     const auto batch=run(map,wi::p2::sliced,false,"sliced");
-    check(baseline.final==batch.final,"Slicing changed destinations");
+    check(baseline.final==batch.final && batch.hash==baseline.hash,"Slicing changed movement");
+    check(batch.steps<local.steps && batch.longest<local.longest,"Merge regression");
     const auto replay=run(map,wi::p2::sliced,false,"replay");
     check(batch.hash==replay.hash && batch.final==replay.final,"Replay diverged");
-    for (unsigned budget:{1024u,4096u})
+    for (unsigned budget:{1024u,2048u,4096u})
         check(run(map,budget,false,std::to_string(budget)).final==batch.final,"Budget changed destinations");
     run(map,wi::p2::sliced,true,"reopen");
 }

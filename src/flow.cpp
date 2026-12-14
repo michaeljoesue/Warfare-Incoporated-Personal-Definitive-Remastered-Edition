@@ -3,8 +3,7 @@
 #include <stdexcept>
 
 namespace wi::flow {
-int comparison=0;
-Passage::Passage(const Grid& grid,std::span<const Cell> starts):grid_(grid) {
+Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge):grid_(grid),merge_(merge) {
     const int n=grid.width()*grid.height();
     if (starts.empty() || starts.size()>std::size_t(n))
         throw std::invalid_argument("Invalid formation size");
@@ -29,9 +28,10 @@ void Passage::order(Cell via,Cell goal) {
     if (taken_) throw std::logic_error("Already distributing a column");
     ++serial_;
     stats_={};
-    for (auto& u:team_) u.wait=u.total=0;
+    for (auto& u:team_) u.wait=0;
     entry_=id(via); rally_=id(goal);
     std::fill(parent_.begin(),parent_.end(),-1);
+    ++builds_;
     parent_[entry_]=entry_; depth_[entry_]=0;
     queue_.clear(); queue_.push_back(entry_);
     places_.clear(); head_=0;
@@ -64,11 +64,10 @@ void Passage::expand(unsigned budget) {
             if (parent_[rally_]<0) throw std::runtime_error("Rally unreachable");
             for (auto& u:team_) if (parent_[id(u.motion.to)]<0)
                 throw std::runtime_error("Entry unreachable");
+            // In reverse BFS order each subtree is complete before its
+            // parent. A departure later removes one unit only at its origin.
             load_.assign(parent_.size(),0);
-            for (auto& u:team_) {
-                ++load_[id(u.motion.to)];
-                u.initial=depth_[id(u.motion.to)];
-            }
+            for (const auto& u:team_) ++load_[id(u.motion.to)];
             for (auto it=queue_.rbegin();it!=queue_.rend();++it)
                 if (*it!=entry_) load_[parent_[*it]]+=load_[*it];
             std::fill(seen_.begin(),seen_.end(),0);
@@ -115,29 +114,11 @@ void Passage::choose(bool admit) {
         // Iteration order supplies a stable ID tie break.
         const auto score=[&](int j)->unsigned long long {
             const auto& a=team_[j];
-            const unsigned long long w=a.wait+1,l=load_[id(a.motion.to)];
-            switch (comparison) {
-            case 1:return a.total;
-            case 2:return 10000-a.initial;
-            case 3:return l*w;
-            case 4:return l*w*w;
-            case 5:return l*l*w;
-            case 6:return l;
-            case 7:return (l+4)*w;
-            case 8:return l*l*w*w*w;
-            case 9:return l*l*l*w;
-            case 10:return l*l*l*w*w;
-            case 11:return (l+1)*w*w;
-            case 12:return w+3*l;
-            case 13:return w+10*l;
-            case 14:return w+l;
-            case 15:return w*l/(l+10);
-            case 16:return l*(w+12);
-            case 17:return l*(w+33);
-            case 18:return l*(w+99);
-            case 19:return (l+1)*w;
-            default:return w;
-            }
+            if (merge_==Merge::oldest) return a.wait;
+            // Give a busy feeder four movement intervals of base weight.
+            // Each skipped slot increases its claim, even for a lone unit.
+            const auto remaining=load_[id(a.motion.to)];
+            return (a.wait+1ULL+4*3)*std::max(1u,remaining);
         };
         if (claim<0 || score(i)>score(claim)) claim=i;
     }
@@ -190,7 +171,7 @@ void Passage::tick(unsigned budget,bool admit) {
                 if (u.exit.empty()) { u.arrived=true; ++s.arrived; }
             }
         } else if (!u.arrived) {
-            ++s.waiting; ++u.total;
+            ++s.waiting;
             s.longest=std::max(s.longest,++u.wait);
         }
     }

@@ -3,11 +3,13 @@
 #include <vector>
 
 namespace wi::flow {
+enum class Merge { oldest, pressure };
+
 struct Member {
     traffic::Tick motion{};
     Cell heading{0,-1};
     std::vector<int> exit; // From destination back to the next cell.
-    unsigned wait=0,total=0,initial=0;
+    unsigned wait=0;
     bool assigned=false, passed=false, arrived=false;
 };
 
@@ -21,7 +23,7 @@ struct Stats {
 // tree and receive a distinct parking space as they reach the entry.
 class Passage {
 public:
-    Passage(const Grid& grid,std::span<const Cell> starts);
+    Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pressure);
     void order(Cell entry,Cell rally);
     void tick(unsigned budget,bool admit=true);
     const Stats& stats() const { return stats_; }
@@ -30,6 +32,7 @@ public:
     bool complete() const { return stats_.arrived==team_.size(); }
     bool planning() const { return stage_!=Stage::ready; }
     unsigned serial() const { return serial_; }
+    unsigned builds() const { return builds_; }
     Cell entry() const { return cell(entry_); }
 private:
     enum class Stage { tree,parking,ready };
@@ -39,13 +42,14 @@ private:
     void assign(Member&);
     void choose(bool admit);
     Grid grid_;
+    Merge merge_;
+    std::vector<unsigned> load_;
     std::vector<Member> team_;
     std::vector<int> parent_,depth_,queue_,places_,occupant_,winner_,moves_,open_;
     std::vector<unsigned char> seen_;
-    std::vector<unsigned> load_;
     int entry_=-1,rally_=-1;
     std::size_t head_=0,taken_=0;
-    unsigned phase_=0,serial_=0;
+    unsigned phase_=0,serial_=0,builds_=0;
     Stage stage_=Stage::ready;
     Stats stats_;
 };
