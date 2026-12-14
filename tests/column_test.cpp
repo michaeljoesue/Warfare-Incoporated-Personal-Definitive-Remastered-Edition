@@ -68,7 +68,13 @@ Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
         maxUs=std::max<long long>(maxUs,cost.count());
         expanded+=d.lastSlice();
         peak=std::max(peak,d.lastSlice());
-        if (d.waiting()) { check(!changed && !appended,"Interrupted schedule"); ++slices; continue; }
+        if (d.waiting()) {
+            if (changed || appended) std::cerr<<"T03.7 interrupted tick="<<ticks<<" nodes="<<d.expanded()
+                <<" attempts="<<d.retries()<<" budget="<<budget<<'\n';
+            check(!changed && !appended,"Interrupted schedule");
+            ++slices;
+            continue;
+        }
         const auto& f=d.fleet();
         inspect(map,f);
         trace.emplace_back();

@@ -391,8 +391,19 @@ struct PlanJob {
             const auto goal=next[i].orders.back();
             return goal.y==gate.y && std::abs(goal.x-gate.x)<=1;
         };
+        // When every route is already booked up to its waypoint, the
+        // earliest arrivals need room to leave before the next wave.
+        // A queue at the gate should not reserve parking at the far end
+        // before the units which already went through.
+        const bool extending=std::all_of(priority.begin(),priority.end(),
+            [&](unsigned i){ return retained[i]!=0; });
         const auto older=[&](unsigned a,unsigned b) {
             if (parksInPass(a)!=parksInPass(b)) return !parksInPass(a);
+            if (extending) {
+                if (next[a].future.size()!=next[b].future.size())
+                    return next[a].future.size()<next[b].future.size();
+                return a<b;
+            }
             return next[a].wait!=next[b].wait ? next[a].wait>next[b].wait : a<b;
         };
         std::sort(priority.begin(),priority.end(),older);
