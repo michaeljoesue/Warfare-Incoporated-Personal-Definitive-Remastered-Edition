@@ -2,6 +2,7 @@
 
 #include "art.hpp"
 #include "wi/p2.hpp"
+#include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -13,7 +14,10 @@ constexpr unsigned rates[]{1,4,8,16};
 struct View {
     const Grid& grid;
     flow::Passage column;
+    flow::Poses poses;
     StepClock clock;
+    flow::Routes routes=flow::Routes::octile;
+    bool smooth=true,settling=false,settled=false;
     Nanoseconds time=0;
     unsigned rate=2, budget=p2::sliced;
     flow::Merge merge=flow::Merge::pairs;
@@ -23,13 +27,16 @@ struct View {
     float lastX=0,lastY=0;
 
     explicit View(const Grid& g):grid(g),column(p2::approach(g)) {
-        column.order(p2::entry,p2::rally);
+        column.order(p2::entry,p2::rally,routes);
+        poses.reset(column);
         clock.clear(0);
     }
 
     void reset() {
         column=p2::approach(grid,merge);
-        column.order(p2::entry,p2::rally);
+        column.order(p2::entry,p2::rally,routes);
+        poses.reset(column);
+        settling=settled=false;
         clock.clear(time);
         clock.pause(false,time);
         alpha=0;
@@ -40,8 +47,19 @@ struct View {
     void update(Nanoseconds delta) {
         time+=std::min<Nanoseconds>(delta,250'000'000)*rates[rate];
         const auto frame=clock.sample(time);
-        for (unsigned n=0;n<frame.steps && !column.complete();++n) column.tick(budget,open);
-        alpha=column.complete()?1:frame.alpha;
+        for (unsigned n=0;n<frame.steps;++n) {
+            if (!column.complete()) {
+                column.tick(budget,open);
+                poses.capture(column);
+            } else if (!settling) {
+                poses.capture(column,true);
+                settling=true;
+            } else {
+                settled=true;
+                break;
+            }
+        }
+        alpha=settled?1:frame.alpha;
     }
 
     void focus(float x,float y) {
@@ -64,6 +82,11 @@ struct View {
             switch (e.key.key) {
             case SDLK_ESCAPE: running=false; break;
             case SDLK_R: reset(); break;
+            case SDLK_D:
+                routes=routes==flow::Routes::octile?flow::Routes::axial:flow::Routes::octile;
+                reset(); break;
+            case SDLK_V: smooth=!smooth; break;
+            case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;

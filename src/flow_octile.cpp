@@ -52,6 +52,7 @@ void Passage::chooseOctile(bool admit) {
     std::fill(occupant_.begin(),occupant_.end(),-1);
     std::fill(origins_.begin(),origins_.end(),-1);
     std::fill(winner_.begin(),winner_.end(),-1);
+    std::fill(clearance_.begin(),clearance_.end(),0);
     open_.clear();
 
     for (int i=0;i<int(team_.size());++i) {
@@ -65,6 +66,16 @@ void Passage::chooseOctile(bool admit) {
         if (here==entry_ && !u.assigned) assign(u);
         const int next=u.assigned?u.exit.back():parent_[here];
         if (!admit && next==entry_) { ++stats_.blocked; continue; }
+        // After six seconds let an aging diagonal claim compete for
+        // clearance on both shoulders. Lower priority traffic may leave
+        // those cells, but may not keep refilling them ahead of the turn.
+        constexpr unsigned yieldAfter=75;
+        const auto q=cell(next);
+        if (!u.assigned && u.wait>=yieldAfter && q.x!=m.to.x && q.y!=m.to.y) {
+            const auto weight=priority(i,next);
+            for (int side:{id({q.x,m.to.y}),id({m.to.x,q.y})})
+                clearance_[side]=std::max(clearance_[side],weight);
+        }
         // A diagonal can be blocked by a side neighbor. Retain lower
         // priority claims so a legal straight approach can still proceed.
         int* position=&winner_[next];
@@ -76,16 +87,29 @@ void Passage::chooseOctile(bool admit) {
 
     for (int k=0;k<int(winner_.size());++k)
         if (winner_[k]>=0 && occupant_[k]<0) open_.push_back(k);
-    for (std::size_t n=0;n<open_.size();++n) {
-        const int dest=open_[n];
-        for (int i=winner_[dest];i>=0;i=alternative_[i]) {
-            const auto p=team_[i].motion.to,q=cell(dest);
-            const int duration=p.x!=q.x && p.y!=q.y?4:3;
-            if (!clear(i,{p,q,1,duration})) continue;
-            depart(i,dest,duration);
-            if (winner_[id(p)]>=0) open_.push_back(id(p));
-            break;
+    const auto release=[&](bool yield) {
+        for (std::size_t n=0;n<open_.size();++n) {
+            const int dest=open_[n];
+            for (int i=winner_[dest];i>=0;i=alternative_[i]) {
+                if (yield && !team_[i].assigned && clearance_[dest]>priority(i,dest)) continue;
+                const auto p=team_[i].motion.to,q=cell(dest);
+                const int duration=p.x!=q.x && p.y!=q.y?4:3;
+                if (!clear(i,{p,q,1,duration})) {
+                    // Keep the axial winner's slot until its leader clears
+                    // the bend, or through-traffic could starve it forever.
+                    if (yield && duration==3) break;
+                    continue;
+                }
+                depart(i,dest,duration);
+                advancing=true;
+                if (winner_[id(p)]>=0) open_.push_back(id(p));
+                break;
+            }
         }
-    }
+    };
+    release(true);
+    // A courtesy hold must never be the sole cause of a global standstill.
+    // A retry sees the same claims and still checks all swept distances.
+    if (!advancing && admit) release(false);
 }
 } // namespace wi::flow

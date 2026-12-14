@@ -38,11 +38,6 @@ struct Painter {
     }
     float x(float a) const { return centerX+(a-v.cx)*v.scale; }
     float y(float b) const { return centerY+(b-v.cy)*v.scale; }
-    viewport::Point center(const flow::Member& u) const {
-        const auto& m=u.motion;
-        return interpolate(m.from,m.to,(m.part-1+v.alpha)/m.duration);
-    }
-
     void terrain() const {
         const SDL_Rect clip{0,60,960,600};
         require(SDL_SetRenderClipRect(r,&clip));
@@ -66,11 +61,11 @@ struct Painter {
         const auto tx=x(104.5f),ty=y(64.5f);
         box(tx-11,ty-11,22,22,ink);
         label(tx-5,ty-7,"B",2,gold);
+        std::size_t i=0;
         for (const auto& u:v.column.members()) {
-            const auto p=center(u);
+            const auto [p,angle]=v.poses.sample(i++,v.alpha,v.smooth);
             const float px=x(float(p.x)),py=y(float(p.y)),d=z*.94f;
             if (px<-z || px>field.w+z || py<field.y-z || py>field.y+field.h+z) continue;
-            const double angle=u.heading.x>0?0:u.heading.x<0?180:u.heading.y>0?90:270;
             auto* rover=art.rover.get();
             SDL_FRect body{px-d/2+d*.08f,py-d/2+d*.11f,d,d};
             mod(rover,0x4c3022);
@@ -89,8 +84,9 @@ struct Painter {
         require(SDL_RenderTexture(r,ground,nullptr,&radar));
         mod(ground,0xffffff);
         const float k=radar.w/128;
+        std::size_t i=0;
         for (const auto& u:v.column.members()) {
-            const auto p=center(u);
+            const auto p=v.poses.sample(i++,v.alpha,v.smooth).center;
             box(radar.x+float(p.x)*k-1,radar.y+float(p.y)*k-1,2,2,u.wait?gold:mint);
         }
         const float w=field.w/v.scale,h=field.h/v.scale;
@@ -110,7 +106,7 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.8 / P2",2,muted);
+        label(300,23,"T03.9 / P2",2,muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.planning()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -120,8 +116,8 @@ struct Painter {
         number(934,23,s.ticks,2,paper);
         box(960,0,320,660,slate);
         box(960,0,2,660,edge);
-        label(986,22,"COLUMN 01",2.2f,paper);
-        label(1184,24,"500",2.2f,mint);
+        label(986,22,v.routes==flow::Routes::octile?"8 WAY":"4 WAY",2.2f,paper);
+        label(1168,24,v.smooth?"SMOOTH":"RAW",2.0f,mint);
         box(986,58,268,2,edge);
         label(986,78,v.merge==flow::Merge::pairs?"MERGE / PAIR":
               v.merge==flow::Merge::pressure?"MERGE / LOAD":"MERGE / WAIT",1.6f,mint);
@@ -145,19 +141,21 @@ struct Painter {
         box(0,660,1280,60,ink);
         box(0,660,1280,2,edge);
         const auto key=[&](float pos,std::string_view k,std::string_view action) {
-            label(pos,684,k,1.9f,mint);
-            label(pos+float(k.size())*12+9,684,action,1.9f,paper);
+            label(pos,684,k,1.65f,mint);
+            label(pos+float(k.size())*10+7,684,action,1.65f,paper);
         };
         key(22,"SPACE",paused?"RESUME":"PAUSE");
-        key(202,"TAB","SPEED");
-        key(338,"G",v.open?"CLOSE":"OPEN");
-        key(450,"M","MERGE");
-        key(554,"P","PLAN");
-        key(646,"R","REPLAY");
-        key(768,"F","CENTER");
-        key(890,"WHEEL","ZOOM");
-        key(1038,"LMB","PAN");
-        key(1152,"ESC","EXIT");
+        key(167,"TAB","SPEED");
+        key(280,"D","ROUTE");
+        key(375,"V","CURVE");
+        key(470,"J","CLOSEUP");
+        key(585,"G",v.open?"CLOSE":"OPEN");
+        key(680,"M","MERGE");
+        key(775,"P","PLAN");
+        key(860,"R","REPLAY");
+        key(965,"F","CENTER");
+        key(1070,"WHEEL","ZOOM");
+        key(1192,"LMB","PAN");
     }
 };
 } // namespace

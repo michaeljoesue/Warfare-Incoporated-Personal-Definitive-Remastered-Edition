@@ -1,4 +1,8 @@
 #include "wi/p2.hpp"
+#include "wi/flow_pose.hpp"
+#include <array>
+#include <cmath>
+#include <sstream>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -15,7 +19,31 @@ using Motion=traffic::Tick;
 void check(bool ok,const char* reason) {
     if (!ok) { std::cerr<<"FAIL P2 "<<reason<<'\n'; std::exit(1); }
 }
+double squared(viewport::Point a,viewport::Point b) {
+    return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y);
+}
 struct Audit {
+    flow::Poses poses;
+    std::vector<std::array<viewport::Point,5>> centers;
+    std::vector<traffic::Pose> last;
+    double minimum=100,offset=0;
+    void startView(const flow::Passage& group) {
+        poses.reset(group);
+        centers.resize(group.members().size());
+        for (std::size_t i=0;i<centers.size();++i) last.push_back(poses.sample(i,1,true));
+    }
+    void inspect(int i) {
+        const auto a=poses.sample(i,0,true),b=poses.sample(i,1,true);
+        check(squared(a.center,last[i].center)<1e-18 &&
+              std::abs(std::remainder(a.degrees-last[i].degrees,360.))<1e-9,"Visual jump");
+        check(std::abs(b.degrees-a.degrees)<=45.000001,"Visual snap");
+        last[i]=b;
+        for (int k=0;k<=4;++k) {
+            auto& point=centers[i][k];
+            point=poses.sample(i,k*.25,true).center;
+            offset=std::max(offset,squared(point,poses.sample(i,k*.25,false).center));
+        }
+    }
     std::vector<Motion> previous;
     std::vector<int> bucket,links;
     std::vector<Cell> facing;
@@ -41,6 +69,7 @@ struct Audit {
         const auto id=[&](Cell p){ return p.x+p.y*g.width(); };
         std::fill(bucket.begin(),bucket.end(),-1);
         unsigned waiting=0;
+        if (!centers.empty()) poses.capture(group);
         for (int i=0;i<int(roster.size());++i) {
             auto& u=roster[i];
             const auto& m=u.motion;
@@ -60,12 +89,16 @@ struct Audit {
                 facing[i]=u.heading;
             }
             if (done[i]) check(!moving && m.to==prev.to,"Left a parking place");
+            if (!centers.empty()) inspect(i);
             // Two one-cell edges with origins three cells apart on either
             // axis cannot collide. Use the engine's swept test on all others.
             for (int y=std::max(0,m.from.y-2);y<=std::min(g.height()-1,m.from.y+2);++y)
                 for (int x=std::max(0,m.from.x-2);x<=std::min(g.width()-1,m.from.x+2);++x) {
-                    for (int j=bucket[id({x,y})];j!=-1;j=links[j])
+                    for (int j=bucket[id({x,y})];j!=-1;j=links[j]) {
                         check(traffic::separated(m,roster[j].motion),"Swept collision");
+                        if (!centers.empty()) for (int k=0;k<=4;++k)
+                            minimum=std::min(minimum,squared(centers[i][k],centers[j][k]));
+                    }
                 }
             links[i]=bucket[id(m.from)];
             bucket[id(m.from)]=i;
@@ -104,6 +137,7 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
            flow::Merge merge=flow::Merge::pairs,flow::Routes routes=flow::Routes::axial) {
     auto group=p2::approach(grid,merge);
     Audit audit(group);
+    if (tag=="oct") audit.startView(group);
     const auto before=Clock::now();
     group.order(p2::entry,p2::rally,routes);
     const auto command=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-before).count();
@@ -130,6 +164,16 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
            <<','<<s.blocked<<','<<(group.builds()-request)<<','<<elapsed<<'\n';
     }
     log.close();
+    if (!audit.centers.empty()) {
+        audit.poses.capture(group,true);
+        for (std::size_t i=0;i<group.members().size();++i) {
+            const auto p=group.members()[i].motion.to;
+            check(squared(audit.poses.sample(i,1,true).center,{p.x+.5,p.y+.5})<1e-18,"Parking drift");
+        }
+        std::cout<<"P2 display samples="<<s.ticks*5*p2::count<<" min_dist="<<std::sqrt(audit.minimum)
+                 <<" max_offset="<<std::sqrt(audit.offset)<<'\n';
+        check(audit.offset>.001 && audit.offset<.089*.089 && audit.minimum>.99*.99,"Visual clearance");
+    }
     check(bool(log),"Write trace");
     std::sort(samples.begin(),samples.end());
     const auto p=[&](unsigned percentile){return samples[(samples.size()*percentile+99)/100-1];};
@@ -163,9 +207,34 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
             check(std::find(result.final.begin(),result.final.end(),Cell{x,y})!=result.final.end(),"Parking hole");
     return result;
 }
+void checkDirections() {
+    std::istringstream source("S......\n.......\n.......\n.......\n.......\n.......\n.......\n");
+    const Grid grid(source);
+    const Cell start[]{ {3,3} };
+    for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+        if (!x && !y) continue;
+        flow::Passage group(grid,start);
+        const Cell goal{3+2*x,3+2*y};
+        group.order({3+x,3+y},goal,flow::Routes::octile);
+        const unsigned total=(x && y)?8:6;
+        for (unsigned n=0;n<total;++n) {
+            group.tick(p2::full);
+            check(group.members()[0].heading==Cell{x,y} &&
+                  group.complete()==(n+1==total),"Compass or weighted arrival");
+        }
+    }
+    std::istringstream blocked("S#..\n....\n....\n....\n");
+    const Grid corner(blocked);
+    const Cell origin[]{{0,0}};
+    flow::Passage group(corner,origin);
+    group.order({1,1},{2,2},flow::Routes::octile);
+    group.tick(p2::full);
+    check(group.members()[0].motion.to==Cell{0,1},"Diagonal cut a wall");
+}
 } // namespace
 
 int main(int argc,char** argv) {
+    checkDirections();
     if (argc!=2) return 2;
     std::ifstream source(argv[1]);
     const wi::Grid map(source);
@@ -203,6 +272,7 @@ int main(int argc,char** argv) {
     using wi::flow::Merge;
     const auto eight=wi::flow::Routes::octile;
     const auto oct=run(map,wi::p2::sliced,false,"oct",Merge::pairs,eight);
+    check(oct.steps<batch.steps && oct.longest<batch.longest && oct.stops<batch.stops,"Eight-way queue regression");
     const auto full=run(map,wi::p2::full,false,"octfull",Merge::pairs,eight);
     const auto repeat=run(map,wi::p2::sliced,false,"octreplay",Merge::pairs,eight);
     check(oct.hash==full.hash && oct.hash==repeat.hash &&

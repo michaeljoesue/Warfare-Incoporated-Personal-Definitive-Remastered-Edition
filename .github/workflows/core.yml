@@ -56,6 +56,23 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client wi_p2
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^(canyon_window|passage_window)$" --verbose
+      - name: Inspect the synthetic P2 run
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($pair in @(@('P2JPG','passage'),@('P2CROP','passage-detail'))) {
+            $image = [Drawing.Bitmap]::FromFile((Resolve-Path ("build/win-x64/"+$pair[1]+".png")).Path)
+            $preview = [Drawing.Bitmap]::new($image, 960, 540)
+            $stream = [IO.MemoryStream]::new()
+            $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+            $jpeg = [Convert]::ToBase64String($stream.ToArray())
+            for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
+              Write-Host ($pair[0]+" "+$jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
+            }
+            $image.Dispose()
+            $preview.Dispose()
+            $stream.Dispose()
+          }
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
@@ -63,7 +80,7 @@ jobs:
           foreach ($item in 'wi_client.exe','wi_p2.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.8-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.9-play.txt -Destination trial/README.txt
           Copy-Item -LiteralPath docs/T03.7-play.txt -Destination trial/T03.7.txt
           Copy-Item -LiteralPath build/win-x64/passage.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/passage-detail.png -Destination trial
@@ -172,10 +189,10 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $name)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $name)).Hash) { throw "P2 mismatch for $name" }
           }
-          Write-Host 'T03.8 packaged P2 and T03.7 controls, twelve images and two traces passed'
+          Write-Host 'T03.9 packaged P2 and T03.7 controls, twelve images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.8-Windows-x64
+          name: WI-T03.9-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

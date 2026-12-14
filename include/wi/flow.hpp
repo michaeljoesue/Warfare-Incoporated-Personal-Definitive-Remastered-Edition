@@ -54,6 +54,8 @@ private:
     using Node=std::pair<int,int>; // remaining ticks, row-major cell index
     std::priority_queue<Node,std::vector<Node>,std::greater<Node>> frontier_;
     std::vector<int> origins_,link_,alternative_;
+    std::vector<unsigned long long> clearance_;
+    bool preferFeeder(Cell q,Cell proposed,Cell current) const;
     Routes routes_=Routes::axial;
     Grid grid_;
     Merge merge_;

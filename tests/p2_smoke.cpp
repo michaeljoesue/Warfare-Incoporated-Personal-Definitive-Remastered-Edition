@@ -22,6 +22,11 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         require(SDL_RenderPresent(r));
     };
     check(v.column.members().size()==500 && v.column.serial()==2,"Missing mass order");
+    check(v.smooth && v.column.routes()==flow::Routes::octile,"Eight-way default");
+    key(SDLK_D); advance(16);
+    check(v.column.routes()==flow::Routes::axial && v.column.stats().ticks==16,"Four-way replay");
+    key(SDLK_D);
+    check(v.column.routes()==flow::Routes::octile && !v.column.stats().ticks,"Eight-way reset");
     key(SDLK_SPACE); advance(3);
     check(!v.column.stats().ticks,"Pause advanced");
     key(SDLK_SPACE); key(SDLK_G); advance(240);
@@ -48,19 +53,26 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.budget==p2::full && v.column.stats().planning==1,"Baseline");
     key(SDLK_P); key(SDLK_R);
     check(v.open && v.budget==p2::sliced && !v.column.stats().ticks,"Restart");
-    advance(920);
+    advance(640);
     check(v.column.stats().passed>0 && v.column.stats().passed<500,"No crossing");
     e.wheel.y=-1; v.event(e);
     show("passage.png");
-    advance(30); key(SDLK_SPACE);
-    e.wheel.y=6; v.event(e);
-    e={}; e.type=SDL_EVENT_MOUSE_BUTTON_DOWN; e.button.button=SDL_BUTTON_LEFT;
-    e.button.x=radar.x+56; e.button.y=radar.y+112;
-    v.event(e);
-    check(v.cx==32 && v.cy==64 && v.scale>30,"Feeder detail");
+    key(SDLK_J);
+    check(v.cx==46.5f && v.cy==64.5f && v.scale==32 && rates[v.rate]==1,"Feeder detail");
+    key(SDLK_R); advance(375); v.update(StepClock::period/4);
     show("passage-detail.png");
+    key(SDLK_SPACE);
+    const auto t=v.column.stats().ticks;
+    const auto prior=v.column.members().front().motion;
+    key(SDLK_V); advance(4);
+    check(!v.smooth && v.column.stats().ticks==t && v.alpha==.25 &&
+          prior==v.column.members().front().motion,"Comparison changed simulation");
+    drawPass(r,art,v);
+    key(SDLK_V); check(v.smooth && v.column.stats().ticks==t,"Restore smooth");
     key(SDLK_SPACE); advance(p2::timeout);
-    check(v.column.stats().arrived==500,"Incomplete run");
+    check(v.column.stats().arrived==500 && v.settled,"Incomplete run");
+    key(SDLK_D); advance(p2::timeout);
+    check(v.column.stats().arrived==500 && v.column.stats().ticks==2426,"T03.8 replay");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
     std::puts("P2 SDL: 500 arrived, gate, pause, speed, radar, zoom and replay passed");
 }

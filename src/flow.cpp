@@ -1,6 +1,7 @@
 #include "wi/flow.hpp"
 #include <algorithm>
 #include <stdexcept>
+#include <cstdlib>
 
 namespace wi::flow {
 Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge):grid_(grid),merge_(merge) {
@@ -42,6 +43,7 @@ void Passage::order(Cell via,Cell goal,Routes routes) {
     if (routes_==Routes::octile) {
         frontier_.emplace(0,entry_);
         origins_.resize(parent_.size());
+        clearance_.resize(parent_.size());
         link_.resize(team_.size());
         alternative_.resize(team_.size());
     } else queue_.push_back(entry_);
@@ -65,6 +67,19 @@ void Passage::beginParking() {
     stage_=Stage::parking;
 }
 
+// On the approach side, group equally short diagonal roads into
+// parallel feeders. Between them prefer an axial link to the next
+// feeder. Keep the exit fan independent of this merge preference.
+bool Passage::preferFeeder(Cell q,Cell proposed,Cell current) const {
+    if (proposed.x!=q.x && proposed.y!=q.y) return false;
+    if (current.x==q.x || current.y==q.y) return false;
+    const auto e=cell(entry_),r=cell(rally_);
+    const int x=q.x-e.x,y=q.y-e.y;
+    if (x*(r.x-e.x)+y*(r.y-e.y)>=0) return false;
+    constexpr int pitch=5;
+    return (std::abs(x)-std::abs(y))%pitch!=0;
+}
+
 void Passage::expand(unsigned budget) {
     constexpr Cell dirs[]={{1,0},{-1,0},{0,-1},{0,1}};
     auto& s=stats_;
@@ -83,7 +98,11 @@ void Passage::expand(unsigned budget) {
                     const Cell q{p.x+dx,p.y+dy};
                     if (!traffic::legal(grid_,p,q,false)) continue;
                     const int k=id(q),distance=cost+(dx && dy?4:3);
-                    if (parent_[k]!=-1 && distance>=depth_[k]) continue;
+                    if (parent_[k]!=-1 && distance>=depth_[k]) {
+                        if (distance==depth_[k] && preferFeeder(q,p,cell(parent_[k])))
+                            parent_[k]=here;
+                        continue;
+                    }
                     parent_[k]=here;
                     depth_[k]=distance;
                     frontier_.emplace(distance,k);
