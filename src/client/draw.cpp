@@ -302,7 +302,7 @@ struct Paint {
         box(0,52,1280,2,edge);
         for (int j=0;j<3;++j) box(20+j*9,23-j*5,6,14+j*5,mint);
         text(64,17,s.squad?"RELAY PASS":"CANYON PASS",3,ice);
-        text(296,21,s.fleet()?(s.largeFleet?"T03.4 [12]":"T03.4 [4]"):s.squad?"UX01":"T01",2,faint);
+        text(296,21,s.fleet()?(s.largeFleet?"T03.5 [12]":"T03.5 [4]"):s.squad?"UX01":"T01",2,faint);
         text(440,21,s.sim.clock.suspended()?"PAUSED":"LIVE",2,s.sim.clock.suspended()?gold:mint);
         text(594,21,"TAB",2,faint);
         text(648,21,s.fast?"2X":"1X",2,ice);
@@ -315,16 +315,27 @@ struct Paint {
         box(0,666,1280,54,ink);
         box(0,666,1280,2,edge);
         if (const auto* plan=s.fleet()) {
-            text(18,687,"C",2,gold); text(41,687,"SPLIT",2,ice);
-            text(130,687,"D",2,mint); text(153,687,"CROSS",2,ice);
-            text(241,687,"G",2,mint); text(264,687,plan->closed()?"GATE SHUT":"GATE OPEN",2,plan->closed()?coral:ice);
-            text(401,687,"V",2,mint); text(424,687,s.squad->curves?"CURVES":"STRAIGHT",2,ice);
-            text(542,687,"SPACE",2,mint); text(610,687,"PAUSE",2,ice);
-            text(695,687,"R",2,mint); text(718,687,"RESET",2,ice);
-            text(800,687,"F5",2,mint); text(832,687,s.largeFleet?"4 CARS":"12 CARS",2,ice);
-            text(941,687,"F4",2,mint); text(974,687,"UX01",2,ice);
-            text(1048,687,"F2",2,mint); text(1080,687,"T01",2,ice);
-            text(1161,687,"ESC",2,faint); text(1205,687,"EXIT",2,ice);
+            const auto hotkey=[&](double x,std::string_view key,std::string_view action,Uint32 tint) {
+                text(x,687,key,1.9,tint);
+                text(x+12*static_cast<double>(key.size())+8,687,action,1.9,ice);
+            };
+            hotkey(18,"C","SPLIT",gold);
+            hotkey(126,"D","CROSS",mint);
+            hotkey(234,"G",plan->closed()?"SHUT":"OPEN",mint);
+            hotkey(330,"V",s.squad->curves?"CURVES":"STRAIGHT",mint);
+            hotkey(475,"SPACE","PAUSE",mint);
+            hotkey(636,"R","RESET",mint);
+            hotkey(742,"F5",s.largeFleet?"4 CARS":"12 CARS",mint);
+            hotkey(892,"F6","SAVE",gold);
+            hotkey(1012,"F9","LOAD",gold);
+            hotkey(1141,"ESC","EXIT",faint);
+            if (!s.notice.empty()) {
+                const double width=12*static_cast<double>(s.notice.size())+42;
+                const auto tint=s.noticeError?coral:mint;
+                box(18,72,width,38,ink);
+                box(18,72,4,38,tint);
+                text(40,84,s.notice,2,tint);
+            }
             return;
         }
         text(20,687,"RMB",2,mint); text(70,687,"MOVE",2,ice);
@@ -332,8 +343,8 @@ struct Paint {
         text(314,687,"CTRL+WHEEL",2,mint); text(450,687,"ZOOM",2,ice);
         text(568,687,"SPACE",2,mint); text(643,687,"PAUSE",2,ice);
         text(778,687,"R",2,mint); text(806,687,"RESET",2,ice);
-        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.4",2,ice); }
-        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.4",2,ice);
+        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.5",2,ice); }
+        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.5",2,ice);
         text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
     }
 };

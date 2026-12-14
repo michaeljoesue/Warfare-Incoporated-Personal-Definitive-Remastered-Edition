@@ -98,6 +98,9 @@ void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
             default: break;
             }
             scene.event(e,now,e.type==SDL_EVENT_KEY_DOWN ? e.key.mod : SDL_GetModState());
+            if (e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat && scene.fleet() &&
+                (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))
+                scene.sim.clock.rebase(SDL_GetTicksNS());
             if (!scene.running) break;
         }
         if (!scene.running) break;
@@ -126,7 +129,14 @@ void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
     }
 }
 
-int run(bool test) {
+std::filesystem::path trialDirectory() {
+    const char* local=SDL_getenv("LOCALAPPDATA");
+    if (!local || !*local) return {};
+    const std::string_view path(local);
+    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.5";
+}
+
+int run(bool test,bool resume) {
     require(SDL_Init(SDL_INIT_VIDEO));
     const char* base = SDL_GetBasePath();
     require(base != nullptr);
@@ -141,17 +151,19 @@ int run(bool test) {
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> renderer(
         SDL_CreateRenderer(window.get(),test ? "software" : nullptr),SDL_DestroyRenderer);
     require(bool(renderer));
-    bool multi = !test;
+    bool multi = !test || resume;
     for (;;) {
         const auto file = multi ? "UX01.map" : "T01.map";
         std::ifstream input(directory / file);
         if (!input) throw std::runtime_error(std::string(file)+" missing. Extract the full trial folder.");
         Scene scene{Grid(input),multi};
+        if (multi) scene.saveDirectory=test?std::filesystem::current_path()/"test-save":trialDirectory();
         if (multi && !test) scene.trial(true,false,SDL_GetTicksNS());
         SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - Vehicle Trials":"WI / T01 - Canyon Pass");
         Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
         if (test) {
+            if (resume) return resumeSmoke(renderer.get(),scene,art);
             if (multi) {
                 const int rc=squadSmoke(renderer.get(),scene,art);
                 if (rc!=0) return rc;
@@ -188,13 +200,14 @@ int run(bool test) {
 
 int main(int argc, char** argv) {
 #ifdef WI_WITH_SMOKE
-    const bool test = argc == 2 && std::string_view(argv[1]) == "--smoke";
+    const bool resume=argc==2 && std::string_view(argv[1])=="--resume-smoke";
+    const bool test = resume || (argc == 2 && std::string_view(argv[1]) == "--smoke");
 #else
-    const bool test = false;
+    const bool test = false, resume=false;
 #endif
     int status = 1;
     try {
-        status = wi::client::run(test);
+        status = wi::client::run(test,resume);
     } catch (const std::exception& ex) {
         std::fprintf(stderr,"Canyon Pass: %s\n",ex.what());
         if (!test) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Canyon Pass",ex.what(),nullptr);

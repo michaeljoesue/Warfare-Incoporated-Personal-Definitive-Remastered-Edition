@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "wi/quicksave.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -61,6 +62,7 @@ void Scene::trial(bool enabled,bool crossing,Nanoseconds now) {
     cancelInput();
     home();
     sim.reset(now);
+    notice.clear();
     rejected.reset();
     const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet);
     status=ok?(crossing?"PLANNING":"READY"):"NO PLAN";
@@ -92,7 +94,45 @@ void Scene::stop() {
     completedMoves = 0;
     status = "STOPPED";
 }
+void Scene::checkpoint(bool save,bool previous,Nanoseconds now) {
+    TrialView camera{view.origin,view.pixelsPerCell/(36*scale),smooth};
+    const auto result=save?QuickSave::write(saveDirectory,sim,*squad,camera)
+                          :QuickSave::read(saveDirectory,sim,*squad,camera,now,previous);
+    noticeUntil=now+2'500'000'000ULL;
+    noticeError=result!=SaveResult::ok;
+    if (noticeError) {
+        switch (result) {
+        case SaveResult::missing: notice=previous?"NO BACKUP":"NO SAVE"; break;
+        case SaveResult::damaged: notice="DAMAGED SAVE"; break;
+        case SaveResult::incompatible: notice="INCOMPATIBLE SAVE"; break;
+        default: notice=save?"SAVE FAILED":"LOAD FAILED"; break;
+        }
+        return;
+    }
+    if (!save) {
+        cancelInput();
+        cursor={-1,-1};
+        fast=sim.clock.fast();
+        largeFleet=squad->slots()==traffic::convoy;
+        smooth=camera.smooth;
+        view.origin=camera.origin;
+        view.pixelsPerCell=camera.zoom*36*scale;
+        if (auto adjusted=viewport::constrain(view)) view=*adjusted;
+        else home();
+        completedMoves=0;
+        rejected.reset();
+        const auto* plan=squad->dispatch();
+        if (plan->pending()) status="PLANNING";
+        else if (plan->failed()) { status="NO PLAN"; rejected=plan->target(); }
+        else if (fleet()->state()==traffic::State::held) status="HOLD";
+        else status=fleet()->state()==traffic::State::moving?"EN ROUTE":"READY";
+    }
+    notice=save?"SAVED":previous?"BACKUP LOADED":"LOADED";
+    notice+="   TICK "+std::to_string(sim.world().tick());
+}
+
 FrameStep Scene::update(Nanoseconds now) {
+    if (now>=noticeUntil) notice.clear();
     const auto n = sim.world().remaining();
     const auto frame = sim.update(now);
     if (squad) {

@@ -3,6 +3,8 @@
 #include "wi/squad.hpp"
 #include <SDL3/SDL.h>
 #include <string_view>
+#include <filesystem>
+#include <string>
 
 namespace wi::client {
 using viewport::Point;
@@ -33,6 +35,10 @@ struct Scene {
     Point cursor{-1,-1};
     std::string_view status = "READY";
     std::optional<Cell> rejected;
+    std::filesystem::path saveDirectory;
+    std::string notice;
+    bool noticeError=false;
+    Nanoseconds noticeUntil=0;
     unsigned completedMoves = 0;
 
     void resize(int logicalW, int logicalH, int pixelsW, int pixelsH, Nanoseconds now);
@@ -62,5 +68,6 @@ private:
     void zoom(Point at, double factor);
     void home();
     void stop();
+    void checkpoint(bool save,bool previous,Nanoseconds now);
 };
 } // namespace wi::client

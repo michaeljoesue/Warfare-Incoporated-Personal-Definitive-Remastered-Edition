@@ -87,6 +87,10 @@ bool Scene::squadInput(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods) {
         const SDL_Keycode keys[] = {SDLK_LEFT,SDLK_RIGHT,SDLK_UP,SDLK_DOWN};
         for (unsigned i=0;i<4;++i) if (k==keys[i]) { arrows_[i]=down; return true; }
         if (!down || e.key.repeat) return true;
+        if (fleet() && (k==SDLK_F6 || k==SDLK_F9)) {
+            checkpoint(k==SDLK_F6,shift,now);
+            return true;
+        }
         if (k>=SDLK_0 && k<=SDLK_9) {
             const unsigned slot = k-SDLK_0;
             if (mods & SDL_KMOD_CTRL) {

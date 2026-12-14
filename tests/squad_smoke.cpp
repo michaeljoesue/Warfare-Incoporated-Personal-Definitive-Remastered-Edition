@@ -305,6 +305,61 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_SPACE,64'000*ms);
     check(team.dispatch()->rolling() && s.sim.clock.paused(),"F3 split fixture");
     std::puts("T03.4 SDL split, nine independent lanes, badges, moving hit and override passed");
+    command(SDLK_EQUALS,64'000*ms);
+    s.event(keypress(SDLK_7),64'000*ms,SDL_KMOD_CTRL);
+    command(SDLK_F6,64'000*ms);
+    check(s.notice=="SAVED   TICK 25","F6 failed");
+    command(SDLK_F5,64'000*ms);
+    command(SDLK_F6,64'000*ms);
+    check(team.slots()==4 && s.notice=="SAVED   TICK 0","Four-car save");
+    s.event(keypress(SDLK_F9),64'000*ms,SDL_KMOD_SHIFT);
+    check(s.notice=="BACKUP LOADED   TICK 25" && team.slots()==12 && team.group(7)==3584,
+          "Previous slot did not restore the convoy");
+    command(SDLK_F6,64'000*ms);
+    command(SDLK_F5,64'000*ms);
+    command(SDLK_F9,64'000*ms);
+    check(s.notice=="LOADED   TICK 25" && team.dispatch()->rolling() && s.largeFleet &&
+          s.sim.clock.paused() && s.view.pixelsPerCell==45 && s.presented.images.empty(),
+          "F9 session, camera or stale input");
+    s.update(64'000*ms);
+    draw(r,art,s);
+    {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(shot && SDL_SavePNG(shot.get(),"resume.png"));
+    }
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+    check(!s.presented.images.empty() && s.presented.epoch==team.epoch(),"Restored frame missing");
+    std::puts("T03.5 SDL save, slot rotation, F9, pause, camera and selection passed");
+    return 0;
+}
+
+// Separate process, no access to the original Scene or its planner.
+int resumeSmoke(SDL_Renderer* r,Scene& s,const Art& art) {
+    s.resize(1280,720,1280,720,0);
+    s.trial(true,false,0);
+    s.event(keypress(SDLK_F9),0,SDL_KMOD_NONE);
+    s.update(0);
+    auto& team=*s.squad;
+    check(s.notice=="LOADED   TICK 25" && s.sim.clock.paused() && team.selection()==3584 &&
+          team.group(7)==3584 && team.dispatch()->rolling() && team.dispatch()->expanded()==1070,
+          "Fresh process missed the stored projection");
+    draw(r,art,s);
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> frame(
+        SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+    require(frame && SDL_SavePNG(frame.get(),"restart.png"));
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+    s.event(keypress(SDLK_SPACE),10'000*ms,SDL_KMOD_NONE);
+    for (unsigned n=1;n<=80;++n) {
+        s.update((10'000+80*n)*ms);
+        check(s.sim.world().tick()==25+n,"Clock caught up offline time");
+        if (n<80) check(s.fleet()->state()==traffic::State::moving,"Early arrival");
+    }
+    check(s.status=="ARRIVED" && !team.dispatch()->failed() && s.fleet()->lane(9).current.to==beaconB &&
+          team.budget()==traffic::Dispatch::normalBudget,"Restart failed to reach B at tick 105");
+    std::puts("T03.5 process restart tick 25 to 105 passed");
     return 0;
 }
 } // namespace wi::client
