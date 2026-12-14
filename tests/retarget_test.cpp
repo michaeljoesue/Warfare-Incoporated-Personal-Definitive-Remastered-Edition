@@ -237,7 +237,11 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(first.size()==1,"Center missing");
     }
     std::cout<<"P2 start_"<<tag<<" at="<<s.ticks<<" selected="<<first.size()<<std::endl;
-    t.select(first,tag=="overlap"?Cell{105,64}:(tag=="south" || tag=="firstWest")?p2::south:p2::north);
+    Cell goal=p2::north;
+    if (tag=="overlap") goal={105,64};
+    if (tag=="mix1230") goal={112,46};
+    if (tag=="south" || tag=="firstWest" || tag=="mix1050") goal=p2::south;
+    t.select(first,goal);
     if (tag=="burst" || tag=="cross" || tag=="join") {
         for (int i=0;i<(tag=="burst"?1:180);++i) t.tick(budget);
         t.select(second,p2::south);
@@ -270,6 +274,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
              <<" finish="<<s.ticks<<" passed="<<s.passed<<" arrived="<<s.arrived
              <<" maxR2="<<radius2<<" longest="<<s.longest<<" nodes="<<s.expanded
              <<" peak="<<s.peak<<" hash="<<t.hash<<std::endl;
+    check(s.gateChanges<=s.gateTrials && s.gateTrials<=p2::count,"Invalid gate alternatives");
     check(t.group.complete() && selected==first.size() && t.passed==p2::count,"Group stranded");
     check(radius2<32*32,"Group missed rally");
     if (tag=="boxed") {
@@ -371,7 +376,13 @@ int main(int argc,char** argv) {
         check(a==groups(map,"replay",640,5),"Group replay changed");
         groups(map,"early",1,2);
         groups(map,"first900",900,5);
-        groups(map,"first1400",1400,5);
+        const auto later=groups(map,"first1400",1400,5);
+        check(later==groups(map,"repeat1400",1400,5),"Gate alternative replay changed");
+        groups(map,"mix760",760,5);
+        groups(map,"mix1050",1050,5);
+        groups(map,"mix1230",1230,5);
+        groups(map,"mix1520",1520,5);
+        groups(map,"tight1400",1400,5,256);
         groups(map,"firstWest",640,5);
         groups(map,"cross",640,3);
         groups(map,"replace",700,4);

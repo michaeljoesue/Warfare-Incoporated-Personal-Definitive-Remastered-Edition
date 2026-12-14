@@ -14,6 +14,33 @@ void check(bool ok,const char* reason) {
     if (!ok) { std::cerr<<"FAIL P2 response "<<reason<<std::endl; throw std::logic_error(reason); }
 }
 
+void checkQueueTimes() {
+    QueueTimes q;
+    flow::Member car;
+    const Cell left{entry.x-1,entry.y},right{entry.x+1,entry.y};
+    car.motion={left,left,1,1};
+    q.sample(car,entry);
+    car.motion={left,entry,3,3};
+    q.sample(car,entry);
+    car.motion={entry,entry,1,1};
+    q.sample(car,entry);
+    car.motion={entry,right,1,3};
+    q.sample(car,entry);
+    check(q.west==1 && q.contact==3 && q.gate==1 && q.stopped()==2,"Gate classification");
+    car.passed=car.arrived=true;
+    car.motion={right,right,1,1};
+    q.sample(car,entry);
+    car.arrived=false;
+    q.sample(car,entry);
+    car.bay=1;
+    q.sample(car,entry);
+    car.motion={right,{right.x+1,right.y},3,3};
+    car.arrived=true;
+    q.sample(car,entry);
+    check(q.unbooked==1 && q.launch==1 && q.stopped()==4 &&
+          q.yielding==3 && q.yieldWait==2 && !q.givingWay,"Parking classification");
+}
+
 void advance(flow::Passage& run,unsigned at) {
     while (!run.complete() && run.stats().ticks<at) run.tick(sliced);
 }
@@ -146,9 +173,12 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     }
     out.close(); check(bool(out),"Trace write");
     check(stationary==westWait+gate+unbooked+launch,"Missing or duplicated queue tick");
+    check(std::count_if(queues.units.begin(),queues.units.end(),
+          [](const QueueTimes& q){return q.yielding!=0;})==woken,"Yield trace mismatch");
     std::cout<<"P2 queues_"<<tag<<" west="<<westWait<<" gate="<<gate<<" peak="<<maxGate
              <<" noBay="<<unbooked<<" launch="<<launch<<" yield="<<yielding
-             <<" yieldWait="<<yieldWait<<" lag="<<lag<<" late="<<late<<" n="<<west
+             <<" yieldWait="<<yieldWait<<" trials="<<run.stats().gateTrials
+             <<" used="<<run.stats().gateChanges<<" lag="<<lag<<" late="<<late<<" n="<<west
              <<" done="<<run.stats().ticks-response.issued<<" nodes="<<run.stats().expanded<<std::endl;
     std::cout<<"P2 response_"<<tag<<" n="<<ids.size()<<" first="<<response.first
              <<" half="<<response.half<<" last="<<response.last<<" early="<<early<<" changed="<<changed
@@ -200,6 +230,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
 
 int main(int argc,char** argv) {
     if (argc!=2) return 2;
+    checkQueueTimes();
     std::ifstream source(argv[1]);
     const wi::Grid grid(source);
     auto run=approach(grid);

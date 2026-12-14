@@ -32,6 +32,7 @@ struct Stats {
     unsigned blocked=0;
     unsigned candidates=0,inherited=0,continued=0;
     unsigned searches=0,resetCells=0;
+    unsigned gateTrials=0,gateChanges=0; // Lifetime alternative and replacement counts.
     unsigned retained=0,diverted=0; // Most recent command, not lifetime counts.
 };
 

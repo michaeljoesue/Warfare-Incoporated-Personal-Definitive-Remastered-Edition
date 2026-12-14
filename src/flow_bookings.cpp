@@ -277,11 +277,10 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     auto launch=earliest(path,s.destination);
     // Accept a delay of at most one axial move for the old gate route.
     if (previous && id(edge.to)==entry_ && launch>now+3) return false;
-    // Reserve the extra search for severe gate holds (over five
-    // simulated seconds). Small edits should not reshuffle a flowing
-    // column just to gain a tick or two.
+    // Four axial travel intervals are just under a second in P2.
+    // Ignore short gaps to keep a flowing column on its original plan.
     const bool gateJam=!previous && id(edge.to)==entry_ && !s.preferred.empty() &&
-                       launch-now>62;
+                       launch-now>4*3;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
@@ -292,12 +291,15 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
             route.swap(s.fallback);
             path.swap(original);
             launch=prior;
+        } else if (id(edge.to)==entry_) {
+            ++stats_.gateChanges;
         }
         s.fallback.clear();
     } else if (gateJam ||
                (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96)) {
         // At most one alternative under the same tick budget. Keep the
         // first path until the replacement wins on departure and arrival.
+        if (gateJam) ++stats_.gateTrials;
         s.fallback=std::move(route);
         return false;
     }
