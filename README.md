@@ -4,16 +4,26 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## 试玩 T02.3 · Relay Pass
+## 试玩 T03.1 · 四车过窄门
 
-在 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 打开本分支最近一次成功的构建，下载 **WI-T02.3-Windows-x64**。解压完整文件夹，启动 `wi_client.exe`。默认进入四车场景 UX01。用 **F2** 切换到已验收的单车场景 T01。切换后重新开局。
+从 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-1-traffic) 中最近一次成功的构建下载 **WI-T03.1-Windows-x64**。完整解压后启动 `wi_client.exe`。默认进入 T03.1，切换模式将重新开局。
+
+1. **D 对向会车**　两边各出发两辆车，穿过同一道单格窄门。观察四辆车是否都到达对岸并分开停好。
+2. **R → A → G 临时封路**　重置后让四车一起向东出发，进门前按 G。再按 G 开门，无需重发指令。车辆正在过门时会提示 GATE BUSY。
+3. **V 对比过弯**　移动途中切换圆滑过弯和直线路径。**I** 单独开关帧间插值。**F4** 在 T03.1 和 T02.3 间切换，**F2** 切换单车场景。详见[试玩说明](docs/T03.1-play.txt)。
+
+![T03.1 对向会车第 32 步，窄门中的探测车和东侧的另外三辆车](docs/phase-a/T03.1.jpg)
+
+## 已验收的 T02.3 · Relay Pass
+
+从 T03.1 按 **F4** 进入多车操作对照模式。[验收提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/62828d826bfc8659370f9cf1296d225540920453)已保留。
 
 1. 拖框选中上方两辆车，按 **Ctrl + 1** 编队。按 **A** 前往东侧，经过拐角时左键点选一辆车。按 **1** 召回两辆，双按 **1** 定位。
 2. 按 **Shift** 点击或框选可以增减选择，双击可选画面内同类。右键改令，**Shift + 右键** 追加路点。**S** 停止当前选择。
 3. 看粉色 X 信标何时出现在战场与小地图上。离开五格探测范围后，地形保持已探索状态，信标应当消失。
 4. 放大地图后用方向键或屏幕边缘滚屏，中键拖图。点击小地图定位。**F** 恢复全图。完整按键见[操作说明](docs/T02.3-play.txt)。
 
-当前四辆车有独立路线和落点，窄路中可以重叠。T03 再加入排队、避让和动态阻挡。
+T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.1 的车距和过门顺序。
 
 ![UX01 软件渲染截图，两辆已编队的探测车驶过窄门，信标进入可见范围](docs/phase-a/T02.3.jpg)
 
@@ -26,21 +36,21 @@
 3. 右键指定目标，**S** 停止。**Ctrl + 滚轮** 缩放，中键拖动地图。点击小地图定位，**F** 返回全图。暂停期间仍可移动视角。
 4. **F3** 开关帧日志，CSV 写在程序旁边。**Esc** 退出。
 
-单车场景只有一辆默认选中的占位探测车。两个场景都使用程序生成的二维地形与精灵。
+单车场景只有一辆默认选中的占位探测车。所有试玩模式均使用程序生成的二维地形与精灵。
 
 ![T02.2 软件渲染实测画面，车辆正在绕过峡谷前往 A 点](docs/phase-a/T02.2.jpg)
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩与 T02.3 四车操作试验。
+[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作与 T03.1 窄门通行试验。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|
 | A01 | [旧版源码与数据](docs/phase-a/A01.md) | 已核对两个分支、41 个关卡和 23 个高清包 |
-| A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，画面和操作待窗口阶段验收 |
+| A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，T02.2 和 T02.3 已验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
-| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T02.3 已接入多对象选择和可见性试验 |
-| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。已接入基础坐标变换，过弯时拖图与点选仍待实机验证 |
+| A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.1 已接入四车通行试验 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.1 车辆过弯与会车待试玩验收 |
 
 ## 当前进度
 
@@ -48,10 +58,11 @@
 - **T02.1 视口**　[接口](include/wi/viewport.hpp)和[实现](src/viewport.cpp)负责窗口与世界坐标双向转换、小地图定位和以鼠标为锚点的缩放。模块只依赖通用坐标类型和 C++20 标准库，既不读取也不推进模拟。
 - **T02.2 原生试玩**　[时钟与插值](src/session.cpp)使用整数纳秒，固定逻辑步为 80 ms。窗口通过 [SDL3 事件](src/client/scene.cpp)控制演示，按需记录帧时间。
 - **T02.3 多车试玩**　[UX01 地图](scenarios/UX01.map)和[小队逻辑](src/squad.cpp)测试多车指令。窗口根据[上一帧可见位置](src/client/interaction.cpp)做拾取。
+- **T03.1 四车通行**　[八方向寻路判定](src/navigation.cpp)和[通行时间安排](src/traffic.cpp)处理不同落点、斜向穿角、让行和动态路障。当前只验证四辆车和 30×17 地图。
 
 ## 云端构建和测试
 
-打开 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 查看 Windows Release 构建结果。提交到 main 或发起拉取请求时，工作流使用 [CMake 预设](CMakePresets.json) 编译，分别执行五项无窗口 CTest 和一项 SDL3 测试。审阅代码无需在个人电脑上安装编译器。
+打开 [Engine checks](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml) 查看 Windows Release 构建结果。提交到 main 或发起拉取请求时，工作流使用 [CMake 预设](CMakePresets.json) 编译，分别执行六项无窗口 CTest 和一项 SDL3 测试。审阅代码无需在个人电脑上安装编译器。
 
 | 检查 | 验收内容 |
 |---|---|
@@ -60,7 +71,8 @@
 | [viewport](tests/viewport_test.cpp) | DPI、黑边、地图居中、相机限制、分数偏移、往返变换、小地图、锚定缩放和无效输入 |
 | [session](tests/session_test.cpp) | 30、60、120、144、165 Hz 合成时序，两档速度、插值端点、暂停、焦点、积欠和重置 |
 | [squad](tests/squad_test.cpp) | 画面命中、遮挡顺序、编队、追加路点、探测范围和重置失效 |
-| [canyon_window](tests/client_smoke.cpp) 与 [UX01](tests/squad_smoke.cpp) | SDL 虚拟视频驱动与软件渲染，验证事件、像素、定位、改令和第 30 步到达 |
+| [traffic](tests/traffic_test.cpp) | 同向、对向、急停、开关门、改令、不可达回退和 840 步重复模拟 |
+| [canyon_window](tests/client_smoke.cpp) 与 [UX01](tests/squad_smoke.cpp) | SDL 虚拟视频驱动与软件渲染，验证事件、像素、定位、改令、T01 第 30 步到达、路障与 F4 切换 |
 
 命令行支持 `move X Y`、`step`、`stop` 和 `reset`。地图左上角为 (0,0)。只有 `step` 推进时间，每步最多移动一格。每条有效命令输出一行，依次为模拟步、横坐标、纵坐标、剩余步数和结果。
 

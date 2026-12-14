@@ -131,10 +131,21 @@ void replay(const Grid& map) {
             const unsigned mask=1+roll()%15;
             const bool append=roll()%4==0;
             Cell goal{int(roll()%30),int(roll()%17)};
+            const auto before=one;
             const auto result=one.order(mask,goal,append);
             expect(result==two.order(mask,goal,append),"Replan drift");
             if (result==Result::accepted) ++accepted;
-            if (result==Result::unreachable) ++limited;
+            if (result==Result::blocked || result==Result::unreachable) {
+                for (unsigned i=0;i<size;++i)
+                    expect(before.lane(i)==one.lane(i),"Rejected order replaced an existing route");
+            }
+            if (result==Result::unreachable) {
+                ++limited;
+                std::cout << "Unplanned: tick=" << n << " mask=" << mask
+                          << " goal=" << goal.x << ',' << goal.y << " append=" << append
+                          << " closed=" << one.closed() << " expansions=" << one.expansions()
+                          << " routes preserved\n";
+            }
         }
         one.tick(); two.tick();
         inspect(map,one);
