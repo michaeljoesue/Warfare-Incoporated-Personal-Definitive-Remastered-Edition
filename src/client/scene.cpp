@@ -63,7 +63,7 @@ void Scene::order(Cell target) {
         completedMoves = 0;
         status = "EN ROUTE";
         break;
-    case Result::already_there: status = "ON SITE"; break;
+    case Result::already_there: completedMoves = 0; status = "ON SITE"; break;
     case Result::unreachable: rejected = target; status = "NO ROUTE"; break;
     case Result::outside:
     case Result::blocked: rejected = target; status = "BLOCKED"; break;
@@ -72,6 +72,7 @@ void Scene::order(Cell target) {
 void Scene::stop() {
     sim.stop();
     rejected.reset();
+    completedMoves = 0;
     status = "STOPPED";
 }
 FrameStep Scene::update(Nanoseconds now) {

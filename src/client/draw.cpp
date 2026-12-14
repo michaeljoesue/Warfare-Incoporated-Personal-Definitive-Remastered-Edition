@@ -134,7 +134,7 @@ struct Paint {
         text(1094,322,"ROUTE",2,faint);
         const auto& w = s.sim.world();
         const std::string count = std::to_string(w.remaining());
-        text(1266-12*count.size(),322,count,2,ice);
+        text(1266-12.0*static_cast<double>(count.size()),322,count,2,ice);
         std::string note = "STANDING BY";
         if (s.rejected) note = std::string(s.status);
         else if (w.remaining()) note = "STEPS LEFT";

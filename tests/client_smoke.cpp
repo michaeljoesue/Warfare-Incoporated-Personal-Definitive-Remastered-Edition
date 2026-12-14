@@ -36,7 +36,9 @@ void capture(SDL_Renderer* renderer, const Scene& scene, const Art& art, bool sa
     require(bool(shot));
     check(shot->w == 1280 && shot->h == 720,"Wrong output size");
     // Locate the mint selection brackets in a bounded area around the expected pose.
-    const auto p = scene.screen(scene.sim.center(scene.smooth));
+    // For the first T01 step the rover drives east from cell (4,7).
+    // Use the known fixture coordinates, independent of the projection under test.
+    const Point p{scene.smooth ? 180.0 : 198.0, 324.0};
     int mint = 0;
     for (int y=int(p.y)-20; y<=int(p.y)+20; ++y)
         for (int x=int(p.x)-20; x<=int(p.x)+20; ++x) {
@@ -45,6 +47,16 @@ void capture(SDL_Renderer* renderer, const Scene& scene, const Art& art, bool sa
             if (r == 96 && g == 242 && b == 207) ++mint;
         }
     check(mint >= 32,"Selection brackets missing at drawn position");
+    // White roof and dark dashboard both have to be inside the bracketed pose.
+    int roof = 0, dash = 0;
+    for (int y=int(p.y)-10; y<int(p.y)+10; ++y)
+        for (int x=int(p.x)-12; x<int(p.x)+12; ++x) {
+            Uint8 r,g,b,a;
+            require(SDL_ReadSurfacePixel(shot.get(),x,y,&r,&g,&b,&a));
+            if (r == 233 && g == 233 && b == 204) ++roof;
+            if (r == 22 && g == 40 && b == 54) ++dash;
+        }
+    check(roof >= 12 && dash >= 8,"Rover body is not at the expected position");
     if (save) require(SDL_SavePNG(shot.get(),"canyon.png"));
     require(SDL_RenderPresent(renderer));
 }

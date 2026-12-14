@@ -8,7 +8,7 @@
 namespace wi::client {
 namespace {
 void resize(SDL_Window* w, SDL_Renderer* r, Scene& scene, Nanoseconds now) {
-    int lw,lh,pw,ph;
+    int lw = 0, lh = 0, pw = 0, ph = 0;
     require(SDL_GetWindowSize(w,&lw,&lh) && SDL_GetRenderOutputSize(r,&pw,&ph));
     scene.resize(lw,lh,pw,ph,now);
 }
@@ -45,7 +45,7 @@ private:
 } // namespace
 
 void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
-          const std::filesystem::path& directory) {
+          const std::filesystem::path& directory, unsigned frameLimit) {
     const bool vsync = SDL_SetRenderVSync(r,1);
     FrameLog log;
     auto last = SDL_GetTicksNS();
@@ -89,6 +89,7 @@ void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
         const auto end = SDL_GetTicksNS();
         log.write(start,last,sim,setup,drawn,end,f,scene.sim.world().tick());
         last = start;
+        if (frameLimit && --frameLimit == 0) break;
         if (!scene.focused) SDL_Delay(30);
         else if (!vsync && end-start < 6'000'000) SDL_DelayNS(6'000'000-(end-start));
     }
@@ -98,7 +99,8 @@ int run(bool test) {
     require(SDL_Init(SDL_INIT_VIDEO));
     const char* base = SDL_GetBasePath();
     require(base != nullptr);
-    const auto directory = std::filesystem::u8path(base);
+    const std::string_view utf8(base);
+    const std::filesystem::path directory(std::u8string(utf8.begin(),utf8.end()));
     std::ifstream input(directory / "T01.map");
     if (!input) throw std::runtime_error("T01.map is missing. Extract all files before starting.");
     Scene scene{Grid(input)};
@@ -113,7 +115,18 @@ int run(bool test) {
     require(bool(renderer));
     Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
-    if (test) return smoke(renderer.get(),scene,art);
+    if (test) {
+        const int rc = smoke(renderer.get(),scene,art);
+        if (rc != 0) return rc;
+        // Also exercise the normal event pump and presentation path for three frames.
+        scene.running = true;
+        SDL_Event record{};
+        record.type = SDL_EVENT_KEY_DOWN;
+        record.key.key = SDLK_F3;
+        require(SDL_PushEvent(&record));
+        play(window.get(),renderer.get(),scene,art,std::filesystem::current_path(),3);
+        return 0;
+    }
 #endif
     play(window.get(),renderer.get(),scene,art,directory);
     return 0;
