@@ -200,16 +200,21 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream input(argv[1]);
     const Grid g(input);
-    for (comparison=0;comparison<16;++comparison) {
+    for (int lead:{0,28,30,32,34,36,38,40,42,44,46,48,50,52,54,56,60,64,72,80,88,96,104,120,144}) {
+        comparison=lead;
         Dispatch d(g,relay::massWest);
         check(d.order(full,north)==Result::accepted,"Compare A");
         for (int step=0;step<20;++step) d.tick();
         check(d.order(full,south,true)==Result::accepted,"Compare B");
-        int holds=0;
-        for (int step=0;step<240;++step) { d.tick(256); holds+=d.waiting(); }
+        int holds=0,end=0,peak=0;
+        for (int step=0;step<280;++step) {
+            d.tick(256); holds+=d.waiting();
+            for (unsigned i=0;i<column;++i) peak=std::max(peak,int(d.fleet().lane(i).wait));
+            if (!d.pending() && d.fleet().state()==State::ready){end=step+1;break;}
+        }
         std::cout<<"T03.7 compare="<<comparison<<" nodes="<<d.expanded()
-                 <<" retries="<<d.retries()<<" holds="<<holds<<" ready="<<(d.fleet().state()==State::ready)
-                 <<" b="<<(d.fleet().lane(0).current.to==south)<<'\n';
+                 <<" retries="<<d.retries()<<" holds="<<holds<<" ticks="<<end
+                 <<" peak="<<peak<<" b="<<(d.fleet().lane(0).current.to==south)<<'\n';
     }
     comparison=0;
     Trace reference;

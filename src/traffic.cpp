@@ -398,43 +398,11 @@ struct PlanJob {
         // before the units which already went through.
         const bool extending=std::all_of(priority.begin(),priority.end(),
             [&](unsigned i){ return retained[i]!=0; });
-        const auto rank=[&](unsigned i) {
-            const auto& lane=next[i];
-            const auto a=endOf(lane),b=lane.orders.back();
-            const int t=int(lane.future.size());
-            int crowded=0,nearby=0;
-            for (const auto j:priority) if (i!=j) {
-                const auto other=next[j].orders.back();
-                const int dx=std::abs(b.x-other.x),dy=std::abs(b.y-other.y);
-                crowded+=(dx+dy==1);
-                nearby+=(dx<=1 && dy<=1);
-            }
-            const int trip=std::abs(a.x-b.x)+std::abs(a.y-b.y);
-            switch (comparison) {
-                case 1: return -t;
-                case 2: return -crowded*1000+t;
-                case 3: return -nearby*1000+t;
-                case 4: return -crowded*1000+int(i);
-                case 5: return -nearby*1000+int(i);
-                case 6: return -trip*1000+t;
-                case 7: return trip*1000+t;
-                case 8: return -b.y*1000+t;
-                case 9: return b.y*1000+t;
-                case 10: return -a.y*1000+t;
-                case 11: return a.y*1000+t;
-                case 12: return int(i);
-                case 13: return -int(i);
-                case 14: return -nearby*1000-t;
-                case 15: return -crowded*1000-t;
-                default: return t;
-            }
-        };
-        std::array<int,column> scores{};
-        if (extending) for (auto i:priority) scores[i]=rank(i);
         const auto older=[&](unsigned a,unsigned b) {
             if (parksInPass(a)!=parksInPass(b)) return !parksInPass(a);
             if (extending) {
-                if (scores[a]!=scores[b]) return scores[a]<scores[b];
+                if (next[a].future.size()!=next[b].future.size())
+                    return next[a].future.size()<next[b].future.size();
                 return a<b;
             }
             return next[a].wait!=next[b].wait ? next[a].wait>next[b].wait : a<b;
@@ -747,7 +715,7 @@ void Dispatch::beginJob() {
                 if (!PlanJob::covered(lane)) { common=0; break; }
                 common=std::min(common,static_cast<unsigned>(lane.future.size()));
             }
-            if (common>4) lead_=std::max(lead_,std::min(24u,common-4));
+            if (common>4) lead_=std::max(lead_,std::min(longest,comparison?unsigned(comparison):common));
         }
         if (!longest) rolling_=false;
     }
