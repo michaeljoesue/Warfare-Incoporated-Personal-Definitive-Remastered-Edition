@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+namespace wi::traffic { extern int comparison; }
 using namespace wi;
 using namespace wi::traffic;
 
@@ -199,6 +200,18 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream input(argv[1]);
     const Grid g(input);
+    for (comparison=0;comparison<16;++comparison) {
+        Dispatch d(g,relay::massWest);
+        check(d.order(full,north)==Result::accepted,"Compare A");
+        for (int step=0;step<20;++step) d.tick();
+        check(d.order(full,south,true)==Result::accepted,"Compare B");
+        int holds=0;
+        for (int step=0;step<240;++step) { d.tick(256); holds+=d.waiting(); }
+        std::cout<<"T03.7 compare="<<comparison<<" nodes="<<d.expanded()
+                 <<" retries="<<d.retries()<<" holds="<<holds<<" ready="<<(d.fleet().state()==State::ready)
+                 <<" b="<<(d.fleet().lane(0).current.to==south)<<'\n';
+    }
+    comparison=0;
     Trace reference;
     for (int i=0;i<6;++i) {
         auto normal=run(g,i,Dispatch::columnBudget,reference);
