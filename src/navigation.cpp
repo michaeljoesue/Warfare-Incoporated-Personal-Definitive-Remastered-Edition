@@ -37,34 +37,46 @@ bool separated(const Tick& a,const Tick& b) {
     return dot<=0 || dot>=speed2 || (d0-144)*speed2 >= dot*dot;
 }
 
-std::optional<Cell> resolve(const Grid& grid,Cell from,Cell target,
-                            const std::vector<Cell>& taken) {
-    if (!grid.passable(from) || !grid.passable(target)) return {};
+std::vector<int> travelCosts(const Grid& grid,Cell from,bool closed) {
     const int w=grid.width(), n=w*grid.height();
     std::vector<int> cost(n,std::numeric_limits<int>::max());
     using Entry = std::pair<int,int>;
     std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> open;
+    if (!legal(grid,from,from,closed)) return cost;
     const int first=from.y*w+from.x;
     cost[first]=0;
     open.emplace(0,first);
-    std::optional<std::tuple<int,int,int>> best;
     while (!open.empty()) {
         auto [g,id]=open.top(); open.pop();
         if (g!=cost[id]) continue;
+        const Cell p{id%w,id/w};
+        for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+            const Cell c{p.x+x,p.y+y};
+            if ((!x && !y) || !legal(grid,p,c,closed)) continue;
+            const int next=c.y*w+c.x, price=g+(x && y?14:10);
+            if (price>=cost[next]) continue;
+            cost[next]=price;
+            open.emplace(price,next);
+        }
+    }
+    return cost;
+}
+
+std::optional<Cell> resolve(const Grid& grid,Cell from,Cell target,
+                            const std::vector<Cell>& taken) {
+    if (!grid.passable(from) || !grid.passable(target)) return {};
+    const int w=grid.width();
+    const auto cost=travelCosts(grid,from,false);
+    std::optional<std::tuple<int,int,int>> best;
+    for (int id=0;id<w*grid.height();++id) {
+        const int g=cost[id];
+        if (g==std::numeric_limits<int>::max()) continue;
         const Cell p{id%w,id/w};
         if (std::find(taken.begin(),taken.end(),p)==taken.end()) {
             if (p==target) return p;
             const int dx=p.x-target.x, dy=p.y-target.y;
             const auto key=std::tuple{dx*dx+dy*dy,g,id};
             if (!best || key<*best) best=key;
-        }
-        for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
-            const Cell c{p.x+x,p.y+y};
-            if ((!x && !y) || !legal(grid,p,c,false)) continue;
-            const int next=c.y*w+c.x, price=g+(x && y?14:10);
-            if (price>=cost[next]) continue;
-            cost[next]=price;
-            open.emplace(price,next);
         }
     }
     if (!best) return {};

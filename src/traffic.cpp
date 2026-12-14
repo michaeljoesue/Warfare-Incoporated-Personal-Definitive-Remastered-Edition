@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
+#include <limits>
 #include <queue>
 #include <stdexcept>
 #include <tuple>
@@ -10,14 +10,9 @@
 namespace wi::traffic {
 namespace {
 constexpr int horizon=240, cellCount=30*17;
-constexpr unsigned workLimit=32'000;
 constexpr int id(Cell c) { return c.y*30+c.x; }
 constexpr Cell at(int i) { return {i%30,i/30}; }
 Tick still(Cell c) { return {c,c,1,1}; }
-int estimate(Cell a,Cell b) {
-    const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
-    return 10*std::max(x,y)+4*std::min(x,y);
-}
 void keepCommitted(Lane& lane) {
     lane.future.clear();
     const Tick current=lane.current;
@@ -68,7 +63,7 @@ struct Search {
     int stamp=0;
 
     static bool clear(const Lanes& lanes,unsigned ignore,unsigned planned,int time,Tick move) {
-        for (unsigned i=0;i<size;++i) if (i!=ignore) {
+        for (unsigned i=0;i<lanes.size();++i) if (i!=ignore) {
             const auto& line=lanes[i];
             if (time<int(line.future.size())) {
                 if (!canBrake(move,line.future[time])) return false;
@@ -81,13 +76,19 @@ struct Search {
         auto& line=lanes[unit];
         const int startTime=int(line.future.size());
         const Cell from=endOf(line);
+        // Reverse terrain distances include walls and detours. They never
+        // overestimate the remaining cost of a collision-free path.
+        const auto distance=travelCosts(map,goal,closed);
+        if (distance[id(from)]==std::numeric_limits<int>::max()) return false;
         const int first=startTime*cellCount+id(from);
         // One stamp per search lets all agents and priority retries reuse the same arena.
         nodes[first]={++stamp,0,-1};
         using Entry=std::tuple<int,int,int,int>; // f, h, cell, time
         std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> open;
-        open.emplace(estimate(from,goal),estimate(from,goal),id(from),startTime);
-        while (!open.empty() && expanded<workLimit) {
+        open.emplace(distance[id(from)],distance[id(from)],id(from),startTime);
+        // Leave room to change priorities if one reservation blocks a whole leg.
+        const auto limit=std::min(searchBudget,expanded+6'000u);
+        while (!open.empty() && expanded<limit) {
             auto [f,h,index,t]=open.top(); open.pop();
             const int state=t*cellCount+index;
             if (f-h!=nodes[state].g) continue;
@@ -124,7 +125,7 @@ struct Search {
                     safe=clear(lanes,unit,planned,t+k-1,{here,dest,k,span});
                 if (!safe) continue;
                 next={stamp,price,state};
-                const int lower=estimate(dest,goal);
+                const int lower=distance[id(dest)];
                 open.emplace(price+lower,lower,id(dest),t+span);
             }
         }
@@ -133,9 +134,11 @@ struct Search {
 };
 } // namespace
 
-Fleet::Fleet(const Grid& map,Cells starts):map_(map) {
+Fleet::Fleet(const Grid& map,std::span<const Cell> starts):map_(map) {
+    if (starts.empty() || starts.size()>convoy) throw std::invalid_argument("Invalid fleet size");
+    lanes_.resize(starts.size());
     if (map.width()!=30 || map.height()!=17) throw std::invalid_argument("Traffic fixture must be 30x17");
-    for (unsigned i=0;i<size;++i) {
+    for (unsigned i=0;i<count();++i) {
         if (!map.passable(starts[i]) || std::count(starts.begin(),starts.end(),starts[i])!=1)
             throw std::invalid_argument("Invalid traffic start");
         lanes_[i].current=still(starts[i]);
@@ -144,10 +147,9 @@ Fleet::Fleet(const Grid& map,Cells starts):map_(map) {
 
 bool Fleet::rebuild(Lanes& next) {
     expanded_=0;
-    std::array<unsigned,size> priority{};
-    std::iota(priority.begin(),priority.end(),0u);
+    std::vector<unsigned> priority;
     unsigned fixed=0;
-    for (unsigned i=0;i<size;++i) {
+    for (unsigned i=0;i<count();++i) {
         auto& r=next[i];
         keepCommitted(r);
         Cell start=r.current.to;
@@ -159,41 +161,55 @@ bool Fleet::rebuild(Lanes& next) {
             start=goal;
         }
     }
-    if (fixed==(1u<<size)-1) return true;
+    for (unsigned i=0;i<count();++i)
+        if (!(fixed & (1u<<i))) priority.push_back(i);
+    if (priority.empty()) return true;
+    // Reserve through trips before parking on the one-cell pass or either
+    // approach. A car that has already stopped is still a real obstruction.
+    const auto parksInPass=[&](unsigned i) {
+        const auto goal=next[i].orders.back();
+        return goal.y==gate.y && std::abs(goal.x-gate.x)<=1;
+    };
     const auto older=[&](unsigned a,unsigned b) {
+        if (parksInPass(a)!=parksInPass(b)) return !parksInPass(a);
         return next[a].wait!=next[b].wait ? next[a].wait>next[b].wait : a<b;
     };
     std::sort(priority.begin(),priority.end(),older);
     Search search{map_,closed_,expanded_};
-    // Retry different priorities only if a later rover cannot find a safe route.
-    do {
+    // Retry the unit that could not get through first. Never enumerate
+    // all N! permutations or spend another batch on a repeated priority.
+    unsigned promoted=0;
+    while (expanded_<searchBudget) {
         auto trial=next;
         unsigned planned=fixed;
-        bool ok=true;
+        unsigned failed=count();
         for (unsigned i:priority) {
-            if (planned & (1u<<i)) continue;
             const auto& q=trial[i].orders;
             for (std::size_t j=0;j<q.size();++j) {
-                if (!search.leg(trial,i,planned,q[j],j+1==q.size())) { ok=false; break; }
+                if (!search.leg(trial,i,planned,q[j],j+1==q.size())) { failed=i; break; }
             }
-            if (!ok) break;
+            if (failed!=count()) break;
             planned|=1u<<i;
         }
-        if (ok) { next.swap(trial); return true; }
-    } while (expanded_<workLimit && std::next_permutation(priority.begin(),priority.end(),older));
+        if (failed==count()) { next.swap(trial); return true; }
+        if (failed==priority.front() || (promoted & (1u<<failed))) break;
+        promoted|=1u<<failed;
+        const auto it=std::find(priority.begin(),priority.end(),failed);
+        std::rotate(priority.begin(),it,it+1);
+    }
     return false;
 }
 
 Result Fleet::order(unsigned mask,Cell target,bool append) {
     if (!map_.contains(target)) return Result::outside;
     if (!map_.passable(target) || (closed_ && target==gate)) return Result::blocked;
-    if (!(mask & ((1u<<size)-1))) return Result::unreachable;
+    if (!(mask & ((1u<<count())-1))) return Result::unreachable;
     auto next=lanes_;
     std::vector<Cell> taken;
-    for (unsigned i=0;i<size;++i) if (!(mask & (1u<<i)))
+    for (unsigned i=0;i<count();++i) if (!(mask & (1u<<i)))
         taken.push_back(next[i].orders.empty()?next[i].current.to:next[i].orders.back());
     bool moved=false, first=true, changed=false;
-    for (unsigned i=0;i<size;++i) if (mask & (1u<<i)) {
+    for (unsigned i=0;i<count();++i) if (mask & (1u<<i)) {
         auto& line=next[i];
         auto& orders=line.orders;
         if (!append) orders.clear();
@@ -219,7 +235,7 @@ void Fleet::replan() {
     else for (auto& line:lanes_) keepCommitted(line);
 }
 void Fleet::stop(unsigned mask) {
-    for (unsigned i=0;i<size;++i) if (mask & (1u<<i)) lanes_[i].orders.clear();
+    for (unsigned i=0;i<count();++i) if (mask & (1u<<i)) lanes_[i].orders.clear();
     replan();
 }
 bool Fleet::toggleGate() {
@@ -231,8 +247,9 @@ bool Fleet::toggleGate() {
 }
 bool Fleet::crossing() {
     auto next=lanes_;
-    constexpr Cells goals{{{22,5},{23,11},{4,5},{7,10}}};
-    for (unsigned i=0;i<size;++i) next[i].orders={goals[i]};
+    if (count()%2!=0) return false;
+    for (unsigned i=0;i<count();++i)
+        next[i].orders={lanes_[(i+count()/2)%count()].current.to};
     if (!rebuild(next)) return false;
     lanes_.swap(next);
     return true;

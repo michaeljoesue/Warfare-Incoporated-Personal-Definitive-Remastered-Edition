@@ -42,6 +42,10 @@ if(BUILD_TESTING)
   add_test(NAME traffic COMMAND wi_traffic_tests
     "${CMAKE_CURRENT_BINARY_DIR}/UX01.map" "${CMAKE_CURRENT_BINARY_DIR}/T01.map")
 
+  add_executable(wi_convoy_tests tests/convoy_test.cpp)
+  target_link_libraries(wi_convoy_tests PRIVATE wi_session)
+  add_test(NAME convoy COMMAND wi_convoy_tests "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
+
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)
   target_compile_features(wi_reference PRIVATE cxx_std_20)

@@ -141,15 +141,6 @@ void replay(const Grid& map) {
             }
             if (result==Result::unreachable) {
                 ++limited;
-                for (unsigned i=0;i<size;++i) {
-                    const auto& lane=before.lane(i);
-                    const auto& m=lane.current;
-                    std::cout << "Fixture " << n << " #" << i << " "
-                              << m.from.x << ',' << m.from.y << " -> " << m.to.x << ',' << m.to.y
-                              << " part=" << m.part << "/" << m.duration << " wait=" << lane.wait;
-                    for (Cell goalCell:lane.orders) std::cout<<" ["<<goalCell.x<<","<<goalCell.y<<"]";
-                    std::cout << '\n';
-                }
                 std::cout << "Unplanned: tick=" << n << " mask=" << mask
                           << " goal=" << goal.x << ',' << goal.y << " append=" << append
                           << " closed=" << one.closed() << " expansions=" << one.expansions()
@@ -163,6 +154,7 @@ void replay(const Grid& map) {
     }
     expect(accepted>=20,"Not enough valid replay samples");
     std::cout << "Traffic replay: 840 ticks, accepted=" << accepted << " unplanned=" << limited << '\n';
+    expect(limited==0,"Repeated commands exhausted the planner");
 }
 void corners(const Grid& map,const Grid& canyon) {
     expect(!legal(map,{13,8},{14,9},false),"Wall cut");
