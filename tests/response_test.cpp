@@ -1,5 +1,6 @@
 #include "wi/p2.hpp"
 #include "wi/response.hpp"
+#include "wi/queue_times.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -44,6 +45,9 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         booked+=traces[i].booked;
     }
     check(response.total==ids.size() && run.retarget(ids,goal),"Missing command");
+    QueueWatch queues;
+    queues.begin(run);
+    unsigned stationary=0;
     std::vector<bool> protectedPath(count);
     unsigned protectedCount=0;
     const bool moving=tag.starts_with("moving") || tag.starts_with("after");
@@ -72,6 +76,8 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     for (unsigned t=1;t<=timeout && !(run.complete() && control.complete());++t) {
         step(run); step(control);
         response.sample(run);
+        if (!run.complete() || queues.last!=run.stats().ticks) stationary+=run.stats().waiting;
+        queues.sample(run);
         for (unsigned i=0;i<count;++i) {
             const auto a=edge(run,i,response.issued+t),b=edge(control,i,response.issued+t);
             auto& u=traces[i];
@@ -105,8 +111,9 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     unsigned routes=0,bays=0,changed=0,early=0,paused=0,woken=0;
     unsigned interrupted=0,stops=0,lastTurn=0;
     unsigned previous=0,kept=0,west=0,late=0,lag=0,westEarly=0;
+    unsigned gate=0,westWait=0,unbooked=0,launch=0,yielding=0,yieldWait=0,maxGate=0;
     std::ofstream out("p2-response-"+tag+".csv");
-    out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion,assigned_route,waiting_west,pass_tick,control_pass_tick\n";
+    out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion,assigned_route,waiting_west,pass_tick,control_pass_tick,west_wait,gate_contact,gate_wait,east_unbooked,east_launch_wait,yield_ticks,yield_wait\n";
     for (unsigned i=0;i<count;++i) {
         const auto& u=traces[i];
         const bool selected=response.delay[i]!=0;
@@ -126,12 +133,23 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         lastTurn=std::max(lastTurn,u.diverted);
         routes+=detour; bays+=other; early+=u.different;
         paused+=u.paused; changed+=u.changed; woken+=wake;
+        const auto& q=queues.units[i];
+        check(q.gate<=q.contact && q.yieldWait<=q.yielding && !q.givingWay,"Invalid queue time");
+        gate+=q.gate; westWait+=q.west; unbooked+=q.unbooked; launch+=q.launch;
+        yielding+=q.yielding; yieldWait+=q.yieldWait;
+        maxGate=std::max(maxGate,q.gate);
         out<<i<<','<<selected<<','<<response.delay[i]<<','<<u.different<<','<<u.changed
            <<','<<u.paused<<','<<detour<<','<<other<<','<<wake<<','<<u.booked
            <<','<<u.stopped<<','<<u.diverted<<','<<u.assignedRoute<<','<<u.waitingWest
-           <<','<<u.gate<<','<<u.referenceGate<<'\n';
+           <<','<<u.gate<<','<<u.referenceGate<<','<<q.west<<','<<q.contact<<','<<q.gate
+           <<','<<q.unbooked<<','<<q.launch<<','<<q.yielding<<','<<q.yieldWait<<'\n';
     }
     out.close(); check(bool(out),"Trace write");
+    check(stationary==westWait+gate+unbooked+launch,"Missing or duplicated queue tick");
+    std::cout<<"P2 queues_"<<tag<<" west="<<westWait<<" gate="<<gate<<" peak="<<maxGate
+             <<" noBay="<<unbooked<<" launch="<<launch<<" yield="<<yielding
+             <<" yieldWait="<<yieldWait<<" lag="<<lag<<" late="<<late<<" n="<<west
+             <<" done="<<run.stats().ticks-response.issued<<" nodes="<<run.stats().expanded<<std::endl;
     std::cout<<"P2 response_"<<tag<<" n="<<ids.size()<<" first="<<response.first
              <<" half="<<response.half<<" last="<<response.last<<" early="<<early<<" changed="<<changed
              <<" waits="<<paused<<" routes="<<routes<<" bays="<<bays<<" woken="<<woken
@@ -206,6 +224,13 @@ int main(int argc,char** argv) {
         auto later=run;
         advance(later,at);
         compare(later,"first"+std::to_string(at),batch,north);
+    }
+    // Hold out intermediate issue times, a southbound split and an
+    // off-axis destination. Each starts from the unsplit column.
+    for (unsigned at:{760u,1050u,1230u,1520u}) {
+        auto later=run;
+        advance(later,at);
+        compare(later,"mix"+std::to_string(at),batch,at==1050?south:at==1230?Cell{112,46}:north);
     }
     std::vector<unsigned> incoming;
     for (unsigned i=0;i<count && incoming.size()<12;++i)
