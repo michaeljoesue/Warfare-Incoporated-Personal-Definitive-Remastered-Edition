@@ -11,7 +11,7 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)

@@ -20,11 +20,13 @@ Passage::Passage(const Grid& grid,std::span<const Cell> starts,Merge merge):grid
     }
 }
 
-void Passage::order(Cell via,Cell goal) {
+void Passage::order(Cell via,Cell goal,Routes routes) {
     if (!grid_.passable(via) || !grid_.passable(goal) || via==goal)
         throw std::invalid_argument("Bad passage order");
     // This trial accepts a full replacement on approach only. A new
     // two-way order after the first exit needs a different conflict policy.
+    if (routes_==Routes::octile && routes==Routes::axial)
+        throw std::logic_error("Reset the trial before returning to synchronized movement");
     if (taken_) throw std::logic_error("Already distributing a column");
     ++serial_;
     if (merge_==Merge::pairs) previous_.assign(parent_.size(),{});
@@ -34,15 +36,62 @@ void Passage::order(Cell via,Cell goal) {
     std::fill(parent_.begin(),parent_.end(),-1);
     ++builds_;
     parent_[entry_]=entry_; depth_[entry_]=0;
-    queue_.clear(); queue_.push_back(entry_);
+    routes_=routes;
+    queue_.clear();
+    frontier_={};
+    if (routes_==Routes::octile) {
+        frontier_.emplace(0,entry_);
+        origins_.resize(parent_.size());
+        link_.resize(team_.size());
+        alternative_.resize(team_.size());
+    } else queue_.push_back(entry_);
     places_.clear(); head_=0;
     stage_=Stage::tree;
+}
+
+void Passage::beginParking() {
+    if (parent_[rally_]<0) throw std::runtime_error("Rally unreachable");
+    for (auto& u:team_) if (parent_[id(u.motion.to)]<0)
+        throw std::runtime_error("Entry unreachable");
+    // In reverse settlement order each subtree is complete before its
+    // parent. A departure later removes one unit only at its origin.
+    load_.assign(parent_.size(),0);
+    for (const auto& u:team_) ++load_[id(u.motion.to)];
+    for (auto it=queue_.rbegin();it!=queue_.rend();++it)
+        if (*it!=entry_) load_[parent_[*it]]+=load_[*it];
+    std::fill(seen_.begin(),seen_.end(),0);
+    seen_[entry_]=seen_[rally_]=1;
+    queue_.clear(); queue_.push_back(rally_); head_=0;
+    stage_=Stage::parking;
 }
 
 void Passage::expand(unsigned budget) {
     constexpr Cell dirs[]={{1,0},{-1,0},{0,-1},{0,1}};
     auto& s=stats_;
     while (planning() && s.nodes<budget) {
+        if (stage_==Stage::tree && routes_==Routes::octile) {
+            // Reverse Dijkstra. An axial edge takes three ticks, a
+            // diagonal takes four. Never relax across a blocked corner.
+            const auto [cost,here]=frontier_.top();
+            frontier_.pop();
+            if (depth_[here]==cost) {
+                ++s.nodes;
+                queue_.push_back(here);
+                const auto p=cell(here);
+                for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
+                    if (!dx && !dy) continue;
+                    const Cell q{p.x+dx,p.y+dy};
+                    if (!traffic::legal(grid_,p,q,false)) continue;
+                    const int k=id(q),distance=cost+(dx && dy?4:3);
+                    if (parent_[k]!=-1 && distance>=depth_[k]) continue;
+                    parent_[k]=here;
+                    depth_[k]=distance;
+                    frontier_.emplace(distance,k);
+                }
+            }
+            if (frontier_.empty()) beginParking();
+            continue;
+        }
         if (head_==queue_.size()) throw std::runtime_error("Insufficient parking area");
         const int here=queue_[head_++];
         const Cell p=cell(here);
@@ -62,19 +111,7 @@ void Passage::expand(unsigned budget) {
             queue_.push_back(k);
         }
         if (stage_==Stage::tree && head_==queue_.size()) {
-            if (parent_[rally_]<0) throw std::runtime_error("Rally unreachable");
-            for (auto& u:team_) if (parent_[id(u.motion.to)]<0)
-                throw std::runtime_error("Entry unreachable");
-            // In reverse BFS order each subtree is complete before its
-            // parent. A departure later removes one unit only at its origin.
-            load_.assign(parent_.size(),0);
-            for (const auto& u:team_) ++load_[id(u.motion.to)];
-            for (auto it=queue_.rbegin();it!=queue_.rend();++it)
-                if (*it!=entry_) load_[parent_[*it]]+=load_[*it];
-            std::fill(seen_.begin(),seen_.end(),0);
-            seen_[entry_]=seen_[rally_]=1;
-            queue_.clear(); queue_.push_back(rally_); head_=0;
-            stage_=Stage::parking;
+            beginParking();
         } else if (stage_==Stage::parking) {
             places_.push_back(here);
             if (places_.size()==team_.size()) {
@@ -95,6 +132,23 @@ void Passage::assign(Member& u) {
     u.assigned=true;
 }
 
+unsigned long long Passage::priority(int j,int next) const {
+    const auto& a=team_[j];
+    if (merge_==Merge::oldest) return a.wait;
+    // Give a busy feeder four movement intervals of base weight.
+    // Each skipped slot increases its claim, even for a lone unit.
+    // Let moving through-traffic keep the line for a short burst.
+    // Two successive admissions from one feeder end its preference.
+    // The next claim then competes on load and age as usual.
+    if (merge_==Merge::pairs && !a.wait && previous_[next].count<2) {
+        const Cell center=cell(next),ahead=cell(parent_[next]);
+        if (a.motion.to.x+ahead.x==2*center.x && a.motion.to.y+ahead.y==2*center.y)
+            return 1ULL<<60;
+    }
+    const auto remaining=load_[id(a.motion.to)];
+    return (a.wait+1ULL+4*3)*std::max(1u,remaining);
+}
+
 void Passage::choose(bool admit) {
     std::fill(occupant_.begin(),occupant_.end(),-1);
     std::fill(winner_.begin(),winner_.end(),-1);
@@ -113,23 +167,7 @@ void Passage::choose(bool admit) {
         if (!admit && next==entry_) { ++stats_.blocked; continue; }
         int& claim=winner_[next];
         // Iteration order supplies a stable ID tie break.
-        const auto score=[&](int j)->unsigned long long {
-            const auto& a=team_[j];
-            if (merge_==Merge::oldest) return a.wait;
-            // Give a busy feeder four movement intervals of base weight.
-            // Each skipped slot increases its claim, even for a lone unit.
-            // Let moving through-traffic keep the line for a short burst.
-            // Two successive admissions from one feeder end its preference.
-            // The next claim then competes on load and age as usual.
-            if (merge_==Merge::pairs && !a.wait && previous_[next].count<2) {
-                const Cell center=cell(next),ahead=cell(parent_[next]);
-                if (a.motion.to.x+ahead.x==2*center.x && a.motion.to.y+ahead.y==2*center.y)
-                    return 1ULL<<60;
-            }
-            const auto remaining=load_[id(a.motion.to)];
-            return (a.wait+1ULL+4*3)*std::max(1u,remaining);
-        };
-        if (claim<0 || score(i)>score(claim)) claim=i;
+        if (claim<0 || priority(i,next)>priority(claim,next)) claim=i;
     }
     // Only empty targets seed a move. Follow winning claims backwards
     // through straight lines. At a bend leave the corner clear for a step.
@@ -145,19 +183,21 @@ void Passage::choose(bool admit) {
         const Cell tail=team_[behind].motion.to;
         if (p.x-tail.x==q.x-p.x && p.y-tail.y==q.y-p.y) open_.push_back(id(p));
     }
-    for (int i=0;i<count;++i) if (moves_[i]>=0) {
-        auto& u=team_[i];
-        const Cell p=u.motion.to,q=cell(moves_[i]);
-        u.motion={p,q,1,3};
-        u.heading={q.x-p.x,q.y-p.y};
-        if (merge_==Merge::pairs) {
-            auto& last=previous_[moves_[i]];
-            if (last.from!=id(p)) last={id(p),0};
-            ++last.count;
-        }
-        if (u.assigned) u.exit.pop_back();
-        else --load_[id(p)];
+    for (int i=0;i<count;++i) if (moves_[i]>=0) depart(i,moves_[i],3);
+}
+
+void Passage::depart(int i,int dest,int duration) {
+    auto& u=team_[i];
+    const Cell p=u.motion.to,q=cell(dest);
+    u.motion={p,q,1,duration};
+    u.heading={q.x-p.x,q.y-p.y};
+    if (merge_==Merge::pairs) {
+        auto& last=previous_[dest];
+        if (last.from!=id(p)) last={id(p),0};
+        ++last.count;
     }
+    if (u.assigned) u.exit.pop_back();
+    else --load_[id(p)];
 }
 
 void Passage::tick(unsigned budget,bool admit) {
@@ -166,7 +206,9 @@ void Passage::tick(unsigned budget,bool admit) {
     ++s.ticks;
     s.nodes=s.moving=s.waiting=0;
     if (planning()) { ++s.planning; expand(budget); }
-    if (!phase_) {
+    if (routes_==Routes::octile) {
+        chooseOctile(admit);
+    } else if (!phase_) {
         if (!planning()) choose(admit);
         else {
             ++s.held;
@@ -175,7 +217,7 @@ void Passage::tick(unsigned budget,bool admit) {
     } else {
         for (auto& u:team_) if (u.motion.part<u.motion.duration) ++u.motion.part;
     }
-    if (phase_ || !planning()) phase_=(phase_+1)%3;
+    if (routes_==Routes::axial && (phase_ || !planning())) phase_=(phase_+1)%3;
     for (auto& u:team_) {
         const auto& m=u.motion;
         if (m.from!=m.to) {

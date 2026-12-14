@@ -1,8 +1,12 @@
 #pragma once
 #include "wi/traffic.hpp"
 #include <vector>
+#include <functional>
+#include <queue>
+#include <utility>
 
 namespace wi::flow {
+enum class Routes { axial, octile };
 enum class Merge { oldest, pressure, pairs };
 
 struct Member {
@@ -24,7 +28,8 @@ struct Stats {
 class Passage {
 public:
     Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs);
-    void order(Cell entry,Cell rally);
+    void order(Cell entry,Cell rally,Routes routes=Routes::axial);
+    Routes routes() const { return routes_; }
     void tick(unsigned budget,bool admit=true);
     const Stats& stats() const { return stats_; }
     const Grid& grid() const { return grid_; }
@@ -41,6 +46,15 @@ private:
     void expand(unsigned budget);
     void assign(Member&);
     void choose(bool admit);
+    void chooseOctile(bool admit);
+    bool clear(int who,const traffic::Tick& move) const;
+    unsigned long long priority(int unit,int next) const;
+    void depart(int unit,int dest,int duration);
+    void beginParking();
+    using Node=std::pair<int,int>; // remaining ticks, row-major cell index
+    std::priority_queue<Node,std::vector<Node>,std::greater<Node>> frontier_;
+    std::vector<int> origins_,link_,alternative_;
+    Routes routes_=Routes::axial;
     Grid grid_;
     Merge merge_;
     std::vector<unsigned> load_;

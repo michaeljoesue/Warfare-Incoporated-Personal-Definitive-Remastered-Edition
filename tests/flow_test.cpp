@@ -17,7 +17,9 @@ void check(bool ok,const char* reason) {
 }
 struct Audit {
     std::vector<Motion> previous;
-    std::vector<int> bucket;
+    std::vector<int> bucket,links;
+    std::vector<Cell> facing;
+    unsigned diagonals=0,turns=0;
     std::vector<unsigned> exits,done,wait;
     unsigned waitMax=0,passed=0,arrived=0;
     unsigned stops=0,longStops=0,waitingTicks=0;
@@ -27,6 +29,8 @@ struct Audit {
         exits(group.members().size()),done(exits.size()),wait(exits.size()) {
         for (auto& u:group.members()) {
             previous.push_back(u.motion);
+            links.push_back(-1);
+            facing.push_back(u.heading);
             check(u.motion.from!=u.motion.to && u.motion.part==1,"Override was not in flight");
         }
     }
@@ -47,16 +51,23 @@ struct Audit {
                       m.part==prev.part+1,"Interrupted edge");
             } else check(m.from==prev.to && m.part==1,"Teleport");
             const bool moving=m.from!=m.to;
-            check(m.duration==(moving?3:1) && (m.from.x==m.to.x || m.from.y==m.to.y),"Edge timing");
+            const bool diag=m.from.x!=m.to.x && m.from.y!=m.to.y;
+            check(m.duration==(moving?(diag?4:3):1) &&
+                  (!diag || group.routes()==flow::Routes::octile),"Edge timing");
+            if (moving && m.part==1) {
+                diagonals+=diag;
+                turns+=u.heading!=facing[i];
+                facing[i]=u.heading;
+            }
             if (done[i]) check(!moving && m.to==prev.to,"Left a parking place");
             // Two one-cell edges with origins three cells apart on either
             // axis cannot collide. Use the engine's swept test on all others.
             for (int y=std::max(0,m.from.y-2);y<=std::min(g.height()-1,m.from.y+2);++y)
                 for (int x=std::max(0,m.from.x-2);x<=std::min(g.width()-1,m.from.x+2);++x) {
-                    const int j=bucket[id({x,y})];
-                    if (j!=-1) check(traffic::separated(m,roster[j].motion),"Swept collision");
+                    for (int j=bucket[id({x,y})];j!=-1;j=links[j])
+                        check(traffic::separated(m,roster[j].motion),"Swept collision");
                 }
-            check(bucket[id(m.from)]==-1,"Duplicate origin");
+            links[i]=bucket[id(m.from)];
             bucket[id(m.from)]=i;
             if (moving && m.part==m.duration && m.from==p2::entry) {
                 check(m.to.x>p2::entry.x && !exits[i],"Wrong direction or repeated pass");
@@ -90,11 +101,11 @@ struct Report {
 };
 
 Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
-           flow::Merge merge=flow::Merge::pairs) {
+           flow::Merge merge=flow::Merge::pairs,flow::Routes routes=flow::Routes::axial) {
     auto group=p2::approach(grid,merge);
     Audit audit(group);
     const auto before=Clock::now();
-    group.order(p2::entry,p2::rally);
+    group.order(p2::entry,p2::rally,routes);
     const auto command=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-before).count();
     const auto request=group.builds();
     check(group.serial()==2 && request==2,"Request serial");
@@ -123,6 +134,8 @@ Report run(const Grid& grid,unsigned budget,bool close,const std::string& tag,
     std::sort(samples.begin(),samples.end());
     const auto p=[&](unsigned percentile){return samples[(samples.size()*percentile+99)/100-1];};
     std::sort(audit.personalPeak.begin(),audit.personalPeak.end());
+    std::cout<<"P2 geo_"<<tag<<" diagonals="<<audit.diagonals<<" turns="<<audit.turns<<'\n';
+    check((routes==flow::Routes::octile)==(audit.diagonals>0),"Unused directions");
     std::cout<<"P2 wait_"<<tag<<" stops="<<audit.stops<<" over10s="<<audit.longStops
              <<" dwell="<<audit.waitingTicks<<" median="<<audit.personalPeak[249]
              <<" p95="<<audit.personalPeak[474]<<'\n';
@@ -186,4 +199,15 @@ int main(int argc,char** argv) {
     for (unsigned budget:{1024u,2048u,4096u})
         check(run(map,budget,false,std::to_string(budget)).final==batch.final,"Budget changed destinations");
     run(map,wi::p2::sliced,true,"reopen");
+    check(batch.hash==14739411713822592213ULL,"T03.8 four-way reference changed");
+    using wi::flow::Merge;
+    const auto eight=wi::flow::Routes::octile;
+    const auto oct=run(map,wi::p2::sliced,false,"oct",Merge::pairs,eight);
+    const auto full=run(map,wi::p2::full,false,"octfull",Merge::pairs,eight);
+    const auto repeat=run(map,wi::p2::sliced,false,"octreplay",Merge::pairs,eight);
+    check(oct.hash==full.hash && oct.hash==repeat.hash &&
+          oct.final==full.final && oct.final==repeat.final,"Eight-way replay or slicing");
+    run(map,wi::p2::sliced,true,"octgate",Merge::pairs,eight);
+    run(map,wi::p2::sliced,false,"octload",Merge::pressure,eight);
+    run(map,wi::p2::sliced,false,"octwait",Merge::oldest,eight);
 }
