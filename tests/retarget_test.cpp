@@ -224,6 +224,12 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
     }
     while (!t.group.complete() && s.ticks<at) t.tick(budget,tag!="hold" || s.ticks>=240);
     const auto before=s.passed,done=s.arrived;
+    if (tag=="firstWest") {
+        first.clear();
+        for (unsigned i=0;i<p2::count && first.size()<12;++i)
+            if (t.last[i].to.x<50) first.push_back(i);
+        check(first.size()==12,"Missing upstream sample");
+    }
     if (tag=="boxed") {
         first.clear();
         for (unsigned i=0;i<p2::count;++i)
@@ -231,7 +237,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(first.size()==1,"Center missing");
     }
     std::cout<<"P2 start_"<<tag<<" at="<<s.ticks<<" selected="<<first.size()<<std::endl;
-    t.select(first,tag=="overlap"?Cell{105,64}:tag=="south"?p2::south:p2::north);
+    t.select(first,tag=="overlap"?Cell{105,64}:(tag=="south" || tag=="firstWest")?p2::south:p2::north);
     if (tag=="burst" || tag=="cross" || tag=="join") {
         for (int i=0;i<(tag=="burst"?1:180);++i) t.tick(budget);
         t.select(second,p2::south);
@@ -364,6 +370,9 @@ int main(int argc,char** argv) {
         const auto a=groups(map,"live",640,5);
         check(a==groups(map,"replay",640,5),"Group replay changed");
         groups(map,"early",1,2);
+        groups(map,"first900",900,5);
+        groups(map,"first1400",1400,5);
+        groups(map,"firstWest",640,5);
         groups(map,"cross",640,3);
         groups(map,"replace",700,4);
         groups(map,"burst",640,4,1024);

@@ -29,7 +29,7 @@ void Passage::order(Cell via,Cell goal,Routes routes) {
     // retarget() keeps the approach tree and its outstanding claims.
     if (routes_==Routes::octile && routes==Routes::axial)
         throw std::logic_error("Reset the trial before returning to synchronized movement");
-    if (taken_ || redirected()) throw std::logic_error("Already distributing a column");
+    if (taken_ || redirected() || grouped()) throw std::logic_error("Already distributing a column");
     ++serial_;
     if (merge_==Merge::pairs) previous_.assign(parent_.size(),{});
     stats_={};
@@ -245,6 +245,16 @@ bool Passage::parked(const Member& u) const {
 
 void Passage::tick(unsigned budget,bool admit) {
     if (!serial_ || !budget) throw std::invalid_argument("Missing order or budget");
+    // The original tree can keep running until an order actually
+    // needs a different exit. Switch before that vehicle is assigned.
+    if (pending_>=0) {
+        for (const auto& u:team_) {
+            if (id(u.motion.to)==entry_ && id(u.goal)!=rally_) {
+                startSplit(pending_,true);
+                break;
+            }
+        }
+    }
     auto& s=stats_;
     ++s.ticks;
     s.nodes=s.moving=s.waiting=0;

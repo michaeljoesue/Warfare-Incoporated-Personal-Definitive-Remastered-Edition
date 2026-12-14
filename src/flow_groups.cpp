@@ -17,13 +17,15 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
         if (i>=team_.size()) return false;
         selected[i]=1;
     }
-    bool change=false,all=true;
+    bool change=false,all=true,upstream=true;
     for (std::size_t i=0;i<team_.size();++i) {
         const auto& u=team_[i];
         if (u.assigned && id(u.motion.to)!=entry_ && !east_.reachable[id(u.motion.to)]) return false;
         if (u.goal==goal) continue;
-        if (selected[i]) change=true;
-        else all=false;
+        if (selected[i]) {
+            change=true;
+            if (u.assigned || id(u.motion.to)==entry_) upstream=false;
+        } else all=false;
     }
     if (!change) return false;
     if (all) return retarget(goal);
@@ -32,21 +34,33 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
                         stage_==Stage::ready && stats_.passed<team_.size();
     ++serial_;
     stats_.retained=stats_.diverted=0;
-    east_.goal=id(goal);
-    if (split() && amendSplit(selected,goal)) return true;
-    ++builds_;
-    stats_.candidates=stats_.inherited=stats_.continued=0;
-    if (!transfer) places_.clear();
+    if (split() && amendSplit(selected,goal)) {
+        east_.goal=id(goal);
+        return true;
+    }
     for (std::size_t i=0;i<team_.size();++i) {
         auto& u=team_[i];
         if (selected[i] && u.goal!=goal) {
             u.goal=goal;
             if (u.arrived) { u.arrived=false; --stats_.arrived; }
         }
+    }
+    if (transfer && upstream) pending_=id(goal);
+    else startSplit(id(goal),transfer);
+    return true;
+}
+
+void Passage::startSplit(int goal,bool transfer) {
+    ++builds_;
+    pending_=-1;
+    east_.goal=goal;
+    stats_.candidates=stats_.inherited=stats_.continued=0;
+    if (!transfer) places_.clear();
+    for (auto& u:team_) {
         u.bay=-1;
         u.launch=0;
         u.diverting=false;
-        if (!transfer || selected[i]) u.exit.clear();
+        if (!transfer || id(u.goal)!=rally_) u.exit.clear();
     }
     // The approach belongs to the fixed gate. Only the east-side
     // reservations have to be replaced when a subset changes orders.
@@ -63,7 +77,6 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
             }
         }
     }
-    return true;
 }
 
 bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {

@@ -131,7 +131,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     const auto first=v.selected;
     check(first.any() && !first.all(),"Box selection");
     key(SDLK_1,SDL_KMOD_CTRL); key(SDLK_C);
-    check(v.groups[0]==first && v.column.split() && v.column.serial()==3,"Store north group");
+    check(v.groups[0]==first && v.column.grouped() && v.column.serial()==3,"Store north group");
     left(438,640,true); left(30,390,false);
     const auto second=v.selected;
     check(second.any() && (first&second).none(),"Reverse box");

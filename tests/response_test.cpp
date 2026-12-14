@@ -5,7 +5,7 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int weightProbe,costProbe,gateProbe; extern unsigned timeProbe; }
+namespace wi::flow { extern int weightProbe,costProbe,gateProbe; extern unsigned timeProbe,delayProbe; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -47,7 +47,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     check(response.total==ids.size() && run.retarget(ids,goal),"Missing command");
     std::vector<bool> protectedPath(count);
     unsigned protectedCount=0;
-    const bool moving=tag.starts_with("moving");
+    const bool moving=tag.starts_with("moving") || tag.starts_with("after");
     const bool local=tag=="west12" || tag=="parked12" || moving;
     if (local) {
         check(run.builds()==control.builds(),"Unnecessary rebuild");
@@ -198,8 +198,33 @@ int main(int argc,char** argv) {
         if (run.members()[i].motion.to.x<50) incoming.push_back(i);
     check(incoming.size()==12,"Not enough upstream units");
     compare(run,"firstWest",incoming,south);
-    for (int i=0;i<16;++i) {
-        flow::gateProbe=i;
+    {
+        // Two commands before any recipient reaches the gate must be
+        // reversible without even a one-tick change in the original column.
+        auto hold=run,control=run;
+        const auto builds=hold.builds();
+        check(hold.retarget(incoming,south) && hold.grouped() && !hold.split() &&
+              hold.retarget(incoming,north) && !hold.retarget(incoming,north),
+              "Missing deferred order");
+        for (int t=0;t<64;++t) {
+            hold.tick(sliced,false);
+            control.tick(sliced,false);
+        }
+        check(hold.retarget(incoming,rally) && !hold.grouped() && hold.builds()==builds,
+              "Cancelling deferred split rebuilt the tree");
+        for (unsigned t=0;t<timeout && !control.complete();++t) {
+            hold.tick(sliced);
+            control.tick(sliced);
+            for (unsigned i=0;i<count;++i)
+                check(hold.members()[i].motion==control.members()[i].motion,
+                      "Deferred cancellation changed trajectory");
+        }
+        check(hold.complete() && control.complete(),"Incomplete cancellation replay");
+    }
+    for (int i=0;i<24;++i) {
+        flow::gateProbe=12+i%4;
+        flow::delayProbe=unsigned(i/4);
+        if (flow::delayProbe==5) flow::delayProbe=8;
         auto traffic=run;
         for (unsigned at:{640u,900u,1400u}) {
             advance(traffic,at);
@@ -207,7 +232,7 @@ int main(int argc,char** argv) {
         }
         compare(run,"g"+std::to_string(i)+"w",incoming,south);
     }
-    flow::gateProbe=0;
+    flow::gateProbe=0; flow::delayProbe=3;
     auto transferred=run;
     check(transferred.retarget(batch,north),"Missing handoff");
     for (unsigned at:{1120u,1400u,1700u}) {
@@ -258,10 +283,11 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
-    for (int w:{12,14,16,20,24,32}) for (int c:{2,3,4,5,6,8,12}) {
+    for (int w:{8,12,14,16,18,20}) for (int c:{3,4,5,6,8}) for (int d:{48,72,120}) {
         flow::weightProbe=w;
         flow::costProbe=c;
-        const auto tag=std::to_string(w)+"c"+std::to_string(c);
+        flow::timeProbe=d;
+        const auto tag=std::to_string(w)+"c"+std::to_string(1000*c+d);
         compare(run,"n"+tag,dense,north);
         compare(run,"s"+tag,dense,south);
     }

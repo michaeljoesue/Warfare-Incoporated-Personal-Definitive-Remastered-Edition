@@ -47,9 +47,10 @@ public:
     bool retarget(Cell goal);
     bool retarget(std::span<const unsigned> ids,Cell goal);
     bool split() const { return split_.has_value(); }
+    bool grouped() const { return split() || pending_>=0; }
     bool routing() const;
     unsigned yielding() const;
-    Cell rally() const { return cell(redirected()?east_.goal:rally_); }
+    Cell rally() const { return cell(pending_>=0?pending_:redirected()?east_.goal:rally_); }
     bool redirected() const { return east_.goal>=0; }
     bool canRetarget(Cell goal) const;
     Routes routes() const { return routes_; }
@@ -104,6 +105,7 @@ private:
     };
     std::optional<Split> split_;
     bool amendSplit(std::span<const unsigned char> selected,Cell goal);
+    void startSplit(int goal,bool transfer);
     void beginSplit();
     void buildRoads(unsigned budget);
     void dispatchTeams(unsigned budget);
@@ -134,7 +136,7 @@ private:
     std::vector<Member> team_;
     std::vector<int> parent_,depth_,queue_,places_,occupant_,winner_,moves_,open_;
     std::vector<unsigned char> seen_;
-    int entry_=-1,rally_=-1;
+    int entry_=-1,rally_=-1,pending_=-1;
     std::size_t head_=0,taken_=0;
     unsigned phase_=0,serial_=0,builds_=0;
     Stage stage_=Stage::ready;

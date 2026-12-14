@@ -62,7 +62,7 @@ struct Painter {
     void flags(bool small) const {
         const auto active=v.shownGoal();
         std::vector<Cell> goals;
-        if (v.column.split()) for (const auto& u:v.column.members())
+        if (v.column.grouped()) for (const auto& u:v.column.members())
             if (u.goal!=active && std::find(goals.begin(),goals.end(),u.goal)==goals.end())
                 goals.push_back(u.goal);
         goals.push_back(active);

@@ -6,7 +6,7 @@
 
 namespace wi::flow {
 int weightProbe=4,costProbe=4,gateProbe=0;
-unsigned timeProbe=96;
+unsigned timeProbe=96,delayProbe=3;
 namespace {
 int estimate(Cell a,Cell b) {
     const int x=std::abs(a.x-b.x),y=std::abs(a.y-b.y);
@@ -275,7 +275,7 @@ bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     };
     auto path=expandPath(route);
     auto launch=earliest(path);
-    if (previous && id(edge.to)==entry_ && launch>now+3) return false;
+    if (previous && id(edge.to)==entry_ && launch>now+delayProbe) return false;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
