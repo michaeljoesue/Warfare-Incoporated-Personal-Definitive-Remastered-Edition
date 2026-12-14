@@ -1,4 +1,4 @@
-"""Build an unmodified, pinned legacy export, then probe a disposable second build.
+"""Build a pinned temporary legacy export with MSVC fixes, then probe a second build.
 
 No application or personal data are copied back. Requires Git, CMake and a
 Windows x64 Visual Studio toolchain. Run only with the trusted legacy repository.
@@ -36,8 +36,6 @@ def export(root, repo):
     return src
 
 
-# The unmodified game creates its own roaming profile using SDL. For the probe,
-# point it at the temporary build's executable folder before either invocation.
 def patch_once(path, anchor, replacement):
     source = path.read_bytes()
     if source.count(anchor) != 1:
@@ -45,7 +43,18 @@ def patch_once(path, anchor, replacement):
     path.write_bytes(source.replace(anchor, replacement))
 
 
+def adapt_msvc(src):
+    # Block-scope extern produced global LNK2019 references, but the definitions
+    # in SimUI.cpp are in namespace wi. Move declarations, never add storage.
+    for name, declaration in (("StateMachine.cpp", b"extern int gcMessagesPerUpdate;"),
+                              ("game.cpp", b"extern short gcPaint;")):
+        path = src / "game" / name
+        patch_once(path, declaration, b"")
+        patch_once(path, b"namespace wi {", b"namespace wi {\n" + declaration)
+
+
 def instrument(src):
+    # Let SDL use the temporary executable folder, never the player's profile.
     game = src / "game" / "game.cpp"
     patch_once(src / "game/sdl/hosthelpers.cpp",
                b'SDL_GetPrefPath("Spiffcode", "HostileTakeover")', b'SDL_strdup(pszBase)')
@@ -95,7 +104,7 @@ def configure_and_build(src, build):
     binary = exe.read_bytes()
     if not all(token in binary for token in [b"PerMonitorV2", b"longPathAware", b"asInvoker"]):
         raise RuntimeError("Application manifest missing from linked game")
-    print("PASS x64 Release (MSVC manifest adjustment), data and HD copies. EXE SHA256:",
+    print("PASS x64 Release (MSVC manifest + namespace adjustments), data and HD copies. EXE SHA256:",
           hashlib.sha256(binary).hexdigest(), flush=True)
     instrument(src)
     subprocess.run(compile_cmd + ["--target", "HostileTakeover"], check=True)
@@ -134,6 +143,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wi-a02-") as folder:
         root = Path(folder)
         src = export(root, args.repo)
+        adapt_msvc(src)
         if args.prepare_only:
             instrument(src)
             print("PASS probe preparation only. No compiler or runtime tested.")
