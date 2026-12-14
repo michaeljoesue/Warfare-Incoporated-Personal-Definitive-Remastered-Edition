@@ -5,7 +5,6 @@
 #include <iostream>
 #include <string>
 
-namespace wi::flow { extern int weight,deep,avoid; }
 namespace {
 using namespace wi;
 using namespace wi::p2;
@@ -99,6 +98,20 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
              <<" half="<<response.half<<" last="<<response.last<<" early="<<early<<" changed="<<changed
              <<" waits="<<paused<<" routes="<<routes<<" bays="<<bays<<" woken="<<woken
              <<" booked="<<protectedCount<<" done="<<run.stats().ticks-response.issued<<std::endl;
+    // T03.11 recorded 259 / 273 route changes and 259 / 272 extra
+    // waits in these two paired continuations. Keep the benefit visible.
+    if (tag=="west12")
+        check(!early && routes<259 && paused<259 && !woken,"Approach edit disrupted traffic");
+    if (tag=="parked12")
+        check(early<204 && routes<273 && paused<272 && !woken &&
+              response.half<=16 && response.last<=45,"Parked edit disrupted traffic");
+    if (tag=="dense" || tag=="south") {
+        const bool northbound=tag=="dense";
+        check(response.first<=2 && response.half<(northbound?180u:192u) &&
+              response.last<(northbound?623u:718u) &&
+              run.stats().ticks-response.issued<(northbound?907u:971u) && woken<=36,
+              "Dense departure regressed against original scheduling");
+    }
 }
 } // namespace
 
@@ -141,14 +154,5 @@ int main(int argc,char** argv) {
     check(run.complete() && boxed.size()==1,"Expected dense parking");
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
-    for (int w:{8,16,24,32,40,48}) for (int depth:{-12,-8,-4,4,8,12,16,24}) {
-        flow::weight=w; flow::deep=depth;
-        const auto cfg=std::to_string(w)+"d"+std::to_string(depth);
-        compare(run,"s"+cfg,dense,south);
-        compare(run,"n"+cfg,dense,north);
-    }
-    for (int a:{9,10,11,13,14,15,16}) {
-        flow::avoid=a;
-        compare(split,"park"+std::to_string(a),parked,south);
-    }
+    compare(run,"south",dense,south);
 }

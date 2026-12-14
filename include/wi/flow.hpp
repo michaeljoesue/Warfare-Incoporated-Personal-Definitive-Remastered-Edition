@@ -52,6 +52,7 @@ public:
     bool complete() const { return stats_.arrived==team_.size(); }
     bool planning() const { return stage_!=Stage::ready; }
     unsigned serial() const { return serial_; }
+    // Local edits advance serial() without constructing a new route tree.
     unsigned builds() const { return builds_; }
     Cell entry() const { return cell(entry_); }
 private:

@@ -229,7 +229,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(first.size()==1,"Center missing");
     }
     std::cout<<"P2 start_"<<tag<<" at="<<s.ticks<<" selected="<<first.size()<<std::endl;
-    t.select(first,tag=="overlap"?Cell{105,64}:p2::north);
+    t.select(first,tag=="overlap"?Cell{105,64}:tag=="south"?p2::south:p2::north);
     if (tag=="burst" || tag=="cross" || tag=="join") {
         for (int i=0;i<(tag=="burst"?1:180);++i) t.tick(budget);
         t.select(second,p2::south);
@@ -323,6 +323,7 @@ int main(int argc,char** argv) {
         groups(map,"burst",640,4,1024);
         groups(map,"boxed",1977,501);
         groups(map,"parked",1977,2);
+        groups(map,"south",1977,2);
         groups(map,"join",640,5);
         groups(map,"overlap",900,3);
         groups(map,"hold",180,5);

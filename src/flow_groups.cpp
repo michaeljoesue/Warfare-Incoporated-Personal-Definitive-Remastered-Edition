@@ -89,8 +89,10 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
 }
 
 bool Passage::routing() const {
-    return planning() || (split() && (!split_->indexed || !split_->restarts.empty() ||
-                                      split_->head<split_->work.size()));
+    if (planning()) return true;
+    if (!split()) return false;
+    const auto& s=*split_;
+    return !s.indexed || !s.restarts.empty() || s.head<s.work.size();
 }
 
 unsigned Passage::yielding() const { return split()?split_->yields:0; }
