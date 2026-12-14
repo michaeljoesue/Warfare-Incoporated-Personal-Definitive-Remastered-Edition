@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <sstream>
 
 namespace {
 using namespace wi;
@@ -170,6 +171,8 @@ std::uint64_t run(const Grid& map,std::string name,std::initializer_list<Command
              <<" arrived="<<s.arrived<<" peak="<<s.longest<<" hash="<<t.hash<<std::endl;
     check(s.passed==p2::count && t.group.complete(),"Stranded column");
     if (name=="search") check(t.priorPlan,"Missing partial search");
+    if (name=="far" || name=="edge")
+        check(s.longest<750,"Over one minute queued in boundary case");
     if (name=="live") check(t.oblique && t.released && t.oldPassed<p2::count,"Not a live override");
     if (name=="cross") check(t.late,"Missing in-flight gate crossing");
     if (name=="burst") check(t.priorPlan && t.advance,"Stale or frozen planner");
@@ -184,6 +187,17 @@ int main(int argc,char** argv) {
     std::ifstream source(argv[1]);
     const wi::Grid map(source);
     using namespace wi::p2;
+    {
+        std::istringstream input("S....#.\n.....#.\n.....#.\n");
+        const wi::Grid small(input);
+        const wi::Cell start[]{{0,0}};
+        wi::flow::Passage group(small,start);
+        group.order({2,0},{4,0},wi::flow::Routes::octile);
+        check(!group.retarget({6,1}) && group.serial()==1 && group.retarget({4,1}),
+              "Disconnected east island");
+        for (int i=0;i<60 && !group.complete();++i) group.tick(2);
+        check(group.complete() && group.members()[0].motion.to==wi::Cell{4,1},"Island recovery");
+    }
     run(map,"search",{{1,north}});
     run(map,"cross",{{70,north}});
     const auto a=run(map,"live",{{640,north}});

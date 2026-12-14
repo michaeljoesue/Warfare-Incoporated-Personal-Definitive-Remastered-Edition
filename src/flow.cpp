@@ -160,7 +160,16 @@ void Passage::assign(Member& u) {
 
 unsigned long long Passage::priority(int j,int next) const {
     const auto& a=team_[j];
-    if (merge_==Merge::oldest || (redirected() && a.assigned)) return a.wait;
+    if (merge_==Merge::oldest) return a.wait;
+    if (redirected() && a.assigned) {
+        // Waiting at the front alone hides an entire backed-up road.
+        // Weight by remaining flow, then give long waits first claim.
+        constexpr unsigned overdue=250; // 20 seconds at 80 ms/tick
+        if (a.wait>=overdue) return (1ULL<<60)+a.wait;
+        const int here=id(a.motion.to);
+        const int remaining=east_.parent[here]==next?east_.balance[here]:-east_.balance[next];
+        return (a.wait+4ULL)*remaining;
+    }
     // Give a busy feeder four movement intervals of base weight.
     // Each skipped slot increases its claim, even for a lone unit.
     // Let moving through-traffic keep the line for a short burst.
