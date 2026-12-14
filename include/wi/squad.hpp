@@ -29,12 +29,12 @@ struct Image {
 };
 
 // The renderer and input adapter use the same ordered, clipped set of images.
-// A reset changes the epoch and invalidates all four slot IDs together.
+// A reset invalidates slot IDs even when the trial changes the fleet size.
 struct PresentedFrame {
     View view{};
     unsigned epoch = 0;
     std::vector<Image> images;
-    std::array<Point,count> radar{};
+    std::array<Point,traffic::convoy> radar{};
     std::optional<Cell> contact;
     Mask pick(Point window) const;
     Mask within(Point first, Point last) const;
@@ -45,7 +45,9 @@ class Squad {
 public:
     explicit Squad(const Grid& map);
     void reset(const Grid& map);
-    bool mode(const Grid& map,bool enabled,bool crossing=false);
+    bool mode(const Grid& map,bool enabled,bool crossing=false,bool large=false);
+    unsigned slots() const { return static_cast<unsigned>(rovers_.size()); }
+    Mask activeMask() const { return (1u<<slots())-1; }
     bool gate();
     const traffic::Fleet* fleet() const { return fleet_ ? &*fleet_ : nullptr; }
     bool curves = true;
@@ -63,7 +65,7 @@ public:
     unsigned epoch() const { return epoch_; }
 
 private:
-    std::array<Rover,count> rovers_{};
+    std::vector<Rover> rovers_;
     std::array<Mask,10> groups_{};
     std::array<Light,30*17> fog_{};
     Mask selected_ = all;

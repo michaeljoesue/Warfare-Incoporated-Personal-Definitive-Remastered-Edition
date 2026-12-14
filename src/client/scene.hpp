@@ -18,7 +18,7 @@ struct Scene {
     explicit Scene(Grid grid, bool multi = false);
     std::optional<ux::Squad> squad;
     ux::PresentedFrame presented, pending;
-    bool switching = false, selecting = false;
+    bool switching = false, selecting = false, largeFleet = true;
     Point anchor{};
     void presentedNow();
     void cancelInput();

@@ -62,7 +62,7 @@ void Scene::trial(bool enabled,bool crossing,Nanoseconds now) {
     home();
     sim.reset(now);
     rejected.reset();
-    const bool ok=squad->mode(sim.world().map(),enabled,crossing);
+    const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet);
     status=ok?(crossing?"EN ROUTE":"READY"):"NO PLAN";
 }
 
@@ -125,6 +125,12 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
     switch (k) {
     case SDLK_F2: switching = true; running = false; break;
     case SDLK_F4: trial(!fleet(),false,now); break;
+    case SDLK_F5:
+        if (fleet()) {
+            largeFleet=!largeFleet;
+            trial(true,false,now);
+        }
+        break;
     case SDLK_D: if (squad) trial(true,true,now); break;
     case SDLK_V: if (fleet()) squad->curves=!squad->curves; break;
     case SDLK_G:

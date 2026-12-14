@@ -1,4 +1,5 @@
 #include "wi/squad.hpp"
+#include "wi/relay.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -46,8 +47,9 @@ Squad::Squad(const Grid& map) { reset(map); }
 void Squad::reset(const Grid& map) {
     if (map.width()!=30 || map.height()!=17 || !map.passable(relay))
         throw std::invalid_argument("Expected the UX01 map");
+    rovers_.resize(count);
     const Cell starts[] = {map.start(),{7,5},{4,10},{7,10}};
-    for (unsigned i=0;i<count;++i) {
+    for (unsigned i=0;i<slots();++i) {
         if (!map.passable(starts[i])) throw std::invalid_argument("Invalid UX01 start");
         rovers_[i] = Rover{};
         rovers_[i].previous = rovers_[i].at = starts[i];
@@ -63,21 +65,26 @@ void Squad::reset(const Grid& map) {
     for (int y=0;y<17;++y) for (int x=0;x<=14;++x) fog_[30*y+x] = Light::explored;
     reveal();
 }
-bool Squad::mode(const Grid& map,bool enabled,bool crossing) {
+bool Squad::mode(const Grid& map,bool enabled,bool crossing,bool large) {
     reset(map);
     if (!enabled) return true;
     static_assert(count==traffic::size);
     traffic::Cells starts{};
-    for (unsigned i=0;i<count;++i) starts[i]=rovers_[i].at;
-    if (crossing) starts={{{4,5},{7,10},{22,5},{23,11}}};
-    fleet_.emplace(map,starts);
+    for (unsigned i=0;i<slots();++i) starts[i]=rovers_[i].at;
+    if (large) {
+        rovers_.resize(traffic::convoy);
+        fleet_.emplace(map,crossing?relay::sides:relay::west);
+    } else {
+        fleet_.emplace(map,crossing?relay::fourSides:starts);
+    }
+    selected_=activeMask();
     const bool ok=!crossing || fleet_->crossing();
     syncFleet();
     return ok;
 }
 
 void Squad::syncFleet() {
-    for (unsigned i=0;i<count;++i) {
+    for (unsigned i=0;i<slots();++i) {
         const auto& track=fleet_->lane(i);
         auto& r=rovers_[i];
         r.previous=track.current.from;
@@ -148,7 +155,7 @@ Result Squad::order(const Grid& map, Cell target, bool append) {
     // Shared intermediate cells are intentional in this overlap/picking trial.
     auto next = rovers_;
     std::vector<Cell> reserved;
-    for (unsigned i=0;i<count;++i) if (!(selected_ & bit(i))) {
+    for (unsigned i=0;i<slots();++i) if (!(selected_ & bit(i))) {
         const auto& r = rovers_[i];
         reserved.push_back(r.path.empty()?r.at:r.path.back());
     }
@@ -157,7 +164,7 @@ Result Squad::order(const Grid& map, Cell target, bool append) {
     seen[30*target.y+target.x] = true;
     std::size_t head = 0;
     bool routed = false;
-    for (unsigned i=0;i<count;++i) if (selected_ & bit(i)) {
+    for (unsigned i=0;i<slots();++i) if (selected_ & bit(i)) {
         auto& r = next[i];
         const Cell from = append && !r.path.empty() ? r.path.back() : r.at;
         Cell dest{};
@@ -182,7 +189,7 @@ Result Squad::order(const Grid& map, Cell target, bool append) {
 }
 void Squad::stop() {
     if (fleet_) { fleet_->stop(selected_); syncFleet(); return; }
-    for (unsigned i=0;i<count;++i) if (selected_ & bit(i)) rovers_[i].path.clear();
+    for (unsigned i=0;i<slots();++i) if (selected_ & bit(i)) rovers_[i].path.clear();
 }
 
 PresentedFrame Squad::compose(const View& view, bool smooth) const {
@@ -190,7 +197,7 @@ PresentedFrame Squad::compose(const View& view, bool smooth) const {
     out.epoch = epoch_;
     out.view = view;
     const double tile = view.pixelsPerCell;
-    for (unsigned i=0;i<count;++i) {
+    for (unsigned i=0;i<slots();++i) {
         const auto& r = rovers_[i];
         auto w = interpolate(r.previous,r.at,smooth?alpha_:1);
         double angle = r.heading.x==1 ? 0 : r.heading.x==-1 ? 180 : r.heading.y==1 ? 90 : 270;
@@ -214,7 +221,7 @@ PresentedFrame Squad::compose(const View& view, bool smooth) const {
 }
 bool Squad::select(const PresentedFrame& frame, Mask hits, bool toggle) {
     if (frame.epoch!=epoch_) return false;
-    const Mask visible = hits & frame.onScreen() & all;
+    const Mask visible = hits & frame.onScreen() & activeMask();
     selected_ = toggle ? selected_^visible : visible;
     return true;
 }
@@ -224,7 +231,7 @@ std::optional<Point> Squad::recall(unsigned slot) {
     if (!group) return {};
     selected_ = group;
     Point sum{};
-    for (unsigned i=0;i<count;++i) if (group & bit(i)) {
+    for (unsigned i=0;i<slots();++i) if (group & bit(i)) {
         sum.x += rovers_[i].at.x+0.5;
         sum.y += rovers_[i].at.y+0.5;
     }

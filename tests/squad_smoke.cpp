@@ -129,7 +129,20 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
         s.event(keypress(key),when,SDL_KMOD_NONE);
     };
     command(SDLK_F4,9000*ms);
-    check(s.fleet() && team.selection()==ux::all,"Enter traffic trial");
+    check(s.fleet() && team.slots()==traffic::convoy && team.selection()==4095,"Twelve slot entry");
+    s.pending=team.compose(s.view,true);
+    s.presentedNow();
+    const auto last=s.presented.radar[11];
+    select(s,s.screen(last),s.screen(last));
+    check(team.selection()==ux::bit(11),"Slot twelve not selectable");
+    s.event(keypress(SDLK_1),9000*ms,SDL_KMOD_CTRL);
+    select(s,{20,90},{980,590});
+    check(team.selection()==4095,"Full convoy box");
+    command(SDLK_1,9000*ms);
+    check(team.selection()==ux::bit(11),"Recall slot twelve");
+    command(SDLK_F5,9000*ms);
+    check(s.fleet() && team.selection()==ux::all && team.slots()==4 && !team.group(1),
+          "Four slot switch retained old IDs");
     command(SDLK_A,9000*ms);
     command(SDLK_G,9000*ms);
     s.update(9080*ms);
@@ -172,6 +185,27 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_F4,17'000*ms);
     check(!s.fleet() && !s.sim.world().tick(),"Return to T02.3");
     std::puts("T03.1 crossing, roadblock pixels, moving hit and F4 comparison passed");
+    command(SDLK_F4,17'100*ms);
+    command(SDLK_F5,17'100*ms);
+    command(SDLK_D,17'100*ms);
+    check(team.slots()==12 && s.status=="EN ROUTE","Twelve rover exchange refused");
+    for (int n=1;n<=240;++n) {
+        s.update((17'100+80*n)*ms);
+        if (n!=26) continue;
+        draw(r,art,s);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(shot && SDL_SavePNG(shot.get(),"convoy.png"));
+        require(SDL_RenderPresent(r));
+        s.presentedNow();
+        check(s.presented.images.size()==12 && s.presented.onScreen()==4095,"Lost convoy sprites");
+        for (const auto& image:s.presented.images)
+            check(s.presented.pick(image.center)==ux::bit(image.slot),"Incorrect moving hit");
+    }
+    check(s.fleet()->state()==traffic::State::ready && s.status=="ARRIVED","Exchange not finished");
+    command(SDLK_R,37'000*ms);
+    check(team.slots()==12 && !s.sim.world().tick(),"Lost fleet size during reset");
+    std::puts("T03.2 twelve-unit selection, switching, moving hits and exchange passed");
     return 0;
 }
 } // namespace wi::client
