@@ -47,23 +47,6 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^canyon_window$" --verbose
-      - name: Inspect the loaded checkpoint in the synthetic trial
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/resume.png').Path)
-          $preview = [Drawing.Bitmap]::new($image, 960, 540)
-          $stream = [IO.MemoryStream]::new()
-          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
-          $jpeg = [Convert]::ToBase64String($stream.ToArray())
-          Write-Host '::group::Synthetic frame preview'
-          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
-            Write-Host ("T35JPG " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
-          }
-          Write-Host '::endgroup::'
-          $image.Dispose()
-          $preview.Dispose()
-          $stream.Dispose()
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
@@ -117,16 +100,23 @@ jobs:
           if ((Get-FileHash -LiteralPath $split).Hash -ne (Get-FileHash -LiteralPath 'trial/split.png').Hash) {
             throw 'Staged split frame differs from the build output'
           }
-          $restart = Start-Process -FilePath $app -ArgumentList '--resume-smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          $before = Join-Path $outside.FullName 'before-save.png'
+          $after = Join-Path $outside.FullName 'after-load.png'
+          if ((Get-FileHash -LiteralPath $before).Hash -ne (Get-FileHash -LiteralPath $after).Hash) {
+            throw 'Save/restore changed the playing frame'
+          }
+          $log = Join-Path $outside.FullName 'restart-errors.txt'
+          $restart = Start-Process -RedirectStandardError $log -FilePath $app -ArgumentList '--resume-smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $restart.WaitForExit(25000)) { throw 'Restart timed out' }
-          if ($restart.ExitCode -ne 0) { throw "Restart returned $($restart.ExitCode)" }
+          if ($restart.ExitCode -ne 0) { Get-Content -LiteralPath $log; throw "Restart returned $($restart.ExitCode)" }
           foreach ($name in 'resume.png','restart.png') {
             $image = Join-Path $outside.FullName $name
             if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/resume.png').Hash) {
               throw "Restored frame mismatch for $name"
             }
           }
-          Write-Host 'T03.5 fresh process resumed tick 25, matched the original loaded frame, reached B at tick 105'
+          $arrival = Get-Content -LiteralPath (Join-Path $outside.FullName 'arrival.txt')
+          Write-Host "T03.5 fresh process resumed tick 25, matched through 105, arrived at tick $arrival"
           $csv = @(Get-ChildItem -LiteralPath $outside.FullName -Filter 'frames-*.csv')
           if ($csv.Count -ne 2) { throw 'Expected two F3 captures' }
           $captures = 0

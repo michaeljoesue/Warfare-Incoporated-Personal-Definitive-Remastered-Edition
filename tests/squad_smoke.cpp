@@ -2,6 +2,7 @@
 #include "wi/relay.hpp"
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 
 namespace wi::client {
 namespace {
@@ -307,6 +308,16 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     std::puts("T03.4 SDL split, nine independent lanes, badges, moving hit and override passed");
     command(SDLK_EQUALS,64'000*ms);
     s.event(keypress(SDLK_7),64'000*ms,SDL_KMOD_CTRL);
+    const auto sample=[&](const char* path) {
+        draw(r,art,s);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> frame(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(frame && SDL_SavePNG(frame.get(),path));
+        require(SDL_RenderPresent(r));
+        s.presentedNow();
+    };
+    s.cursor={-1,-1};
+    sample("before-save.png");
     command(SDLK_F6,64'000*ms);
     check(s.notice=="SAVED   TICK 25","F6 failed");
     command(SDLK_F5,64'000*ms);
@@ -331,6 +342,8 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     require(SDL_RenderPresent(r));
     s.presentedNow();
     check(!s.presented.images.empty() && s.presented.epoch==team.epoch(),"Restored frame missing");
+    s.notice.clear();
+    sample("after-load.png");
     std::puts("T03.5 SDL save, slot rotation, F9, pause, camera and selection passed");
     return 0;
 }
@@ -351,15 +364,29 @@ int resumeSmoke(SDL_Renderer* r,Scene& s,const Art& art) {
     require(frame && SDL_SavePNG(frame.get(),"restart.png"));
     require(SDL_RenderPresent(r));
     s.presentedNow();
+    ux::Squad control(s.sim.world().map());
+    check(control.mode(s.sim.world().map(),true,true,true),"Control setup");
+    control.armSplit();
+    for (int tick=1;tick<=25;++tick) control.advance({1,0,0});
+    unsigned arrival=0;
     s.event(keypress(SDLK_SPACE),10'000*ms,SDL_KMOD_NONE);
     for (unsigned n=1;n<=80;++n) {
         s.update((10'000+80*n)*ms);
         check(s.sim.world().tick()==25+n,"Clock caught up offline time");
-        if (n<80) check(s.fleet()->state()==traffic::State::moving,"Early arrival");
+        control.advance({1,0,0});
+        for (unsigned i=0;i<team.slots();++i)
+            check(s.fleet()->lane(i)==control.fleet()->lane(i),"Restart changed a reserved lane");
+        check(control.dispatch()->pending()==team.dispatch()->pending() &&
+              control.dispatch()->expanded()==team.dispatch()->expanded() &&
+              control.dispatch()->slices()==team.dispatch()->slices(),"Restart changed search progress");
+        if (!arrival && s.status=="ARRIVED") arrival=25+n;
+        check((arrival!=0)==(control.fleet()->state()==traffic::State::ready &&
+               !control.dispatch()->pending()),"Arrival differs from uninterrupted split");
     }
     check(s.status=="ARRIVED" && !team.dispatch()->failed() && s.fleet()->lane(9).current.to==beaconB &&
           team.budget()==traffic::Dispatch::normalBudget,"Restart failed to reach B at tick 105");
-    std::puts("T03.5 process restart tick 25 to 105 passed");
+    std::ofstream("arrival.txt")<<arrival<<'\n';
+    std::puts("T03.5 process restart matched uninterrupted split through tick 105");
     return 0;
 }
 } // namespace wi::client

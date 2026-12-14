@@ -126,6 +126,32 @@ void files(const Grid& g,const Grid& other) {
     check(load(false)==SaveResult::ok,"Load replaced slot"); equal(a,b);
     fs::remove(path/"quick.wis"); fs::remove(path/"previous.wis"); fs::remove(path);
 }
+void mixed(const Grid& g) {
+    Trial a(g,false,false),b(g,false,false);
+    unsigned seed=0x8424abcdu,requests=0;
+    auto roll=[&]() { seed=seed*1664525u+1013904223u; return seed>>8; };
+    auto select=[&](unsigned mask) {
+        const viewport::View v{{0,0,1080,612},{30,17},{0,0},36};
+        check(a.team.select(a.team.compose(v,true),mask,false),"Selection");
+    };
+    for (int n=0;n<840;++n) {
+        if (n%83==0) a.team.gate();
+        if (n%47==0) { select(1u<<(roll()%4)); a.team.stop(); }
+        if (n%11==0) {
+            select(1+roll()%15);
+            const bool append=roll()%4==0;
+            const Cell goal{int(roll()%30),int(roll()%17)};
+            if (a.team.order(g,goal,append)==Result::accepted) ++requests;
+        }
+        if (b.load(a.save())!=SaveResult::ok) {
+            std::cerr<<"Mixed checkpoint at "<<n<<'\n';
+            check(false,"Load mixed request");
+        }
+        a.advance(); b.advance(); equal(a,b);
+    }
+    check(requests==52,"Different mixed command trace");
+    std::cout<<"T03.5 reloaded before each of 840 mixed steps, requests="<<requests<<'\n';
+}
 void endurance(const Grid& g) {
     Trial a(g),b(g);
     a.team.armSplit();
@@ -157,6 +183,7 @@ int main(int argc,char** argv) {
     for (unsigned n:{1u,7u,21u}) compare(g,n,true,false);
     clockAndQueue(g);
     files(g,different);
+    mixed(g);
     endurance(g);
     std::cout<<"T03.5 quicksave passed\n";
 }
