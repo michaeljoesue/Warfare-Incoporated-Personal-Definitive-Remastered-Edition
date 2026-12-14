@@ -84,7 +84,7 @@ private:
 struct PlanJob;
 class Dispatch {
 public:
-    static constexpr unsigned normalBudget=3'072, inspectBudget=256;
+    static constexpr unsigned normalBudget=3'072, columnBudget=1'024, inspectBudget=256;
     Dispatch(const Grid& map,std::span<const Cell> starts);
     ~Dispatch();
     Dispatch(const Dispatch&)=delete;

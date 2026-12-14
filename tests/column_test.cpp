@@ -1,4 +1,5 @@
 #include "wi/relay.hpp"
+#include "wi/quicksave.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -11,47 +12,131 @@ using namespace wi::traffic;
 void check(bool ok,const char* reason) {
     if (!ok) { std::cerr<<"FAIL "<<reason<<'\n'; std::exit(1); }
 }
-void run(const Grid& map,int trial) {
+using Trace=std::vector<std::array<Tick,column>>;
+constexpr unsigned full=(1u<<column)-1;
+constexpr Cell north{24,5},south{23,11};
+Trace run(const Grid& map,int trial,unsigned budget,const Trace& reference) {
+    Trace trace;
+    std::array<Goals,column> remaining;
+    bool planned=false,changed=false;
     const bool exchange=trial==0 || trial==4;
     Dispatch d(map,exchange?relay::massSides:relay::massWest);
-    constexpr unsigned all=(1u<<column)-1;
     if (exchange) check(d.crossing(),"Crossing");
     else {
-        check(d.order(all,trial==2?Cell{23,11}:Cell{24,5})==Result::accepted,"A or B");
-        if (trial==3) check(d.order(all,{23,11},true)==Result::accepted,"Append");
+        check(d.order(full,trial==2?south:north)==Result::accepted,"A or B");
+        if (trial==3) check(d.order(full,south,true)==Result::accepted,"Append");
     }
     unsigned ticks=0,through=0,peak=0,longest=0,slices=0,expanded=0;
     long long maxUs=0,totalUs=0;
     for (unsigned n=0;n<450;++n) {
-        if (ticks==18 && trial==4 && d.serial()==1)
-            check(d.order(0xe00000u,{23,11})==Result::accepted,"Reroute");
+        if (ticks==18 && trial==4 && !changed) {
+            check(d.order(0xe00000u,south)==Result::accepted && d.rolling(),"Reroute");
+            changed=true;
+        }
         const auto start=std::chrono::steady_clock::now();
-        d.tick();
+        const auto slice=changed?Dispatch::inspectBudget:budget;
+        d.tick(slice);
+        check(!d.failed() && d.lastSlice()<=slice && d.expanded()<=searchBudget,"Planning budget");
         const auto cost=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start);
         totalUs+=cost.count();
         maxUs=std::max<long long>(maxUs,cost.count());
         expanded+=d.lastSlice();
         peak=std::max(peak,d.lastSlice());
-        if (d.waiting()) {++slices; continue;}
+        if (d.waiting()) { check(!changed,"Other 21 stopped"); ++slices; continue; }
         const auto& f=d.fleet();
+        trace.emplace_back();
         ++ticks;
         for (unsigned i=0;i<column;++i) {
             const auto& l=f.lane(i);
             longest=std::max(longest,l.wait);
             const auto& m=l.current;
             check(legal(map,m.from,m.to,f.closed()),"Wall");
-            if (m.to==gate && m.part==m.duration) through|=1u<<i;
+            trace.back()[i]=m;
+            if (!planned) {
+                remaining[i]=l.orders;
+                check(remaining[i].size()==(trial==3?2u:1u),"Waypoint count");
+                if (exchange) check(remaining[i].back()==relay::massSides[(i+12)%column],"Exchange goal");
+                else if (!i) {
+                    check(remaining[i].front()==(trial==2?south:north),"Lead destination");
+                    if (trial==3) check(remaining[i].back()==south,"Append destination");
+                }
+            }
+            if (changed && i>=21 && !d.pending() && !remaining[i].empty() && remaining[i].back().x<gate.x) {
+                remaining[i]=l.orders;
+                check(remaining[i].size()==1 && (i!=21 || remaining[i].front()==south),"Split destination");
+            }
+            if (trial==4 && i<21)
+                check(ticks<=reference.size() && m==reference[ticks-1][i],"Unselected schedule changed");
+            if (m.part==m.duration) {
+                if (m.to==gate) through|=1u<<i;
+                if (!remaining[i].empty() && remaining[i].front()==m.to) remaining[i].pop_front();
+            }
             for (unsigned j=0;j<i;++j) check(separated(m,f.lane(j).current),"Collision");
         }
-        if (d.failed() || (!d.pending() && f.state()!=State::moving)) break;
+        planned=true;
+        if (!d.pending() && f.state()!=State::moving) break;
     }
-    std::cout<<"T03.7 trial="<<trial<<" ticks="<<ticks<<" held="<<slices<<" through="<<std::popcount(through)
+    std::cout<<"T03.7 trial="<<trial<<" budget="<<budget<<" ticks="<<ticks<<" held="<<slices<<" through="<<std::popcount(through)
              <<" wait="<<longest<<" nodes="<<expanded<<" peak="<<peak<<" failed="<<d.failed()<<" total_us="<<totalUs<<" max_us="<<maxUs<<'\n';
-    check(peak<=Dispatch::normalBudget,"Slice cap");
+    check(planned && !d.pending() && d.fleet().state()==State::ready && ticks<=horizon,"Did not arrive");
+    check(through==(trial==4?0x1fffffu:full),"Missing pass");
+    check(longest>0 && longest<horizon,"Queue accounting");
+    for (unsigned i=0;i<column;++i) check(remaining[i].empty(),"Skipped waypoint");
+    return trace;
+}
+
+void restore(const Grid& map,bool foot) {
+    Session a(map),b(map);
+    ux::Squad left(map),right(map);
+    TrialView view{};
+    a.reset(0);
+    check(left.deploy(map,column,true,foot),"Deploy");
+    left.advance(a.update(StepClock::period));
+    check(left.dispatch()->pending() && left.dispatch()->waiting(),"Partial plan");
+    const auto saved=QuickSave::encode(a,left,view);
+    check(QuickSave::decode(saved,b,right,view,StepClock::period)==SaveResult::ok,"Partial reload");
+    check(saved==QuickSave::encode(b,right,view),"Round trip");
+    for (unsigned n=2;n<=365;++n) {
+        left.advance(a.update(n*StepClock::period));
+        right.advance(b.update(n*StepClock::period));
+        check(left.selection()==right.selection() && left.queued()==right.queued() &&
+              left.longestWait()==right.longestWait() && left.crossed()==right.crossed(),"Counter drift");
+        for (unsigned i=0;i<column;++i) {
+            check(left.fleet()->lane(i).current==right.fleet()->lane(i).current,"Replay drift");
+            if (foot) check(left.feet(i,true)==right.feet(i,true),"Foot drift");
+        }
+    }
+    check(right.crossed()==column && !right.queued() && right.longestWait()>0 &&
+          right.fleet()->state()==State::ready,"Incomplete restore");
+}
+
+void gateTest(const Grid& map) {
+    Dispatch d(map,relay::massSides);
+    check(d.crossing() && d.toggleGate(),"Close before planning");
+    for (int n=0;n<5;++n) d.tick();
+    check(!d.failed() && !d.pending() && d.fleet().state()==State::held,"Closed gate");
+    check(d.toggleGate(),"Reopen");
+    bool busy=false;
+    for (int n=0;n<260;++n) {
+        d.tick();
+        if (!busy && d.fleet().lane(0).current.to==gate) {
+            check(!d.toggleGate(),"Closed on occupant");
+            busy=true;
+        }
+    }
+    check(busy && !d.pending() && d.fleet().state()==State::ready,"Reopen path");
 }
 int main(int argc,char** argv) {
     if (argc!=2) return 2;
     std::ifstream input(argv[1]);
     const Grid g(input);
-    for (int i=0;i<5;++i) run(g,i);
+    Trace reference;
+    for (int i=0;i<5;++i) {
+        auto normal=run(g,i,Dispatch::columnBudget,reference);
+        check(normal==run(g,i,Dispatch::inspectBudget,reference),"Budget changed route");
+        if (i==0) reference=normal;
+    }
+    gateTest(g);
+    for (bool foot:{false,true}) restore(g,foot);
+    std::cout<<"T03.7 gate, schedule isolation and partial restore passed\n";
 }

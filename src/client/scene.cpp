@@ -57,6 +57,12 @@ void Scene::home() {
     dragging = false;
 }
 
+void Scene::columnTrial(Nanoseconds now) {
+    if (!squad) return;
+    roster=traffic::column;
+    trial(true,true,now);
+}
+
 void Scene::march(Nanoseconds now) {
     if (!squad) return;
     cancelInput();
@@ -64,7 +70,7 @@ void Scene::march(Nanoseconds now) {
     sim.reset(now);
     notice.clear();
     rejected.reset();
-    largeFleet=false;
+    roster=traffic::size;
     view.pixelsPerCell=36*scale*2.125;
     view.origin={0,2.3};
     status=squad->march(sim.world().map())?"PLANNING":"NO PLAN";
@@ -77,7 +83,9 @@ void Scene::trial(bool enabled,bool crossing,Nanoseconds now,std::optional<bool>
     sim.reset(now);
     notice.clear();
     rejected.reset();
-    const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet,foot.value_or(squad->infantry()));
+    const auto& map=sim.world().map();
+    const bool ok=enabled?squad->deploy(map,roster,crossing,foot.value_or(squad->infantry()))
+                         :squad->mode(map,false);
     status=ok?(crossing?"PLANNING":"READY"):"NO PLAN";
 }
 
@@ -126,7 +134,7 @@ void Scene::checkpoint(bool save,bool previous,Nanoseconds now) {
         cancelInput();
         cursor={-1,-1};
         fast=sim.clock.fast();
-        largeFleet=squad->slots()==traffic::convoy;
+        roster=squad->slots();
         smooth=camera.smooth;
         view.origin=camera.origin;
         view.pixelsPerCell=camera.zoom*36*scale;
@@ -189,15 +197,16 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
     case SDLK_F4: trial(!fleet(),false,now); break;
     case SDLK_F5:
         if (fleet()) {
-            largeFleet=!largeFleet;
+            roster=roster==traffic::size?traffic::convoy:traffic::size;
             trial(true,false,now);
         }
         break;
+    case SDLK_X: if (fleet()) columnTrial(now); break;
     case SDLK_W: if (fleet()) march(now); break;
     case SDLK_F7: if (fleet()) trial(true,false,now,!squad->infantry()); break;
     case SDLK_C:
         if (fleet()) {
-            largeFleet=true;
+            if (roster<traffic::convoy) roster=traffic::convoy;
             trial(true,true,now);
             squad->armSplit();
         }

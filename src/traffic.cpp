@@ -152,16 +152,28 @@ struct Search {
     int stamp=0;
 
     std::vector<Reservations> slots = std::vector<Reservations>(horizon);
+    // In a dense column many legs query the same stationary cells.
+    // A cell outside a move's bounding box is at least one cell away.
+    // Cache the exact brake test inside the box, including diagonal sides.
+    std::vector<std::array<unsigned,horizon>> blocked;
+    void book(unsigned i,int time,const Tick& step) {
+        slots[time].add(i,step);
+        if (blocked.empty()) return;
+        for (int y=std::min(step.from.y,step.to.y);y<=std::max(step.from.y,step.to.y);++y)
+            for (int x=std::min(step.from.x,step.to.x);x<=std::max(step.from.x,step.to.x);++x)
+                if (!canBrake(still({x,y}),step)) blocked[id({x,y})][time]|=1u<<i;
+    }
     void reserve(unsigned i,const Lane& line,bool park) {
         int k=0;
-        for (const auto& step:line.future) slots[k++].add(i,step);
+        for (const auto& step:line.future) book(i,k++,step);
         if (park) {
             const Tick final=still(endOf(line));
-            for (;k<horizon;++k) slots[k].add(i,final);
+            for (;k<horizon;++k) book(i,k,final);
         }
     }
     void start(const Lanes& lanes,unsigned fixed) {
         std::fill(slots.begin(),slots.end(),Reservations{});
+        if (lanes.size()>convoy) blocked.assign(cellCount,{});
         for (unsigned i=0;i<lanes.size();++i) reserve(i,lanes[i],fixed & (1u<<i));
     }
 
@@ -179,9 +191,9 @@ struct Search {
             cell.stamp=stamp;
             cell.earliest.fill(horizon+1);
             cell.until[horizon]=horizon;
-            const auto stay=still(p);
+            const auto& conflicts=blocked[id(p)];
             for (int t=horizon-1;t>=0;--t)
-                cell.until[t]=slots[t].clear(unit,stay)?cell.until[t+1]:std::uint8_t(t);
+                cell.until[t]=(conflicts[t] & ~(1u<<unit))?std::uint8_t(t):cell.until[t+1];
         }
         return cell;
     }
@@ -693,6 +705,7 @@ void Dispatch::tick(unsigned budget) {
     last_=0;
     if (pending()) {
         if (!budget) throw std::invalid_argument("Empty path budget");
+        if (live_.count()>convoy) budget=std::min(budget,columnBudget);
         if (!job_) beginJob();
         if (!ready_) {
             const auto done=job_->step(budget);

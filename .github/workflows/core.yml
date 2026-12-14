@@ -47,6 +47,23 @@ jobs:
         run: cmake --build --preset win-release --parallel --target wi_client
       - name: Exercise SDL events and read back a frame
         run: ctest --preset win-release -R "^canyon_window$" --verbose
+      - name: Inspect the column trial in the synthetic trial
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Bitmap]::FromFile((Resolve-Path 'build/win-x64/column.png').Path)
+          $preview = [Drawing.Bitmap]::new($image, 960, 540)
+          $stream = [IO.MemoryStream]::new()
+          $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+          $jpeg = [Convert]::ToBase64String($stream.ToArray())
+          Write-Host '::group::Synthetic frame preview'
+          for ($i=0; $i -lt $jpeg.Length; $i+=3072) {
+            Write-Host ("T37JPG " + $jpeg.Substring($i,[Math]::Min(3072,$jpeg.Length-$i)))
+          }
+          Write-Host '::endgroup::'
+          $image.Dispose()
+          $preview.Dispose()
+          $stream.Dispose()
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
@@ -54,7 +71,8 @@ jobs:
           foreach ($item in 'wi_client.exe','SDL3.dll','T01.map','UX01.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.6-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.7-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/resume.png -Destination trial
@@ -128,6 +146,13 @@ jobs:
             throw 'Staged infantry sheet mismatch'
           }
           Write-Host 'T03.6 infantry walking, reload and restart frame hashes match'
+          foreach ($name in 'column.png','column-restore.png','column-restart.png') {
+            $image = Join-Path $outside.FullName $name
+            if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/column.png').Hash) {
+              throw "Column frame mismatch for $name"
+            }
+          }
+          Write-Host 'T03.7 column crossing, reload and restart frame hashes match'
           $arrival = Get-Content -LiteralPath (Join-Path $outside.FullName 'arrival.txt')
           Write-Host "T03.5 fresh process resumed tick 25, matched through 105, arrived at tick $arrival"
           $csv = @(Get-ChildItem -LiteralPath $outside.FullName -Filter 'frames-*.csv')
@@ -139,14 +164,15 @@ jobs:
             if ($rows[0].plan_budget -eq '256' -and $rows[0].planning -eq '1' -and
                 [int]$rows[0].request_nodes -ge 256 -and [int]$rows[0].plan_slices -ge 1 -and
                 $rows[0].local_plan -eq '1' -and $rows[0].affected_mask -eq '3584') {
+              if ($rows[0].units -ne '12' -or $null -eq $rows[0].max_wait) { throw 'Invalid fleet telemetry' }
               $captures++
             }
           }
           if ($captures -ne 1) { throw 'Missing pending planner data in F3 recording' }
-          Write-Host 'Staged T03.6 client, nine PNGs and two F3 traces passed'
+          Write-Host 'Staged T03.7 client, ten PNGs and two F3 traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.6-Windows-x64
+          name: WI-T03.7-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

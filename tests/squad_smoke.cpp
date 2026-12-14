@@ -329,7 +329,7 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_F6,64'000*ms);
     command(SDLK_F5,64'000*ms);
     command(SDLK_F9,64'000*ms);
-    check(s.notice=="LOADED   TICK 25" && team.dispatch()->rolling() && s.largeFleet &&
+    check(s.notice=="LOADED   TICK 25" && team.dispatch()->rolling() && s.roster==traffic::convoy &&
           s.sim.clock.paused() && s.view.pixelsPerCell==45 && s.presented.images.empty(),
           "F9 session, camera or stale input");
     s.update(64'000*ms);

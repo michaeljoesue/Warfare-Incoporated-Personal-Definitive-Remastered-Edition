@@ -12,7 +12,7 @@ namespace {
 using namespace traffic;
 using Path=std::filesystem::path;
 constexpr std::string_view magic="WITRIAL";
-constexpr unsigned format=2, rules=0x03060001;
+constexpr unsigned format=3, rules=0x03070001;
 constexpr std::size_t maxBytes=1024*1024;
 constexpr unsigned maxOrders=4096;
 
@@ -153,6 +153,9 @@ std::string QuickSave::encode(const Session& sim,const ux::Squad& team,TrialView
     data.wide(sim.world().tick()); data.wide(sim.clock.balance_);
     data.byte(sim.clock.paused()); data.byte(sim.clock.fast());
     data.byte(team.slots());
+    if (team.slots()==traffic::column) {
+        data.num(team.eastStart_); data.num(team.crossed_); data.num(team.longestWait_);
+    }
     data.byte(team.infantry_); data.byte(team.secondHalf_);
     if (team.infantry_) for (unsigned i=0;i<team.slots();++i) {
         const auto& gait=team.gait_[i];
@@ -210,10 +213,16 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         restored.clock.rebase(now);
         restored.alpha_=std::min(1.0,double(restored.clock.balance_)/StepClock::period);
         const auto count=data.byte();
-        check(count==traffic::size || count==traffic::convoy);
+        check(count==traffic::size || count==traffic::convoy || count==traffic::column);
         ux::Squad next(g);
-        const auto infantry=data.flag();
-        next.mode(g,true,false,count==traffic::convoy,infantry);
+        if (count==traffic::column) {
+            const auto mask=(1u<<count)-1;
+            const auto east=data.num(mask),passed=data.num(mask),longest=data.num();
+            check(east==0 || east==(mask & ~((1u<<(count/2))-1u)));
+            next.deploy(g,count,false,data.flag());
+            next.eastStart_=east; next.crossed_=passed; next.longestWait_=longest;
+        } else next.deploy(g,count,false,data.flag());
+        const bool infantry=next.infantry_;
         next.secondHalf_=data.flag();
         check(infantry || !next.secondHalf_);
         if (infantry) for (unsigned i=0;i<count;++i) {
@@ -255,7 +264,7 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         for (auto& budget:history) budget=data.num(traffic::searchBudget);
         next.slowPlan=data.flag(); next.preview_=data.flag();
         next.splitIn_=data.byte();
-        check(next.splitIn_<=18 && (!next.splitIn_ || count==traffic::convoy));
+        check(next.splitIn_<=18 && (!next.splitIn_ || count>=traffic::convoy));
         next.syncFleet();
         for (auto& tile:next.fog_) {
             const auto n=data.byte();
