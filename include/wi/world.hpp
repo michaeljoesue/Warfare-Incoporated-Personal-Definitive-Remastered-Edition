@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <iosfwd>
+#include <span>
 #include <vector>
 
 namespace wi {
@@ -36,6 +37,7 @@ public:
     void reset();
     Cell position() const { return position_; }
     std::size_t remaining() const { return route_.size() - cursor_; }
+    std::span<const Cell> route() const { return std::span<const Cell>(route_).subspan(cursor_); }
     unsigned long long tick() const { return tick_; }
     const Grid& map() const { return grid_; }
 private:

@@ -1,0 +1,47 @@
+#pragma once
+
+#include "wi/session.hpp"
+#include <SDL3/SDL.h>
+#include <string_view>
+
+namespace wi::client {
+using viewport::Point;
+using viewport::Rect;
+using viewport::View;
+
+constexpr Cell beaconA{24,5}, beaconB{23,11};
+constexpr Rect board{0,54,1080,612}, radar{1090,101,180,102};
+constexpr Rect sendA{1094,423,172,42}, sendB{1094,474,172,42};
+constexpr Rect stopButton{1094,525,172,42}, homeButton{1094,588,172,42};
+
+struct Scene {
+    explicit Scene(Grid grid);
+    Session sim;
+    View view{};
+    // Virtual HUD coordinates are fitted to the physical output, including bars.
+    double scale = 1, left = 0, top = 0;
+    bool valid = false, smooth = true, fast = false, focused = true, minimized = false;
+    bool dragging = false, running = true, rebuild = false;
+    Point cursor{-1,-1};
+    std::string_view status = "READY";
+    std::optional<Cell> rejected;
+    unsigned completedMoves = 0;
+
+    void resize(int logicalW, int logicalH, int pixelsW, int pixelsH, Nanoseconds now);
+    Rect pixels(Rect box) const;
+    Point screen(Point world) const;
+    bool over(Rect box) const;
+    void event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods);
+    FrameStep update(Nanoseconds now);
+    void order(Cell target);
+private:
+    Point grip_{};
+    unsigned long long orderTick_ = 0;
+    void key(SDL_Keycode key, Nanoseconds now);
+    void click(Uint8 button);
+    void pan(double x, double y);
+    void zoom(Point at, double factor);
+    void home();
+    void stop();
+};
+} // namespace wi::client
