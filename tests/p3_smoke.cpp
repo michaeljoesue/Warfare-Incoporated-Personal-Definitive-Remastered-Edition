@@ -252,6 +252,149 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     std::printf("P3 pace: unit=%u tick=%u starts=%u/%u one=%u/%u all=%u hops=%u\n",
                 p3::paceUnit+1,p3::paceTick,oldPace.restarts,newPace.restarts,oldPace.oneCell,
                 newPace.oneCell,restarts,hops);
+    // Send actual logical SDL coordinates through the event path. Select
+    // every sprite at a fractional frame, then again with smoothing off.
+    const auto click=[&](float x,float y,unsigned clicks=1) {
+        SDL_Event event{};
+        event.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+        event.button.button=SDL_BUTTON_LEFT;
+        event.button.clicks=Uint8(clicks);
+        event.button.x=x; event.button.y=y;
+        v.event(event);
+    };
+    const auto choose=[&](unsigned i,unsigned clicks=1) {
+        const auto p=v.point(i);
+        v.focus(float(p.x),float(p.y));
+        click(v.screenX(p.x),v.screenY(p.y),clicks);
+        check(v.watched==i,"Picked another vehicle");
+    };
+    const auto aligned=[&] {
+        const auto p=v.point(v.watched);
+        return std::abs(float(p.x)-v.cx)<.001f && std::abs(float(p.y)-v.cy)<.001f;
+    };
+    key(SDLK_F6); advance(460);
+    v.update(StepClock::period/(2*rates[v.rate]));
+    check(std::abs(v.alpha-.5)<.001,"No intermediate frame");
+    for (int pass=0;pass<2;++pass) {
+        key(SDLK_V);
+        for (unsigned i=0;i<p3::count;++i) {
+            choose(i);
+            check(!v.following && s.ticks==460,"Selection changed time");
+            key(SDLK_I);
+        }
+    }
+    choose(87,2);
+    check(v.following && v.scale>=22 && aligned(),"Double-click camera");
+    advance(63);
+    check(v.watched==87 && aligned(),"Lost tracked car");
+    wheel.wheel.mouse_x=550; wheel.wheel.mouse_y=200;
+    v.event(wheel);
+    check(v.following && aligned(),"Wheel detached camera");
+    click(smallMap.x+70,smallMap.y+70);
+    check(!v.following && v.watched==87,"Map click cleared selection");
+    key(SDLK_C); check(aligned(),"Return to unit");
+    SDL_Event drag{};
+    drag.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+    drag.button.button=SDL_BUTTON_MIDDLE; drag.button.x=400; drag.button.y=340;
+    v.event(drag);
+    drag.type=SDL_EVENT_MOUSE_BUTTON_UP; v.event(drag);
+    check(!v.following && !v.dragging && v.watched==87,"Drag did not release camera");
+    click(v.panelLeft()+146,244);
+    check(!v.showTrail && v.watched==87,"Trail button picked a car");
+    key(SDLK_L); key(SDLK_F);
+    check(v.showTrail && v.watched==87 && !v.following,"Overview cleared selection");
+    bool empty=false;
+    for (float py=338;py<530 && !empty;py+=16) for (float px=20;px<920;px+=12) {
+        if (v.hit(px,py)!=p3::count) continue;
+        click(px,py); empty=true; break;
+    }
+    check(empty && !v.selected(),"Empty ground did not deselect");
+
+    // The hotkey and direct mouse selection must show identical records.
+    key(SDLK_H);
+    const auto pace=v.traffic.stop(p3::paceUnit).pace;
+    const auto record=v.history[p3::paceUnit];
+    key(SDLK_I); choose(p3::paceUnit,2);
+    check(v.following && v.clock.paused() && aligned(),"Paused follow");
+    click(600,600);
+    check(v.watched==p3::paceUnit,"Statistics strip picked a car");
+    unsigned waited=0;
+    for (const auto& visit:v.trails.paths[v.watched]) waited+=visit.waited;
+    check(waited==v.traffic.stop(v.watched).total && waited==2769,"Lost pre-selection stops");
+    const auto path=v.trails.paths[v.watched];
+    show("track-live.png");
+    click(v.panelLeft()+211,245);
+    check(v.baseline && v.watched==p3::paceUnit && v.following && aligned() &&
+          s.ticks==p3::paceTick && v.clock.paused() && v.traffic.stop(v.watched).pace==oldPace &&
+          v.trails.paths[v.watched]!=path,"Matched comparison did not rebuild the old route");
+    show("track-base.png");
+    key(SDLK_T);
+    check(!v.baseline && v.clock.paused() && v.watched==p3::paceUnit && s.ticks==p3::paceTick &&
+          v.traffic.stop(v.watched).pace==pace && v.trails.paths[v.watched]==path &&
+          v.history[v.watched]==record,"Round trip changed trail or counters");
+    key(SDLK_F);
+    show("track-map.png");
+    key(SDLK_SPACE); advance(650);
+    check(v.traffic.complete() && s.ticks==3395 && v.watched==p3::paceUnit,"Lost car on arrival");
+    for (unsigned i=0;i<p3::count;++i) {
+        const auto& route=v.trails.paths[i];
+        const auto& stop=v.traffic.stop(i);
+        unsigned total=0,peakWait=0;
+        Cell site{};
+        for (const auto& visit:route) {
+            total+=visit.waited;
+            if (visit.waited>peakWait) { peakWait=visit.waited; site=visit.cell; }
+        }
+        check(total==stop.total && peakWait==stop.longest && site==stop.cell &&
+              route.back().cell==v.traffic.members()[i].goal,"Incomplete journey");
+    }
+
+    // Apply several changes at one tick, then choose a car much later.
+    // Replaying the two versions must reproduce every user's action.
+    const auto manual=[&](bool base) {
+        key(SDLK_F12);
+        if (base) { key(SDLK_T); advance(300); key(SDLK_SPACE); }
+        check(s.ticks==300 && s.blocks==10,"Missing planned works");
+        key(SDLK_B); key(SDLK_G); key(SDLK_SPACE); advance(36);
+        key(SDLK_G); key(SDLK_1); key(SDLK_2); advance(129);
+        key(SDLK_0); key(SDLK_B,SDL_KMOD_SHIFT); advance(244);
+        key(SDLK_4); advance(91);
+    };
+    manual(true);
+    const auto alternate=v.traffic;
+    manual(false);
+    const auto original=v.traffic;
+    check(s.ticks==800 && v.changes.size()==8 && s.blocks==8 && s.held==36,"Missing player input");
+    choose(418,2);
+    const auto identical=[&](const p3::Crossing& expected) {
+        check(s.ticks==800 && s.held==36 && s.blocks==8 &&
+              v.plan.mode()==p3::RoadPlan::Mode::manual && !v.plan.next() &&
+              v.clock.paused() && v.watched==418 && v.traffic.options().batch==16 &&
+              v.changes.size()==8 && v.open && v.following,"Failed to restore manual controls");
+        for (unsigned i=0;i<p3::count;++i) {
+            const auto& a=expected.members()[i]; const auto& b=v.traffic.members()[i];
+            check(a.motion==b.motion && a.wait==b.wait && a.goal==b.goal &&
+                  expected.stop(i).pace==v.traffic.stop(i).pace &&
+                  expected.stop(i).total==v.traffic.stop(i).total,"Manual replay mismatch");
+        }
+    };
+    key(SDLK_T); identical(alternate);
+    key(SDLK_T); identical(original);
+    key(SDLK_R);
+    check(v.changes.empty() && !v.following && !v.selected() && !s.ticks &&
+          v.trails.paths[418].size()==1,"Stale trip after reset");
+    key(SDLK_Q,SDL_KMOD_CTRL); key(SDLK_T);
+    check(v.traffic.options().adaptive && s.ticks==p3::probeTick,"Cannot compare T03.21");
+    key(SDLK_T);
+    check(v.priorRules && v.traffic.members()[p3::probeUnit].wait==1836,"Lost T03.21");
+    key(SDLK_F12); key(SDLK_T); key(SDLK_B,SDL_KMOD_SHIFT); advance(4200);
+    check(v.traffic.complete() && s.ticks==3901,"Reference finish");
+    choose(0); key(SDLK_T);
+    check(s.ticks==3896 && v.observed()==3901 && v.watched==0 && v.rest &&
+          v.clock.paused() && v.changes.size()==1,"Earlier finish changed observation time");
+    key(SDLK_T);
+    check(s.ticks==3901 && v.observed()==3901 && v.baseline,"Lost later finish");
+    std::printf("P3 tracking: 1000 picks, 500 full trails, same-tick comparison, controls and unequal finishes passed\n");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

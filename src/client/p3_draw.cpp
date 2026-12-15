@@ -109,6 +109,51 @@ struct Painter {
             }
         }
     }
+    // Draw from completed waypoints to the same interpolated position
+    // as the sprite. Never extend the trail to a future goal.
+    void trail(const SDL_FRect* chart=nullptr) const {
+        if (!v.selected() || !v.showTrail) return;
+        const auto i=v.watched;
+        const auto& trip=v.trails.paths[i];
+        const auto& peak=v.traffic.stop(i);
+        const auto& m=v.traffic.members()[i].motion;
+        const auto pos=v.point(i);
+        const auto tx=[&](float a){return chart?chart->x+a*chart->w/128:x(a);};
+        const auto ty=[&](float a){return chart?chart->y+a*chart->h/128:y(a);};
+        const auto end=trip.size()-unsigned(m.from!=m.to && m.part==m.duration);
+        const auto route=[&](Uint32 color,int width) {
+            tint(color);
+            float a=tx(trip.front().cell.x+.5f),b=ty(trip.front().cell.y+.5f);
+            const auto segment=[&](float c,float d) {
+                if (a==c && b==d) return;
+                const bool alongX=std::abs(c-a)>=std::abs(d-b);
+                for (int n=-width;n<=width;++n) {
+                    const float dx=alongX?0.f:float(n),dy=alongX?float(n):0.f;
+                    require(SDL_RenderLine(r,a+dx,b+dy,c+dx,d+dy));
+                }
+                a=c; b=d;
+            };
+            for (std::size_t n=1;n<end;++n)
+                segment(tx(trip[n].cell.x+.5f),ty(trip[n].cell.y+.5f));
+            segment(tx(float(pos.x)),ty(float(pos.y)));
+        };
+        const bool close=!chart && v.scale>=15;
+        route(ink,close?2:1);
+        route(0x87eaff,close?1:0);
+        if (chart) return;
+        // A small coral square marks each stop. Outline the longest stop
+        // in gold, even when the unit has since driven out of view.
+        for (std::size_t n=0;n<end;++n) {
+            const auto& visit=trip[n];
+            if (!visit.waited) continue;
+            const float a=tx(visit.cell.x+.5f),b=ty(visit.cell.y+.5f);
+            const bool longest=visit.cell==peak.cell && visit.waited==peak.longest;
+            const float size=longest?(close?6.f:4.f):(close?3.f:1.5f);
+            box(a-size-1,b-size-1,2*size+2,2*size+2,ink);
+            box(a-size,b-size,2*size,2*size,longest?gold:coral);
+            if (longest) box(a-2,b-2,4,4,ink);
+        }
+    }
     void inspect() const {
         if (v.watched==p3::count) return;
         const auto i=v.watched;
@@ -129,25 +174,38 @@ struct Painter {
             box(xx-1,yy-(b>0?7.f:1.f),3,9,paper);
         }
         const auto tag=std::to_string(i+1);
-        box(px-21,py-d-25,42,19,ink);
-        label(px-5*float(tag.size()),py-d-22,tag,1.7f,accent);
+        if (View::inside(px,py,v.area())) {
+            const auto tx=std::clamp(px,22.f,field.w-22);
+            const auto ty=py-d-25<field.y?py+d+6:py-d-25;
+            box(tx-21,ty,42,19,ink);
+            label(tx-5*float(tag.size()),ty+3,tag,1.7f,accent);
+        }
 
-        const float left=px<315 && py<240?648.f:18.f;
-        box(left,78,294,148,ink);
-        box(left,78,4,148,accent);
+        const float left=v.panelLeft();
+        box(left,78,294,194,ink);
+        box(left,78,4,194,accent);
         label(left+17,92,title,2.1f,accent);
-        right(left+276,93,west?"WEST":"EAST",1.9f,accent);
+        right(left+276,93,v.following?"FOLLOWING":west?"WEST":"EAST",1.8f,accent);
         box(left+17,119,259,1,edge);
         const auto line=[&](float top,std::string_view name,std::string value,Uint32 color) {
             label(left+17,top,name,1.65f,muted);
             right(left+276,top,value,1.8f,color);
         };
         line(130,"NOW",car.arrived?"PARKED":car.wait?seconds(car.wait):
-             west && v.traffic.stats().ticks<v.traffic.options().delay?"NOT STARTED":"MOVING",paper);
+             !v.traffic.stats().ticks || (west && v.traffic.stats().ticks<=v.traffic.options().delay)?
+             "NOT STARTED":"MOVING",paper);
         line(153,"LONGEST STOP",seconds(peak.longest),gold);
         line(176,"STOP CELL",peak.longest?"X "+std::to_string(peak.cell.x)+
              "  Y "+std::to_string(peak.cell.y):"-",paper);
         line(199,"TOTAL WAIT",seconds(peak.total),paper);
+        const auto button=[&](float offset,float w,std::string_view text,bool on) {
+            box(left+offset,232,w,30,on?0x20514f:edge);
+            if (on) box(left+offset,260,w,2,mint);
+            label(left+offset+(w-9.f*float(text.size()))/2,241,text,1.5f,on?mint:paper);
+        };
+        button(12,86,v.following?"C FREE":"C FOLLOW",v.following);
+        button(103,82,"L TRAIL",v.showTrail);
+        button(190,94,v.comparison()?"T COMPARE":"I CLEAR",false);
     }
 
     void terrain() const {
@@ -190,6 +248,7 @@ struct Painter {
             arrow(gx+(active?-34:34),gy,active?-1:1,color);
             arrow(gx+(active?-40:40),gy,active?-1:1,color);
         }
+        trail();
         unsigned i=0;
         for (const auto& u:v.traffic.members()) {
             const unsigned side=v.traffic.side(i);
@@ -225,6 +284,7 @@ struct Painter {
             const auto p=v.poses.sample(i,v.alpha,v.smooth).center;
             box(chart.x+float(p.x)*k-1,chart.y+float(p.y)*k-1,2,2,v.traffic.side(i)?gold:mint);
         }
+        trail(&chart);
         if (v.watched<p3::count) {
             const auto p=v.poses.sample(v.watched,v.alpha,v.smooth).center;
             const float px=chart.x+float(p.x)*k,py=chart.y+float(p.y)*k;
@@ -315,8 +375,8 @@ struct Painter {
             label(20,573,"UNIT "+std::to_string(id+1)+"   LAST 8 S",1.8f,paper);
             right(421,573,"NOW",1.6f,muted);
             box(20,596,400,23,ink);
-            for (unsigned j=0;j<View::window && j<s.ticks;++j) {
-                const auto mark=v.history[id][(s.ticks-1-j)%View::window];
+            for (unsigned j=0;j<View::window && j<v.observed();++j) {
+                const auto mark=v.history[id][(v.observed()-1-j)%View::window];
                 const auto color=mark==View::Mark::roll?mint:mark==View::Mark::space?gold:
                                  mark==View::Mark::wait?coral:edge;
                 box(416-4.f*j,596,4,23,color);
@@ -418,8 +478,8 @@ struct Painter {
                          !v.open?"GATE HELD":s.draining?"CLEARING":s.blocks==15?"ALL SHUT":s.blocks?"DIVERSION":"IN TRANSIT";
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
-        right(935,23,seconds(s.ticks),2.1f,paper);
-        label(982,23,v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
+        right(935,23,seconds(v.observed()),2.1f,paper);
+        label(982,23,!v.comparison()?"T03.24":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map(cfg.split?smallMap:radar);
         if (cfg.split) roads();
@@ -452,20 +512,34 @@ struct Painter {
         key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
         key(710,675,"J","CLOSE UP"); key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");
         key(1044,675,"R","RESET"); key(1166,675,"ESC","EXIT");
-        if (v.comparison()) {
+        if (v.selected()) {
+            key(20,697,"I","CLEAR");
+            key(125,697,"C",v.following?"FREE CAM":"FOLLOW");
+            key(264,697,"L",v.showTrail?"HIDE TRAIL":"SHOW TRAIL");
+            if (v.comparison()) {
+                key(425,697,"T",v.priorRules||v.baseline?"VS T03.23":v.legacyPair?"VS T03.21":"VS T03.22");
+                key(581,697,"K",v.pacePanel?"ROADS":"STATS");
+            } else key(425,697,"LMB","PICK VEHICLE");
+            box(712,701,28,3,0x87eaff);
+            label(751,697,"ROUTE",1.65f,paper);
+            box(840,699,8,8,coral); label(857,697,"STOP",1.65f,paper);
+            box(937,697,12,12,gold); box(941,701,4,4,ink);
+            label(961,697,"LONGEST",1.65f,paper);
+            key(1090,697,"2X LMB","FOLLOW");
+        } else if (v.comparison()) {
             key(20,697,"F9-12","TEST"); key(148,697,"H","PACE"); key(250,697,"CTRL+H","OLD");
             key(379,697,"K",v.pacePanel?"ROADS":"STATS"); key(484,697,"T",v.baseline?"T03.23":"T03.22");
             key(611,697,"I",v.watched<p3::count?"UNPIN":"INSPECT"); key(736,697,"Q","WAIT");
-            key(830,697,"1-4","TOGGLE"); key(966,697,"0","CLEAR"); key(1082,697,"F6","BACK"); key(1188,697,"MAP","JUMP");
+            key(830,697,"1-4","TOGGLE"); key(966,697,"0","CLEAR"); key(1082,697,"LMB","PICK UNIT");
         } else if (cfg.split) {
             key(20,697,"F1-5","CLASSIC"); key(196,697,"F6","4 ROADS");
             key(354,697,"F7","DETOUR"); key(514,697,"F8","ALL SHUT");
-            key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"0","OPEN ALL");
+            key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"LMB","PICK");
             key(1050,697,"F9-12","TEST"); key(1174,697,"H","PACE");
         } else {
             key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
             key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");
-            key(792,697,"F6","4 ROADS"); key(966,697,"MMB","PAN"); key(1115,697,"MAP","JUMP");
+            key(792,697,"F6","4 ROADS"); key(966,697,"LMB","PICK"); key(1115,697,"MAP","JUMP");
         }
     }
 };

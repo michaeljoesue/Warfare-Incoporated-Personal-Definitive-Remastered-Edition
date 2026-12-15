@@ -1,5 +1,6 @@
 #pragma once
 #include "art.hpp"
+#include "p3_tracking.hpp"
 #include "wi/road_trial.hpp"
 #include "wi/flow_pose.hpp"
 #include "wi/session.hpp"
@@ -24,7 +25,10 @@ struct View {
     static constexpr unsigned window=100;
     // Indexed by simulation time. No capture on a redraw or pause.
     std::array<std::array<Mark,window>,p3::count> history{};
-    unsigned watched=p3::count;
+    unsigned watched=p3::count,parkedAt=0;
+    bool following=false,showTrail=true,legacyPair=false;
+    Trails trails;
+    std::vector<Change> changes;
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
@@ -36,6 +40,7 @@ struct View {
 
     explicit View(const Grid& g):grid(g),traffic(g,{250,16,0,0,true}) {
         poses.reset(traffic.members());
+        trails.reset(traffic);
         clock.clear(0);
     }
     bool comparison() const { return trial!=p3::Trial::none; }
@@ -53,11 +58,65 @@ struct View {
         return x>=box.x && x<box.x+box.w && y>=box.y && y<box.y+box.h;
     }
 
+    bool selected() const { return watched<p3::count; }
+    unsigned observed() const { return std::max(traffic.stats().ticks,parkedAt); }
+    viewport::Point point(unsigned i) const { return poses.sample(i,alpha,smooth).center; }
+    float screenX(double x) const { return centerX+(float(x)-cx)*scale; }
+    float screenY(double y) const { return midY()+(float(y)-cy)*scale; }
+    void centerSelection() {
+        if (!selected()) return;
+        const auto p=point(watched);
+        focus(float(p.x),float(p.y));
+    }
+    void clearSelection() {
+        watched=p3::count;
+        following=false;
+    }
+    void follow(bool enable) {
+        following=enable && selected();
+        if (following) centerSelection();
+    }
+    float panelLeft() const {
+        const auto pos=point(watched);
+        return screenX(pos.x)<345 && screenY(pos.y)<315?648.f:18.f;
+    }
+    unsigned hit(float x,float y) const {
+        if (!inside(x,y,area())) return p3::count;
+        unsigned best=p3::count;
+        float limit=scale*scale*.52f*.52f;
+        for (unsigned i=0;i<p3::count;++i) {
+            const auto p=point(i);
+            const float dx=screenX(p.x)-x,dy=screenY(p.y)-y;
+            const float dist=dx*dx+dy*dy;
+            if (dist<limit) { best=i; limit=dist; }
+        }
+        return best;
+    }
+    void pick(float x,float y,bool twice) {
+        if (!inside(x,y,area())) return;
+        const auto i=hit(x,y);
+        if (i==p3::count) { clearSelection(); return; }
+        watched=i;
+        if (twice) scale=std::max(scale,22.f);
+        follow(twice);
+    }
+    void apply(Control type,unsigned value) {
+        switch (type) {
+        case Control::roads:
+            releaseAt=0;
+            if (comparison()) plan.overrideWith(traffic,value);
+            else traffic.block(value);
+            break;
+        case Control::gate: open=value!=0; break;
+        case Control::batch: traffic.batch(value); break;
+        }
+    }
+    void change(Control type,unsigned value) {
+        if (comparison()) changes.push_back({observed(),type,value});
+        apply(type,value);
+    }
     void setRoads(unsigned mask) {
-        if (!traffic.options().split || traffic.complete()) return;
-        releaseAt=0; // A manual change replaces a timed closure.
-        if (comparison()) plan.overrideWith(traffic,mask);
-        else traffic.block(mask);
+        if (traffic.options().split && !traffic.complete()) change(Control::roads,mask);
     }
     void toggleRoad(unsigned n) {
         setRoads(traffic.stats().blocks^(1u<<n));
@@ -66,6 +125,7 @@ struct View {
     void step() {
         if (!traffic.complete()) {
             traffic.tick(open);
+            trails.capture(traffic);
             plan.apply(traffic);
             if (releaseAt && traffic.stats().ticks>=releaseAt) setRoads(0);
             if (comparison()) {
@@ -88,22 +148,65 @@ struct View {
     // Select one unit once. The highlighted car stays the same even if
     // another queue sets a higher record while the camera is moving.
     void inspect(unsigned i) {
-        watched=i;
-        const auto point=poses.sample(i,alpha,smooth).center;
+        watched=i; following=false;
         scale=18;
-        focus(float(point.x),float(point.y));
+        centerSelection();
         rate=1;
     }
     void inspectLongest() {
+        if (selected()) { clearSelection(); return; }
         if (!comparison()) return;
-        if (watched<p3::count) { watched=p3::count; return; }
         unsigned best=0;
         for (unsigned i=1;i<p3::count;++i)
             if (traffic.stop(i).longest>traffic.stop(best).longest) best=i;
         if (traffic.stop(best).longest) inspect(best);
     }
 
+    // Rebuild only on request. During normal play there is no second
+    // simulation. Camera, speed, fractional frame and selection stay local.
+    void match() {
+        if (!comparison() || !selected()) return;
+        const unsigned target=observed();
+        const bool settled=rest;
+        clock.pause(true,time);
+        const bool toOld=!baseline && !priorRules;
+        priorRules=toOld && legacyPair;
+        baseline=toOld && !legacyPair;
+        auto opts=p3::roster(trial);
+        opts.fair=!priorRules;
+        opts.adaptive=!toOld;
+        traffic=p3::Crossing(grid,opts);
+        plan=p3::RoadPlan(reference?p3::RoadPlan::Mode::off:p3::RoadPlan::Mode::scheduled);
+        open=true; rest=dragging=false;
+        releaseAt=parkedAt=0;
+        poses.reset(traffic.members());
+        trails.reset(traffic);
+        auto input=changes.begin();
+        for (;;) {
+            const auto now=traffic.stats().ticks;
+            while (input!=changes.end() && input->after==now) {
+                apply(input->control,input->value);
+                ++input;
+            }
+            if (now==target || traffic.complete()) break;
+            step();
+        }
+        // In an earlier-finishing run keep the real finish time. Show idle
+        // cells to the observation tick without advancing the finished world.
+        const auto end=traffic.stats().ticks;
+        if (end<target) {
+            parkedAt=target;
+            for (unsigned j=0;j<std::min(target-end,window);++j)
+                for (auto& tape:history) tape[(target-1-j)%window]=Mark::idle;
+            for (;input!=changes.end();++input)
+                if (input->control!=Control::roads) apply(input->control,input->value);
+        }
+        if (traffic.complete() && (settled || end<target)) step();
+        centerSelection();
+    }
+
     void reset(SDL_Keycode key,bool shift=false,bool ctrl=false) {
+        if (key==SDLK_T && selected()) { match(); return; }
         const bool replay=(key==SDLK_R || key==SDLK_T) && comparison();
         if (key==SDLK_T) {
             if (!comparison()) return;
@@ -130,7 +233,9 @@ struct View {
         opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
                    (key==SDLK_R && traffic.options().split);
         releaseAt=0;
-        watched=p3::count;
+        clearSelection();
+        showTrail=true; parkedAt=0; changes.clear();
+        legacyPair=priorRules;
         if (comparison()) {
             opts=p3::roster(trial);
             opts.fair=!priorRules;
@@ -141,6 +246,7 @@ struct View {
         if (key==SDLK_F5) opts.delay=360;
         traffic=p3::Crossing(grid,opts);
         poses.reset(traffic.members());
+        trails.reset(traffic);
         clock.clear(time);
         clock.pause(false,time);
         alpha=0; dragging=rest=false; open=true;
@@ -149,8 +255,7 @@ struct View {
             while (traffic.stats().ticks<p3::paceTick && !traffic.complete()) step();
             inspect(p3::paceUnit);
             scale=26; rate=0;
-            const auto point=poses.sample(watched,alpha,smooth).center;
-            focus(float(point.x),float(point.y));
+            centerSelection();
             clock.pause(true,time);
         }
         if (key==SDLK_Q) {
@@ -189,6 +294,7 @@ struct View {
         const auto f=clock.sample(time);
         for (unsigned i=0;i<f.steps;++i) step();
         alpha=rest?1:f.alpha;
+        if (following) centerSelection();
     }
 
     void event(const SDL_Event& e) {
@@ -203,17 +309,19 @@ struct View {
             case SDLK_ESCAPE: running=false; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_TAB: rate=(rate+1)%std::size(rates); break;
-            case SDLK_G: open=!open; break;
+            case SDLK_G: change(Control::gate,!open); break;
+            case SDLK_C: follow(!following); break;
+            case SDLK_L: if (selected()) showTrail=!showTrail; break;
             case SDLK_V: smooth=!smooth; break;
             case SDLK_B: {
                 auto pos=std::find(std::begin(batches),std::end(batches),traffic.options().batch);
                 const int dir=e.key.mod&SDL_KMOD_SHIFT?-1:1;
                 const auto n=int(std::size(batches));
-                traffic.batch(batches[(int(pos-std::begin(batches))+n+dir)%n]);
+                change(Control::batch,batches[(int(pos-std::begin(batches))+n+dir)%n]);
                 break;
             }
-            case SDLK_F: scale=8; focus(64.5f,64.5f); break;
-            case SDLK_J: scale=24; focus(64.5f,64.5f); rate=0; break;
+            case SDLK_F: following=false; scale=8; focus(64.5f,64.5f); break;
+            case SDLK_J: following=false; scale=24; focus(64.5f,64.5f); rate=0; break;
             case SDLK_0: setRoads(0); break;
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
                 toggleRoad(unsigned(e.key.key-SDLK_1)); break;
@@ -234,20 +342,31 @@ struct View {
             const float delta=w.direction==SDL_MOUSEWHEEL_FLIPPED?-w.y:w.y;
             const float prior=scale;
             scale=std::clamp(scale*std::pow(1.25f,delta),7.5f,38.f);
-            focus(cx+(w.mouse_x-centerX)*(1/prior-1/scale),
+            if (following) centerSelection();
+            else focus(cx+(w.mouse_x-centerX)*(1/prior-1/scale),
                   cy+(w.mouse_y-midY())*(1/prior-1/scale));
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
             const auto chart=traffic.options().split?smallMap:radar;
-            if (b.button==SDL_BUTTON_LEFT && inside(b.x,b.y,chart))
-                focus((b.x-chart.x)*128/chart.w,(b.y-chart.y)*128/chart.h);
-            if (b.button==SDL_BUTTON_LEFT && traffic.options().split &&
-                inside(b.x,b.y,{978,roadList,284,4*roadHeight}))
-                toggleRoad(unsigned((b.y-roadList)/roadHeight));
+            if (b.button==SDL_BUTTON_LEFT) {
+                if (inside(b.x,b.y,chart)) {
+                    following=false;
+                    focus((b.x-chart.x)*128/chart.w,(b.y-chart.y)*128/chart.h);
+                } else if (traffic.options().split && inside(b.x,b.y,{978,roadList,284,4*roadHeight}))
+                    toggleRoad(unsigned((b.y-roadList)/roadHeight));
+                else if (selected() && inside(b.x,b.y,{panelLeft(),78,294,194})) {
+                    const float left=panelLeft();
+                    if (inside(b.x,b.y,{left+12,232,86,30})) follow(!following);
+                    else if (inside(b.x,b.y,{left+103,232,82,30})) showTrail=!showTrail;
+                    else if (inside(b.x,b.y,{left+190,232,94,30})) {
+                        if (comparison()) match(); else clearSelection();
+                    }
+                } else pick(b.x,b.y,b.clicks>=2);
+            }
             if (b.button==SDL_BUTTON_MIDDLE && inside(b.x,b.y,area())) {
-                dragging=true; lastX=b.x; lastY=b.y;
+                following=false; dragging=true; lastX=b.x; lastY=b.y;
             }
             break;
         }

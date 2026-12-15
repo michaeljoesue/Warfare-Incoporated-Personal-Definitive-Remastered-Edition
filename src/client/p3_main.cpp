@@ -8,5 +8,5 @@ void smoke(SDL_Renderer*,const Art&,View&);
 #endif
 
 int main(int argc,char** argv) {
-    return wi::client::launchPass<wi::client::cross::View>(argc,argv,"WI / Needle Pass - Four approaches");
+    return wi::client::launchPass<wi::client::cross::View>(argc,argv,"WI / Needle Pass - T03.24 Unit Tracking");
 }
