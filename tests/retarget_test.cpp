@@ -199,6 +199,43 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     for (unsigned j=0;j<gap;++j) t.tick(sliced);
     check(!run.complete(),"Missing active order");
     auto control=run;
+    for (unsigned mode : {1u,2u,6u,10u,14u,18u,22u,30u,38u,46u,70u,78u}) {
+        auto g=run,ref=run;
+        g.study=mode;
+        Response a; a.begin(g,second,south);
+        std::cout<<"P2 studying "<<name<<" mode="<<mode<<std::endl;
+        if (!g.retarget(second,south)) throw std::logic_error("missing repeated order");
+        std::vector<bool> early(count),lost(count),stop(count);
+        std::vector<unsigned> streak(count);
+        unsigned wait=0,peak=0,distance=0;
+        for (unsigned t=1;t<2500 && !g.complete();++t) {
+            g.tick(budget);
+            if (!ref.complete()) ref.tick(budget);
+            a.sample(g);
+            for (unsigned i=0;i<count;++i) {
+                const auto& u=g.members()[i];
+                auto m=u.motion,b=ref.members()[i].motion;
+                if (ref.stats().ticks<a.issued+t) b={b.to,b.to,1,1};
+                const bool idle=!u.arrived && m.from==m.to;
+                wait+=idle; streak[i]=idle?streak[i]+1:0; peak=std::max(peak,streak[i]);
+                if (a.delay[i]) continue;
+                if (t<=48 && m!=b) early[i]=true;
+                if (m!=b && !run.members()[i].arrived && run.members()[i].bay>=0) lost[i]=true;
+                if (idle && b.from!=b.to) stop[i]=true;
+            }
+        }
+        for (const auto& u:g.members()) {
+            auto x=u.motion.to.x-u.goal.x,y=u.motion.to.y-u.goal.y;
+            distance=std::max(distance,unsigned(x*x+y*y));
+        }
+        std::cout<<"P2 trial_"<<name<<"-"<<mode<<" half="<<a.half<<" last="<<a.last
+                 <<" early="<<std::count(early.begin(),early.end(),true)
+                 <<" extra="<<std::count(stop.begin(),stop.end(),true)
+                 <<" lost="<<std::count(lost.begin(),lost.end(),true)
+                 <<" longest="<<peak<<" wait="<<wait<<" maxR2="<<distance
+                 <<" builds="<<g.builds()-run.builds()<<" done="<<g.stats().ticks-a.issued
+                 <<" nodes="<<g.stats().expanded-s.expanded<<" arrived="<<g.stats().arrived<<std::endl;
+    }
     const auto initialNodes=s.expanded;
     Response starts;
     starts.begin(run,second,south);

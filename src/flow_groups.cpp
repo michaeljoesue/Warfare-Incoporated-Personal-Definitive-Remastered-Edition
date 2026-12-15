@@ -93,12 +93,13 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         const auto& u=team_[i];
         if (!selected[i] || u.goal==goal) continue;
         if (!u.assigned && id(u.motion.to)!=entry_) continue;
+        if (study==1 && s.live && u.passed && !u.arrived && u.bay<0) continue;
         if (!s.live || u.bay<0 || s.solid[u.bay]!=i || s.roads[u.bay] ||
             std::find(s.bays.begin(),s.bays.end(),u.bay)==s.bays.end()) return false;
         // An in-flight car may continue on its old reservation while
         // a replacement is searched. Never freeze it on a shared lane.
         if (!u.arrived) {
-            if (!u.passed || (u.motion.from==u.motion.to && !u.diverting)) return false;
+            if (!u.passed || (u.motion.from==u.motion.to && !u.diverting && study!=1)) return false;
         } else if (u.bay!=id(u.motion.to)) return false;
         restart=true;
     }
@@ -119,6 +120,12 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         }
         u.goal=goal;
         if (!u.arrived) {
+            if (study==1 && u.assigned && u.passed && u.bay<0) {
+                if (s.head<s.work.size() && s.work[s.head]==i) {
+                    s.frontier={}; s.destination=-1; s.fallback.clear();
+                }
+                continue;
+            }
             if (u.assigned) u.diversionOrder=serial_;
             if (u.diverting) {
                 // A second command supersedes the search, not the
@@ -129,7 +136,9 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
                 }
             } else if (u.assigned) {
                 u.diverting=true;
-                s.restarts.push_back(i);
+                if (study==1 && u.motion.from==u.motion.to && !u.exit.empty())
+                    u.postpone=true;
+                else s.restarts.push_back(i);
             }
             continue;
         }
@@ -255,6 +264,20 @@ void Passage::buildRoads(unsigned budget) {
     // A small edit of an already parked column keeps the old bay rules.
     s.localParking=!s.yielding.empty() && s.yields>0 &&
                    (s.denseHandoff || s.work.size()>=32);
+    if (study>=2) {
+        s.localParking=true;
+        s.yielding.resize(team_.size());
+        if (study&4) for (int i:s.work) if (id(team_[i].goal)!=east_.goal) s.yielding[i]=true;
+        if (study&8) std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b) {
+            auto rank=[&](int i) {
+                auto& u=team_[i];
+                const int k=id(u.motion.to);
+                const int x=u.motion.to.x-u.goal.x,y=u.motion.to.y-u.goal.y;
+                return std::tuple{s.cost[k]/blocked,id(u.goal)==east_.goal,x*x+y*y};
+            };
+            return rank(a)<rank(b);
+        });
+    }
     s.indexed=true;
 }
 
@@ -309,6 +332,7 @@ void Passage::dispatchTeams(unsigned budget) {
             const auto p=u.motion.to,q=cell(u.exit.back());
             depart(i,u.exit.back(),p.x!=q.x && p.y!=q.y?4:3);
             u.exit.pop_back();
+            if (u.postpone) { s.restarts.push_back(i); u.postpone=false; }
         }
     }
     const auto work=stats_.nodes-before;
