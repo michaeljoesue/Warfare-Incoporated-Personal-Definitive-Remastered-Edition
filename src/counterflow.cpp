@@ -140,6 +140,7 @@ void Crossing::rebuildBank(unsigned d) {
 void Crossing::reserveMerges() {
     std::fill(claim_.begin(),claim_.end(),-1);
     std::fill(queueWeight_.begin(),queueWeight_.end(),0);
+    std::vector<unsigned> sizes(parent_.size()),localSize(parent_.size()),localAge(parent_.size());
     for (auto it=ready_.rbegin();it!=ready_.rend();++it) {
         const auto& u=units_[*it];
         if (u.assigned) continue;
@@ -148,6 +149,13 @@ void Crossing::reserveMerges() {
         auto& branch=queueWeight_[k];
         auto& ahead=queueWeight_[parent_[k]];
         if (options_.fair) {
+            sizes[parent_[k]]+=++sizes[k];
+            const auto cutoff=options_.testMode<=8?options_.testMode:options_.testMode-68;
+            if (unsigned(depth_[k])<=cutoff+1) {
+                localSize[parent_[k]]+=++localSize[k];
+                localAge[k]=std::max(localAge[k],u.wait);
+                localAge[parent_[k]]=std::max(localAge[parent_[k]],localAge[k]);
+            }
             branch=std::max(branch,u.wait);
             ahead=std::max(ahead,branch);
         } else {
@@ -162,25 +170,18 @@ void Crossing::reserveMerges() {
     const auto priority=[&](unsigned i)->unsigned long long {
         const auto& u=units_[i];
         const auto weight=queueWeight_[id(u.motion.to)];
-        const int k=id(u.motion.to);
-        const auto mode=options_.testMode;
-        if (options_.fair && depth_[k]==1 && mode>0 && mode<=12) {
-            const auto d=side(i);
-            const unsigned road=2*d+(u.motion.to.x==entry(d).x);
-            const auto& lane=state_.roads[road];
-            if (mode==1) return u.wait;
-            if (mode<=8 && u.wait>=(mode-1)*5) return 1000000ull+u.wait;
-            if (mode==9 && lane.pending) return 1000000ull+u.wait;
-            if (mode==10 && lane.pending && state_.ticks-lane.openedAt>=12) return 1000000ull+u.wait;
-            if (mode==11 && lane.pending && state_.ticks-lane.openedAt>=20) return 1000000ull+u.wait;
-            if (mode==12 && lane.pending && state_.ticks-lane.openedAt>=40) return 1000000ull+u.wait;
-        }
-        if (options_.fair && mode>=13 && mode<=18 && depth_[k]<=1)
-            return weight+u.wait*(1u<<(mode-13));
-        if (options_.fair && mode>=19 && mode<=22)
-            return weight*(1u<<(mode-18))+u.wait;
-        if (options_.fair && mode>=23 && mode<=28 && depth_[k]<=1 && u.wait>=40+(mode-23)*20)
-            return 1000000ull+u.wait;
+        const int k=id(u.motion.to),depth=depth_[k];
+        const unsigned mode=options_.testMode;
+        const auto old=static_cast<unsigned long long>(u.wait)*sizes[k];
+        if (mode>0 && mode<=8 && depth==1) return u.wait*localSize[k];
+        if (mode>=9 && mode<=16 && depth<=int(1+2*(mode-9))) return old;
+        if (mode>=17 && mode<=28 && depth==1) return std::min(weight,25*(mode-16));
+        if (mode>=29 && mode<=40 && depth==1) return weight+u.wait*(mode-24);
+        if (mode>=41 && mode<=56) return weight>=(mode-40)*25?(1ull<<48)+weight:old;
+        if (mode>=57 && mode<=68) return weight>=(mode-56)*25?(1ull<<48)+weight:u.wait;
+        if (mode>=69 && mode<=76 && depth==1) return localAge[k];
+        if (mode>=77 && mode<=84 && depth==1) return weight+u.wait*sizes[k]*(mode-76);
+        if (mode>=85 && mode<=96 && depth==1) return weight>=(mode-84)*25?(1ull<<48)+weight:old;
         if (options_.fair) return weight;
         return static_cast<unsigned long long>(u.wait)*weight;
     };

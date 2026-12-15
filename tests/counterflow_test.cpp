@@ -354,7 +354,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
-void study(const Grid& map,Trial trial,unsigned rule) {
+bool study(const Grid& map,Trial trial,unsigned rule) {
     auto opts=roster(trial); opts.testMode=rule;
     Crossing c(map,opts);
     RoadPlan plan(RoadPlan::Mode::scheduled);
@@ -364,6 +364,11 @@ void study(const Grid& map,Trial trial,unsigned rule) {
     Cell site{};
     while (!c.complete() && s.ticks<4700) {
         plan.apply(c);
+        if (!rule && trial==Trial::west && (s.ticks%120==0 || s.ticks==1620)) {
+            std::cout<<"P3 check t="<<s.ticks<<" east="<<s.side[0].admitted<<" west="<<s.side[1].admitted;
+            for (auto& r:s.roads) std::cout<<" "<<r.entered<<"/"<<r.reopened<<"/"<<r.restarted;
+            std::cout<<std::endl;
+        }
         if (!rule) for (const auto& road:s.roads) if (road.reopened>road.restarted && !road.pending &&
              (s.ticks==road.openedAt || s.ticks==s.side[0].finish))
              std::cout<<"P3 missing f"<<8+unsigned(trial)<<" t="<<s.ticks<<" road="<<1+(&road-&s.roads[0])<<" in="<<road.entered<<std::endl;
@@ -391,7 +396,8 @@ void study(const Grid& map,Trial trial,unsigned rule) {
              <<" aGap="<<a.maxGap<<" bGap="<<b.maxGap
              <<" p95="<<waits[474]<<" p99="<<waits[494]<<" tail="<<cost.back()
              <<" who="<<who<<" x="<<site.x<<" y="<<site.y<<" when="<<when
-             <<" starts="<<starts<<" peak="<<peak<<" total="<<a.waitTicks+b.waitTicks<<std::endl;
+             <<" starts="<<starts<<" peak="<<peak<<" total="<<a.waitTicks+b.waitTicks<<" probe="<<c.stop(probeUnit).longest<<std::endl;
+    return starts==16;
 }
 }
 
@@ -400,8 +406,9 @@ int main(int argc,char** argv) try {
     std::ifstream file(argv[1]);
     const Grid map(file);
     if (argc==3) {
-        for (unsigned mode=0;mode<=28;++mode)
-            for (auto trial:{Trial::east,Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
+        for (unsigned mode=0;mode<=96;++mode)
+            if (study(map,Trial::west,mode))
+                for (auto trial:{Trial::east,Trial::late,Trial::combined}) study(map,trial,mode);
         return 0;
     }
     const auto a=play(map,"balanced",{});
