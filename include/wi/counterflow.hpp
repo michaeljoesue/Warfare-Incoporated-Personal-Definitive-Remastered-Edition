@@ -33,13 +33,14 @@ struct Options {
 
 struct Direction {
     unsigned total=0,admitted=0,passed=0,arrived=0;
-    unsigned firstPass=0,lastPass=0,finish=0;
+    unsigned firstPass=0,lastPass=0,finish=0,maxGap=0;
     unsigned waiting=0,longest=0,gateWait=0,gatePeak=0;
     unsigned long long waitTicks=0;
 };
 struct Inlet {
     unsigned entered=0;  // Count at the start of the crossing edge.
     unsigned openedAt=0,resumed=0;
+    unsigned reopened=0,restarted=0,peakRestart=0;
     bool pending=false,clearing=false;
 };
 struct Report {

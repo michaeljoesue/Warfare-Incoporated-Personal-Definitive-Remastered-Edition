@@ -83,6 +83,7 @@ void Crossing::block(unsigned mask) {
         if (!(changed&bit)) continue;
         auto& lane=state_.roads[n];
         lane.pending=!(mask&bit);
+        if (lane.pending) ++lane.reopened;
         lane.openedAt=state_.ticks;
         lane.resumed=0;
         lane.clearing=false;
@@ -234,6 +235,8 @@ void Crossing::move(unsigned i) {
             ++road.entered;
             if (road.pending) {
                 road.resumed=state_.ticks-road.openedAt;
+                ++road.restarted;
+                road.peakRestart=std::max(road.peakRestart,road.resumed);
                 road.pending=false;
             }
         }
@@ -313,6 +316,7 @@ void Crossing::tick(bool open) {
             u.passed=true;
             --s.inside;
             if (!v.passed++) v.firstPass=s.ticks;
+            else v.maxGap=std::max(v.maxGap,s.ticks-v.lastPass);
             v.lastPass=s.ticks;
         }
         if (u.passed && m.to==u.goal) {
