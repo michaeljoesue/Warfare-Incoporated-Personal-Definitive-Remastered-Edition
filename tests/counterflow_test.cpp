@@ -354,12 +354,56 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
+void study(const Grid& map,Trial trial,unsigned rule) {
+    auto opts=roster(trial); opts.testMode=rule;
+    Crossing c(map,opts);
+    RoadPlan plan(RoadPlan::Mode::scheduled);
+    const auto& s=c.stats();
+    unsigned who=0,when=0,longest=0;
+    std::vector<unsigned> waits(count),cost(count);
+    Cell site{};
+    while (!c.complete() && s.ticks<4700) {
+        plan.apply(c);
+        if (!rule) for (const auto& road:s.roads) if (road.reopened>road.restarted && !road.pending &&
+             (s.ticks==road.openedAt || s.ticks==s.side[0].finish))
+             std::cout<<"P3 missing f"<<8+unsigned(trial)<<" t="<<s.ticks<<" road="<<1+(&road-&s.roads[0])<<" in="<<road.entered<<std::endl;
+        c.tick();
+        unsigned i=0;
+        for (const auto& u:c.members()) {
+            if (u.wait>longest) {
+                who=i; when=s.ticks; longest=u.wait; site=u.motion.to;
+            }
+            if (u.wait) ++cost[i];
+            waits[i]=std::max(waits[i],u.wait);
+            ++i;
+        }
+    }
+    check(c.complete(),"Survey stalled");
+    std::sort(waits.begin(),waits.end());
+    std::sort(cost.begin(),cost.end());
+    const auto& a=s.side[0]; const auto& b=s.side[1];
+    unsigned starts=0,peak=0;
+    for (const auto& road:s.roads) {
+        starts+=road.restarted; peak=std::max(peak,road.peakRestart);
+    }
+    std::cout<<"P3 study_"<<rule<<"f"<<8+unsigned(trial)<<" t="<<s.ticks<<" a="<<a.longest
+             <<" b="<<b.longest<<" aEnd="<<a.finish<<" bEnd="<<b.finish
+             <<" aGap="<<a.maxGap<<" bGap="<<b.maxGap
+             <<" p95="<<waits[474]<<" p99="<<waits[494]<<" tail="<<cost.back()
+             <<" who="<<who<<" x="<<site.x<<" y="<<site.y<<" when="<<when
+             <<" starts="<<starts<<" peak="<<peak<<" total="<<a.waitTicks+b.waitTicks<<std::endl;
+}
 }
 
 int main(int argc,char** argv) try {
-    if (argc!=2) return 2;
+    if (argc!=2 && argc!=3) return 2;
     std::ifstream file(argv[1]);
     const Grid map(file);
+    if (argc==3) {
+        for (unsigned mode=0;mode<=28;++mode)
+            for (auto trial:{Trial::east,Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
+        return 0;
+    }
     const auto a=play(map,"balanced",{});
     check(a==play(map,"replay",{}),"Unstable crossing replay");
     play(map,"one",{250,1});

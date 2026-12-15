@@ -29,6 +29,7 @@ struct Options {
     unsigned delay=0;    // Release the westbound column this many ticks later.
     unsigned first=0;    // Tie-break only.
     bool split=false;    // Two approach roads per bank.
+    unsigned testMode=0;
     bool fair=false;     // Pass the oldest stop forward through each waiting line.
 };
 

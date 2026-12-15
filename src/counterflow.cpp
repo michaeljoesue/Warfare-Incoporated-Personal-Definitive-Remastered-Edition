@@ -162,6 +162,25 @@ void Crossing::reserveMerges() {
     const auto priority=[&](unsigned i)->unsigned long long {
         const auto& u=units_[i];
         const auto weight=queueWeight_[id(u.motion.to)];
+        const int k=id(u.motion.to);
+        const auto mode=options_.testMode;
+        if (options_.fair && depth_[k]==1 && mode>0 && mode<=12) {
+            const auto d=side(i);
+            const unsigned road=2*d+(u.motion.to.x==entry(d).x);
+            const auto& lane=state_.roads[road];
+            if (mode==1) return u.wait;
+            if (mode<=8 && u.wait>=(mode-1)*5) return 1000000ull+u.wait;
+            if (mode==9 && lane.pending) return 1000000ull+u.wait;
+            if (mode==10 && lane.pending && state_.ticks-lane.openedAt>=12) return 1000000ull+u.wait;
+            if (mode==11 && lane.pending && state_.ticks-lane.openedAt>=20) return 1000000ull+u.wait;
+            if (mode==12 && lane.pending && state_.ticks-lane.openedAt>=40) return 1000000ull+u.wait;
+        }
+        if (options_.fair && mode>=13 && mode<=18 && depth_[k]<=1)
+            return weight+u.wait*(1u<<(mode-13));
+        if (options_.fair && mode>=19 && mode<=22)
+            return weight*(1u<<(mode-18))+u.wait;
+        if (options_.fair && mode>=23 && mode<=28 && depth_[k]<=1 && u.wait>=40+(mode-23)*20)
+            return 1000000ull+u.wait;
         if (options_.fair) return weight;
         return static_cast<unsigned long long>(u.wait)*weight;
     };
