@@ -177,12 +177,12 @@ void Crossing::reserveMerges() {
     }
 }
 
-bool Crossing::clear(unsigned who,Cell dest) const {
+bool Crossing::clear(unsigned who,Cell dest,int extra) const {
     const Cell p=units_[who].motion.to;
     if (!traffic::legal(*grid_,p,dest,false)) return false;
     const int owner=claim_[id(dest)];
     if (!units_[who].assigned && owner>=0 && owner!=int(who)) return false;
-    const traffic::Tick m{p,dest,1,p.x!=dest.x && p.y!=dest.y?4:3};
+    const traffic::Tick m{p,dest,1,(p.x!=dest.x && p.y!=dest.y?4:3)+extra};
     // Origins stay fixed throughout this planning pass. The swept boxes
     // of two one-cell moves can intersect only within two cells.
     for (int y=std::max(0,p.y-2);y<=std::min(grid_->height()-1,p.y+2);++y)
@@ -217,6 +217,20 @@ void Crossing::move(unsigned i) {
     const auto p=u.motion.to;
     const auto d=side(i);
     const bool entering=!u.assigned && p==entry(d);
+    int extra=0;
+    const auto retry=[&](Cell dest) {
+        if (clear(i,dest)) return true;
+        const unsigned mode=options_.survey;
+        const unsigned where=u.passed?8u:u.assigned||entering?4u:depth_[id(p)]<=reach?2u:1u;
+        if (!mode || (mode>=16 && mode<=31 && u.wait) || (mode<32 && !(mode&where))) return false;
+        if (p.x!=dest.x && p.y!=dest.y) return false;
+        if (mode>=32) {
+            if (!(where&(1u<<((mode-32)%4)))) return false;
+            if (mode>=36 && u.wait) return false;
+            extra=3;
+        } else extra=1;
+        return clear(i,dest,extra);
+    };
     Cell q{};
     if (u.passed) q=cell(u.exit.back());
     else if (u.assigned)
@@ -238,9 +252,9 @@ void Crossing::move(unsigned i) {
         };
         if (p.x!=corner.x && p.y!=corner.y &&
             (!options_.split || (outside(p) && outside(corner))) && clear(i,corner)) q=corner;
-        else if (!clear(i,q)) return;
+        else if (!retry(q)) return;
     }
-    if ((entering || u.assigned) && !clear(i,q)) return;
+    if ((entering || u.assigned) && !retry(q)) return;
     if (options_.split && !u.assigned) {
         const int n=inletNumber(q,d);
         if (n>=0) {
@@ -257,7 +271,7 @@ void Crossing::move(unsigned i) {
     if (entering) admit(i);
     if (u.passed) u.exit.pop_back();
     u.heading={q.x-p.x,q.y-p.y};
-    u.motion={p,q,1,p.x!=q.x && p.y!=q.y?4:3};
+    u.motion={p,q,1,(p.x!=q.x && p.y!=q.y?4:3)+extra};
 }
 
 void Crossing::tick(bool open) {

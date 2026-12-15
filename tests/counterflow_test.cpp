@@ -372,12 +372,79 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
+void study(const Grid& map,Trial trial,unsigned rule) {
+    auto opts=roster(trial); opts.survey=rule;
+    Crossing c(map,opts);
+    RoadPlan plan(RoadPlan::Mode::scheduled);
+    const auto& s=c.stats();
+    unsigned events=0,hops=0,shortStops=0,slow=0,motion=0;
+    unsigned area[4]{},hopArea[4]{},duration[4]{};
+    struct Measure { unsigned run=0,cycles=0,hops=0,gap=0; };
+    std::array<Measure,count> track{};
+    while (!c.complete() && s.ticks<4300) {
+        plan.apply(c);
+        c.tick();
+        unsigned i=0;
+        for (const auto& u:c.members()) {
+            auto& x=track[i];
+            const auto& m=u.motion;
+            const auto d=c.side(i++);
+            if (u.arrived || (d && s.ticks<=opts.delay)) continue;
+            if (m.from!=m.to) {
+                ++motion;
+                if (m.part==1) {
+                    ++x.run;
+                    if (m.duration>(m.from.x!=m.to.x && m.from.y!=m.to.y?4:3)) ++slow;
+                }
+                continue;
+            }
+            if (!x.run) continue;
+            const auto e=entry(d);
+            const int k=u.passed?3:u.assigned?2:std::max(std::abs(m.to.x-e.x),std::abs(m.to.y-e.y))<=reach?1:0;
+            ++area[k]; ++events;
+            if (x.run==1 && x.cycles) { ++x.hops; ++hops; ++hopArea[k]; }
+            ++x.cycles; x.run=0;
+            x.gap=s.ticks;
+        }
+        i=0;
+        for (const auto& u:c.members()) {
+            auto& x=track[i++];
+            if (x.gap && u.motion.from!=u.motion.to) {
+                const unsigned ticks=s.ticks-x.gap;
+                if (ticks<=2) ++shortStops;
+                ++duration[ticks==1?0:ticks==2?1:ticks<=4?2:3];
+                x.gap=0;
+            }
+        }
+    }
+    std::vector<unsigned> waits;
+    const auto& a=s.side[0]; const auto& b=s.side[1];
+    unsigned starts=0,peak=0,worst=0,who=0;
+    for (unsigned i=0;i<count;++i) {
+        waits.push_back(c.stop(i).longest);
+        if (track[i].hops>worst) { worst=track[i].hops; who=i; }
+    }
+    std::sort(waits.begin(),waits.end());
+    for (const auto& r:s.roads) { starts+=r.restarted; peak=std::max(peak,r.peakRestart); }
+    std::cout<<"P3 study_"<<rule<<"f"<<8+unsigned(trial)<<" t="<<s.ticks
+             <<" aEnd="<<a.finish<<" bEnd="<<b.finish<<" aGap="<<a.maxGap<<" bGap="<<b.maxGap
+             <<" a="<<a.longest<<" b="<<b.longest<<" p95="<<waits[474]<<" starts="<<starts<<" peak="<<peak
+             <<" total="<<a.waitTicks+b.waitTicks<<" events="<<events<<" hops="<<hops<<" short="<<shortStops
+             <<" worst="<<worst<<" who="<<who+1<<" slow="<<slow<<" motion="<<motion;
+    for (int j=0;j<4;++j) std::cout<<" area"<<j<<"="<<area[j]<<" hop"<<j<<"="<<hopArea[j]<<" len"<<j<<"="<<duration[j];
+    std::cout<<std::endl;
+}
 }
 
 int main(int argc,char** argv) try {
-    if (argc!=2) return 2;
+    if (argc!=2 && argc!=3) return 2;
     std::ifstream file(argv[1]);
     const Grid map(file);
+    if (argc==3) {
+        for (unsigned mode=0;mode<=39;++mode)
+            for (auto trial:{Trial::east,Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
+        return 0;
+    }
     const auto a=play(map,"balanced",{});
     check(a==play(map,"replay",{}),"Unstable crossing replay");
     play(map,"one",{250,1});

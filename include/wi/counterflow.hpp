@@ -30,6 +30,7 @@ struct Options {
     unsigned first=0;    // Tie-break only.
     bool split=false;    // Two approach roads per bank.
     bool fair=false;     // Pass the oldest stop forward through each waiting line.
+    unsigned survey=0;
 };
 
 struct Stop {
@@ -88,7 +89,7 @@ private:
     int id(Cell c) const { return c.y*grid_->width()+c.x; }
     Cell cell(int k) const { return {k%grid_->width(),k/grid_->width()}; }
     std::vector<int> basin(Cell root,Cell center,unsigned n,bool inbound);
-    bool clear(unsigned who,Cell dest) const;
+    bool clear(unsigned who,Cell dest,int extra=0) const;
     void rebuildBank(unsigned d);
     void reserveMerges();
     void admit(unsigned who);
