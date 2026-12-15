@@ -218,19 +218,6 @@ void Crossing::move(unsigned i) {
     const auto d=side(i);
     const bool entering=!u.assigned && p==entry(d);
     int extra=0;
-    const auto retry=[&](Cell dest) {
-        if (clear(i,dest)) return true;
-        const unsigned mode=options_.survey;
-        const unsigned where=u.passed?8u:u.assigned||entering?4u:depth_[id(p)]<=reach?2u:1u;
-        if (!mode || (mode>=16 && mode<=31 && u.wait) || (mode<32 && !(mode&where))) return false;
-        if (p.x!=dest.x && p.y!=dest.y) return false;
-        if (mode>=32) {
-            if (!(where&(1u<<((mode-32)%4)))) return false;
-            if (mode>=36 && u.wait) return false;
-            extra=3;
-        } else extra=1;
-        return clear(i,dest,extra);
-    };
     Cell q{};
     if (u.passed) q=cell(u.exit.back());
     else if (u.assigned)
@@ -252,9 +239,39 @@ void Crossing::move(unsigned i) {
         };
         if (p.x!=corner.x && p.y!=corner.y &&
             (!options_.split || (outside(p) && outside(corner))) && clear(i,corner)) q=corner;
-        else if (!retry(q)) return;
+        else if (!clear(i,q)) return;
+        const auto rule=options_.survey;
+        if (rule && u.wait) {
+            const int mode=(rule-1)/6;
+            const int minDepth=reach+1+int((rule-1)%6)*5;
+            const int k=id(q),a=parent_[k];
+            if (depth_[k]>=minDepth && a>=0) {
+                bool blocked=false;
+                for (int j=origins_[a]; j>=0;j=chain_[j]) {
+                    const auto& m=units_[j].motion;
+                    if (m.from==m.to) blocked=true;
+                }
+                if (blocked) {
+                    if (mode<6) {
+                        const unsigned budget[]={6,12,24,48,96,192};
+                        if (u.wait<budget[mode]) return;
+                    } else if (mode<10) {
+                        const unsigned budget[]={6,12,24,48};
+                        if (u.wait<budget[mode-6] && queueSize_[id(p)]==1) return;
+                    } else if (mode<13) {
+                        const unsigned budget[]={12,48,144};
+                        if (oldestWait_[id(p)]<budget[mode-10]) return;
+                    } else if (mode<16 && p.x!=q.x && p.y!=q.y) {
+                        if (u.wait<12u*(mode-12)) return;
+                    } else if (mode>=16 && (p.x==q.x || p.y==q.y)) {
+                        extra=mode==16?1:mode==17?3:9;
+                        if (!clear(i,q,extra)) return;
+                    }
+                }
+            }
+        }
     }
-    if ((entering || u.assigned) && !retry(q)) return;
+    if ((entering || u.assigned) && !clear(i,q)) return;
     if (options_.split && !u.assigned) {
         const int n=inletNumber(q,d);
         if (n>=0) {

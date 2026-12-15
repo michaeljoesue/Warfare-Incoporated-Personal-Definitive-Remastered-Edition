@@ -372,7 +372,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
-void study(const Grid& map,Trial trial,unsigned rule) {
+bool study(const Grid& map,Trial trial,unsigned rule) {
     auto opts=roster(trial); opts.survey=rule;
     Crossing c(map,opts);
     RoadPlan plan(RoadPlan::Mode::scheduled);
@@ -433,6 +433,7 @@ void study(const Grid& map,Trial trial,unsigned rule) {
              <<" worst="<<worst<<" who="<<who+1<<" slow="<<slow<<" motion="<<motion;
     for (int j=0;j<4;++j) std::cout<<" area"<<j<<"="<<area[j]<<" hop"<<j<<"="<<hopArea[j]<<" len"<<j<<"="<<duration[j];
     std::cout<<std::endl;
+    return !rule || (s.ticks<=3395 && b.finish<=2357 && starts==16 && waits.back()<=765 && waits[474]<=700 && events<17175);
 }
 }
 
@@ -441,8 +442,9 @@ int main(int argc,char** argv) try {
     std::ifstream file(argv[1]);
     const Grid map(file);
     if (argc==3) {
-        for (unsigned mode=0;mode<=39;++mode)
-            for (auto trial:{Trial::east,Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
+        for (unsigned mode=0;mode<=114;++mode)
+            if (study(map,Trial::east,mode))
+                for (auto trial:{Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
         return 0;
     }
     const auto a=play(map,"balanced",{});
