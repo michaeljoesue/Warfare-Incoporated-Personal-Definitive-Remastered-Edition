@@ -204,6 +204,28 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     // results. Delays sum only positive differences, for the same IDs.
     // Bound search growth separately from the per-tick budget.
     const auto done=run.stats().ticks-response.issued;
+    // Recorded on T03.15, commit 5b59f4f, same roster, budget and goals.
+    // Bound total waiting as well as last departure. An earlier start
+    // cannot be bought with a later finish or a larger gate backlog.
+    struct Baseline {
+        const char* tag;
+        unsigned east,yieldWait,last,lag,finish,nodes;
+    };
+    constexpr Baseline prior[]{
+        {"mix760",4363,942,319,25256,1444,83645},
+        {"first900",6853,1886,395,26617,1312,84630},
+        {"mix1050",7938,2777,264,12837,1081,91513},
+        {"mix1230",11688,4476,329,13037,993,151013},
+        {"first1400",17440,7281,355,7984,758,114807},
+        {"mix1520",22644,9334,408,6112,668,139634},
+        {"dense",52262,8654,540,0,765,301563},
+        {"south",63081,9832,532,0,731,277314},
+    };
+    for (const auto& b:prior) if (tag==b.tag) {
+        check(unbooked+launch<b.east && yieldWait<=b.yieldWait,"East parking wait regressed");
+        check(response.last<=b.last && lag<=b.lag && done<=b.finish,"Delay moved to another queue");
+        check(run.stats().expanded<b.nodes,"Parking search cost regressed");
+    }
     if (tag=="live")
         check(!run.stats().gateTrials && response.last<=165 && lag<=33715 && done<=1588,
               "A light handoff reshuffled the early column");
@@ -216,7 +238,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     }
     if (tag=="firstWest")
         check(!early && !westEarly && previous && kept==previous && !woken &&
-              late<west/2 && lag<48281 && run.builds()==control.builds()+1,
+              late<west/2 && lag<=1386 && done<=1436 && run.builds()==control.builds()+1,
               "Upstream order disturbed the original column");
     if (moving) {
         for (auto i:ids) check(traces[i].diverted>0,"No observable course change");

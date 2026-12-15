@@ -253,7 +253,8 @@ void Passage::buildRoads(unsigned budget) {
     }
     // Fix the classification before incoming gate requests are appended.
     // A small edit of an already parked column keeps the old bay rules.
-    s.localParking=!s.yielding.empty() && (s.denseHandoff || s.work.size()>=32);
+    s.localParking=!s.yielding.empty() && s.yields>0 &&
+                   (s.denseHandoff || s.work.size()>=32);
     s.indexed=true;
 }
 

@@ -222,7 +222,9 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
     if (tag=="replace") {
         t.tick(budget); t.change(p2::south);
     }
-    while (!t.group.complete() && s.ticks<at) t.tick(budget,tag!="hold" || s.ticks>=240);
+    const auto approachBudget=tag=="parkedSliced"?p2::sliced:budget;
+    while (!t.group.complete() && s.ticks<at) t.tick(approachBudget,tag!="hold" || s.ticks>=240);
+    if (tag=="parkedSliced") check(t.group.complete(),"Low-budget departure needs a settled lot");
     const auto before=s.passed,done=s.arrived;
     if (tag=="firstWest") {
         first.clear();
@@ -283,6 +285,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(std::abs(p.x-p2::north.x)+std::abs(p.y-p2::north.y)<=3,"Single-unit accuracy");
     }
     if (tag=="parked") check(s.longest<1000,"Dense departure stalled");
+    if (tag=="parked" || tag=="south") check(radius2<=25*25,"Overly dispersed parking");
     if (tag=="cross") check(s.ticks<=2769 && s.longest<=535,"Early multi-order queue regressed");
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;

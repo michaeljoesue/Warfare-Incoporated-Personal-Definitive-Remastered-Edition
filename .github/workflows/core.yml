@@ -76,11 +76,6 @@ jobs:
           Copy-Item -LiteralPath build/win-x64/queues.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/parking.png -Destination trial
           Write-Host "P2 parking frame blob $(git hash-object trial/parking.png)"
-          # Export this one synthetic trial frame for the project guide.
-          $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes('trial/parking.png'))
-          for ($i=0; $i -lt $frame.Length; $i+=4096) {
-            Write-Host ('P2_FRAME ' + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
-          }
           Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial

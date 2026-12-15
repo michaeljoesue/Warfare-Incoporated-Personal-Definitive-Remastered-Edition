@@ -121,9 +121,9 @@ void Passage::beginSearch(int from) {
     s.frontier.emplace(h,h,from);
 }
 
-// Extra filter for a rolling diversion. Travel is physical time, before
-// any congestion penalties. A conflict here lets A* try a different
-// edge instead of rejecting the entire route at the end of the search.
+// Travel is physical time, before congestion penalties. Rolling
+// diversions must pass this filter. Parking and gate alternatives
+// can also wait at their origin, so they use it for scoring only.
 bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const {
     const auto& s=*split_;
     const auto free=[&](int k) {
@@ -189,41 +189,28 @@ void Passage::bookRoute(int who) {
             if (!east_.reachable[next] || s.solid[next]>=0) continue;
             if (x && y && (k==entry_ || s.solid[id({p.x,q.y})]>=0 ||
                                       s.solid[id({q.x,p.y})]>=0)) continue;
-            // Favor an open parallel lane over waiting behind a long
-            // reservation. This affects route choice only. The exact
-            // launch delay is checked against every overlapping motion.
-            const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
-            const auto backlog=std::max(0LL,s.last[next]-arrival);
-            // Restarting parked cars can cut across the feeder. Prefer
-            // cells with no booking history in this split while the gate
-            // is active. Never change the actual duration of a move.
-            const bool crossing=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
-            // Rolling diversions check actual passing times below. Apply
-            // only a light history bias instead of counting backlog twice.
-            const auto penalty=u.diverting ? (crossing?4LL:0LL)
-                : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
-            auto cost=arrival-s.searchTick+penalty;
             const int duration=x && y?4:3;
-            if (s.localParking && !s.reusing && s.origin!=entry_) {
-                // Compare actual swept occupancy at the projected tick,
-                // not the last time anyone will use the cell. A conflict
-                // costs one diagonal move for ranking, never for motion.
-                cost=s.cost[k]+duration;
-                if (cost>=s.cost[next]) continue;
-                if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration)) cost+=4;
+            auto cost=s.cost[k]+duration;
+            if (cost>=s.cost[next]) continue;
+            const bool gateAlternative=s.origin==entry_ && !s.fallback.empty();
+            const bool parking=s.localParking && !s.reusing && s.origin!=entry_;
+            if (parking || gateAlternative) {
+                // Test the actual time window before adding a soft
+                // conflict penalty. Keep the only available path legal.
+                if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration))
+                    cost+=gateAlternative?12:4;
+            } else {
+                // Restarting parked cars can cut across the feeder.
+                // Rolling diversions check actual clearance below, so
+                // give them only a light bias against busy crossings.
+                const bool crossing=s.reusing && !s.drained && s.origin!=entry_ && s.last[next]!=0;
+                const auto backlog=std::max(0LL,s.last[next]-(s.searchTick+cost));
+                cost+=u.diverting ? (crossing?4LL:0LL)
+                    : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             }
-            if (!s.fallback.empty()) {
-                if (s.origin==entry_) {
-                    // Bias the second route away from actual conflicts at
-                    // physical arrival times. A penalty never removes the
-                    // only path and reserve() still checks the full motion.
-                    cost=s.cost[k]+duration;
-                    if (cost>=s.cost[next]) continue;
-                    if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration)) cost+=12;
-                } else {
-                    const auto eta=s.searchTick+estimate(cell(s.origin),q);
-                    if (s.last[next]>=eta) cost+=4;
-                }
+            if (!s.fallback.empty() && !gateAlternative) {
+                const auto eta=s.searchTick+estimate(cell(s.origin),q);
+                if (s.last[next]>=eta) cost+=4;
             }
             if (cost>=s.cost[next]) continue;
             if (u.diverting && !u.exit.empty() &&
