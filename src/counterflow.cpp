@@ -242,8 +242,11 @@ void Crossing::move(unsigned i) {
         else if (!clear(i,q)) return;
         const auto rule=options_.survey;
         if (rule && u.wait) {
-            const int mode=(rule-1)/6;
-            const int minDepth=reach+1+int((rule-1)%6)*5;
+            const int mode=(rule-1)%24;
+            const int minDepth=reach+7+mode;
+            const int variant=(rule-1)/24;
+            const unsigned threshold[]={192,144,240,180,120,288,160,216};
+            const auto limit=threshold[variant%8];
             const int k=id(q),a=parent_[k];
             if (depth_[k]>=minDepth && a>=0) {
                 bool close=false;
@@ -254,11 +257,8 @@ void Crossing::move(unsigned i) {
                 for (int j=origins_[a];j>=0;j=chain_[j])
                     if (units_[j].motion.from==units_[j].motion.to) close=true;
                 if (close) {
-                    const unsigned budget[]={6,12,24,48,96,192};
-                    if (mode<6 && u.wait<budget[mode]) return;
-                    if (mode>=6 && mode<12 && oldestWait_[id(p)]<budget[mode-6]) return;
-                    if (mode>=12 && mode<18 && queueSize_[id(p)]==1 && u.wait<budget[mode-12]) return;
-                    if (mode>=18 && u.wait<budget[mode-18] && !state_.blocks) return;
+                    const auto& team=state_.side[d];
+                    if (oldestWait_[id(p)]<limit && (variant<8 || team.total-team.admitted>=160)) return;
                 }
             }
         }

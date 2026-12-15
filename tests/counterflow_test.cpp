@@ -433,7 +433,11 @@ bool study(const Grid& map,Trial trial,unsigned rule) {
              <<" worst="<<worst<<" who="<<who+1<<" slow="<<slow<<" motion="<<motion;
     for (int j=0;j<4;++j) std::cout<<" area"<<j<<"="<<area[j]<<" hop"<<j<<"="<<hopArea[j]<<" len"<<j<<"="<<duration[j];
     std::cout<<std::endl;
-    return !rule || (s.ticks<=3395 && b.finish<=2357 && starts==16 && waits.back()<=700 && waits[474]<=680 && events<17150);
+    const unsigned n=unsigned(trial)-1;
+    constexpr unsigned times[]={3395,3393,3592,3480},ae[]={3395,2357,3221,3480},be[]={2357,3393,3592,2907};
+    constexpr unsigned ag[]={223,147,147,147},bg[]={147,218,218,223},worstWait[]={693,755,666,545},p95[]={662,680,545,497};
+    return !rule || (s.ticks<=times[n] && a.finish<=ae[n] && b.finish<=be[n] && starts==16 &&
+                    waits.back()<=worstWait[n] && waits[474]<=p95[n] && a.maxGap<=ag[n] && b.maxGap<=bg[n]);
 }
 }
 
@@ -442,9 +446,9 @@ int main(int argc,char** argv) try {
     std::ifstream file(argv[1]);
     const Grid map(file);
     if (argc==3) {
-        for (unsigned mode=0;mode<=144;++mode)
-            if (study(map,Trial::east,mode))
-                for (auto trial:{Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
+        for (unsigned mode=0;mode<=384;++mode)
+            if (study(map,Trial::late,mode) && study(map,Trial::west,mode) && study(map,Trial::east,mode))
+                study(map,Trial::combined,mode);
         return 0;
     }
     const auto a=play(map,"balanced",{});
