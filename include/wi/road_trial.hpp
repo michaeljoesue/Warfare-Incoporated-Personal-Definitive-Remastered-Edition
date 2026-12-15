@@ -2,11 +2,17 @@
 #include "wi/counterflow.hpp"
 
 namespace wi::p3 {
+// View/test bookmarks for the worst stop observed in the T03.21 F9
+// replay. The movement scheduler has no knowledge of this selection.
+inline constexpr unsigned probeUnit=349-1;  // Display IDs start at 1.
+inline constexpr unsigned probeTick=1870;
+
 // Use identical departure times and rosters with or without the roadworks.
 enum class Trial { none, east, west, late, combined };
 inline constexpr Options roster(Trial trial) {
     Options opts;
     opts.split=true;
+    opts.fair=trial!=Trial::none;
     if (trial==Trial::east || trial==Trial::combined) opts.east=350;
     if (trial==Trial::west) opts.east=150;
     if (trial==Trial::late || trial==Trial::combined) opts.delay=360;

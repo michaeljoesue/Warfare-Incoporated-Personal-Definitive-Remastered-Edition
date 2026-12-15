@@ -61,7 +61,8 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     unsigned closedAt=0,stalled=0,inside=0,admitted[2]{},passed[2]{},done[2]{};
     int lane=-1;
     unsigned used=0,turns=0,head[2]{},peak[2]{},worst[2]{};
-    std::vector<unsigned> stationary(count);
+    std::vector<unsigned> stationary(count),maxStops(count),totals(count),ended(count);
+    std::vector<Cell> location(count);
     unsigned long long waited[2]{};
     const bool detailed=name=="balanced" || hold || opts.split;
     for (unsigned t=1;t<=26000 && !c.complete();++t) {
@@ -191,6 +192,12 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             if (m.from==m.to && !u.arrived && (!d || t>opts.delay)) {
                 ++waiting[d]; ++waited[d];
                 worst[d]=std::max(worst[d],++stationary[i]);
+                ++totals[i];
+                if (stationary[i]>maxStops[i]) {
+                    maxStops[i]=stationary[i];
+                    location[i]=m.to;
+                    ended[i]=t;
+                }
                 if (m.to==entry(d)) stopped[d]=true;
             } else stationary[i]=0;
             if (detailed) {
@@ -261,7 +268,41 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
         check(u.arrived && u.passed && cells[id(u.motion.to)]<0,"Duplicate parking");
         cells[id(u.motion.to)]=1;
     }
+    for (unsigned i=0;i<count;++i) {
+        const auto& stop=c.stop(i);
+        check(stop.longest==maxStops[i] && stop.total==totals[i] && stop.end==ended[i] &&
+              location[i]==stop.cell,"Individual wait mismatch");
+    }
+    if (series) {
+        std::ofstream stops("p3-"+name+"-stops.csv");
+        stops<<"unit,direction,longest_ticks,start_tick,end_tick,x,y,total_wait_ticks\n";
+        for (unsigned i=0;i<count;++i) {
+            const auto& w=c.stop(i);
+            stops<<i+1<<','<<(c.side(i)?"west":"east")<<','<<w.longest<<','<<w.start()
+                 <<','<<w.end<<',';
+            if (w.longest) stops<<w.cell.x<<','<<w.cell.y;
+            else stops<<',';
+            stops<<','<<w.total<<'\n';
+        }
+        stops.close(); check(bool(stops),"Stop history CSV");
+        std::sort(maxStops.begin(),maxStops.end());
+        const auto tracked=probeUnit;
+        const auto& probe=c.stop(tracked);
+        std::cout<<"P3 stops_"<<name<<" p95="<<maxStops[474]<<" p99="<<maxStops[494]
+                 <<" over60="<<std::count_if(maxStops.begin(),maxStops.end(),[](unsigned n){return n>750;})
+                 <<" unit="<<tracked+1<<" peak="<<probe.longest<<" first="<<probe.start()
+                 <<" last="<<probe.end<<" x="<<probe.cell.x<<" y="<<probe.cell.y
+                 <<" total="<<probe.total<<std::endl;
+    }
     const auto& a=s.side[0]; const auto& b=s.side[1];
+    if (name=="old-f9") {
+        const auto& stop=c.stop(probeUnit);
+        check(stop.longest==1836 && stop.end==probeTick && stop.cell==Cell{45,23},
+              "Original wait no longer reproducible");
+    }
+    if (name=="f9")
+        check(std::max(a.longest,b.longest)<=750 && maxStops[474]<=700 &&
+              a.finish<=3395 && b.finish<=2357 && b.maxGap<=147,"F9 delay regression");
     check(a.arrived==opts.east && b.arrived==count-opts.east,"Missing vehicles");
     if (name=="balanced") {
         check(s.ticks<=4000 && s.turns>0 && std::max(a.gatePeak,b.gatePeak)<=160 &&
@@ -313,64 +354,12 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
-void study(const Grid& map,Trial trial,unsigned rule) {
-    auto opts=roster(trial); opts.survey=rule;
-    Crossing c(map,opts);
-    RoadPlan plan(RoadPlan::Mode::scheduled);
-    const auto& s=c.stats();
-    unsigned who=0,when=0,longest=0;
-    std::vector<unsigned> waits(count),cost(count);
-    Cell site{};
-    while (!c.complete() && s.ticks<4700) {
-        plan.apply(c); c.tick();
-        unsigned i=0;
-        for (const auto& u:c.members()) {
-            if (u.wait>longest) {
-                who=i; when=s.ticks; longest=u.wait; site=u.motion.to;
-            }
-            if (u.wait) ++cost[i];
-            waits[i]=std::max(waits[i],u.wait);
-            ++i;
-        }
-    }
-    check(c.complete(),"Survey stalled");
-    std::sort(waits.begin(),waits.end());
-    std::sort(cost.begin(),cost.end());
-    const auto& a=s.side[0]; const auto& b=s.side[1];
-    std::cout<<"P3 study_"<<rule<<"f"<<8+unsigned(trial)<<" t="<<s.ticks<<" a="<<a.longest
-             <<" b="<<b.longest<<" aEnd="<<a.finish<<" bEnd="<<b.finish
-             <<" aGap="<<a.maxGap<<" bGap="<<b.maxGap
-             <<" p95="<<waits[474]<<" p99="<<waits[494]<<" tail="<<cost.back()
-             <<" who="<<who<<" x="<<site.x<<" y="<<site.y<<" when="<<when
-             <<" total="<<a.waitTicks+b.waitTicks<<std::endl;
-    if (!rule && trial==Trial::east) {
-        Crossing copy(map,opts);
-        RoadPlan replay(RoadPlan::Mode::scheduled);
-        std::vector<unsigned> hs(128*128);
-        std::array<unsigned,6> profile{};
-        while (copy.stats().ticks<when) {
-            replay.apply(copy); copy.tick();
-            if (copy.stats().ticks+longest>when) copy.observe(who,profile,hs);
-        }
-        std::cout<<"P3 observation "<<who;
-        for (auto z:profile) std::cout<<' '<<z;
-        for (unsigned n=0;n<8;++n) {
-            auto it=std::max_element(hs.begin(),hs.end());
-            int k=int(it-hs.begin());
-            std::cout<<" ("<<k%128<<","<<k/128<<")="<<*it;
-            *it=0;
-        }
-        std::cout<<std::endl;
-    }
-}
 }
 
 int main(int argc,char** argv) try {
     if (argc!=2) return 2;
     std::ifstream file(argv[1]);
     const Grid map(file);
-    for (unsigned mode=0;mode<=28;++mode)
-        for (auto trial:{Trial::east,Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
     const auto a=play(map,"balanced",{});
     check(a==play(map,"replay",{}),"Unstable crossing replay");
     play(map,"one",{250,1});
@@ -398,25 +387,35 @@ int main(int argc,char** argv) try {
     play(map,"early",split,false,{1,0,840,&base});
     play(map,"committed",split,false,{0,0,0,&base,nullptr,true});
 
-    const auto compare=[&](const std::string& label,Options opts) {
+    const auto compare=[&](const std::string& name,Options opts,bool fair) {
+        opts.fair=fair;
+        const std::string label=fair?name:"old-"+name;
         std::vector<int> paths;
         Works ref; ref.record=&paths; ref.run=Run::reference;
         play(map,label+"Open",opts,false,ref);
         Works work; work.baseline=&paths; work.run=Run::rolling;
         const auto hash=play(map,label,opts,false,work);
-        if (label=="f12") {
-            check(hash==play(map,"f12Replay",opts,false,work),"Unstable rolling replay");
+        if (label=="f9")
+            check(hash==play(map,"f9Replay",opts,false,work),"Unstable fair replay");
+        if (name=="f12") {
+            check(hash==play(map,label+"Replay",opts,false,work),"Unstable rolling replay");
             work.run=Run::rapid;
-            play(map,"rapid",opts,false,work);
+            play(map,fair?"rapid":"old-rapid",opts,false,work);
         }
     };
-    compare("f9",roster(Trial::east));
-    compare("f10",roster(Trial::west));
-    compare("f11",roster(Trial::late));
-    compare("f12",roster(Trial::combined));
-    compare("thinWest",{450,16,360,0,true});
-    compare("thinEast",{50,16,0,0,true});
-    for (unsigned batch:{8u,32u,64u}) compare("quota"+std::to_string(batch),{350,batch,360,0,true});
+    for (bool fair:{false,true}) {
+        compare("f9",roster(Trial::east),fair);
+        compare("f10",roster(Trial::west),fair);
+        compare("f11",roster(Trial::late),fair);
+        compare("f12",roster(Trial::combined),fair);
+        compare("thinWest",{450,16,360,0,true},fair);
+        compare("thinEast",{50,16,0,0,true},fair);
+        for (unsigned batch:{8u,32u,64u})
+            compare("quota"+std::to_string(batch),{350,batch,360,0,true},fair);
+        compare("threeTwo",{300,16,0,0,true},fair);
+        compare("offset",{225,16,175,0,true},fair);
+        compare("fourOne",{400,16,180,0,true},fair);
+    }
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;
     return 1;

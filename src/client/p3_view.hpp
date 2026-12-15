@@ -19,7 +19,8 @@ struct View {
     p3::Crossing traffic;
     p3::Trial trial=p3::Trial::none;
     p3::RoadPlan plan;
-    bool reference=false;
+    bool reference=false,priorRules=false;
+    unsigned watched=p3::count;
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
@@ -70,17 +71,36 @@ struct View {
         }
     }
 
-    void reset(SDL_Keycode key,bool shift=false) {
+    // Select one unit once. The highlighted car stays the same even if
+    // another queue sets a higher record while the camera is moving.
+    void inspect(unsigned i) {
+        watched=i;
+        const auto point=poses.sample(i,alpha,smooth).center;
+        scale=18;
+        focus(float(point.x),float(point.y));
+        rate=1;
+    }
+    void inspectLongest() {
+        if (!comparison()) return;
+        if (watched<p3::count) { watched=p3::count; return; }
+        unsigned best=0;
+        for (unsigned i=1;i<p3::count;++i)
+            if (traffic.stop(i).longest>traffic.stop(best).longest) best=i;
+        if (traffic.stop(best).longest) inspect(best);
+    }
+
+    void reset(SDL_Keycode key,bool shift=false,bool ctrl=false) {
         const bool replay=key==SDLK_R && comparison();
         if (!replay) {
             switch (key) {
-            case SDLK_F9: trial=p3::Trial::east; break;
+            case SDLK_Q: case SDLK_F9: trial=p3::Trial::east; break;
             case SDLK_F10: trial=p3::Trial::west; break;
             case SDLK_F11: trial=p3::Trial::late; break;
             case SDLK_F12: trial=p3::Trial::combined; break;
             default: trial=p3::Trial::none; break;
             }
-            reference=comparison() && shift;
+            reference=comparison() && shift && key!=SDLK_Q;
+            priorRules=comparison() && ctrl;
         }
         using Mode=p3::RoadPlan::Mode;
         plan=p3::RoadPlan(comparison() && !reference?Mode::scheduled:Mode::off);
@@ -88,7 +108,11 @@ struct View {
         opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
                    (key==SDLK_R && traffic.options().split);
         releaseAt=0;
-        if (comparison()) opts=p3::roster(trial);
+        watched=p3::count;
+        if (comparison()) {
+            opts=p3::roster(trial);
+            opts.fair=!priorRules;
+        }
         if (key==SDLK_F3) opts.east=350;
         if (key==SDLK_F4) opts.east=150;
         if (key==SDLK_F5) opts.delay=360;
@@ -98,6 +122,11 @@ struct View {
         clock.pause(false,time);
         alpha=0; dragging=rest=false; open=true;
         scale=8; focus(64.5f,64.5f); rate=2;
+        if (key==SDLK_Q) {
+            while (traffic.stats().ticks<p3::probeTick && !traffic.complete()) step();
+            inspect(p3::probeUnit);
+            clock.pause(true,time);
+        }
         if (key==SDLK_F12) {
             // Pause before the smaller column is released, at exactly
             // the same time in both the scheduled and reference runs.
@@ -157,10 +186,12 @@ struct View {
             case SDLK_0: setRoads(0); break;
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
                 toggleRoad(unsigned(e.key.key-SDLK_1)); break;
-            case SDLK_F9: case SDLK_F10: case SDLK_F11: case SDLK_F12:
+            case SDLK_I: inspectLongest(); break;
+            case SDLK_Q: case SDLK_F9: case SDLK_F10: case SDLK_F11: case SDLK_F12:
             case SDLK_F6: case SDLK_F7: case SDLK_F8: case SDLK_F1:
             case SDLK_R: case SDLK_F2: case SDLK_F3: case SDLK_F4: case SDLK_F5:
-                reset(e.key.key,(e.key.mod&SDL_KMOD_SHIFT)!=0); break;
+                reset(e.key.key,(e.key.mod&SDL_KMOD_SHIFT)!=0,(e.key.mod&SDL_KMOD_CTRL)!=0);
+                break;
             default: break;
             }
             break;

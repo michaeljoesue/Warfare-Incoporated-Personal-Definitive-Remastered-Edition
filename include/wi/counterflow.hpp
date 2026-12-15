@@ -29,7 +29,13 @@ struct Options {
     unsigned delay=0;    // Release the westbound column this many ticks later.
     unsigned first=0;    // Tie-break only.
     bool split=false;    // Two approach roads per bank.
-    unsigned survey=0;
+    bool fair=false;     // Pass the oldest stop forward through each waiting line.
+};
+
+struct Stop {
+    unsigned longest=0,end=0,total=0;
+    Cell cell{};
+    unsigned start() const { return longest?end-longest+1:0; }
 };
 
 struct Direction {
@@ -61,23 +67,24 @@ public:
     void tick(bool open=true);
     void batch(unsigned size);
     void block(unsigned mask);
-    void observe(unsigned who,std::array<unsigned,6>& trace,std::vector<unsigned>& hotspots) const;
     const Options& options() const { return options_; }
     const Report& stats() const { return state_; }
     bool complete() const { return state_.side[0].arrived+state_.side[1].arrived==count; }
     unsigned side(unsigned i) const { return i<options_.east?0u:1u; }
     std::span<const flow::Member> members() const { return units_; }
+    const Stop& stop(unsigned i) const { return stops_.at(i); }
 private:
     const Grid* grid_;
     Options options_;
     Report state_;
     std::vector<flow::Member> units_;
+    std::array<Stop,count> stops_{};
     std::array<std::vector<int>,2> bays_;
     // The four shortest-path trees cover disjoint quadrants.
     std::vector<int> parent_,depth_,origins_,chain_,rank_;
     std::vector<unsigned> ready_;
     std::vector<int> claim_;
-    std::vector<unsigned> queued_,age_,sum_;
+    std::vector<unsigned> queueWeight_;
     int id(Cell c) const { return c.y*grid_->width()+c.x; }
     Cell cell(int k) const { return {k%grid_->width(),k/grid_->width()}; }
     std::vector<int> basin(Cell root,Cell center,unsigned n,bool inbound);

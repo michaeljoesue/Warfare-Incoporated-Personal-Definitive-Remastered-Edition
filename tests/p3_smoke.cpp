@@ -168,6 +168,34 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(s.blocks==4 && v.plan.mode()==Mode::manual && !v.plan.next(),"Click override");
     key(SDLK_F6);
     check(!v.comparison() && !s.blocks && !v.plan.next() && v.area().h==600,"Trial leaked into F6");
+    key(SDLK_Q,SDL_KMOD_CTRL);
+    check(v.comparison() && v.clock.paused() && s.ticks==p3::probeTick &&
+          v.watched==p3::probeUnit && !v.traffic.options().fair && v.priorRules &&
+          v.traffic.members()[v.watched].wait==1836,"Legacy queue bookmark");
+    show("queue-old.png");
+    advance(3); check(s.ticks==p3::probeTick,"Bookmark advanced while paused");
+    key(SDLK_Q);
+    check(v.clock.paused() && s.ticks==p3::probeTick && v.watched==p3::probeUnit &&
+          v.traffic.options().fair && !v.priorRules && v.traffic.stop(v.watched).longest<=750,
+          "Queue comparison changed time or subject");
+    show("queue-new.png");
+    key(SDLK_I); check(v.watched==p3::count,"Release queue highlight");
+    key(SDLK_R); advance(1516); key(SDLK_I); key(SDLK_SPACE);
+    check(v.watched<p3::count && v.traffic.stop(v.watched).longest==s.side[0].longest &&
+          s.side[0].longest==693 && v.traffic.members()[v.watched].wait==693,"Inspect longest wait");
+    show("queue-peak.png");
+    key(SDLK_SPACE); advance(2400);
+    check(v.traffic.complete() && s.ticks==3395 && s.side[1].finish==2357 &&
+          v.traffic.stop(p3::probeUnit).longest<750,"F9 queue inspection changed traffic");
+    key(SDLK_F9,SDL_KMOD_CTRL);
+    check(v.priorRules && !v.traffic.options().fair && !s.ticks && v.watched==p3::count,
+          "Ctrl F9 did not restore the baseline");
+    key(SDLK_R); check(!v.traffic.options().fair && v.priorRules,"Lost baseline on reset");
+    key(SDLK_F12,SDL_Keymod(SDL_KMOD_CTRL|SDL_KMOD_SHIFT));
+    check(v.reference && v.priorRules && !s.blocks && s.ticks==300,"Legacy open comparison");
+    key(SDLK_F6); check(!v.priorRules && !v.traffic.options().fair && v.watched==p3::count,
+                        "Comparison leaked into four-road preset");
+    std::printf("P3 wait: tracked same unit and tick, replayed previous rules and inspected peak\n");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);
