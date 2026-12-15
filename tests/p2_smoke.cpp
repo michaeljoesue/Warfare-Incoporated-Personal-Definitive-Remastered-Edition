@@ -139,7 +139,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     right(radar.x+104.5f*radar.w/128,radar.y+87.5f*radar.h/128);
     check(v.column.serial()==4 && v.column.stats().ticks==640,"Paused subgroup order");
     key(SDLK_T);
-    check(v.timing && !v.response.started && v.response.total==second.count() &&
+    check(v.panel==Panel::timing && !v.response.started && v.response.total==second.count() &&
           v.response.issued==640,"Paused start timer");
     key(SDLK_1,SDL_KMOD_SHIFT);
     check(v.selected==(first|second),"Group union");
@@ -153,10 +153,10 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     show("groups.png");
     const auto order=v.column.serial();
     key(SDLK_I);
-    check(v.diagnostics && v.selected==first && v.column.serial()==order,"Stats changed group");
+    check(v.panel==Panel::diagnostics && v.selected==first && v.column.serial()==order,"Stats changed group");
     drawPass(r,art,v);
     key(SDLK_I);
-    check(!v.diagnostics && v.active==0,"Restore group panel");
+    check(v.panel==Panel::selection && v.active==0,"Restore group panel");
     key(SDLK_SPACE);
     bool hit=false;
     for (unsigned i=0;i<p2::count;++i) {
@@ -197,7 +197,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     for (unsigned i=0;i<p2::count;i+=5) v.selected.set(i);
     key(SDLK_C); key(SDLK_I); advance(120);
     const auto& counts=v.column.stats();
-    check(v.diagnostics && counts.candidates==36 && counts.inherited>0 &&
+    check(v.panel==Panel::diagnostics && counts.candidates==36 && counts.inherited>0 &&
           counts.inherited<=counts.candidates,"First split counters");
     v.scale=16; v.focus(82,61);
     show("handoff.png");
@@ -219,7 +219,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
             v.selected.set(i);
     }
     key(SDLK_T); key(SDLK_N);
-    check(v.timing && v.response.total==8 && v.column.stats().retained==24 &&
+    check(v.panel==Panel::timing && v.response.total==8 && v.column.stats().retained==24 &&
           !v.column.stats().diverted,"Invalid in-flight counters");
     v.scale=17; v.focus(94,73);
     drawPass(r,art,v);
@@ -241,7 +241,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     for (auto k:{SDLK_F6,SDLK_F7}) {
         key(k);
         const unsigned tick=k==SDLK_F6?900:1400;
-        check(v.clock.paused() && v.showQueues && v.queues.units.empty() &&
+        check(v.clock.paused() && v.panel==Panel::queues && v.queues.units.empty() &&
               v.column.stats().ticks==tick && v.column.stats().passed==(tick==900?232u:372u) &&
               v.column.serial()==2 && v.selected.count()==100 && v.groups[0].none() &&
               v.routes==flow::Routes::octile && v.handoff==flow::Handoff::carry,
@@ -252,7 +252,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
               "Paused queue charged time");
         key(SDLK_SPACE); advance(160);
         key(SDLK_C); key(SDLK_A); key(SDLK_Q); advance(10); key(SDLK_Q);
-        check(v.showQueues && v.queues.issued==tick && v.queues.last==tick+170 &&
+        check(v.panel==Panel::queues && v.queues.issued==tick && v.queues.last==tick+170 &&
               v.column.serial()==3,"Queue counters followed the visible panel");
         if (tick==1400) show("queues.png");
         advance(p2::timeout);
@@ -263,14 +263,42 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         }
         check(v.column.complete() && gates && yields==v.column.yielding() &&
               v.queues.last==v.column.stats().ticks,"Missing gate or yield time");
-        key(SDLK_I); check(!v.showQueues && v.diagnostics,"Queue overlay conflict");
+        key(SDLK_I); check(v.panel==Panel::diagnostics,"Queue overlay conflict");
         key(SDLK_N);
         check(v.queues.issued==v.column.stats().ticks && v.queues.units[0].stopped()==0,
               "New command did not reset queue counters");
     }
     key(SDLK_R);
-    check(v.queues.units.empty() && !v.showQueues,"Stale queue data");
+    check(v.queues.units.empty() && v.panel==Panel::selection,"Stale queue data");
+    for (auto target:{SDLK_C,SDLK_N}) {
+        key(SDLK_F8);
+        check(v.clock.paused() && v.settled && v.column.complete() && v.selected.count()==250 &&
+              v.column.stats().ticks==1977 && v.panel==Panel::parking && v.queues.units.empty(),
+              "Parked departure preset");
+        for (unsigned i=0;i<p2::count;++i) check(v.selected[i]==(i%2==0),"Wrong parked roster");
+        key(target); advance(3);
+        check(!v.column.complete() && v.queues.last==1977 && !v.queues.parking(v.column).longest,
+              "Paused departure");
+        key(SDLK_SPACE); advance(1);
+        const auto start=v.queues.parking(v.column);
+        check(start.unbooked==250 && !start.booked && start.longest==1,"Unbooked snapshot");
+        advance(89); key(SDLK_SPACE);
+        const auto waiting=v.queues.parking(v.column);
+        check(waiting.booked && waiting.next && waiting.longest && waiting.yielding,
+              "Parking counters");
+        key(SDLK_A);
+        if (target==SDLK_C) show("parking.png");
+        key(SDLK_Q); advance(2); key(SDLK_E);
+        check(v.panel==Panel::parking && v.queues.parking(v.column).next==waiting.next &&
+              v.column.stats().ticks==2067 && v.column.serial()==3,"Parking panel changed a command");
+        key(SDLK_E);
+        check(v.panel==Panel::selection,"Parking overlay stayed active");
+        key(SDLK_SPACE); advance(p2::timeout);
+        const auto end=v.queues.parking(v.column);
+        check(v.column.complete() && !end.unbooked && !end.booked && !end.yielding && !end.next &&
+              end.longest>=waiting.longest && v.response.started==250,"Parking did not settle");
+    }
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, rejoin and replay passed");
 }
 } // namespace wi::client::pass

@@ -251,18 +251,47 @@ void study(const flow::Passage& original,const std::vector<unsigned>& ids,Cell g
         for (unsigned i=0;i<count;++i)
             if (!gateTimes[i] && reference.members()[i].passed) gateTimes[i]=reference.stats().ticks;
     }
-    struct Policy { int yield,depart,route,penalty; };
+    struct Policy { int yield,depart,route,penalty; unsigned cap; };
     const Policy policies[]{
-        {0,0,0,0},{4,0,0,0},{8,0,0,0},{-4,0,0,0},{-8,0,0,0},{-16,0,0,0},
-        {4,4,0,0},{8,4,0,0},{-8,4,0,0},{-12,2,0,0},{-12,4,0,3},
-        {0,0,0,4},{0,0,4,0},{0,0,12,0},{0,0,-4,0},
-        {-8,0,4,0},{-8,0,12,0},{-8,0,-4,0},{-8,2,4,2},{-8,2,-4,2},
-        {-12,0,0,4},{-12,0,6,4},{-12,4,6,4},{-12,4,-6,4}
+        {0,0,0,0,96},
+        {-12,0,0,4,96},
+        {-12,4,0,3,96},
+        {-8,0,0,3,12},
+        {-8,0,0,3,24},
+        {-8,0,0,3,48},
+        {-8,0,0,3,96},
+        {-12,0,0,3,12},
+        {-12,0,0,3,24},
+        {-12,0,0,3,48},
+        {-12,0,0,3,96},
+        {-16,0,0,3,12},
+        {-16,0,0,3,24},
+        {-16,0,0,3,48},
+        {-16,0,0,3,96},
+        {-8,0,4,3,12},
+        {-8,0,4,3,24},
+        {-8,0,4,3,48},
+        {-8,0,4,3,96},
+        {-12,0,4,3,12},
+        {-12,0,4,3,24},
+        {-12,0,4,3,48},
+        {-12,0,4,3,96},
+        {-16,0,4,3,12},
+        {-16,0,4,3,24},
+        {-16,0,4,3,48},
+        {-16,0,4,3,96},
+        {-8,3,0,3,24},
+        {-8,3,0,3,48},
+        {-12,3,0,3,24},
+        {-12,3,0,3,48},
+        {-16,3,0,3,24},
+        {-16,3,0,3,48}
     };
     int n=0;
     for (const auto& p:policies) {
         auto run=original;
         run.nearYield=p.yield; run.nearDepart=p.depart; run.routeBias=p.route; run.bookingPenalty=p.penalty;
+        run.penaltyCap=p.cap;
         Response response;
         response.begin(run,ids,goal);
         std::vector<bool> waiting(count);

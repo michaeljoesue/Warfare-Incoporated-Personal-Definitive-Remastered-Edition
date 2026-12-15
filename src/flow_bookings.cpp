@@ -78,7 +78,7 @@ void Passage::startRoute(int who) {
             if (bias<0) score=x*x+y*y-bias*travel;
             else score+=bias*travel;
             const auto eta=stats_.ticks+travel;
-            if (s.last[k]>=eta) score+=bookingPenalty*int(std::min(96u,s.last[k]-eta+1));
+            if (s.last[k]>=eta) score+=bookingPenalty*int(std::min(penaltyCap,s.last[k]-eta+1));
         }
         // A rolling handoff cannot rely on waiting at a junction.
         // Favor a free approach to the bay over crossing a later booking.

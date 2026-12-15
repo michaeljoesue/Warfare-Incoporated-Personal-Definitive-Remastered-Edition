@@ -15,6 +15,7 @@ constexpr SDL_FRect field{0,60,960,600}, radar{1008,108,224,224};
 constexpr float centerX=480,centerY=360;
 constexpr unsigned rates[]{1,4,8,16};
 
+enum class Panel { selection,diagnostics,timing,queues,parking };
 enum class Cue { quiet,changed,unchanged,invalid,baseline,empty,saved,missing };
 using Selection=std::bitset<p2::count>;
 
@@ -25,9 +26,9 @@ struct View {
     StepClock clock;
     p2::Response response;
     p2::QueueWatch queues;
-    bool timing=false,showQueues=false;
+    Panel panel=Panel::selection;
     flow::Routes routes=flow::Routes::octile;
-    bool smooth=true,settling=false,settled=false,diagnostics=false;
+    bool smooth=true,settling=false,settled=false;
     Nanoseconds time=0,feedback=0;
     Cue cue=Cue::quiet;
     unsigned rate=2, budget=p2::sliced;
@@ -56,7 +57,7 @@ struct View {
         settling=settled=false;
         response={};
         queues={};
-        showQueues=false;
+        if (panel==Panel::queues || panel==Panel::parking) panel=Panel::selection;
         cue=Cue::quiet;
         feedback=0;
         clock.clear(time);
@@ -67,26 +68,35 @@ struct View {
         selected.set(); groups={}; active=-1;
     }
 
-    // Reproduce the test column before the command. No wall-clock
-    // catch-up and no order on behalf of the player.
-    void prepareSplit(unsigned tick) {
+    void toggle(Panel value) {
+        panel=panel==value?Panel::selection:value;
+    }
+
+    // Stop before the player's command. F8 uses the fully settled
+    // formation instead of relying on a hard-coded arrival tick.
+    void prepareSplit(unsigned tick,bool parked=false) {
         routes=flow::Routes::octile;
         merge=flow::Merge::pairs;
         handoff=flow::Handoff::carry;
         budget=p2::sliced;
         reset();
-        rate=2;
-        scale=8;
-        focus(64.5f,64.5f);
+        rate=parked?0:2;
+        scale=parked?16.f:8.f;
+        if (parked) focus(104.5f,64.5f);
+        else focus(64.5f,64.5f);
         while (column.stats().ticks<tick && !column.complete()) {
             column.tick(budget);
             poses.capture(column);
         }
         clock.pause(true,time);
         selected.reset();
-        for (unsigned i=0;i<p2::count;i+=5) selected.set(i);
-        timing=diagnostics=false;
-        showQueues=true;
+        if (parked && column.complete()) {
+            poses.capture(column,true);
+            settled=true;
+        }
+        const unsigned stride=parked?2:5;
+        for (unsigned i=0;i<p2::count;i+=stride) selected.set(i);
+        panel=parked?Panel::parking:Panel::queues;
     }
 
     void selectAt(float x,float y) {
@@ -221,18 +231,20 @@ struct View {
                 routes=routes==flow::Routes::octile?flow::Routes::axial:flow::Routes::octile;
                 reset(); break;
             case SDLK_V: smooth=!smooth; break;
-            case SDLK_I: timing=showQueues=false; diagnostics=!diagnostics; break;
-            case SDLK_T: diagnostics=showQueues=false; timing=!timing; break;
-            case SDLK_Q: diagnostics=timing=false; showQueues=!showQueues; break;
+            case SDLK_I: toggle(Panel::diagnostics); break;
+            case SDLK_T: toggle(Panel::timing); break;
+            case SDLK_Q: toggle(Panel::queues); break;
+            case SDLK_E: toggle(Panel::parking); break;
             case SDLK_F6: prepareSplit(900); break;
             case SDLK_F7: prepareSplit(1400); break;
+            case SDLK_F8: prepareSplit(p2::timeout,true); break;
             case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_F2:
                 handoff=handoff==flow::Handoff::carry?flow::Handoff::rebuild:flow::Handoff::carry;
-                timing=false; diagnostics=true;
+                panel=Panel::diagnostics;
                 reset(); break;
             case SDLK_M:
                 merge=merge==flow::Merge::pairs?flow::Merge::oldest:

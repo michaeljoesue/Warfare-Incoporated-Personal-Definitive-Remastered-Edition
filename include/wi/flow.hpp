@@ -46,6 +46,7 @@ public:
     // Temporary parameters for a paired scheduling study. Defaults
     // reproduce the current release for all regular tests and the client.
     int nearYield=0,nearDepart=0,routeBias=0,bookingPenalty=0;
+    unsigned penaltyCap=96;
     // Keep the gate and incoming queue. Replace the destination on its
     // eastern side, even while distributing or after the last arrival.
     bool retarget(Cell goal);
