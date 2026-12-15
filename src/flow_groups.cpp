@@ -317,9 +317,20 @@ void Passage::dispatchTeams(unsigned budget) {
         // feeding, admit one parked restart per tick instead of placing
         // the entire batch in front of the next arrival.
         auto allowance=s.drained?s.restarts.size():std::size_t{1};
+        auto scan=s.restarts.size();
         while (stats_.nodes<budget) {
             if (s.head==s.work.size()) {
                 if (s.restarts.empty() || !allowance) break;
+                if (study&8) {
+                    if (!scan) break;
+                    --scan;
+                    if (team_[s.restarts.front()].resume>stats_.ticks) {
+                        const auto later=s.restarts.front();
+                        s.restarts.pop_front();
+                        s.restarts.push_back(later);
+                        continue;
+                    }
+                }
                 s.work.push_back(s.restarts.front());
                 s.restarts.pop_front();
                 --allowance;

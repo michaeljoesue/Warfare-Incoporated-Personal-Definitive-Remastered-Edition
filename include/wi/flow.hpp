@@ -26,6 +26,7 @@ struct Member {
     unsigned launch=0;
     bool diverting=false; // Follow the existing booking until a new suffix is safe.
     unsigned diversionOrder=0;
+    unsigned resume=0;
 };
 
 struct Stats {
@@ -50,6 +51,7 @@ public:
     // eastern side, even while distributing or after the last arrival.
     bool retarget(Cell goal);
     bool retarget(std::span<const unsigned> ids,Cell goal);
+    unsigned study=0,failed=0,failNodes=0,began=0;
     bool split() const { return split_.has_value(); }
     bool grouped() const { return split() || pending_>=0; }
     bool routing() const;

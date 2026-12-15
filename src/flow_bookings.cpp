@@ -58,7 +58,7 @@ void Passage::startRoute(int who) {
     s.origin=from;
     // A bystander only needs to open its aisle. Avoid sending it
     // through the middle of the departing group to reach a deep bay.
-    const bool local=s.localParking && !s.reusing && from!=entry_;
+    const bool local=s.localParking && (!s.reusing || ((study&16) && !u.diverting)) && from!=entry_;
     const bool turning=local && s.turnColumn;
     const bool yielding=local && ((!s.yielding.empty() && s.yielding[who]) ||
                                   (turning && id(u.goal)!=east_.goal));
@@ -70,11 +70,13 @@ void Passage::startRoute(int who) {
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
+        if ((study&32) && s.drained) score+=2*std::max(0,score-18*18);
+        if ((study&64) && s.drained) score+=std::max(0,score-20*20);
         if (yielding) {
             score+=(s.drained?16:8)*estimate(u.motion.to,p);
         } else if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            const bool deep=s.drained && !turning;
+            const bool deep=s.drained && !turning && !(study&2);
             const int lane=deep?16:8,depth=deep?12:8;
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
@@ -111,6 +113,7 @@ void Passage::beginSearch(int from) {
     auto& s=*split_;
     s.frontier={};
     s.searchTick=stats_.ticks;
+    began=stats_.expanded+stats_.nodes;
     s.travel[from]=0;
     // The tree has settled every reachable cell. Later searches reset
     // only cells actually written, including an abandoned frontier.
@@ -145,6 +148,12 @@ bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const
 
 void Passage::retryDiversion(int who) {
     auto& s=*split_;
+    ++failed;
+    failNodes+=stats_.expanded+stats_.nodes-began;
+    if (study&8) {
+        auto& u=team_[who];
+        u.resume=stats_.ticks+unsigned(u.motion.duration-u.motion.part+2);
+    }
     // Keep the previous reservation intact, and let the other vehicles
     // try a junction before revisiting this one.
     s.frontier={};
@@ -161,6 +170,10 @@ void Passage::bookRoute(int who) {
     while (!s.frontier.empty()) {
         const auto [total,h,k]=s.frontier.top(); s.frontier.pop();
         if (s.cost[k]+h!=total) continue;
+        if ((study&4) && u.diverting && !u.exit.empty() && s.order.size()>320) {
+            retryDiversion(who);
+            return;
+        }
         ++stats_.nodes;
         const auto p=cell(k);
         if (k==s.destination) {
@@ -196,7 +209,7 @@ void Passage::bookRoute(int who) {
             auto cost=s.cost[k]+duration;
             if (cost>=s.cost[next]) continue;
             const bool gateAlternative=s.origin==entry_ && !s.fallback.empty();
-            const bool parking=s.localParking && !s.reusing && s.origin!=entry_;
+            const bool parking=s.localParking && (!s.reusing || ((study&16) && !u.diverting)) && s.origin!=entry_;
             if (parking || gateAlternative) {
                 // Test the actual time window before adding a soft
                 // conflict penalty. Keep the only available path legal.
@@ -208,7 +221,7 @@ void Passage::bookRoute(int who) {
                 // give them only a light bias against busy crossings.
                 const bool crossing=s.reusing && !s.drained && s.origin!=entry_ && s.last[next]!=0;
                 const auto backlog=std::max(0LL,s.last[next]-(s.searchTick+cost));
-                cost+=u.diverting ? (crossing?4LL:0LL)
+                cost+=u.diverting ? (crossing && !(study&1)?4LL:0LL)
                     : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             }
             if (!s.fallback.empty() && !gateAlternative) {

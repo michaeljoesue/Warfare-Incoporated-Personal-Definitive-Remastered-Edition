@@ -202,6 +202,40 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     check(!run.complete(),"Missing active order");
     auto control=run;
     const auto initialNodes=s.expanded;
+    if (name=="quarter" || name=="mix" || name=="pending" || name=="earlyMix" ||
+        name=="sixth" || name=="slow") {
+        for (unsigned mode: {0u,1u,2u,4u,8u,12u,16u,32u,64u,3u,5u,9u,13u,15u,21u,23u,31u,33u,37u,45u,53u,61u,69u,77u,85u,93u}) {
+            if (firstAt!=1977 && mode!=0 && !(mode&1) && mode!=4 && mode!=8 && mode!=12) continue;
+            if (firstAt!=1977 && mode>15) continue;
+            if (firstAt==1977 && (mode==1 || mode==9 || mode==5 || mode==13 || mode==33)) continue;
+            if (name!="pending" && (mode&16)) continue;
+            auto g=run;
+            g.study=mode;
+            Response a;
+            a.begin(g,second,south);
+            if (!g.retarget(second,south)) throw std::logic_error("Order rejected");
+            unsigned wait=0,longest=0,rr=0,peak=0,finished=0;
+            for (unsigned j=1;j<=2200 && !g.complete();++j) {
+                g.tick(budget);
+                a.sample(g);
+                peak=std::max(peak,g.stats().nodes);
+                wait+=g.stats().waiting;
+                if (g.stats().diverted!=finished) finished=g.stats().diverted;
+                for (const auto& u:g.members())
+                    longest=std::max(longest,std::min(j,u.wait));
+            }
+            for (const auto& u:g.members()) {
+                const int x=u.goal.x-u.motion.to.x,y=u.goal.y-u.motion.to.y;
+                rr=std::max(rr,unsigned(x*x+y*y));
+            }
+            const auto& z=g.stats();
+            std::cout<<"P2 plan_"<<name<<"-"<<mode<<" half="<<a.half<<" last="<<a.last
+                <<" longest="<<longest<<" wait="<<wait<<" maxR2="<<rr<<" done="<<z.ticks-a.issued
+                <<" nodes="<<z.expanded-initialNodes<<" peak="<<peak<<" searches="<<z.searches-s.searches
+                <<" retry="<<g.failed<<" waste="<<g.failNodes<<" rerouted="<<finished
+                <<" arrived="<<z.arrived<<std::endl;
+        }
+    }
     Response starts;
     starts.begin(run,second,south);
     t.select(second,south);
