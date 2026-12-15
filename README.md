@@ -4,6 +4,24 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.23 · 车队能少停几次
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-23-stop-and-go) 的最新成功运行下载 **WI-T03.23-Windows-x64**，完整解压后运行 **wi_p3.exe**。
+
+按 **Ctrl + H** 看 T03.22，再按 **H** 看 T03.23。两次都暂停在第 2864 步（229.12 游戏秒），白框选中 209 号车。左下色带从左到右记录最近 8 游戏秒。青色表示行驶，金色表示主动等候空间，橙色表示其他停车。按空格以 1 倍速继续。
+
+| Ctrl + H · T03.22 | H · T03.23 |
+| --- | --- |
+| ![原有起步顺序](docs/phase-a/T03.23-before.png) | ![等候前方出现更多空间后起步](docs/phase-a/T03.23.png) |
+
+- **F9 至 F12** 跑完整试场。按 **K** 切换起停统计与路障计划。按 **T** 从头切换 T03.22 和 T03.23。
+- **I** 解除标记，按方向读数。无标记时再按 I，选择本轮连续停车最久的车辆。
+- **Q** 和 **Ctrl + Q** 仍可重看 349 号车在 T03.22 与 T03.21 中的同一时刻。F1 至 F8 保留原有规则。
+
+四组默认试场合计，重新起步减少 11.54%，只走一格又停的次数减少 17.41%。两队完成时间和同向最大通过间隔保持不变。平均每车累计等待增加约 0.10 游戏秒。F12 全开且每批 32 或 64 辆时，最长停车增加 8.72 秒。
+
+[按键说明](docs/T03.23-play.txt) · [逐车对照](docs/phase-a/A02.md) · [起步规则](docs/phase-a/A04.md) · [试玩清单](docs/phase-a/A05.md)
+
 ## 试玩 T03.22 · 长队中的一辆车能等多久
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-22-queue-fairness) 的最新成功运行下载 **WI-T03.22-Windows-x64**，完整解压后运行 **wi_p3.exe**。
