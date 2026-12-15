@@ -636,6 +636,13 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(s.ticks==1800 && v.paired && v.baseline && v.transitVisible() && v.clock.paused() &&
           pickSet.active==2 && pickSet.ids==both && both.count()==105 && v.changes.empty(),
           "Transit sample not matched to the M groups");
+    const auto framed=[&] {
+        const auto p=v.point(v.watched);
+        const float px=v.screenX(p.x),py=v.screenY(p.y);
+        return View::inside(px,py,v.area()) && py>v.area().y+40 &&
+               !v.underPanel(px,py) && View::inside(v.screenX(64.5),v.screenY(64.5),v.area());
+    };
+    check(framed(),"Offscreen primary in transit demo");
     const auto partial22=v.trails.transit,partial23=v.otherTransit;
     const auto logTotals=[&](const char* sample,const TransitLog& log,const Members& team) {
         const auto t=log.sum(team);
@@ -670,6 +677,8 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_P,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
     check(v.traffic.complete() && v.paired && s.ticks==3395 && v.baseline &&
           pickSet.ids==both && v.clock.paused(),"Finish sample lost group");
+    check(framed(),"Offscreen primary at finish");
+    show("transit-end.png");
     key(SDLK_T); key(SDLK_F);
     const auto final23=v.trails.transit,final22=v.otherTransit;
     logTotals("end22",final22,both); logTotals("end23",final23,both);
@@ -679,7 +688,6 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
           final22.sum(everyone).wait==814972 && final23.sum(both).parked.count==105 &&
           final22.sum(both).parked.count==105,"Whole trial wait or arrival mismatch");
     verifyDirections();
-    show("transit-end.png");
 
     // Reconstruct events from completed edges and stationary frames without
     // consulting the window history, stop counters or saved pass timestamps.
@@ -716,6 +724,22 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     const auto emptyReport=v.trails.transit.sum(everyone);
     check(!v.paired && !v.transitVisible() && !emptyReport.wait && !emptyReport.parked.count &&
           !emptyReport.passed.first && !v.trails.transit.sum({}).meanCs(),"Stale transit record");
+    for (const auto scenario:{SDLK_F10,SDLK_F11}) {
+        key(scenario,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+        advance(940);
+        const auto openLog=v.trails.transit;
+        verifyDirections();
+        key(SDLK_A); key(SDLK_T);
+        check(v.reference && v.baseline && v.paired && v.observed()==940 &&
+              v.otherTransit.cars==openLog.cars && !s.blocks,"Open group comparison");
+        verifyDirections();
+    }
+    key(SDLK_F1); key(SDLK_U);
+    check(v.transitVisible() && !v.selected() && !v.paired && v.area().h==500,
+          "Unselected classic report");
+    key(SDLK_A); click(320,610);
+    check(pickSet.ids.all() && !v.comparison(),"Classic report click picked a car");
+    key(SDLK_U); check(v.area().h==600 && pickSet.ids.all(),"Classic report changed selection");
     std::printf("P3 transit: 2000 vehicle records verified, live, regroup, controls and unequal finishes passed\n");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",

@@ -545,9 +545,9 @@ struct Painter {
             return;
         }
         const auto prior=v.legacyPair?"T03.21":"T03.22";
-        row(old?630:598,old?prior:"T03.23",old?gold:mint,true,current);
+        row(old?630.f:598.f,old?prior:"T03.23",old?gold:mint,true,current);
         if (v.paired) {
-            row(old?598:630,old?"T03.23":prior,old?mint:gold,false,v.otherTransit.sum(ids));
+            row(old?598.f:630.f,old?"T03.23":prior,old?mint:gold,false,v.otherTransit.sum(ids));
         } else {
             const float y=old?598.f:630.f;
             label(29,y,old?"T03.23":prior,1.7f,muted);

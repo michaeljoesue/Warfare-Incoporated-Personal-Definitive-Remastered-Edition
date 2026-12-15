@@ -232,8 +232,13 @@ struct View {
         while (!traffic.complete() && (finish || traffic.stats().ticks<1800)) step();
         reportMode=Panel::transit;
         match();
-        scale=finish?8.f:13.f;
-        focus(64.5f,64.5f);
+        // The focus car may already be parked far beyond the gate.
+        // Reserve room for both its number tag and the pass in each demo.
+        if (finish) { overview(); return; }
+        const auto p=point(watched);
+        const float dx=std::abs(float(p.x)-64.5f),dy=std::abs(float(p.y)-64.5f);
+        scale=std::clamp(std::min((field.w-120)/(dx+1),(area().h-110)/(dy+1)),7.5f,13.f);
+        focus((float(p.x)+64.5f)*.5f,(float(p.y)+64.5f)*.5f);
     }
     void apply(Control type,unsigned value) {
         switch (type) {
