@@ -22,9 +22,12 @@ Crossing::Crossing(const Grid& grid,Options setup):grid_(&grid),options_(setup) 
         state_.side[d].total=total;
         const auto starts=basin(entry(d),{64-sign[d]*30,row-sign[d]*19},total,true);
         bays_[d]=basin(exitCell(d),{64+sign[d]*34,row-sign[d]*20},total,false);
+        if (setup.split) rebuildBank(d);
         for (unsigned i=0;i<total;++i) {
             auto& u=units_[i+(d?setup.east:0)];
             const auto p=cell(starts[i]);
+            if (setup.split && depth_[starts[i]]<=reach)
+                throw std::invalid_argument("P3 start behind barrier");
             u.motion={p,p,1,1};
             u.heading={sign[d],0};
         }
@@ -69,6 +72,63 @@ std::vector<int> Crossing::basin(Cell root,Cell center,unsigned n,bool inbound) 
         return depth_[a]>depth_[b];
     });
     return slots;
+}
+
+void Crossing::block(unsigned mask) {
+    if (!options_.split || mask>=16) throw std::invalid_argument("Invalid P3 road mask");
+    const unsigned changed=state_.blocks^mask;
+    state_.blocks=mask;
+    for (unsigned n=0;n<4;++n) {
+        const unsigned bit=1u<<n;
+        if (!(changed&bit)) continue;
+        auto& lane=state_.roads[n];
+        lane.pending=!(mask&bit);
+        lane.openedAt=state_.ticks;
+        lane.resumed=0;
+        lane.clearing=false;
+        if (mask&bit) for (const auto& u:units_) {
+            const auto& m=u.motion;
+            if (m.to==inlet(n) && m.part<m.duration) lane.clearing=true;
+        }
+    }
+    for (unsigned d:{0u,1u})
+        if (changed&(3u<<(2*d))) rebuildBank(d);
+}
+
+// Rebuild only the changed inbound quadrant. The other side, receiving
+// trees, parking allocations and committed movements remain intact.
+void Crossing::rebuildBank(unsigned d) {
+    const Cell root=entry(d);
+    const auto local=[&](Cell p) {
+        return Cell{sign[d]*(root.x-p.x),sign[d]*(root.y-p.y)};
+    };
+    for (int y=root.y;y>=0 && y<grid_->height();y-=sign[d])
+        for (int x=root.x;x>=0 && x<grid_->width();x-=sign[d])
+            depth_[id({x,y})]=-1;
+    std::vector<int> queue{id(root)};
+    parent_[id(root)]=id(root);
+    depth_[id(root)]=0;
+    for (std::size_t head=0;head<queue.size();++head) {
+        const int k=queue[head];
+        const Cell p=cell(k);
+        // A closed inlet can drain inwards but cannot accept new edges.
+        const int port=inletNumber(p,d);
+        if (port>=0 && (state_.blocks&(1u<<port))) continue;
+        for (Cell delta:{Cell{-1,0},Cell{1,0},Cell{0,-1},Cell{0,1}}) {
+            const Cell q{p.x+delta.x,p.y+delta.y};
+            const auto [x,y]=local(q);
+            if (x<0 || y<0 || (x>0 && y>0 && x<=reach && y<=reach) || !grid_->passable(q)) continue;
+            const int j=id(q);
+            if (depth_[j]<0) {
+                parent_[j]=k;
+                depth_[j]=depth_[k]+1;
+                queue.push_back(j);
+            } else if (depth_[j]==depth_[k]+1) {
+                // At equal distance prefer the axis with more ground left.
+                if ((x>=y && delta.x) || (x<y && delta.y)) parent_[j]=k;
+            }
+        }
+    }
 }
 
 // Each stationary approach car represents itself and the uninterrupted
@@ -154,10 +214,28 @@ void Crossing::move(unsigned i) {
         // A legal diagonal may bypass an empty bend on the way in.
         // Exiting cars keep FIFO order on the receiving tree.
         const Cell corner=cell(parent_[next]);
-        if (p.x!=corner.x && p.y!=corner.y && clear(i,corner)) q=corner;
+        // Stay axial near the island. No diagonal may cut a corner
+        // or skip a barrier, even on the step that closes it.
+        const auto outside=[&](Cell a) {
+            const auto r=entry(d);
+            return std::max(std::abs(r.x-a.x),std::abs(r.y-a.y))>reach+1;
+        };
+        if (p.x!=corner.x && p.y!=corner.y &&
+            (!options_.split || (outside(p) && outside(corner))) && clear(i,corner)) q=corner;
         else if (!clear(i,q)) return;
     }
     if ((entering || u.assigned) && !clear(i,q)) return;
+    if (options_.split && !u.assigned) {
+        const int n=inletNumber(q,d);
+        if (n>=0) {
+            auto& road=state_.roads[n];
+            ++road.entered;
+            if (road.pending) {
+                road.resumed=state_.ticks-road.openedAt;
+                road.pending=false;
+            }
+        }
+    }
     if (entering) admit(i);
     if (u.passed) u.exit.pop_back();
     u.heading={q.x-p.x,q.y-p.y};
@@ -179,7 +257,12 @@ void Crossing::tick(bool open) {
         const int origin=id(m.from);
         chain_[i]=origins_[origin]; origins_[origin]=int(i);
         const auto d=side(i);
+        if (options_.split && m.part==m.duration && m.from!=m.to) {
+            const int n=inletNumber(m.to,d);
+            if (n>=0) s.roads[n].clearing=false;
+        }
         if (u.arrived || m.from!=m.to || (d && s.ticks<=options_.delay)) continue;
+        if (!u.assigned && depth_[origin]<0) continue; // Both roads closed.
         if (!u.assigned && m.to==entry(d)) request[d]=true;
         // Leaders propose first. Followers may advance on a free straight
         // line in the same tick. Oldest waiter wins an equal-depth merge.

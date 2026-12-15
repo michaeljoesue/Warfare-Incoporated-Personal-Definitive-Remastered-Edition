@@ -10,11 +10,25 @@ inline constexpr std::array<int,2> sign{1,-1};
 inline constexpr Cell entry(unsigned side) { return {mouth[side],row-sign[side]}; }
 inline constexpr Cell exitCell(unsigned side) { return {mouth[1-side],row-sign[side]}; }
 
+// Viewed from each bank, two short roads run along the sides of a
+// raised island. Each has a removable barrier across its outer edge.
+inline constexpr int reach=5;
+inline constexpr Cell bank(unsigned d,int across,int back) {
+    return {entry(d).x-sign[d]*across,entry(d).y-sign[d]*back};
+}
+inline constexpr Cell inlet(unsigned n) {
+    return n%2 ? bank(n/2,0,reach) : bank(n/2,reach,0);
+}
+inline constexpr int inletNumber(Cell p,unsigned d) {
+    return p==inlet(2*d)?int(2*d):p==inlet(2*d+1)?int(2*d+1):-1;
+}
+
 struct Options {
     unsigned east=250;   // Number starting in the west and moving east.
     unsigned batch=16;
     unsigned delay=0;    // Release the westbound column this many ticks later.
     unsigned first=0;    // Tie-break only.
+    bool split=false;    // Two approach roads per bank.
 };
 
 struct Direction {
@@ -23,7 +37,14 @@ struct Direction {
     unsigned waiting=0,longest=0,gateWait=0,gatePeak=0;
     unsigned long long waitTicks=0;
 };
+struct Inlet {
+    unsigned entered=0;  // Count at the start of the crossing edge.
+    unsigned openedAt=0,resumed=0;
+    bool pending=false,clearing=false;
+};
 struct Report {
+    std::array<Inlet,4> roads{};
+    unsigned blocks=0;
     std::array<Direction,2> side{};
     unsigned ticks=0,inside=0,peakInside=0,turns=0,batchUsed=0,held=0;
     int owner=-1;
@@ -37,6 +58,7 @@ public:
     explicit Crossing(const Grid& grid,Options setup={});
     void tick(bool open=true);
     void batch(unsigned size);
+    void block(unsigned mask);
     const Options& options() const { return options_; }
     const Report& stats() const { return state_; }
     bool complete() const { return state_.side[0].arrived+state_.side[1].arrived==count; }
@@ -57,6 +79,7 @@ private:
     Cell cell(int k) const { return {k%grid_->width(),k/grid_->width()}; }
     std::vector<int> basin(Cell root,Cell center,unsigned n,bool inbound);
     bool clear(unsigned who,Cell dest) const;
+    void rebuildBank(unsigned d);
     void reserveMerges();
     void admit(unsigned who);
     void move(unsigned who);

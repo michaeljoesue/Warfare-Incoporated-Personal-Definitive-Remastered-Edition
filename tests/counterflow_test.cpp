@@ -17,7 +17,13 @@ void check(bool ok,const char* why) {
     if (!ok) throw std::logic_error(why);
 }
 
-std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hold=false) {
+struct Works {
+    unsigned mask=0,after=180,until=540;
+    const std::vector<int>* baseline=nullptr;
+    std::vector<int>* record=nullptr;
+};
+
+std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hold=false,Works job={}) {
     std::cout<<"P3 start "<<name<<std::endl;
     Crossing c(map,opts);
     flow::Poses poses;
@@ -25,7 +31,12 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     const auto& s=c.stats();
     std::ofstream csv("p3-"+name+".csv");
     csv<<"tick,open,owner,draining,inside,turns,east_in,east_out,east_arrived,east_wait,east_head,"
-          "west_in,west_out,west_arrived,west_wait,west_head,digest\n";
+          "west_in,west_out,west_arrived,west_wait,west_head,digest";
+    if (opts.split) csv<<",blocks,road1,road2,road3,road4,changed,first_after_clear";
+    csv<<'\n';
+    std::vector<int> path(count,-1);
+    unsigned roads[4]{},first[4]{},changed=0,firstNew=0,during=0,detours=0,settled=0;
+    unsigned long long distance=0;
     std::vector<Motion> before;
     std::vector<int> cells(map.width()*map.height()),link(count);
     std::vector<bool> entered(count),left(count);
@@ -41,7 +52,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     unsigned used=0,turns=0,head[2]{},peak[2]{},worst[2]{};
     std::vector<unsigned> stationary(count);
     unsigned long long waited[2]{};
-    const bool detailed=name=="balanced" || hold;
+    const bool detailed=name=="balanced" || hold || opts.split;
     for (unsigned t=1;t<=26000 && !c.complete();++t) {
         if (hold && !closedAt && s.inside>=4) closedAt=t;
         const bool open=!closedAt || t>=closedAt+240;
@@ -49,6 +60,10 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             check(!s.inside,"Closure trapped traffic");
             c.batch(8);
         }
+        const bool blocked=job.mask && t>job.after && t<=job.until;
+        if (opts.split && job.mask && (t==job.after+1 || t==job.until+1))
+            c.block(blocked?job.mask:0);
+        check(s.blocks==(blocked?job.mask:0u),"Incorrect barrier state");
         const int previous=s.owner;
         const auto occupied=s.inside;
         bool request[2]{};
@@ -81,7 +96,34 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                       m.duration==b.duration,"Interrupted edge");
             else check(m.from==b.to && m.part==1,"Teleport");
             if (d && t<=opts.delay) check(m.from==m.to,"Early release");
+            if (opts.split && !entered[i] && m.to.y!=row) {
+                const auto root=entry(d);
+                const int x=sign[d]*(root.x-m.to.x),y=sign[d]*(root.y-m.to.y);
+                check(x>=0 && y>=0 && !(x && y && x<=reach && y<=reach),"Entered island");
+                if (m.from!=m.to && m.part==1) {
+                    distance+=m.duration;
+                    if (std::max(x,y)==reach && path[i]<0) {
+                        const unsigned n=2*d+(x==0);
+                        check((!x || !y) && m.to==inlet(n) &&
+                              m.from==bank(d,x?reach+1:0,y?reach+1:0),"Skipped an inlet");
+                        check(!(s.blocks&(1u<<n)),"Entered blocked road");
+                        path[i]=int(n);
+                        ++roads[n];
+                        if (job.baseline && path[i]!=(*job.baseline)[i]) {
+                            ++changed;
+                            if (blocked) ++detours;
+                        }
+                        if (blocked && (job.mask&(3u<<(2*d)))) ++during;
+                        if ((job.mask&(1u<<n)) && t>job.until && !first[n]) {
+                            first[n]=t-job.until;
+                            if (!firstNew) firstNew=first[n];
+                        }
+                    } else if (path[i]>=0) check(std::max(x,y)<reach,"Road visited twice");
+                    else check(std::max(x,y)>reach,"Bypassed checkpoint");
+                }
+            }
             if (m.from.y!=row && m.to.y==row && m.part==1) {
+                check(!opts.split || path[i]>=0,"Missing inlet");
                 check(open && !entered[i] && m.from==entry(d) &&
                       s.owner==int(d) && (!inside || lane==int(d)),"Opposing or closed entry");
                 check(!request[1-d] || used<c.options().batch,"Exceeded contested batch");
@@ -122,7 +164,8 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
         }
         check(turns==s.turns && used==s.batchUsed,"Wrong batch or turn count");
         check(inside==s.inside && (inside==0 || lane==s.owner),"Inside counter");
-        if (open && !moving && t>opts.delay) ++stalled; else stalled=0;
+        if (blocked && !moving) ++settled;
+        if (open && !moving && !blocked && t>opts.delay) ++stalled; else stalled=0;
         check(stalled<16,"Open pass stalled");
         csv<<t<<','<<open<<','<<s.owner<<','<<s.draining<<','<<s.inside<<','<<s.turns;
         for (unsigned d:{0u,1u}) {
@@ -136,7 +179,16 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                   head[d]==v.gateWait && peak[d]==v.gatePeak,"Wrong wait accounting");
             csv<<','<<v.admitted<<','<<v.passed<<','<<v.arrived<<','<<v.waiting<<','<<v.gateWait;
         }
-        csv<<','<<hash<<'\n';
+        csv<<','<<hash;
+        if (opts.split) {
+            csv<<','<<s.blocks;
+            for (unsigned n=0;n<4;++n) {
+                check(s.roads[n].entered==roads[n] && s.roads[n].resumed==first[n],"Road tally");
+                csv<<','<<roads[n];
+            }
+            csv<<','<<changed<<','<<firstNew;
+        }
+        csv<<'\n';
     }
     csv.close(); check(bool(csv),"P3 CSV");
     check(c.complete() && !inside && s.held==(hold?240u:0u),"P3 did not settle");
@@ -150,6 +202,14 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     if (name=="balanced") {
         check(s.ticks<=4000 && s.turns>0 && std::max(a.gatePeak,b.gatePeak)<=160 &&
               std::max(a.longest,b.longest)<=1250,"Default queue delay regression");
+    }
+    if (opts.split) {
+        if (job.record) *job.record=path;
+        check(roads[0]+roads[1]==opts.east && roads[2]+roads[3]==count-opts.east,"Inlet totals");
+        std::cout<<"P3 roads_"<<name<<" a="<<roads[0]<<" b="<<roads[1]<<" c="<<roads[2]
+                 <<" d="<<roads[3]<<" redirected="<<changed<<" detours="<<detours<<" during="<<during
+                 <<" resumed="<<firstNew<<" r1="<<first[0]<<" r2="<<first[1]<<" r3="<<first[2]
+                 <<" r4="<<first[3]<<" idle="<<settled<<" travel="<<distance<<std::endl;
     }
     std::cout<<"P3 result_"<<name<<" batch="<<c.options().batch<<" ticks="<<s.ticks<<" turns="<<s.turns
              <<" peak="<<s.peakInside<<" held="<<s.held<<" east="<<a.arrived<<" west="<<b.arrived
@@ -176,6 +236,19 @@ int main(int argc,char** argv) try {
     play(map,"closure",{},true);
     play(map,"solo",{500,16});
     play(map,"soloWest",{0,16});
+    Options split;
+    split.split=true;
+    std::vector<int> base;
+    const auto clean=play(map,"split",split,false,{0,180,540,nullptr,&base});
+    check(clean==play(map,"splitReplay",split),"Unstable multi-inlet replay");
+    for (unsigned mask:{1u,2u,4u,8u,3u,5u,15u}) {
+        Works job{mask,180,mask==15?420u:540u,&base};
+        const auto result=play(map,"block"+std::to_string(mask),split,false,job);
+        if (mask==1)
+            check(result==play(map,"rerun",split,false,job),"Unstable diversion replay");
+    }
+    play(map,"mixed",split,true,{10,120,660,&base});
+    play(map,"early",split,false,{1,0,840,&base});
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;
     return 1;
