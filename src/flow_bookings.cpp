@@ -59,7 +59,9 @@ void Passage::startRoute(int who) {
     // A bystander only needs to open its aisle. Avoid sending it
     // through the middle of the departing group to reach a deep bay.
     const bool local=s.localParking && !s.reusing && from!=entry_;
-    const bool yielding=local && s.yielding[who];
+    const bool turning=local && s.turnColumn;
+    const bool yielding=local && ((!s.yielding.empty() && s.yielding[who]) ||
+                                  (turning && id(u.goal)!=east_.goal));
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
@@ -72,14 +74,15 @@ void Passage::startRoute(int who) {
             score+=(s.drained?16:8)*estimate(u.motion.to,p);
         } else if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            const int lane=(study&64)?8:s.drained?16:8,depth=(study&64)?8:s.drained?12:8;
+            const bool deep=s.drained && !turning;
+            const int lane=deep?16:8,depth=deep?12:8;
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
         // In a full lot, a nominally vacant bay may still have
         // through-traffic. Limit the bias to eight straight moves so
         // an older reservation cannot push parking arbitrarily far out.
-        if (local && s.drained && !(study&32)) {
+        if (local && s.drained) {
             const auto eta=stats_.ticks+unsigned(estimate(u.motion.to,p));
             if (s.last[k]>=eta) score+=3*int(std::min(24u,s.last[k]-eta+1));
         }
@@ -198,7 +201,7 @@ void Passage::bookRoute(int who) {
                 // Test the actual time window before adding a soft
                 // conflict penalty. Keep the only available path legal.
                 if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration))
-                    cost+=gateAlternative?12:study&16?10:4;
+                    cost+=gateAlternative?12:4;
             } else {
                 // Restarting parked cars can cut across the feeder.
                 // Rolling diversions check actual clearance below, so

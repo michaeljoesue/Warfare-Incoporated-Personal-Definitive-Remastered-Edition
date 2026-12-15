@@ -140,6 +140,12 @@ struct Painter {
             else mod(rover,u.arrived?0xbaffd4:0xffffff);
             require(SDL_RenderTextureRotated(r,rover,nullptr,&body,angle,nullptr,SDL_FLIP_NONE));
             if (partial && v.selected[i-1]) highlight(px,py,d);
+            if (v.panel==Panel::orders && v.priorBookings[i-1]) {
+                // This mark follows the issue-time roster, not the current selection.
+                const float a=std::max(3.f,.29f*d);
+                box(px-a/2-1,py-.6f*d-1,a+2,a+2,ink);
+                box(px-a/2,py-.6f*d,a,a,v.column.stats().retained?0x81d9ff:gold);
+            }
             if (v.panel==Panel::parking) {
                 const auto state=v.queues.status(v.column,i-1);
                 // Top bar = stationary, lower square = yielding. Keep
@@ -200,7 +206,9 @@ struct Painter {
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
         const bool reference=v.column.parking()==flow::Parking::original;
-        label(300,23,reference?"T03.15 / REF":"T03.16 / P2",2,reference?gold:muted);
+        const bool legacy=v.column.repeat()==flow::Repeat::legacy;
+        label(300,23,reference?"T03.15 / REF":legacy?"T03.16 / REF":"T03.17 / P2",2,
+              reference || legacy?gold:muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -250,6 +258,28 @@ struct Painter {
                 row(549,"YIELDING",std::to_string(east.yielding),0x81d9ff);
                 row(574,"NEXT START",east.next?duration(east.next):std::string("--"),muted);
                 row(599,"MAX WAIT",duration(east.longest),muted);
+            }
+        } else if (v.panel==Panel::orders) {
+            const auto& a=v.response;
+            if (!a.total) {
+                label(986,474,"LATEST ORDER",1.8f,mint);
+                label(986,515,"F9  REPEAT TRIAL",1.7f,paper);
+                label(986,546,"N  SEND SOUTH",1.7f,gold);
+                label(986,578,"SHIFT F9  T03.16",1.7f,muted);
+            } else {
+                const auto line=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                    label(986,top,name,1.6f,muted);
+                    label(1255-10.2f*float(value.size()),top,value,1.7f,color);
+                };
+                const auto ratio=[](unsigned n,std::size_t total) {
+                    return std::to_string(n)+" / "+std::to_string(total);
+                };
+                line(474,"ELAPSED",duration(s.ticks-a.issued),paper);
+                line(499,"STARTED",ratio(a.started,a.total),mint);
+                line(524,"LAST START",a.last?duration(a.last):std::string("--"),paper);
+                line(549,"PEAK STOP",duration(v.peakStop),gold);
+                line(574,"KEPT",ratio(s.retained,v.priorBookings.count()),0x81d9ff);
+                line(599,"NODES",std::to_string(s.expanded-v.orderNodes),paper);
             }
         } else if (v.panel==Panel::queues) {
             const auto& log=v.queues;
@@ -340,6 +370,8 @@ struct Painter {
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
+            v.panel==Panel::orders?(v.active==1 && v.selected.count()==125 && v.column.serial()==3?
+                "N  SEND 125 SOUTH":"U FOR SELECTION"):
             v.panel==Panel::parking?"ALL 500 / E TO CLOSE":
             v.panel==Panel::queues?(v.queues.units.empty()?"Q FOR SELECTION":"ALL 500 / Q TO CLOSE"):
             v.panel==Panel::timing?"T FOR SELECTION":

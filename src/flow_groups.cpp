@@ -17,24 +17,31 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
         if (i>=team_.size()) return false;
         selected[i]=1;
     }
-    bool change=false,all=true,upstream=true;
+    bool all=true,upstream=true;
+    unsigned changed=0,continuing=0;
     for (std::size_t i=0;i<team_.size();++i) {
         const auto& u=team_[i];
         if (u.assigned && id(u.motion.to)!=entry_ && !east_.reachable[id(u.motion.to)]) return false;
+        if (!u.arrived && (!selected[i] || u.goal==goal)) ++continuing;
         if (u.goal==goal) continue;
         if (selected[i]) {
-            change=true;
+            ++changed;
             if (u.assigned || id(u.motion.to)==entry_) upstream=false;
         } else all=false;
     }
-    if (!change) return false;
+    if (!changed) return false;
     if (all) return retarget(goal);
 
     const bool transfer=handoff_==Handoff::carry && !redirected() &&
                         stage_==Stage::ready && stats_.passed<team_.size();
     ++serial_;
     stats_.retained=stats_.diverted=0;
-    if (split() && amendSplit(selected,goal)) {
+    // Preserve existing departures when at least as many active units
+    // are keeping their goals. A mass turn otherwise queues hundreds of
+    // competing splice searches behind routes that are being abandoned.
+    const bool adaptive=split() && repeat_==Repeat::adaptive;
+    const bool keepQueue=adaptive && continuing>=changed;
+    if (split() && amendSplit(selected,goal,keepQueue)) {
         east_.goal=id(goal);
         return true;
     }
@@ -46,7 +53,12 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
         }
     }
     if (transfer && upstream) pending_=id(goal);
-    else startSplit(id(goal),transfer);
+    else {
+        startSplit(id(goal),transfer);
+        auto& s=*split_;
+        s.batchRebuild=adaptive && s.drained && changed>=32;
+        s.turnColumn=s.batchRebuild && !keepQueue;
+    }
     return true;
 }
 
@@ -83,7 +95,7 @@ void Passage::startSplit(int goal,bool transfer) {
     }
 }
 
-bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
+bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal,bool keepQueue) {
     auto& s=*split_;
     // Validate the entire edit first. An approaching unit has no booking
     // yet. A finished bay is off the through roads and has remained solid
@@ -93,13 +105,17 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         const auto& u=team_[i];
         if (!selected[i] || u.goal==goal) continue;
         if (!u.assigned && id(u.motion.to)!=entry_) continue;
-        if (study==1 && s.live && u.passed && !u.arrived && u.bay<0) continue;
+        // A unit already in the work queue has no reservation to cancel.
+        // Its occupied origin and its dependency order must not change.
+        if (keepQueue && s.live && u.passed && !u.arrived && u.bay<0) continue;
         if (!s.live || u.bay<0 || s.solid[u.bay]!=i || s.roads[u.bay] ||
             std::find(s.bays.begin(),s.bays.end(),u.bay)==s.bays.end()) return false;
         // An in-flight car may continue on its old reservation while
         // a replacement is searched. Never freeze it on a shared lane.
         if (!u.arrived) {
-            if (!u.passed || (u.motion.from==u.motion.to && !u.diverting && study!=1)) return false;
+            if (!u.passed) return false;
+            if (u.motion.from==u.motion.to && !u.diverting &&
+                (!keepQueue || u.exit.empty())) return false;
         } else if (u.bay!=id(u.motion.to)) return false;
         restart=true;
     }
@@ -120,9 +136,12 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
         }
         u.goal=goal;
         if (!u.arrived) {
-            if (study==1 && u.assigned && u.passed && u.bay<0) {
+            if (u.assigned && u.passed && u.bay<0) {
+                // Invalidate both candidates when replacing an unfinished search.
                 if (s.head<s.work.size() && s.work[s.head]==i) {
-                    s.frontier={}; s.destination=-1; s.fallback.clear();
+                    s.frontier={};
+                    s.destination=-1;
+                    s.fallback.clear();
                 }
                 continue;
             }
@@ -136,9 +155,10 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal) {
                 }
             } else if (u.assigned) {
                 u.diverting=true;
-                if (study==1 && u.motion.from==u.motion.to && !u.exit.empty())
-                    u.postpone=true;
-                else s.restarts.push_back(i);
+                if (u.motion.from==u.motion.to) {
+                    if (s.onDeparture.empty()) s.onDeparture.resize(team_.size());
+                    s.onDeparture[i]=true;
+                } else s.restarts.push_back(i);
             }
             continue;
         }
@@ -264,19 +284,17 @@ void Passage::buildRoads(unsigned budget) {
     // A small edit of an already parked column keeps the old bay rules.
     s.localParking=!s.yielding.empty() && s.yields>0 &&
                    (s.denseHandoff || s.work.size()>=32);
-    if (study>=2) {
-        s.localParking=true;
-        s.yielding.resize(team_.size());
-        if (study&4) for (int i:s.work) if (id(team_[i].goal)!=east_.goal) s.yielding[i]=true;
-        if (study&8) std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b) {
-            auto rank=[&](int i) {
-                auto& u=team_[i];
-                const int k=id(u.motion.to);
-                const int x=u.motion.to.x-u.goal.x,y=u.motion.to.y-u.goal.y;
-                return std::tuple{s.cost[k]/blocked,id(u.goal)==east_.goal,x*x+y*y};
-            };
-            return rank(a)<rank(b);
-        });
+    if (s.batchRebuild) s.localParking=true;
+    if (s.turnColumn) {
+        // A road parent must leave before its dependents. Within a
+        // dependency tier, clear bystanders and the nearer origins first.
+        const auto rank=[&](int i) {
+            const auto& u=team_[i];
+            const auto p=u.motion.to;
+            const int x=p.x-u.goal.x,y=p.y-u.goal.y;
+            return std::tuple{s.cost[id(p)]/blocked,id(u.goal)==east_.goal,x*x+y*y};
+        };
+        std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b){return rank(a)<rank(b);});
     }
     s.indexed=true;
 }
@@ -332,7 +350,10 @@ void Passage::dispatchTeams(unsigned budget) {
             const auto p=u.motion.to,q=cell(u.exit.back());
             depart(i,u.exit.back(),p.x!=q.x && p.y!=q.y?4:3);
             u.exit.pop_back();
-            if (u.postpone) { s.restarts.push_back(i); u.postpone=false; }
+            if (!s.onDeparture.empty() && s.onDeparture[i]) {
+                s.onDeparture[i]=false;
+                s.restarts.push_back(i);
+            }
         }
     }
     const auto work=stats_.nodes-before;

@@ -12,6 +12,7 @@ namespace wi::flow {
 enum class Routes { axial, octile };
 enum class Handoff { rebuild, carry };
 enum class Parking { original, nearby };
+enum class Repeat { legacy, adaptive };
 enum class Merge { oldest, pressure, pairs };
 
 struct Member {
@@ -23,7 +24,6 @@ struct Member {
     Cell goal{};
     int bay=-1;
     unsigned launch=0;
-    bool postpone=false;
     bool diverting=false; // Follow the existing booking until a new suffix is safe.
     unsigned diversionOrder=0;
 };
@@ -43,13 +43,13 @@ struct Stats {
 class Passage {
 public:
     Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs,
-            Handoff handoff=Handoff::carry,Parking parking=Parking::nearby);
+            Handoff handoff=Handoff::carry,Parking parking=Parking::nearby,
+            Repeat repeat=Repeat::adaptive);
     void order(Cell entry,Cell rally,Routes routes=Routes::axial);
     // Keep the gate and incoming queue. Replace the destination on its
     // eastern side, even while distributing or after the last arrival.
     bool retarget(Cell goal);
     bool retarget(std::span<const unsigned> ids,Cell goal);
-    unsigned study=0;
     bool split() const { return split_.has_value(); }
     bool grouped() const { return split() || pending_>=0; }
     bool routing() const;
@@ -59,6 +59,7 @@ public:
     bool canRetarget(Cell goal) const;
     Routes routes() const { return routes_; }
     Parking parking() const { return parking_; }
+    Repeat repeat() const { return repeat_; }
     void tick(unsigned budget,bool admit=true);
     const Stats& stats() const { return stats_; }
     const Grid& grid() const { return grid_; }
@@ -99,6 +100,9 @@ private:
         std::vector<int> order;
         std::vector<int> preferred;
         std::vector<bool> yielding; // Bystanders displaced while opening an aisle.
+        // A stationary, booked unit may owe other routes its departure.
+        // Defer the diversion search until that first edge is underway.
+        std::vector<bool> onDeparture;
         std::deque<int> restarts;
         std::vector<long long> cost;
         std::vector<int> fallback;
@@ -109,9 +113,10 @@ private:
         unsigned yields=0,searchTick=0;
         bool indexed=false,live=false,drained=false,reusing=false;
         bool denseHandoff=false,localParking=false;
+        bool batchRebuild=false,turnColumn=false;
     };
     std::optional<Split> split_;
-    bool amendSplit(std::span<const unsigned char> selected,Cell goal);
+    bool amendSplit(std::span<const unsigned char> selected,Cell goal,bool keepQueue);
     void startSplit(int goal,bool transfer);
     void beginSplit();
     void buildRoads(unsigned budget);
@@ -138,6 +143,7 @@ private:
     Merge merge_;
     Handoff handoff_;
     Parking parking_;
+    Repeat repeat_;
     std::vector<unsigned> load_;
     struct Admission { int from=-1; unsigned count=0; };
     std::vector<Admission> previous_;

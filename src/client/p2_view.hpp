@@ -15,7 +15,7 @@ constexpr SDL_FRect field{0,60,960,600}, radar{1008,108,224,224};
 constexpr float centerX=480,centerY=360;
 constexpr unsigned rates[]{1,4,8,16};
 
-enum class Panel { selection,diagnostics,timing,queues,parking };
+enum class Panel { selection,diagnostics,timing,queues,parking,orders };
 enum class Cue { quiet,changed,unchanged,invalid,baseline,empty,saved,missing };
 using Selection=std::bitset<p2::count>;
 
@@ -26,6 +26,8 @@ struct View {
     StepClock clock;
     p2::Response response;
     p2::QueueWatch queues;
+    Selection priorBookings;
+    unsigned orderNodes=0,peakStop=0;
     Panel panel=Panel::selection;
     flow::Routes routes=flow::Routes::octile;
     bool smooth=true,settling=false,settled=false;
@@ -50,13 +52,16 @@ struct View {
         clock.clear(0);
     }
 
-    void reset(flow::Parking parking=flow::Parking::nearby) {
-        column=p2::approach(grid,merge,handoff,parking);
+    void reset(flow::Parking parking=flow::Parking::nearby,
+               flow::Repeat repeat=flow::Repeat::adaptive) {
+        column=p2::approach(grid,merge,handoff,parking,repeat);
         column.order(p2::entry,p2::rally,routes);
         poses.reset(column);
         settling=settled=false;
         response={};
         queues={};
+        priorBookings.reset();
+        orderNodes=peakStop=0;
         panel=Panel::selection;
         cue=Cue::quiet;
         feedback=0;
@@ -75,13 +80,15 @@ struct View {
     // Stop before the player's command. F8 uses the fully settled
     // formation instead of relying on a hard-coded arrival tick.
     void prepareSplit(SDL_Keycode key,bool original) {
-        const bool parked=key==SDLK_F8;
+        const bool again=key==SDLK_F9;
+        const bool parked=key==SDLK_F8 || again;
         const unsigned tick=parked?p2::timeout:key==SDLK_F6?900u:1400u;
         routes=flow::Routes::octile;
         merge=flow::Merge::pairs;
         handoff=flow::Handoff::carry;
         budget=p2::sliced;
-        reset(original?flow::Parking::original:flow::Parking::nearby);
+        reset(original && !again?flow::Parking::original:flow::Parking::nearby,
+              original?flow::Repeat::legacy:flow::Repeat::adaptive);
         rate=parked?0:2;
         scale=parked?16.f:8.f;
         if (parked) focus(104.5f,64.5f);
@@ -99,6 +106,21 @@ struct View {
         const unsigned stride=parked?2:5;
         for (unsigned i=0;i<p2::count;i+=stride) selected.set(i);
         panel=parked?Panel::parking:Panel::queues;
+        if (again) {
+            // Start with exactly the F8 roster. Stop 90 ticks after the
+            // northbound order, before the player chooses a second target.
+            groups[0]=selected;
+            redirect(p2::north);
+            for (unsigned n=0;n<90 && !column.complete();++n) step();
+            for (unsigned i=0;i<p2::count;++i) {
+                if (i%4==0) groups[1].set(i);
+                if (i%3==0) groups[2].set(i);
+            }
+            selected=groups[1]; active=1;
+            panel=Panel::orders;
+            cue=Cue::quiet; feedback=0;
+            scale=12.f; focus(104.5f,59.5f);
+        }
     }
 
     void selectAt(float x,float y) {
@@ -160,12 +182,32 @@ struct View {
         for (unsigned i=0;i<p2::count;++i) if (selected[i]) ids.push_back(i);
         p2::Response next;
         next.begin(column,ids,target);
+        Selection booked;
+        for (unsigned i=0;i<p2::count;++i) {
+            const auto& u=column.members()[i];
+            if (!next.delay[i] && u.bay>=0 && !u.arrived && !u.diverting) booked.set(i);
+        }
         if (!column.retarget(ids,target)) { cue=Cue::unchanged; return; }
+        priorBookings=booked;
+        orderNodes=column.stats().expanded;
+        peakStop=0;
         response=std::move(next);
         queues.begin(column);
         cue=Cue::changed;
         if (settled) poses.capture(column,true);
         settled=settling=false;
+    }
+
+    void step() {
+        column.tick(budget,open);
+        response.sample(column);
+        queues.sample(column);
+        if (response.total) {
+            const unsigned elapsed=column.stats().ticks-response.issued;
+            for (const auto& u:column.members())
+                peakStop=std::max(peakStop,std::min(elapsed,u.wait));
+        }
+        poses.capture(column);
     }
 
     void update(Nanoseconds delta) {
@@ -175,10 +217,7 @@ struct View {
         const auto frame=clock.sample(time);
         for (unsigned n=0;n<frame.steps;++n) {
             if (!column.complete()) {
-                column.tick(budget,open);
-                response.sample(column);
-                queues.sample(column);
-                poses.capture(column);
+                step();
             } else if (!settling) {
                 poses.capture(column,true);
                 settling=true;
@@ -237,9 +276,11 @@ struct View {
             case SDLK_T: toggle(Panel::timing); break;
             case SDLK_Q: toggle(Panel::queues); break;
             case SDLK_E: toggle(Panel::parking); break;
+            case SDLK_U: toggle(Panel::orders); break;
             case SDLK_F6:
             case SDLK_F7:
-            case SDLK_F8: prepareSplit(e.key.key,shift); break;
+            case SDLK_F8:
+            case SDLK_F9: prepareSplit(e.key.key,shift); break;
             case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;

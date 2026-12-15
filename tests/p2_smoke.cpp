@@ -311,7 +311,38 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(v.column.parking()==flow::Parking::nearby && !v.column.stats().ticks,
           "Reference leaked after reset");
+    for (bool prior:{false,true}) {
+        key(SDLK_F9,prior?SDL_KMOD_SHIFT:SDL_KMOD_NONE);
+        check(v.clock.paused() && v.panel==Panel::orders && v.active==1 &&
+              v.column.stats().ticks==2067 && v.column.serial()==3 &&
+              v.response.total==250 && v.queues.last==2067 &&
+              v.column.parking()==flow::Parking::nearby &&
+              (v.column.repeat()==flow::Repeat::legacy)==prior,"Repeat preset");
+        for (unsigned i=0;i<p2::count;++i) {
+            check(v.selected[i]==(i%4==0) && v.groups[0][i]==(i%2==0) &&
+                  v.groups[1][i]==v.selected[i] && v.groups[2][i]==(i%3==0),"Repeat group");
+            check(v.column.members()[i].goal==(i%2?p2::rally:p2::north),"First order changed");
+        }
+        key(SDLK_N);
+        check(v.response.total==125 && v.response.issued==2067 && v.column.serial()==4 &&
+              v.priorBookings.count()==141 && !v.peakStop,"Missing second order");
+        key(SDLK_N); key(SDLK_1); key(SDLK_3); advance(5);
+        check(v.selected.count()==167 && v.column.serial()==4 && v.response.started==0 &&
+              v.column.stats().ticks==2067 && v.queues.last==2067,"Paused replay changed");
+        key(SDLK_2); key(SDLK_SPACE); advance(48); key(SDLK_SPACE);
+        check(v.column.stats().ticks==2115 && v.peakStop && v.peakStop<=48 &&
+              v.column.stats().expanded>v.orderNodes,"Missing order metrics");
+        if (!prior) show("repeat.png");
+        key(SDLK_T); key(SDLK_Q); key(SDLK_U); advance(2);
+        check(v.panel==Panel::orders && v.queues.last==2115,"Order overlay advanced");
+        key(SDLK_SPACE); advance(p2::timeout);
+        check(v.column.complete() && v.response.started==125 &&
+              (!prior || v.queues.last-2067==799),"Repeat timing");
+    }
+    key(SDLK_R);
+    check(v.column.repeat()==flow::Repeat::adaptive && v.priorBookings.none() &&
+          !v.orderNodes && !v.peakStop && !v.column.stats().ticks,"Repeat reset");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, repeat orders, rejoin and replay passed");
 }
 } // namespace wi::client::pass
