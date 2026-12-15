@@ -298,6 +298,19 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         check(v.column.complete() && !end.unbooked && !end.booked && !end.yielding && !end.next &&
               end.longest>=waiting.longest && v.response.started==250,"Parking did not settle");
     }
+    for (auto keycode:{SDLK_F6,SDLK_F7,SDLK_F8}) {
+        key(keycode,SDL_KMOD_SHIFT);
+        const unsigned issued=keycode==SDLK_F6?900u:keycode==SDLK_F7?1400u:1977u;
+        const unsigned done=keycode==SDLK_F6?1312u:keycode==SDLK_F7?758u:765u;
+        check(v.column.parking()==flow::Parking::original && v.column.stats().ticks==issued &&
+              v.clock.paused() && v.selected.count()==(keycode==SDLK_F8?250u:100u),
+              "Reference preset");
+        key(SDLK_C); key(SDLK_SPACE); advance(p2::timeout);
+        check(v.column.complete() && v.queues.last-issued==done,"T03.15 reference timing");
+    }
+    key(SDLK_R);
+    check(v.column.parking()==flow::Parking::nearby && !v.column.stats().ticks,
+          "Reference leaked after reset");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
     std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, rejoin and replay passed");
 }

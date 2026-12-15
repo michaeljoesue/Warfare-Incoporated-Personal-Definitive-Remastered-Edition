@@ -50,14 +50,14 @@ struct View {
         clock.clear(0);
     }
 
-    void reset() {
-        column=p2::approach(grid,merge,handoff);
+    void reset(flow::Parking parking=flow::Parking::nearby) {
+        column=p2::approach(grid,merge,handoff,parking);
         column.order(p2::entry,p2::rally,routes);
         poses.reset(column);
         settling=settled=false;
         response={};
         queues={};
-        if (panel==Panel::queues || panel==Panel::parking) panel=Panel::selection;
+        panel=Panel::selection;
         cue=Cue::quiet;
         feedback=0;
         clock.clear(time);
@@ -74,12 +74,14 @@ struct View {
 
     // Stop before the player's command. F8 uses the fully settled
     // formation instead of relying on a hard-coded arrival tick.
-    void prepareSplit(unsigned tick,bool parked=false) {
+    void prepareSplit(SDL_Keycode key,bool original) {
+        const bool parked=key==SDLK_F8;
+        const unsigned tick=parked?p2::timeout:key==SDLK_F6?900u:1400u;
         routes=flow::Routes::octile;
         merge=flow::Merge::pairs;
         handoff=flow::Handoff::carry;
         budget=p2::sliced;
-        reset();
+        reset(original?flow::Parking::original:flow::Parking::nearby);
         rate=parked?0:2;
         scale=parked?16.f:8.f;
         if (parked) focus(104.5f,64.5f);
@@ -235,17 +237,17 @@ struct View {
             case SDLK_T: toggle(Panel::timing); break;
             case SDLK_Q: toggle(Panel::queues); break;
             case SDLK_E: toggle(Panel::parking); break;
-            case SDLK_F6: prepareSplit(900); break;
-            case SDLK_F7: prepareSplit(1400); break;
-            case SDLK_F8: prepareSplit(p2::timeout,true); break;
+            case SDLK_F6:
+            case SDLK_F7:
+            case SDLK_F8: prepareSplit(e.key.key,shift); break;
             case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_F2:
                 handoff=handoff==flow::Handoff::carry?flow::Handoff::rebuild:flow::Handoff::carry;
-                panel=Panel::diagnostics;
-                reset(); break;
+                reset();
+                panel=Panel::diagnostics; break;
             case SDLK_M:
                 merge=merge==flow::Merge::pairs?flow::Merge::oldest:
                       merge==flow::Merge::oldest?flow::Merge::pressure:flow::Merge::pairs;

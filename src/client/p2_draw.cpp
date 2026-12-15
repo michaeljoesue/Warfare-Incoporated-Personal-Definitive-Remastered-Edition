@@ -199,7 +199,8 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.16 / P2",2,muted);
+        const bool reference=v.column.parking()==flow::Parking::original;
+        label(300,23,reference?"T03.15 / REF":"T03.16 / P2",2,reference?gold:muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";

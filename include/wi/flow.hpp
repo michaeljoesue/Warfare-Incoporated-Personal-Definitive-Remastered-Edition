@@ -11,6 +11,7 @@
 namespace wi::flow {
 enum class Routes { axial, octile };
 enum class Handoff { rebuild, carry };
+enum class Parking { original, nearby };
 enum class Merge { oldest, pressure, pairs };
 
 struct Member {
@@ -41,12 +42,8 @@ struct Stats {
 class Passage {
 public:
     Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs,
-            Handoff handoff=Handoff::carry);
+            Handoff handoff=Handoff::carry,Parking parking=Parking::nearby);
     void order(Cell entry,Cell rally,Routes routes=Routes::axial);
-    // Temporary parameters for a paired scheduling study. Defaults
-    // reproduce the current release for all regular tests and the client.
-    int nearYield=0,nearDepart=0,routeBias=0,bookingPenalty=0;
-    unsigned penaltyCap=96;
     // Keep the gate and incoming queue. Replace the destination on its
     // eastern side, even while distributing or after the last arrival.
     bool retarget(Cell goal);
@@ -59,6 +56,7 @@ public:
     bool redirected() const { return east_.goal>=0; }
     bool canRetarget(Cell goal) const;
     Routes routes() const { return routes_; }
+    Parking parking() const { return parking_; }
     void tick(unsigned budget,bool admit=true);
     const Stats& stats() const { return stats_; }
     const Grid& grid() const { return grid_; }
@@ -98,7 +96,7 @@ private:
         // Road tree settlement order, then the cost entries touched by A*.
         std::vector<int> order;
         std::vector<int> preferred;
-        std::vector<bool> yielding;
+        std::vector<bool> yielding; // Bystanders displaced while opening an aisle.
         std::deque<int> restarts;
         std::vector<long long> cost;
         std::vector<int> fallback;
@@ -108,7 +106,7 @@ private:
         int destination=-1,origin=-1;
         unsigned yields=0,searchTick=0;
         bool indexed=false,live=false,drained=false,reusing=false;
-        bool denseHandoff=false;
+        bool denseHandoff=false,localParking=false;
     };
     std::optional<Split> split_;
     bool amendSplit(std::span<const unsigned char> selected,Cell goal);
@@ -137,6 +135,7 @@ private:
     Grid grid_;
     Merge merge_;
     Handoff handoff_;
+    Parking parking_;
     std::vector<unsigned> load_;
     struct Admission { int from=-1; unsigned count=0; };
     std::vector<Admission> previous_;

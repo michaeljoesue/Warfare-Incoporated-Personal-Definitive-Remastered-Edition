@@ -139,6 +139,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     unsigned interrupted=0,stops=0,lastTurn=0;
     unsigned previous=0,kept=0,west=0,late=0,lag=0,westEarly=0;
     unsigned gate=0,westWait=0,unbooked=0,launch=0,yielding=0,yieldWait=0,maxGate=0;
+    unsigned eastMax=0;
     std::ofstream out("p2-response-"+tag+".csv");
     out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion,assigned_route,waiting_west,pass_tick,control_pass_tick,west_wait,gate_contact,gate_wait,east_unbooked,east_launch_wait,yield_ticks,yield_wait\n";
     for (unsigned i=0;i<count;++i) {
@@ -165,6 +166,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         gate+=q.gate; westWait+=q.west; unbooked+=q.unbooked; launch+=q.launch;
         yielding+=q.yielding; yieldWait+=q.yieldWait;
         maxGate=std::max(maxGate,q.gate);
+        eastMax=std::max(eastMax,q.launch+q.unbooked);
         out<<i<<','<<selected<<','<<response.delay[i]<<','<<u.different<<','<<u.changed
            <<','<<u.paused<<','<<detour<<','<<other<<','<<wake<<','<<u.booked
            <<','<<u.stopped<<','<<u.diverted<<','<<u.assignedRoute<<','<<u.waitingWest
@@ -175,7 +177,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     check(stationary==westWait+gate+unbooked+launch,"Missing or duplicated queue tick");
     check(std::count_if(queues.units.begin(),queues.units.end(),
           [](const QueueTimes& q){return q.yielding!=0;})==woken,"Yield trace mismatch");
-    std::cout<<"P2 queues_"<<tag<<" west="<<westWait<<" gate="<<gate<<" peak="<<maxGate
+    std::cout<<"P2 queues_"<<tag<<" eastMax="<<eastMax<<" west="<<westWait<<" gate="<<gate<<" peak="<<maxGate
              <<" noBay="<<unbooked<<" launch="<<launch<<" yield="<<yielding
              <<" yieldWait="<<yieldWait<<" trials="<<run.stats().gateTrials
              <<" used="<<run.stats().gateChanges<<" lag="<<lag<<" late="<<late<<" n="<<west
@@ -238,96 +240,6 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
               response.last<(northbound?559u:572u) &&
               run.stats().ticks-response.issued<(northbound?776u:879u) && woken<=36,
               "Dense departure regressed against T03.12");
-    }
-}
-
-// Compare the same input snapshot across bay scores and path costs.
-// Retain the unmodified strategy in the first row for each workload.
-void study(const flow::Passage& original,const std::vector<unsigned>& ids,Cell goal,int scenario) {
-    auto reference=original;
-    std::vector<unsigned> gateTimes(count);
-    while (!reference.complete()) {
-        reference.tick(sliced);
-        for (unsigned i=0;i<count;++i)
-            if (!gateTimes[i] && reference.members()[i].passed) gateTimes[i]=reference.stats().ticks;
-    }
-    struct Policy { int yield,depart,route,penalty; unsigned cap; };
-    const Policy policies[]{
-        {0,0,0,0,96},
-        {-12,0,0,4,96},
-        {-12,4,0,3,96},
-        {-8,0,0,3,12},
-        {-8,0,0,3,24},
-        {-8,0,0,3,48},
-        {-8,0,0,3,96},
-        {-12,0,0,3,12},
-        {-12,0,0,3,24},
-        {-12,0,0,3,48},
-        {-12,0,0,3,96},
-        {-16,0,0,3,12},
-        {-16,0,0,3,24},
-        {-16,0,0,3,48},
-        {-16,0,0,3,96},
-        {-8,0,4,3,12},
-        {-8,0,4,3,24},
-        {-8,0,4,3,48},
-        {-8,0,4,3,96},
-        {-12,0,4,3,12},
-        {-12,0,4,3,24},
-        {-12,0,4,3,48},
-        {-12,0,4,3,96},
-        {-16,0,4,3,12},
-        {-16,0,4,3,24},
-        {-16,0,4,3,48},
-        {-16,0,4,3,96},
-        {-8,3,0,3,24},
-        {-8,3,0,3,48},
-        {-12,3,0,3,24},
-        {-12,3,0,3,48},
-        {-16,3,0,3,24},
-        {-16,3,0,3,48}
-    };
-    int n=0;
-    for (const auto& p:policies) {
-        auto run=original;
-        run.nearYield=p.yield; run.nearDepart=p.depart; run.routeBias=p.route; run.bookingPenalty=p.penalty;
-        run.penaltyCap=p.cap;
-        Response response;
-        response.begin(run,ids,goal);
-        std::vector<bool> waiting(count);
-        for (unsigned i=0;i<count;++i) {
-            const auto& u=original.members()[i];
-            waiting[i]=!response.delay[i] && !u.assigned && u.motion.to.x<entry.x;
-        }
-        check(run.retarget(ids,goal),"Study order");
-        QueueWatch watch;
-        watch.begin(run);
-        unsigned lag=0;
-        while (!run.complete() && run.stats().ticks<response.issued+timeout) {
-            run.tick(sliced);
-            response.sample(run);
-            watch.sample(run);
-            for (unsigned i=0;i<count;++i) if (waiting[i] && run.members()[i].passed) {
-                waiting[i]=false;
-                if (run.stats().ticks>gateTimes[i]) lag+=run.stats().ticks-gateTimes[i];
-            }
-        }
-        unsigned east=0,stall=0,yield=0,unbooked=0,radius=0,gate=0,maxGate=0;
-        for (unsigned i=0;i<count;++i) {
-            const auto& q=watch.units[i];
-            east+=q.launch+q.unbooked;
-            stall=std::max(stall,q.launch+q.unbooked);
-            yield+=q.yieldWait; unbooked+=q.unbooked; gate+=q.gate;
-            maxGate=std::max(maxGate,q.gate);
-            const auto& u=run.members()[i];
-            int x=u.motion.to.x-u.goal.x,y=u.motion.to.y-u.goal.y;
-            radius=std::max(radius,unsigned(x*x+y*y));
-        }
-        const auto& s=run.stats();
-        std::cout<<"P2 study_"<<scenario<<"_"<<n++<<" east="<<east<<" yield="<<yield<<" noBay="<<unbooked
-                 <<" stall="<<stall<<" last="<<response.last<<" half="<<response.half<<" lag="<<lag
-                 <<" done="<<s.ticks-response.issued<<" nodes="<<s.expanded<<" kept="<<s.inherited
-                 <<" r2="<<radius<<" gate="<<gate<<" peak="<<maxGate<<" got="<<s.arrived<<std::endl;
     }
 }
 } // namespace
@@ -448,12 +360,27 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
-    auto part=approach(grid);
-    part.order(entry,rally,flow::Routes::octile);
-    for (unsigned at:{760u,900u,1050u,1230u,1400u,1520u}) {
-        advance(part,at);
-        study(part,batch,at==1050?south:at==1230?Cell{112,46}:north,int(at));
+    // Check the player-facing reference presets and two additional
+    // group sizes that were not used in the scheduling study.
+    auto original=approach(grid,flow::Merge::pairs,flow::Handoff::carry,flow::Parking::original);
+    original.order(entry,rally,flow::Routes::octile);
+    auto fresh=approach(grid);
+    fresh.order(entry,rally,flow::Routes::octile);
+    std::vector<unsigned> quarter,third;
+    for (unsigned i=0;i<count;++i) {
+        if (!(i%4)) quarter.push_back(i);
+        if (!(i%3)) third.push_back(i);
     }
-    study(run,dense,north,2000);
-    study(run,dense,south,2001);
+    advance(original,900);
+    compare(original,"ref900",batch,north);
+    advance(original,1280); advance(fresh,1280);
+    compare(original,"refQuarter",quarter,south);
+    compare(fresh,"quarter",quarter,south);
+    advance(original,1400);
+    compare(original,"ref1400",batch,north);
+    advance(original,1977);
+    compare(original,"refDense",dense,north);
+    compare(original,"refSouth",dense,south);
+    compare(original,"refThird",third,north);
+    compare(run,"third",third,north);
 }

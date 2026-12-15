@@ -56,8 +56,10 @@ void Passage::startRoute(int who) {
     const auto& u=team_[who];
     const int from=id(u.motion.to);
     s.origin=from;
-    // Balance lateral alignment and depth in a parked block. Keep
-    // the original scoring while the entry queue is still feeding.
+    // A bystander only needs to open its aisle. Avoid sending it
+    // through the middle of the departing group to reach a deep bay.
+    const bool local=s.localParking && !s.reusing && from!=entry_;
+    const bool yielding=local && s.yielding[who];
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
@@ -66,19 +68,20 @@ void Passage::startRoute(int who) {
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
-        if (fanOut) {
+        if (yielding) {
+            score+=(s.drained?16:8)*estimate(u.motion.to,p);
+        } else if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
             const int lane=s.drained?16:8,depth=s.drained?12:8;
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
-        if (from!=entry_ && !s.reusing && (s.denseHandoff || s.drained)) {
-            const int travel=estimate(u.motion.to,p);
-            const int bias=s.yielding[who]?nearYield:nearDepart;
-            if (bias<0) score=x*x+y*y-bias*travel;
-            else score+=bias*travel;
-            const auto eta=stats_.ticks+travel;
-            if (s.last[k]>=eta) score+=bookingPenalty*int(std::min(penaltyCap,s.last[k]-eta+1));
+        // In a full lot, a nominally vacant bay may still have
+        // through-traffic. Limit the bias to eight straight moves so
+        // an older reservation cannot push parking arbitrarily far out.
+        if (local && s.drained) {
+            const auto eta=stats_.ticks+unsigned(estimate(u.motion.to,p));
+            if (s.last[k]>=eta) score+=3*int(std::min(24u,s.last[k]-eta+1));
         }
         // A rolling handoff cannot rely on waiting at a junction.
         // Favor a free approach to the bay over crossing a later booking.
@@ -201,6 +204,14 @@ void Passage::bookRoute(int who) {
                 : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             auto cost=arrival-s.searchTick+penalty;
             const int duration=x && y?4:3;
+            if (s.localParking && !s.reusing && s.origin!=entry_) {
+                // Compare actual swept occupancy at the projected tick,
+                // not the last time anyone will use the cell. A conflict
+                // costs one diagonal move for ranking, never for motion.
+                cost=s.cost[k]+duration;
+                if (cost>=s.cost[next]) continue;
+                if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration)) cost+=4;
+            }
             if (!s.fallback.empty()) {
                 if (s.origin==entry_) {
                     // Bias the second route away from actual conflicts at
@@ -213,15 +224,6 @@ void Passage::bookRoute(int who) {
                     const auto eta=s.searchTick+estimate(cell(s.origin),q);
                     if (s.last[next]>=eta) cost+=4;
                 }
-            }
-            if (s.origin!=entry_ && !s.reusing && (s.denseHandoff || s.drained) && routeBias) {
-                cost=s.cost[k]+duration;
-                if (cost>=s.cost[next]) continue;
-                if (routeBias<0) {
-                    const auto eta=s.searchTick+s.travel[k]+duration;
-                    if (s.last[next]>=eta) cost-=routeBias;
-                } else if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration)) cost+=routeBias;
-                if (!s.fallback.empty() && s.last[next]>=s.searchTick+estimate(cell(s.origin),q)) cost+=4;
             }
             if (cost>=s.cost[next]) continue;
             if (u.diverting && !u.exit.empty() &&

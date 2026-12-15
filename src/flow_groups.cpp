@@ -215,7 +215,8 @@ void Passage::buildRoads(unsigned budget) {
     for (auto it=s.order.rbegin();it!=s.order.rend();++it)
         if (s.roads[*it]) s.roads[s.parent[*it]]=1;
 
-    s.yielding.resize(team_.size());
+    if (parking_==Parking::nearby && (s.denseHandoff || s.drained))
+        s.yielding.resize(team_.size());
     // Parent before child lets a boxed-in unit use an aisle opened by
     // its neighbors. A yielding neighbor retains its own rally.
     for (int k:s.order) {
@@ -223,7 +224,12 @@ void Passage::buildRoads(unsigned budget) {
             const int who=s.solid[k];
             if (who<0) continue;
             auto& u=team_[who];
-            if (u.arrived) { s.yielding[who]=true; u.arrived=false; --stats_.arrived; ++s.yields; }
+            if (u.arrived) {
+                if (!s.yielding.empty()) s.yielding[who]=true;
+                u.arrived=false;
+                --stats_.arrived;
+                ++s.yields;
+            }
             s.work.push_back(who);
         } else if (s.solid[k]<0) {
             const auto p=cell(k);
@@ -245,6 +251,9 @@ void Passage::buildRoads(unsigned budget) {
         };
         std::stable_sort(s.work.begin(),s.work.end(),[&](int a,int b){return rank(a)<rank(b);});
     }
+    // Fix the classification before incoming gate requests are appended.
+    // A small edit of an already parked column keeps the old bay rules.
+    s.localParking=!s.yielding.empty() && (s.denseHandoff || s.work.size()>=32);
     s.indexed=true;
 }
 

@@ -240,7 +240,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
     Cell goal=p2::north;
     if (tag=="overlap") goal={105,64};
     if (tag=="mix1230") goal={112,46};
-    if (tag=="south" || tag=="firstWest" || tag=="mix1050") goal=p2::south;
+    if (tag=="south" || tag=="firstWest" || tag=="mix1050" || tag=="quarter") goal=p2::south;
     t.select(first,goal);
     if (tag=="burst" || tag=="cross" || tag=="join") {
         for (int i=0;i<(tag=="burst"?1:180);++i) t.tick(budget);
@@ -384,6 +384,9 @@ int main(int argc,char** argv) {
         groups(map,"mix1230",1230,5);
         groups(map,"mix1520",1520,5);
         groups(map,"tight1400",1400,5,256);
+        groups(map,"quarter",1280,4);
+        groups(map,"third",1977,3);
+        groups(map,"parkedSliced",1977,2,512);
         groups(map,"firstWest",640,5);
         groups(map,"cross",640,3);
         groups(map,"replace",700,4);
