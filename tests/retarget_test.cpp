@@ -182,6 +182,60 @@ struct Trial {
     }
 };
 
+void parkingStudy(const Grid& grid) {
+    using namespace wi::p2;
+    auto parked=approach(grid);
+    parked.order(entry,rally,flow::Routes::octile);
+    while (!parked.complete() && parked.stats().ticks<timeout) parked.tick(sliced);
+    std::vector<unsigned> first,second;
+    for (unsigned i=0;i<count;i+=2) {
+        first.push_back(i);
+        if (!(i%4)) second.push_back(i);
+    }
+    for (unsigned mode:{0u,2u,9u,11u,16u,18u,20u,21u,22u,23u,116u,118u,120u,121u,122u,123u,216u,218u,220u,221u,222u,223u,318u,320u,322u}) {
+        unsigned lim=mode%100;
+        unsigned weight=mode/100;
+        if (!weight) weight=1;
+        else weight=weight==1?2:weight==2?4:12;
+        auto report=[&](flow::Passage g,Cell goal,const std::string& k,bool partial) {
+            auto& ids=partial?second:first;
+            const auto initial=g.stats();
+            Response starts;
+            starts.begin(g,ids,goal);
+            if (!g.retarget(ids,goal)) throw std::logic_error("Study command");
+            unsigned total=0,big=0;
+            for (unsigned step=0;step<1600 && !g.complete();++step) {
+                g.tick(sliced); starts.sample(g); total+=g.stats().waiting;
+                for (const auto& u:g.members()) big=std::max(big,std::min(step+1,u.wait));
+            }
+            unsigned mx=0,target=0,others=0,bad=0;
+            for (unsigned i=0;i<count;++i) {
+                const auto& u=g.members()[i];
+                const int x=u.motion.to.x-u.goal.x,y=u.motion.to.y-u.goal.y;
+                const unsigned d=x*x+y*y;
+                mx=std::max(mx,d);bad+=d>400;
+                if (starts.delay[i]) target=std::max(target,d);
+                else others=std::max(others,d);
+            }
+            const auto& z=g.stats();
+            std::cout<<"P2 space_"<<k<<"-"<<mode<<" half="<<starts.half<<" last="<<starts.last
+                     <<" maxR2="<<mx<<" own="<<target<<" other="<<others<<" far="<<bad
+                     <<" longest="<<big<<" wait="<<total<<" kept="<<z.retained<<" done="<<z.ticks-initial.ticks
+                     <<" nodes="<<z.expanded-initial.expanded<<" retry="<<g.failed<<" arrived="<<z.arrived<<std::endl;
+        };
+        auto g=parked;
+        g.study=mode<12?mode:(lim<<16)|(weight<<8)|9;
+        report(g,north,"north",false);
+        report(g,south,"south",false);
+        if (!g.retarget(first,north)) throw std::logic_error("setup");
+        for (unsigned j=1;j<=90;++j) {
+            g.tick(sliced);
+            if (j==12) report(g,south,"early",true);
+        }
+        report(g,south,"quarter",true);
+    }
+}
+
 // Replay a second order against a copy that received only the first.
 // Count a delay as a trajectory change even if the eventual bay matches.
 std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
@@ -202,40 +256,6 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     check(!run.complete(),"Missing active order");
     auto control=run;
     const auto initialNodes=s.expanded;
-    if (name=="quarter" || name=="mix" || name=="pending" || name=="earlyMix" ||
-        name=="sixth" || name=="slow") {
-        for (unsigned mode: {0u,1u,2u,4u,8u,12u,16u,32u,64u,3u,5u,9u,13u,15u,21u,23u,31u,33u,37u,45u,53u,61u,69u,77u,85u,93u}) {
-            if (firstAt!=1977 && mode!=0 && !(mode&1) && mode!=4 && mode!=8 && mode!=12) continue;
-            if (firstAt!=1977 && mode>15) continue;
-            if (firstAt==1977 && (mode==1 || mode==9 || mode==5 || mode==13 || mode==33)) continue;
-            if (name!="pending" && (mode&16)) continue;
-            auto g=run;
-            g.study=mode;
-            Response a;
-            a.begin(g,second,south);
-            if (!g.retarget(second,south)) throw std::logic_error("Order rejected");
-            unsigned wait=0,longest=0,rr=0,peak=0,finished=0;
-            for (unsigned j=1;j<=2200 && !g.complete();++j) {
-                g.tick(budget);
-                a.sample(g);
-                peak=std::max(peak,g.stats().nodes);
-                wait+=g.stats().waiting;
-                if (g.stats().diverted!=finished) finished=g.stats().diverted;
-                for (const auto& u:g.members())
-                    longest=std::max(longest,std::min(j,u.wait));
-            }
-            for (const auto& u:g.members()) {
-                const int x=u.goal.x-u.motion.to.x,y=u.goal.y-u.motion.to.y;
-                rr=std::max(rr,unsigned(x*x+y*y));
-            }
-            const auto& z=g.stats();
-            std::cout<<"P2 plan_"<<name<<"-"<<mode<<" half="<<a.half<<" last="<<a.last
-                <<" longest="<<longest<<" wait="<<wait<<" maxR2="<<rr<<" done="<<z.ticks-a.issued
-                <<" nodes="<<z.expanded-initialNodes<<" peak="<<peak<<" searches="<<z.searches-s.searches
-                <<" retry="<<g.failed<<" waste="<<g.failNodes<<" rerouted="<<finished
-                <<" arrived="<<z.arrived<<std::endl;
-        }
-    }
     Response starts;
     starts.begin(run,second,south);
     t.select(second,south);
@@ -544,6 +564,7 @@ int main(int argc,char** argv) {
     const wi::Grid map(source);
     using namespace wi::p2;
     if (argc==3 && std::string(argv[2])=="--repeat") {
+        parkingStudy(map);
         repeatOrder(map,"opening",12);
         repeatOrder(map,"reverse",90);
         repeatOrder(map,"middle",180);

@@ -70,14 +70,15 @@ void Passage::startRoute(int who) {
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
-        if ((study&32) && s.drained) score+=2*std::max(0,score-18*18);
-        if ((study&64) && s.drained) score+=std::max(0,score-20*20);
+        const int lim=int(study>>16);
+        const int factor=int((study>>8)&255);
+        if (lim && s.drained && !s.turnColumn) score+=factor*std::max(0,score-lim*lim);
         if (yielding) {
             score+=(s.drained?16:8)*estimate(u.motion.to,p);
         } else if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            const bool deep=s.drained && !turning && !(study&2);
-            const int lane=deep?16:8,depth=deep?12:8;
+            const bool deep=s.drained && !turning && !((study&2) && !s.reusing);
+            const int lane=deep?16:8,depth=deep?12:8; // baseline
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
