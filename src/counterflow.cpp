@@ -246,27 +246,19 @@ void Crossing::move(unsigned i) {
             const int minDepth=reach+1+int((rule-1)%6)*5;
             const int k=id(q),a=parent_[k];
             if (depth_[k]>=minDepth && a>=0) {
-                bool blocked=false;
-                for (int j=origins_[a]; j>=0;j=chain_[j]) {
+                bool close=false;
+                for (int j=origins_[k]; j>=0;j=chain_[j]) {
                     const auto& m=units_[j].motion;
-                    if (m.from==m.to) blocked=true;
+                    if (id(m.to)==a) close=true;
                 }
-                if (blocked) {
-                    if (mode<6) {
-                        const unsigned budget[]={6,12,24,48,96,192};
-                        if (u.wait<budget[mode]) return;
-                    } else if (mode<10) {
-                        const unsigned budget[]={6,12,24,48};
-                        if (u.wait<budget[mode-6] && queueSize_[id(p)]==1) return;
-                    } else if (mode<13) {
-                        const unsigned budget[]={12,48,144};
-                        if (oldestWait_[id(p)]<budget[mode-10]) return;
-                    } else if (mode<16 && p.x!=q.x && p.y!=q.y) {
-                        if (u.wait<12u*(mode-12)) return;
-                    } else if (mode>=16 && (p.x==q.x || p.y==q.y)) {
-                        extra=mode==16?1:mode==17?3:9;
-                        if (!clear(i,q,extra)) return;
-                    }
+                for (int j=origins_[a];j>=0;j=chain_[j])
+                    if (units_[j].motion.from==units_[j].motion.to) close=true;
+                if (close) {
+                    const unsigned budget[]={6,12,24,48,96,192};
+                    if (mode<6 && u.wait<budget[mode]) return;
+                    if (mode>=6 && mode<12 && oldestWait_[id(p)]<budget[mode-6]) return;
+                    if (mode>=12 && mode<18 && queueSize_[id(p)]==1 && u.wait<budget[mode-12]) return;
+                    if (mode>=18 && u.wait<budget[mode-18] && !state_.blocks) return;
                 }
             }
         }

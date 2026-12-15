@@ -433,7 +433,7 @@ bool study(const Grid& map,Trial trial,unsigned rule) {
              <<" worst="<<worst<<" who="<<who+1<<" slow="<<slow<<" motion="<<motion;
     for (int j=0;j<4;++j) std::cout<<" area"<<j<<"="<<area[j]<<" hop"<<j<<"="<<hopArea[j]<<" len"<<j<<"="<<duration[j];
     std::cout<<std::endl;
-    return !rule || (s.ticks<=3395 && b.finish<=2357 && starts==16 && waits.back()<=765 && waits[474]<=700 && events<17175);
+    return !rule || (s.ticks<=3395 && b.finish<=2357 && starts==16 && waits.back()<=700 && waits[474]<=680 && events<17150);
 }
 }
 
@@ -442,7 +442,7 @@ int main(int argc,char** argv) try {
     std::ifstream file(argv[1]);
     const Grid map(file);
     if (argc==3) {
-        for (unsigned mode=0;mode<=114;++mode)
+        for (unsigned mode=0;mode<=144;++mode)
             if (study(map,Trial::east,mode))
                 for (auto trial:{Trial::west,Trial::late,Trial::combined}) study(map,trial,mode);
         return 0;
