@@ -1,6 +1,7 @@
 #pragma once
 #include "art.hpp"
 #include "p3_tracking.hpp"
+#include "p3_selection.hpp"
 #include "wi/road_trial.hpp"
 #include "wi/flow_pose.hpp"
 #include "wi/session.hpp"
@@ -27,6 +28,8 @@ struct View {
     std::array<std::array<Mark,window>,p3::count> history{};
     unsigned watched=p3::count,parkedAt=0;
     bool following=false,showTrail=true,legacyPair=false;
+    Selection selection;
+    bool shiftDown=false,ctrlDown=false;
     Trails trails;
     std::vector<Change> changes;
     flow::Poses poses;
@@ -69,7 +72,8 @@ struct View {
         focus(float(p.x),float(p.y));
     }
     void clearSelection() {
-        watched=p3::count;
+        selection.box.pressed=false;
+        watched=selection.replace({});
         following=false;
     }
     void follow(bool enable) {
@@ -105,24 +109,111 @@ struct View {
     unsigned hit(float x,float y) const {
         if (!inside(x,y,area())) return p3::count;
         unsigned best=p3::count;
+        const SDL_FRect panel{selected()?panelLeft():0.f,78,294,194};
         float limit=scale*scale*.52f*.52f;
         for (unsigned i=0;i<p3::count;++i) {
             const auto p=point(i);
-            const float dx=screenX(p.x)-x,dy=screenY(p.y)-y;
+            const float px=screenX(p.x),py=screenY(p.y);
+            if (!inside(px,py,area()) || (selected() && inside(px,py,panel))) continue;
+            const float dx=px-x,dy=py-y;
             const float dist=dx*dx+dy*dy;
             if (dist<limit) { best=i; limit=dist; }
         }
         return best;
     }
-    void pick(float x,float y,bool twice) {
-        if (!inside(x,y,area())) return;
-        // A moving car can travel several cells between the two clicks
-        // at 8x. SDL already matched the second press to the first one.
-        const auto i=twice && selected()?watched:hit(x,y);
-        if (i==p3::count) { clearSelection(); return; }
-        watched=i;
-        if (twice) scale=std::max(scale,22.f);
-        follow(twice);
+    bool underPanel(float x,float y) const {
+        return selected() && inside(x,y,{panelLeft(),78,294,194});
+    }
+    Members boxed() const {
+        Members out;
+        const auto b=selection.box.bounds();
+        const SDL_FRect panel{selected()?panelLeft():0.f,78,294,194};
+        for (unsigned i=0;i<p3::count;++i) {
+            const auto p=point(i);
+            const float x=screenX(p.x),y=screenY(p.y);
+            if (x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h &&
+                inside(x,y,area()) && !(selected() && inside(x,y,panel))) out.set(i);
+        }
+        return out;
+    }
+    void startPick(float x,float y,bool twice) {
+        if (!inside(x,y,area()) || dragging) return;
+        // Take the click target from the frame under the pointer on press.
+        // At 8x the car can move several cells before the second click.
+        const bool zoom=twice && !shiftDown && selected();
+        selection.box={true,shiftDown,twice && !shiftDown,x,y,x,y,zoom?watched:hit(x,y)};
+    }
+    void finishPick(float x,float y) {
+        auto& b=selection.box;
+        if (!b.pressed) return;
+        b.move(x,y,area());
+        const bool drag=b.visible();
+        b.pressed=false;
+        Members hits;
+        if (drag) hits=boxed();
+        else if (b.first<p3::count) hits.set(b.first);
+        if (b.add && hits.none()) return;
+        if (b.add) {
+            if (drag) hits|=selection.ids;
+            else hits^=selection.ids;
+        }
+        watched=selection.replace(hits,b.add?watched:p3::count);
+        const bool zoom=!drag && b.twice && selected();
+        if (zoom) scale=std::max(scale,22.f);
+        follow(zoom);
+    }
+    void cycle(bool backward) {
+        if (!selected()) return;
+        const auto increment=backward?p3::count-1:1u;
+        do { watched=(watched+increment)%p3::count; } while (!selection.ids[watched]);
+        centerSelection();
+    }
+    void centerGroup() {
+        if (!selected()) return;
+        float left=128,right=0,top=128,bottom=0;
+        for (unsigned i=0;i<p3::count;++i) if (selection.ids[i]) {
+            const auto p=point(i);
+            left=std::min(left,float(p.x)); right=std::max(right,float(p.x));
+            top=std::min(top,float(p.y)); bottom=std::max(bottom,float(p.y));
+        }
+        focus((left+right)*.5f,(top+bottom)*.5f);
+    }
+    void groupKey(unsigned slot,bool save,bool add,bool twice=false,Uint64 stamp=0) {
+        auto& g=selection.groups[slot];
+        if (save) {
+            if (!selected()) return;
+            g={selection.ids,watched};
+            selection.active=int(slot); selection.lastRecall=-1;
+            return;
+        }
+        if (g.ids.none()) return;
+        const bool locate=twice || (stamp && selection.lastRecall==int(slot) &&
+            stamp>=selection.recalledAt && stamp-selection.recalledAt<=450'000'000);
+        watched=selection.replace(add?selection.ids|g.ids:g.ids,add && selected()?watched:g.primary);
+        if (selection.ids==g.ids) selection.active=int(slot);
+        following=false;
+        if (!add && locate) centerGroup();
+        else if (!add && stamp) {
+            selection.lastRecall=int(slot);
+            selection.recalledAt=stamp;
+        }
+    }
+    // A reproducible practice scene. Pick the cars near each approach from
+    // live interpolated positions, using the same hit region as a mouse box.
+    void groupDemo() {
+        reset(SDLK_F9);
+        while (traffic.stats().ticks<460) step();
+        scale=17; rate=0;
+        clock.pause(true,time);
+        for (unsigned d=0;d<2;++d) {
+            selection.box=d?Marquee{true,false,false,551,303,841,505}:
+                            Marquee{true,false,false,119,115,409,317};
+            watched=selection.replace(boxed());
+            groupKey(d,true,false);
+            clearSelection();
+        }
+        selection.box={};
+        groupKey(0,false,false);
     }
     void apply(Control type,unsigned value) {
         switch (type) {
@@ -172,7 +263,7 @@ struct View {
     // Select one unit once. The highlighted car stays the same even if
     // another queue sets a higher record while the camera is moving.
     void inspect(unsigned i) {
-        watched=i; following=false;
+        watched=selection.replace(Members{}.set(i)); following=false;
         scale=18;
         centerSelection();
         rate=1;
@@ -190,6 +281,7 @@ struct View {
     // simulation. Camera, speed, fractional frame and selection stay local.
     void match() {
         if (!comparison() || !selected()) return;
+        selection.box.pressed=false;
         const unsigned target=observed();
         const bool settled=rest;
         clock.pause(true,time);
@@ -257,6 +349,7 @@ struct View {
         opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
                    (key==SDLK_R && traffic.options().split);
         releaseAt=0;
+        selection={};
         clearSelection();
         showTrail=true; parkedAt=0; changes.clear();
         legacyPair=priorRules;
@@ -325,11 +418,32 @@ struct View {
         switch (e.type) {
         case SDL_EVENT_QUIT: running=false; break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            dragging=false; clock.focus(false,time); break;
+            selection.box={}; selection.lastRecall=-1;
+            dragging=shiftDown=ctrlDown=false; clock.focus(false,time); break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED: clock.focus(true,time); break;
-        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            shiftDown=(e.key.mod&SDL_KMOD_SHIFT)!=0;
+            ctrlDown=(e.key.mod&SDL_KMOD_CTRL)!=0;
+            break;
+        case SDL_EVENT_KEY_DOWN: {
             if (e.key.repeat) break;
-            switch (e.key.key) {
+            shiftDown=(e.key.mod&SDL_KMOD_SHIFT)!=0;
+            ctrlDown=(e.key.mod&SDL_KMOD_CTRL)!=0;
+            const auto k=e.key.key;
+            if (k==SDLK_LSHIFT || k==SDLK_RSHIFT || k==SDLK_LCTRL ||
+                k==SDLK_RCTRL || k==SDLK_LALT || k==SDLK_RALT) break;
+            selection.box.pressed=false;
+            if (k>=SDLK_0 && k<=SDLK_9 && (ctrlDown || shiftDown || (e.key.mod&SDL_KMOD_ALT))) {
+                const unsigned slot=(unsigned(k-SDLK_0)+9)%groupCount;
+                groupKey(slot,ctrlDown,shiftDown,false,e.key.timestamp);
+                break;
+            }
+            selection.lastRecall=-1;
+            switch (k) {
+            case SDLK_A:
+                watched=selection.replace(Members{}.set(),watched); following=false; break;
+            case SDLK_N: cycle(shiftDown); break;
+            case SDLK_M: groupDemo(); break;
             case SDLK_ESCAPE: running=false; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_TAB: rate=(rate+1)%std::size(rates); break;
@@ -360,7 +474,9 @@ struct View {
             default: break;
             }
             break;
+        }
         case SDL_EVENT_MOUSE_WHEEL: {
+            selection.box.pressed=false;
             const auto& w=e.wheel;
             if (!inside(w.mouse_x,w.mouse_y,area())) break;
             const float delta=w.direction==SDL_MOUSEWHEEL_FLIPPED?-w.y:w.y;
@@ -374,31 +490,41 @@ struct View {
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
             const auto chart=traffic.options().split?smallMap:radar;
-            if (b.button==SDL_BUTTON_LEFT) {
-                if (inside(b.x,b.y,chart)) {
+            if (b.button==SDL_BUTTON_LEFT && !dragging) {
+                selection.box.pressed=false;
+                selection.lastRecall=-1;
+                if (b.y>=660 && selection.showSlots()) {
+                    for (unsigned n=0;n<groupCount;++n) if (inside(b.x,b.y,slotBox(n)))
+                        groupKey(n,ctrlDown,shiftDown,b.clicks>=2);
+                } else if (inside(b.x,b.y,chart)) {
                     following=false;
                     focus((b.x-chart.x)*128/chart.w,(b.y-chart.y)*128/chart.h);
                 } else if (traffic.options().split && inside(b.x,b.y,{978,roadList,284,4*roadHeight}))
                     toggleRoad(unsigned((b.y-roadList)/roadHeight));
-                else if (selected() && inside(b.x,b.y,{panelLeft(),78,294,194})) {
+                else if (underPanel(b.x,b.y)) {
                     const float left=panelLeft();
-                    if (inside(b.x,b.y,{left+12,232,86,30})) follow(!following);
+                    if (selection.ids.count()>1 && inside(b.x,b.y,{left+12,193,272,31}))
+                        cycle(shiftDown);
+                    else if (inside(b.x,b.y,{left+12,232,86,30})) follow(!following);
                     else if (inside(b.x,b.y,{left+103,232,82,30})) showTrail=!showTrail;
                     else if (inside(b.x,b.y,{left+190,232,94,30})) {
                         if (comparison()) match(); else clearSelection();
                     }
-                } else pick(b.x,b.y,b.clicks>=2);
+                } else startPick(b.x,b.y,b.clicks>=2);
             }
             if (b.button==SDL_BUTTON_MIDDLE && inside(b.x,b.y,area())) {
+                selection.box.pressed=false;
                 following=false; dragging=true; lastX=b.x; lastY=b.y;
             }
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.button==SDL_BUTTON_LEFT) finishPick(e.button.x,e.button.y);
             if (e.button.button==SDL_BUTTON_MIDDLE) dragging=false;
             break;
         case SDL_EVENT_MOUSE_MOTION:
-            if (dragging) {
+            if (selection.box.pressed) selection.box.move(e.motion.x,e.motion.y,area());
+            else if (dragging) {
                 focus(cx+(lastX-e.motion.x)/scale,cy+(lastY-e.motion.y)/scale);
                 lastX=e.motion.x; lastY=e.motion.y;
             }

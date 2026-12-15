@@ -261,6 +261,8 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         event.button.clicks=Uint8(clicks);
         event.button.x=x; event.button.y=y;
         v.event(event);
+        event.type=SDL_EVENT_MOUSE_BUTTON_UP;
+        v.event(event);
     };
     const auto choose=[&](unsigned i,unsigned clicks=1) {
         const auto p=v.point(i);
@@ -421,6 +423,157 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_T);
     check(s.ticks==3901 && v.observed()==3901 && v.baseline,"Lost later finish");
     std::printf("P3 tracking: 1000 picks, 500 full trails, same-tick comparison, controls and unequal finishes passed\n");
+    // Hit tests use SDL logical coordinates, with independent screen bounds
+    // here so an off-by-one car or a stale camera changes the expected IDs.
+    const auto pointer=[&](Uint32 type,float x,float y) {
+        SDL_Event event{};
+        event.type=type;
+        if (type==SDL_EVENT_MOUSE_MOTION) {
+            event.motion.x=x; event.motion.y=y;
+        } else {
+            event.button.button=SDL_BUTTON_LEFT; event.button.clicks=1;
+            event.button.x=x; event.button.y=y;
+        }
+        v.event(event);
+    };
+    const auto beginBox=[&](float x,float y,float endX,float endY) {
+        pointer(SDL_EVENT_MOUSE_BUTTON_DOWN,x,y);
+        pointer(SDL_EVENT_MOUSE_MOTION,endX,endY);
+    };
+    const auto lift=[&](float x,float y) { pointer(SDL_EVENT_MOUSE_BUTTON_UP,x,y); };
+    const auto release=[&](SDL_Keycode code) {
+        SDL_Event event{};
+        event.type=SDL_EVENT_KEY_UP; event.key.key=code;
+        v.event(event);
+    };
+    const auto expectedBox=[&](float x1,float y1,float x2,float y2) {
+        Members expected;
+        for (unsigned i=0;i<p3::count;++i) {
+            const auto p=v.poses.sample(i,v.alpha,v.smooth).center;
+            const float x=480+(float(p.x)-v.cx)*v.scale;
+            const float y=v.midY()+(float(p.y)-v.cy)*v.scale;
+            if (x>=x1 && x<=x2 && y>=y1 && y<=y2 && x>=0 && x<960 && y>=60 &&
+                y<60+v.area().h && !(v.selected() && x>=v.panelLeft() &&
+                x<v.panelLeft()+294 && y>=78 && y<272)) expected.set(i);
+        }
+        return expected;
+    };
+    key(SDLK_M);
+    auto& pickSet=v.selection;
+    const auto firstTeam=pickSet.groups[0],secondTeam=pickSet.groups[1];
+    const auto both=firstTeam.ids|secondTeam.ids;
+    std::printf("P3 groups: tick=%u team1=%zu team2=%zu combined=%zu\n",
+                s.ticks,firstTeam.ids.count(),secondTeam.ids.count(),both.count());
+    check(s.ticks==460 && v.clock.paused() && firstTeam.ids.count()>1 && secondTeam.ids.count()>1 &&
+          (firstTeam.ids&secondTeam.ids).none() && pickSet.ids==firstTeam.ids &&
+          pickSet.active==0 && v.watched==firstTeam.primary,"Practice roster");
+    show("groups-demo.png");
+    key(SDLK_I);
+    check(expectedBox(119,115,409,317)==firstTeam.ids &&
+          expectedBox(551,303,841,505)==secondTeam.ids,"Practice bounds");
+    beginBox(409,317,119,115);
+    check(pickSet.box.visible() && !v.selected() && v.boxed()==firstTeam.ids,"Reverse drag preview");
+    show("groups-box.png");
+    lift(119,115);
+    check(pickSet.ids==firstTeam.ids && !pickSet.box.pressed,"Reverse box hit");
+    key(SDLK_LSHIFT,SDL_KMOD_SHIFT);
+    beginBox(551,303,841,505); lift(841,505); release(SDLK_LSHIFT);
+    check(pickSet.ids==both && v.watched==firstTeam.primary,"Shift box did not union IDs");
+    key(SDLK_3,SDL_KMOD_CTRL); release(SDLK_LCTRL);
+    show("groups-union.png");
+    key(SDLK_N);
+    check(pickSet.ids==both && v.watched!=firstTeam.primary && aligned(),"Next within group");
+    key(SDLK_N,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(v.watched==firstTeam.primary,"Previous within group");
+    key(SDLK_2,SDL_KMOD_ALT); release(SDLK_LALT);
+    check(pickSet.ids==secondTeam.ids && v.watched==secondTeam.primary,"Alt recall");
+    key(SDLK_1,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(pickSet.ids==both && v.watched==secondTeam.primary,"Keep primary on merge");
+    key(SDLK_LCTRL,SDL_KMOD_CTRL);
+    click(slotBox(3).x+8,686); release(SDLK_LCTRL);
+    key(SDLK_I); click(slotBox(3).x+8,686);
+    check(pickSet.ids==both && v.watched==secondTeam.primary,"Click save and recall");
+    click(slotBox(0).x+10,680);
+    key(SDLK_LSHIFT,SDL_KMOD_SHIFT); click(slotBox(1).x+10,690); release(SDLK_LSHIFT);
+    check(pickSet.ids==both && v.watched==firstTeam.primary,"Click merge");
+    key(SDLK_C);
+    check(v.following && aligned(),"Follow primary");
+    key(SDLK_T);
+    check(v.baseline && v.following && s.ticks==460 && pickSet.ids==both &&
+          pickSet.groups[2].ids==both && v.watched==firstTeam.primary,"Replay lost group");
+    key(SDLK_T);
+    check(!v.baseline && pickSet.ids==both && v.watched==firstTeam.primary,"Return lost group");
+    key(SDLK_C);
+    const auto timedRecall=[&](Uint64 ns) {
+        SDL_Event event{};
+        event.type=SDL_EVENT_KEY_DOWN; event.key.key=SDLK_1;
+        event.key.mod=SDL_KMOD_ALT; event.key.timestamp=ns;
+        v.event(event);
+    };
+    v.focus(92,90); const float prevCx=v.cx;
+    timedRecall(1'000'000'000);
+    check(v.cx==prevCx && pickSet.ids==firstTeam.ids,"Single recall moved camera");
+    timedRecall(1'200'000'000); release(SDLK_LALT);
+    check(v.cx<64.5f && !v.following,"Double recall did not find first team");
+    click(slotBox(1).x+12,691,2);
+    check(v.cx>64.5f && pickSet.ids==secondTeam.ids,"Double click did not find second team");
+    key(SDLK_A);
+    check(pickSet.ids.all() && v.watched==secondTeam.primary,"Select all lost primary");
+    for (unsigned n=0;n<groupCount;++n) {
+        const auto number=SDL_Keycode(SDLK_0+digit(n));
+        key(number,SDL_KMOD_CTRL); release(SDLK_LCTRL);
+        key(SDLK_I); key(number,SDL_KMOD_ALT); release(SDLK_LALT);
+        check(pickSet.ids.all() && pickSet.active==int(n),"Ten-slot round trip");
+    }
+    check(s.ticks==460 && v.changes.empty() && !s.blocks && v.plan.mode()==Mode::scheduled,
+          "Modified digits changed road plan");
+    key(SDLK_1); check(s.blocks==1 && v.changes.size()==1,"Road shortcut intercepted");
+    key(SDLK_0); check(!s.blocks && v.changes.size()==2,"Road clear intercepted");
+    key(SDLK_R);
+    check(!v.selected() && !pickSet.showSlots() && !pickSet.box.pressed,"Groups survived restart");
+    advance(460); v.update(StepClock::period/(2*rates[v.rate]));
+    choose(87);
+    key(SDLK_LSHIFT,SDL_KMOD_SHIFT);
+    const auto pointClick=[&](unsigned i) {
+        const auto p=v.point(i);
+        v.focus(float(p.x),float(p.y));
+        click(v.screenX(p.x),v.screenY(p.y));
+    };
+    pointClick(88);
+    check(pickSet.ids.count()==2 && pickSet.ids[88] && v.watched==87,"Shift click add");
+    pointClick(87);
+    check(pickSet.ids.count()==1 && v.watched==88,"Primary not replaced after removal");
+    pointClick(88); release(SDLK_LSHIFT);
+    check(!v.selected() && !pickSet.ids.any(),"Last member not removed");
+    choose(87); key(SDLK_2,SDL_KMOD_CTRL); release(SDLK_LCTRL);
+    key(SDLK_9,SDL_KMOD_ALT); release(SDLK_LALT);
+    check(v.watched==87 && pickSet.ids.count()==1,"Empty recall cleared selection");
+    const float panel=v.panelLeft();
+    beginBox(panel+25,110,500,400); lift(500,400);
+    check(v.watched==87 && pickSet.ids.count()==1,"Panel leaked to map");
+    beginBox(180,335,770,590);
+    SDL_Event blur{};
+    blur.type=SDL_EVENT_WINDOW_FOCUS_LOST; v.event(blur);
+    blur.type=SDL_EVENT_WINDOW_FOCUS_GAINED; v.event(blur);
+    lift(770,590);
+    check(!pickSet.box.pressed && pickSet.ids.count()==1,"Stale selection after focus loss");
+    beginBox(1,555,1190,12);
+    const auto visible=expectedBox(1,60,960,555);
+    lift(1190,12);
+    check(pickSet.ids==visible && visible.any(),"HUD or hidden vehicles selected");
+    key(SDLK_I); key(SDLK_2,SDL_KMOD_ALT); release(SDLK_LALT);
+    check(pickSet.ids.count()==1 && v.watched==87,"Saved IDs drifted");
+    key(SDLK_F6);
+    check(!pickSet.showSlots(),"Selection leaked between presets");
+    beginBox(240,160,440,380);
+    advance(140);
+    const auto moved=expectedBox(240,160,440,380);
+    lift(440,380);
+    check(pickSet.ids==moved && moved.any(),"Stale box targets during playback");
+    advance(4300);
+    check(v.traffic.complete() && pickSet.ids==moved,"Lost selection after parking");
+    std::printf("P3 selection: drag, toggle, ten groups, focus, playback, reset and parked IDs passed\n");
+
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

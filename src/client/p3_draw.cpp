@@ -5,6 +5,7 @@
 namespace wi::client::cross {
 namespace {
 constexpr Uint32 ink=0x0b1b22,slate=0x122830,edge=0x2c444b,paper=0xe8f3ee;
+constexpr Uint32 lime=0xc9f788;
 constexpr Uint32 muted=0x91acae,mint=0x65f4ce,gold=0xffbd65,coral=0xff856e;
 
 struct Painter {
@@ -162,6 +163,77 @@ struct Painter {
             if (longest) box(a-2,b-2,4,4,ink);
         }
     }
+    void drawSelection() const {
+        const auto& pick=v.selection;
+        const bool preview=pick.box.visible();
+        if (!preview && pick.ids.count()<2) return;
+        const auto hits=preview?v.boxed():Members{};
+        const auto b=pick.box.bounds();
+        if (preview) {
+            require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND));
+            require(SDL_SetRenderDrawColor(r,53,233,204,46));
+            require(SDL_RenderFillRect(r,&b));
+            require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE));
+            tint(ink); require(SDL_RenderRect(r,&b));
+            const SDL_FRect inner{b.x+1,b.y+1,std::max(1.f,b.w-2),std::max(1.f,b.h-2)};
+            tint(mint); require(SDL_RenderRect(r,&inner));
+        }
+        const Members shown=preview?(pick.box.add?pick.ids|hits:hits):pick.ids;
+        for (unsigned i=0;i<p3::count;++i) {
+            if (!shown[i] || (i==v.watched && !preview)) continue;
+            const auto p=v.point(i);
+            const float px=x(float(p.x)),py=y(float(p.y));
+            if (!View::inside(px,py,v.area())) continue;
+            const auto color=hits[i]?paper:lime;
+            const float d=std::max(3.f,v.scale*.45f);
+            // Short underlines at overview scale leave adjacent cars readable.
+            box(px-d,py+d-2,2*d,4,ink);
+            box(px-d+1,py+d-1,2*d-2,2,color);
+            if (v.scale>=14) {
+                for (float sign:{-1.f,1.f}) {
+                    const float xx=px+sign*d;
+                    box(xx-2,py-d,4,6,ink);
+                    box(xx-1,py-d+1,2,4,color);
+                    box(xx-1,py+d-4,2,5,color);
+                }
+            }
+        }
+        if (preview) {
+            const float left=std::clamp(b.x,4.f,field.w-136);
+            const float top=b.y>=field.y+30?b.y-28:b.y+5;
+            box(left,top,132,24,ink);
+            label(left+9,top+6,std::string(pick.box.add?"ADD   ":"BOX   ")+
+                  std::to_string(shown.count()),1.8f,mint);
+        }
+    }
+
+    void groupStats(float left) const {
+        unsigned east=0,waiting=0,parked=0;
+        const auto& picked=v.selection;
+        for (unsigned i=0;i<p3::count;++i) if (picked.ids[i]) {
+            const auto& u=v.traffic.members()[i];
+            if (!v.traffic.side(i)) ++east;
+            if (u.wait) ++waiting;
+            if (u.arrived) ++parked;
+        }
+        const auto size=unsigned(picked.ids.count());
+        label(left+16,92,"SELECTED "+std::to_string(size),2.f,lime);
+        right(left+277,94,picked.active>=0?"GROUP "+std::to_string(digit(unsigned(picked.active))):
+              "CUSTOM",1.7f,muted);
+        const float w=260.f*east/float(size);
+        box(left+17,119,w,4,mint);
+        box(left+17+w,119,260-w,4,gold);
+        label(left+17,134,"EAST "+std::to_string(east),1.8f,mint);
+        right(left+277,134,"WEST "+std::to_string(size-east),1.8f,gold);
+        label(left+17,163,"WAIT "+std::to_string(waiting),1.65f,paper);
+        right(left+277,163,"PARKED "+std::to_string(parked),1.65f,paper);
+        box(left+12,193,272,31,slate);
+        label(left+20,202,"N  UNIT "+std::to_string(v.watched+1),1.7f,paper);
+        const auto& car=v.traffic.members()[v.watched];
+        right(left+274,202,v.following?"FOLLOWING":car.arrived?"PARKED":
+              car.wait?seconds(car.wait):"NEXT",1.6f,mint);
+    }
+
     void inspect() const {
         if (v.watched==p3::count) return;
         const auto i=v.watched;
@@ -191,21 +263,25 @@ struct Painter {
 
         const float left=v.panelLeft();
         box(left,78,294,194,ink);
-        box(left,78,4,194,accent);
-        label(left+17,92,title,2.1f,accent);
-        right(left+276,93,v.following?"FOLLOWING":west?"WEST":"EAST",1.8f,accent);
-        box(left+17,119,259,1,edge);
-        const auto line=[&](float top,std::string_view name,std::string value,Uint32 color) {
-            label(left+17,top,name,1.65f,muted);
-            right(left+276,top,value,1.8f,color);
-        };
-        line(130,"NOW",car.arrived?"PARKED":car.wait?seconds(car.wait):
-             !v.traffic.stats().ticks || (west && v.traffic.stats().ticks<=v.traffic.options().delay)?
-             "NOT STARTED":"MOVING",paper);
-        line(153,"LONGEST STOP",seconds(peak.longest),gold);
-        line(176,"STOP CELL",peak.longest?"X "+std::to_string(peak.cell.x)+
-             "  Y "+std::to_string(peak.cell.y):"-",paper);
-        line(199,"TOTAL WAIT",seconds(peak.total),paper);
+        const bool multi=v.selection.ids.count()>1;
+        box(left,78,4,194,multi?lime:accent);
+        if (multi) groupStats(left);
+        else {
+            label(left+17,92,title,2.1f,accent);
+            right(left+276,93,v.following?"FOLLOWING":west?"WEST":"EAST",1.8f,accent);
+            box(left+17,119,259,1,edge);
+            const auto line=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                label(left+17,top,name,1.65f,muted);
+                right(left+276,top,value,1.8f,color);
+            };
+            line(130,"NOW",car.arrived?"PARKED":car.wait?seconds(car.wait):
+                 !v.traffic.stats().ticks || (west && v.traffic.stats().ticks<=v.traffic.options().delay)?
+                 "NOT STARTED":"MOVING",paper);
+            line(153,"LONGEST STOP",seconds(peak.longest),gold);
+            line(176,"STOP CELL",peak.longest?"X "+std::to_string(peak.cell.x)+
+                 "  Y "+std::to_string(peak.cell.y):"-",paper);
+            line(199,"TOTAL WAIT",seconds(peak.total),paper);
+        }
         const auto button=[&](float offset,float w,std::string_view text,bool on) {
             box(left+offset,232,w,30,on?0x20514f:edge);
             if (on) box(left+offset,260,w,2,mint);
@@ -282,6 +358,7 @@ struct Painter {
         // selected vehicle above the line and its stop markers.
         trail();
         if (v.selected()) vehicle(v.watched);
+        drawSelection();
         inspect();
         require(SDL_SetRenderClipRect(r,nullptr));
     }
@@ -295,6 +372,12 @@ struct Painter {
         for (unsigned i=0;i<p3::count;++i) {
             const auto p=v.poses.sample(i,v.alpha,v.smooth).center;
             box(chart.x+float(p.x)*k-1,chart.y+float(p.y)*k-1,2,2,v.traffic.side(i)?gold:mint);
+        }
+        if (v.selection.ids.count()>1) {
+            for (unsigned i=0;i<p3::count;++i) if (v.selection.ids[i]) {
+                const auto p=v.point(i);
+                box(chart.x+float(p.x)*k-1,chart.y+float(p.y)*k-1,3,3,lime);
+            }
         }
         trail(&chart);
         if (v.watched<p3::count) {
@@ -491,7 +574,7 @@ struct Painter {
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(v.observed()),2.1f,paper);
-        label(982,23,!v.comparison()?"T03.24":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
+        label(982,23,!v.comparison()?"T03.25":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map(cfg.split?smallMap:radar);
         if (cfg.split) roads();
@@ -519,6 +602,34 @@ struct Painter {
             label(px,py,k,1.65f,mint);
             label(px+float(k.size())*10+7,py,title,1.65f,paper);
         };
+        if (v.selection.showSlots()) {
+            for (unsigned n=0;n<groupCount;++n) {
+                const auto b=slotBox(n);
+                const auto count=v.selection.groups[n].ids.count();
+                const bool on=v.selection.active==int(n);
+                box(b.x,b.y,b.w,b.h,on?0x285143:count?edge:slate);
+                box(b.x,b.y,b.w,3,on?lime:count?mint:edge);
+                label(b.x+6,b.y+8,std::to_string(digit(n)),1.55f,on?lime:count?mint:muted);
+                if (count) right(b.x+38,b.y+25,std::to_string(count),1.8f,paper);
+                else box(b.x+28,b.y+31,10,2,edge);
+            }
+            key(511,675,"CTRL+#","SAVE"); key(659,675,"ALT+#","RECALL");
+            key(814,675,"SHIFT","ADD"); key(948,675,"A","ALL");
+            key(1037,675,"I",v.selected()?"CLEAR":"INSPECT");
+            key(1166,675,"M","DEMO");
+            key(511,697,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
+            if (v.selected()) {
+                key(659,697,"C",v.following?"FREE CAM":"FOLLOW");
+                key(787,697,"L","TRAIL"); key(886,697,"N","NEXT");
+                key(990,697,"F","OVERVIEW");
+                if (v.comparison()) key(1138,697,"T","COMPARE");
+                else key(1138,697,"R","RESET");
+            } else {
+                key(659,697,"LMB","BOX"); key(787,697,"F","OVERVIEW");
+                key(945,697,"TAB","SPEED"); key(1086,697,"R","RESET");
+            }
+            return;
+        }
         key(20,675,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
         key(172,675,"TAB","SPEED"); key(300,675,"B","BATCH");
         key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
@@ -537,21 +648,21 @@ struct Painter {
             box(840,699,8,8,coral); label(857,697,"STOP",1.65f,paper);
             box(937,697,12,12,gold); box(941,701,4,4,ink);
             label(961,697,"LONGEST",1.65f,paper);
-            key(1090,697,"2X LMB","FOLLOW");
+            key(1090,697,"CTRL+#","SAVE");
         } else if (v.comparison()) {
             key(20,697,"F9-12","TEST"); key(148,697,"H","PACE"); key(250,697,"CTRL+H","OLD");
             key(379,697,"K",v.pacePanel?"ROADS":"STATS"); key(484,697,"T",v.baseline?"T03.23":"T03.22");
             key(611,697,"I",v.watched<p3::count?"UNPIN":"INSPECT"); key(736,697,"Q","WAIT");
-            key(830,697,"1-4","TOGGLE"); key(966,697,"0","CLEAR"); key(1082,697,"LMB","PICK UNIT");
+            key(830,697,"1-4","TOGGLE"); key(966,697,"0","CLEAR"); key(1082,697,"M","GROUP DEMO");
         } else if (cfg.split) {
             key(20,697,"F1-5","CLASSIC"); key(196,697,"F6","4 ROADS");
             key(354,697,"F7","DETOUR"); key(514,697,"F8","ALL SHUT");
-            key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"LMB","PICK");
-            key(1050,697,"F9-12","TEST"); key(1174,697,"H","PACE");
+            key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"LMB","BOX");
+            key(1050,697,"F9-12","TEST"); key(1160,697,"M","DEMO");
         } else {
             key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
             key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");
-            key(792,697,"F6","4 ROADS"); key(966,697,"LMB","PICK"); key(1115,697,"MAP","JUMP");
+            key(792,697,"F6","4 ROADS"); key(966,697,"LMB","BOX"); key(1115,697,"M","GROUPS");
         }
     }
 };
