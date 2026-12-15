@@ -63,8 +63,8 @@ jobs:
               if ([int]$new[$i].unit -ne $i+1 -or $new[$i].unit -ne $old[$i].unit -or
                   $new[$i].direction -ne $old[$i].direction) { throw "Unmatched vehicle in $case" }
             }
-            $before = $old | Measure-Object -Property longest_ticks -Maximum
-            $after = $new | Measure-Object -Property longest_ticks -Maximum
+            $before = $old | ForEach-Object { [int]$_.longest_ticks } | Measure-Object -Maximum
+            $after = $new | ForEach-Object { [int]$_.longest_ticks } | Measure-Object -Maximum
             if ($after.Maximum -ge $before.Maximum) { throw "Maximum stop did not improve for $case" }
           }
           Write-Host 'P3 paired replays match, twelve F12 changes and four stop comparisons passed'

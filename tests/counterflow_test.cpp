@@ -19,12 +19,20 @@ void check(bool ok,const char* why) {
 
 enum class Run { single, reference, rolling, rapid };
 
+// Captured on the T03.21 run and checked against the same scheduled
+// closures and roster on the second pass.
+struct Baseline {
+    unsigned longest=0,p95=0;
+    std::array<p3::Direction,2> side{};
+};
+
 struct Works {
     unsigned mask=0,after=180,until=540;
     const std::vector<int>* baseline=nullptr;
     std::vector<int>* record=nullptr;
     bool inFlight=false;
     Run run=Run::single;
+    Baseline* previous=nullptr;
 };
 
 std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hold=false,Works job={}) {
@@ -324,9 +332,19 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                 maxRestart=std::max(maxRestart,r.peakRestart);
             }
             check(requests==starts+reclosed+unused,"Lost reopening event");
-            if (name=="f9" || name=="f10" || name=="f11" || name=="f12") {
+            if (job.previous && job.run==Run::rolling) {
                 check(requests==16 && starts==requests && s.ticks<=4000 &&
                       std::max(a.maxGap,b.maxGap)<=250,"Rolling trial recovery regression");
+                auto& old=*job.previous;
+                if (!opts.fair) old={maxStops.back(),maxStops[474],s.side};
+                else {
+                    check(maxStops.back()<old.longest && maxStops[474]<old.p95,
+                          "Longest stop or P95 did not improve");
+                    for (unsigned d=0;d<2;++d) {
+                        check(s.side[d].maxGap<=old.side[d].maxGap,"Wider passage gap");
+                        check(s.side[d].finish<=old.side[d].finish,"Slower directional finish");
+                    }
+                }
             }
             if (job.run==Run::rolling) check(!s.blocks && !plan.next() && changes==works.size() &&
                                             plan.applied()==changes,"Missed road change");
@@ -354,63 +372,12 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
-bool study(const Grid& map,Trial trial,unsigned rule) {
-    auto opts=roster(trial); opts.testMode=rule;
-    Crossing c(map,opts);
-    RoadPlan plan(RoadPlan::Mode::scheduled);
-    const auto& s=c.stats();
-    unsigned who=0,when=0,longest=0;
-    std::vector<unsigned> waits(count),cost(count);
-    Cell site{};
-    while (!c.complete() && s.ticks<4700) {
-        plan.apply(c);
-        if (!rule && trial==Trial::west && (s.ticks%120==0 || s.ticks==1620)) {
-            std::cout<<"P3 check t="<<s.ticks<<" east="<<s.side[0].admitted<<" west="<<s.side[1].admitted;
-            for (auto& r:s.roads) std::cout<<" "<<r.entered<<"/"<<r.reopened<<"/"<<r.restarted;
-            std::cout<<std::endl;
-        }
-        if (!rule) for (const auto& road:s.roads) if (road.reopened>road.restarted && !road.pending &&
-             (s.ticks==road.openedAt || s.ticks==s.side[0].finish))
-             std::cout<<"P3 missing f"<<8+unsigned(trial)<<" t="<<s.ticks<<" road="<<1+(&road-&s.roads[0])<<" in="<<road.entered<<std::endl;
-        c.tick();
-        unsigned i=0;
-        for (const auto& u:c.members()) {
-            if (u.wait>longest) {
-                who=i; when=s.ticks; longest=u.wait; site=u.motion.to;
-            }
-            if (u.wait) ++cost[i];
-            waits[i]=std::max(waits[i],u.wait);
-            ++i;
-        }
-    }
-    check(c.complete(),"Survey stalled");
-    std::sort(waits.begin(),waits.end());
-    std::sort(cost.begin(),cost.end());
-    const auto& a=s.side[0]; const auto& b=s.side[1];
-    unsigned starts=0,peak=0;
-    for (const auto& road:s.roads) {
-        starts+=road.restarted; peak=std::max(peak,road.peakRestart);
-    }
-    std::cout<<"P3 study_"<<rule<<"f"<<8+unsigned(trial)<<" t="<<s.ticks<<" a="<<a.longest
-             <<" b="<<b.longest<<" aEnd="<<a.finish<<" bEnd="<<b.finish
-             <<" aGap="<<a.maxGap<<" bGap="<<b.maxGap
-             <<" p95="<<waits[474]<<" p99="<<waits[494]<<" tail="<<cost.back()
-             <<" who="<<who<<" x="<<site.x<<" y="<<site.y<<" when="<<when
-             <<" starts="<<starts<<" peak="<<peak<<" total="<<a.waitTicks+b.waitTicks<<" probe="<<c.stop(probeUnit).longest<<std::endl;
-    return starts==16;
-}
 }
 
 int main(int argc,char** argv) try {
-    if (argc!=2 && argc!=3) return 2;
+    if (argc!=2) return 2;
     std::ifstream file(argv[1]);
     const Grid map(file);
-    if (argc==3) {
-        for (unsigned mode=0;mode<=96;++mode)
-            if (study(map,Trial::west,mode))
-                for (auto trial:{Trial::east,Trial::late,Trial::combined}) study(map,trial,mode);
-        return 0;
-    }
     const auto a=play(map,"balanced",{});
     check(a==play(map,"replay",{}),"Unstable crossing replay");
     play(map,"one",{250,1});
@@ -438,13 +405,14 @@ int main(int argc,char** argv) try {
     play(map,"early",split,false,{1,0,840,&base});
     play(map,"committed",split,false,{0,0,0,&base,nullptr,true});
 
-    const auto compare=[&](const std::string& name,Options opts,bool fair) {
+    std::array<Baseline,4> previous{};
+    const auto compare=[&](const std::string& name,Options opts,bool fair,Baseline* old=nullptr) {
         opts.fair=fair;
         const std::string label=fair?name:"old-"+name;
         std::vector<int> paths;
         Works ref; ref.record=&paths; ref.run=Run::reference;
         play(map,label+"Open",opts,false,ref);
-        Works work; work.baseline=&paths; work.run=Run::rolling;
+        Works work; work.baseline=&paths; work.run=Run::rolling; work.previous=old;
         const auto hash=play(map,label,opts,false,work);
         if (label=="f9")
             check(hash==play(map,"f9Replay",opts,false,work),"Unstable fair replay");
@@ -455,10 +423,10 @@ int main(int argc,char** argv) try {
         }
     };
     for (bool fair:{false,true}) {
-        compare("f9",roster(Trial::east),fair);
-        compare("f10",roster(Trial::west),fair);
-        compare("f11",roster(Trial::late),fair);
-        compare("f12",roster(Trial::combined),fair);
+        compare("f9",roster(Trial::east),fair,&previous[0]);
+        compare("f10",roster(Trial::west),fair,&previous[1]);
+        compare("f11",roster(Trial::late),fair,&previous[2]);
+        compare("f12",roster(Trial::combined),fair,&previous[3]);
         compare("thinWest",{450,16,360,0,true},fair);
         compare("thinEast",{50,16,0,0,true},fair);
         for (unsigned batch:{8u,32u,64u})

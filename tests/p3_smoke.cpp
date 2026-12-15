@@ -179,12 +179,30 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
           v.traffic.options().fair && !v.priorRules && v.traffic.stop(v.watched).longest<=750,
           "Queue comparison changed time or subject");
     show("queue-new.png");
+    const auto snapshot=v.traffic;
     key(SDLK_I); check(v.watched==p3::count,"Release queue highlight");
-    key(SDLK_R); advance(1516); key(SDLK_I); key(SDLK_SPACE);
+    key(SDLK_R); key(SDLK_I);
+    check(v.watched==p3::count,"Inspected a queue before any wait");
+    constexpr unsigned peakTick=1516;
+    advance(peakTick); key(SDLK_I); key(SDLK_SPACE);
     check(v.watched<p3::count && v.traffic.stop(v.watched).longest==s.side[0].longest &&
           s.side[0].longest==693 && v.traffic.members()[v.watched].wait==693,"Inspect longest wait");
     show("queue-peak.png");
-    key(SDLK_SPACE); advance(2400);
+    const auto pinned=v.watched;
+    key(SDLK_F); advance(2);
+    check(s.ticks==peakTick && v.watched==pinned,"Overview moved paused traffic");
+    key(SDLK_SPACE); advance(p3::probeTick-peakTick);
+    check(s.ticks==p3::probeTick && v.watched==pinned,"Lost the selected car during replay");
+    for (unsigned i=0;i<p3::count;++i) {
+        const auto& a=snapshot.members()[i].motion;
+        const auto& b=v.traffic.members()[i].motion;
+        const auto& before=snapshot.stop(i);
+        const auto& after=v.traffic.stop(i);
+        check(a.from==b.from && a.to==b.to && a.part==b.part && a.duration==b.duration &&
+              before.longest==after.longest && before.end==after.end &&
+              before.total==after.total && before.cell==after.cell,"Inspection changed the replay");
+    }
+    advance(2400);
     check(v.traffic.complete() && s.ticks==3395 && s.side[1].finish==2357 &&
           v.traffic.stop(p3::probeUnit).longest<750,"F9 queue inspection changed traffic");
     key(SDLK_F9,SDL_KMOD_CTRL);

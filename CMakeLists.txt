@@ -83,7 +83,6 @@ if(BUILD_TESTING)
 
   add_executable(wi_crossing_tests tests/counterflow_test.cpp)
   target_link_libraries(wi_crossing_tests PRIVATE wi_session)
-  add_test(NAME crossing_review COMMAND wi_crossing_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map" --review)
   add_test(NAME crossing_500 COMMAND wi_crossing_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
   set_tests_properties(crossing_500 PROPERTIES TIMEOUT 120)
 
