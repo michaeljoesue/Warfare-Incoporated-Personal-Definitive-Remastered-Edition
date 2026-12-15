@@ -242,15 +242,14 @@ void Crossing::move(unsigned i) {
         else if (!clear(i,q)) return;
         const auto rule=options_.survey;
         if (rule && u.wait) {
-            const unsigned mode=(rule-1)%10;
-            const int minDepth=12+int(mode)*2;
-            const unsigned variant=(rule-1)/10;
+            const unsigned mode=(rule-1)%16;
+            const int minDepth=14+int(mode);
+            const unsigned variant=(rule-1)/16;
             const unsigned threshold[]={144,192,240,288,360};
             const auto limit=threshold[variant%5];
-            const unsigned volume[]={32,64,96,128,160,192,224,256};
-            const auto floor=volume[variant/5];
+            const unsigned policy=variant/5;
             const int k=id(q),a=parent_[k];
-            if (depth_[k]>=minDepth && a>=0) {
+            if (depth_[k]>=reach+1 && a>=0) {
                 bool close=false;
                 for (int j=origins_[k]; j>=0;j=chain_[j]) {
                     const auto& m=units_[j].motion;
@@ -260,7 +259,13 @@ void Crossing::move(unsigned i) {
                     if (units_[j].motion.from==units_[j].motion.to) close=true;
                 if (close) {
                     const auto& team=state_.side[d];
-                    if (oldestWait_[id(p)]<limit && team.total-team.admitted>=floor) return;
+                    const auto remaining=team.total-team.admitted;
+                    const bool busy=(policy==0 || policy==4) ? team.total>count/2 : (policy==1 || policy==5) ? remaining>count/2 :
+                                    policy==2 ? remaining>224 : remaining>192;
+                    if (busy && policy>=4 && depth_[k]<minDepth) { }
+                    else if (busy && depth_[k]>=minDepth) {
+                        if (oldestWait_[id(p)]<limit) return;
+                    } else if (u.wait<24 && queueSize_[id(p)]==1) return;
                 }
             }
         }

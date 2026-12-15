@@ -446,7 +446,7 @@ int main(int argc,char** argv) try {
     std::ifstream file(argv[1]);
     const Grid map(file);
     if (argc==3) {
-        for (unsigned mode=0;mode<=400;++mode)
+        for (unsigned mode=0;mode<=480;++mode)
             if (study(map,Trial::west,mode) && study(map,Trial::east,mode) && study(map,Trial::combined,mode))
                 study(map,Trial::late,mode);
         return 0;
