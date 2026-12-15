@@ -4,7 +4,19 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## 试玩 T03.16 · 从停车区调出 250 辆车
+## 试玩 T03.17 · 行进中再次改令
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-17-repeat-orders) 的最新成功运行下载 **WI-T03.17-Windows-x64**，完整解压后运行 **wi_p2.exe**。
+
+1. 按 **F9** 重开并替换编组。250 辆车从停车区向北出发，经过 7.20 游戏秒后暂停，预选其中 125 辆。
+2. 按 **N** 派这 125 辆向南，再按空格。观察另外 125 辆北行车能否继续前进。按 **U** 显示本次命令保留了多少预约、最后一辆车何时起步、最长连续停车和累计寻路节点。
+3. 按 **Shift + F9** 重开同一场景，松开 Shift 后重复下令，对照 T03.16。也可在下令前按 **1** 调出原来北行的全部 250 辆，按 **2** 选 125 辆，按 **3** 选择目标原本分属两处的 167 辆。
+
+[完整按键](docs/T03.17-play.txt) · [对照结果](docs/phase-a/A02.md) · [改令规则](docs/phase-a/A04.md)
+
+![第二次下令后 48 步的车辆与预约统计](docs/phase-a/T03.17.png)
+
+## T03.16 · 从停车区调出 250 辆车 · 已验收
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-16-parking) 的最新成功运行下载 **WI-T03.16-Windows-x64**，完整解压后运行 **wi_p2.exe**。使用默认 8 WAY。**wi_client.exe** 仍保留 24 人会车、步兵和存档。
 

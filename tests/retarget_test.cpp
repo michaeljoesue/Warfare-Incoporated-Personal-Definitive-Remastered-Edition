@@ -255,6 +255,26 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
         out<<i<<','<<(starts.delay[i]!=0)<<','<<starts.delay[i]<<','<<r.wait<<','<<r.peak
            <<','<<r.booked<<','<<r.early<<','<<r.changed<<','<<r.extraStop<<','<<rr<<'\n';
     }
+    const auto elapsed=s.ticks-starts.issued;
+    check(radius<=25*25 && s.arrived==count && s.passed==count,"Bad repeat arrival");
+    for (const auto& u:run.members())
+        check(!u.diverting && u.exit.empty(),"Stale booking after repeat");
+    if (run.builds()==control.builds())
+        check(run.stats().retained==booked && !lost,"Retained itinerary changed");
+    if (name=="quarter" || name=="slow" || name=="sixth")
+        check(booked && !changed && !extraStop,"Another column was interrupted");
+    if (name=="quarter")
+        check(booked==141 && starts.last<585 && elapsed<799 && s.expanded-initialNodes<232917,
+              "Partial repeat regression");
+    if (name=="reverse")
+        check(extraStop<24 && starts.last<489 && elapsed<666 && s.expanded-initialNodes<310888,
+              "Mass turn regression");
+    if (name=="overlap")
+        check(extraStop<159 && starts.last<612 && elapsed<866 && s.expanded-initialNodes<382721,
+              "Overlapping repeat regression");
+    if (name=="mix")
+        check(booked==118 && !lost && elapsed<1091 && s.expanded-initialNodes<310000,
+              "Gate repeat regression");
     out.close(); check(bool(out),"Repeat summary");
     t.trace.close(); check(bool(t.trace),"Repeat trace");
     std::cout<<"P2 repeat_"<<name<<" n="<<second.size()<<" at="<<starts.issued
@@ -265,6 +285,33 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
              <<" nodes="<<s.expanded-initialNodes
              <<" peak="<<peak<<" hash="<<t.hash<<std::endl;
     return t.hash;
+}
+
+// Replace the same pending order twice. One tick cannot finish a
+// long route at this budget. Neither old searches nor a second departure
+// request may survive the last command.
+void supersedeBatch(const Grid& grid) {
+    using namespace wi::p2;
+    Trial t(grid,"supersede-batch");
+    auto& run=t.group;
+    std::vector<unsigned> first,second;
+    for (unsigned i=0;i<count;i+=2) {
+        first.push_back(i);
+        if (i%4==0) second.push_back(i);
+    }
+    while (!run.complete() && run.stats().ticks<timeout) t.tick(sliced);
+    t.select(first,north);
+    for (unsigned i=0;i<90;++i) t.tick(sliced);
+    const auto builds=run.builds();
+    t.select(second,south);
+    t.tick(16);
+    t.select(second,north);
+    t.select(second,{112,46});
+    check(run.builds()==builds,"Unexpected rebuild on repeated pending order");
+    for (unsigned i=0;i<timeout && !run.complete();++i) t.tick(sliced);
+    check(run.complete() && !run.routing(),"Pending order did not settle");
+    for (const auto& u:run.members())
+        check(!u.diverting && u.exit.empty(),"Stale diversion");
 }
 
 struct Command { unsigned step; Cell target; };
@@ -479,6 +526,7 @@ int main(int argc,char** argv) {
         repeatOrder(map,"sixth",135,6);
         repeatOrder(map,"slow",90,4,1977,512);
         repeatOrder(map,"earlyMix",48,4,900);
+        supersedeBatch(map);
         return 0;
     }
     if (argc==3) {

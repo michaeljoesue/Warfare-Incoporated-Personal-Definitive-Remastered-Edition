@@ -325,7 +325,8 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         }
         key(SDLK_N);
         check(v.response.total==125 && v.response.issued==2067 && v.column.serial()==4 &&
-              v.priorBookings.count()==141 && !v.peakStop,"Missing second order");
+              v.priorBookings.count()==141 && v.column.stats().retained==(prior?0u:141u) &&
+              !v.peakStop,"Missing second order");
         key(SDLK_N); key(SDLK_1); key(SDLK_3); advance(5);
         check(v.selected.count()==167 && v.column.serial()==4 && v.response.started==0 &&
               v.column.stats().ticks==2067 && v.queues.last==2067,"Paused replay changed");
@@ -337,7 +338,8 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         check(v.panel==Panel::orders && v.queues.last==2115,"Order overlay advanced");
         key(SDLK_SPACE); advance(p2::timeout);
         check(v.column.complete() && v.response.started==125 &&
-              (!prior || v.queues.last-2067==799),"Repeat timing");
+              v.queues.last-2067==(prior?799u:747u) && v.peakStop==(prior?636u:496u) &&
+              v.response.last==(prior?585u:497u),"Repeat timing");
     }
     key(SDLK_R);
     check(v.column.repeat()==flow::Repeat::adaptive && v.priorBookings.none() &&

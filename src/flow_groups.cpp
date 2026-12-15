@@ -136,24 +136,17 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal,bool 
         }
         u.goal=goal;
         if (!u.arrived) {
-            if (u.assigned && u.passed && u.bay<0) {
-                // Invalidate both candidates when replacing an unfinished search.
-                if (s.head<s.work.size() && s.work[s.head]==i) {
-                    s.frontier={};
-                    s.destination=-1;
-                    s.fallback.clear();
-                }
-                continue;
+            if (!u.assigned) continue;
+            // Replacing a pending order invalidates both search candidates,
+            // never a committed edge or the unit's existing queue entry.
+            if (s.head<s.work.size() && s.work[s.head]==i) {
+                s.frontier={};
+                s.destination=-1;
+                s.fallback.clear();
             }
-            if (u.assigned) u.diversionOrder=serial_;
-            if (u.diverting) {
-                // A second command supersedes the search, not the
-                // currently booked path. Keep a single queue entry.
-                if (s.head<s.work.size() && s.work[s.head]==i) {
-                    s.frontier={};
-                    s.destination=-1;
-                }
-            } else if (u.assigned) {
+            if (u.bay<0) continue;
+            u.diversionOrder=serial_;
+            if (!u.diverting) {
                 u.diverting=true;
                 if (u.motion.from==u.motion.to) {
                     if (s.onDeparture.empty()) s.onDeparture.resize(team_.size());
