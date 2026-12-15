@@ -4,6 +4,22 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.24 · 跟着一辆车过山口
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-24-unit-tracking) 的最新成功运行下载 **WI-T03.24-Windows-x64**，完整解压后运行 **wi_p3.exe**。
+
+先按 **H** 看 209 号车，再按 **T** 切换通行规则。两边都停在第 229.12 游戏秒。车号相同，走过的路和停过的位置可以不同。再按一次 **T** 回到原画面。
+
+| T03.23 起步规则 · H | T03.22 起步规则 · H 后按 T |
+|---|---|
+| ![选中 209 号车，显示 T03.23 行驶轨迹和停车点](docs/phase-a/T03.24.png) | ![同一时刻 209 号车在 T03.22 的位置和行驶轨迹](docs/phase-a/T03.24-before.png) |
+
+- **左键**点车，**双击**放大并跟随。**空格**暂停或继续，**C** 开关跟随，**F** 回到全景。
+- **L** 显示或隐藏已走过的路线。橙红色方块标出停车点，金色方框标出最长一次停车的位置。按 **I** 或点空地取消选中。
+- 在 **F9 至 F12** 中任选一辆车，按 **T** 保留车号和观察时刻，重放手动封路、切换山口和调整批量的操作。未选车时 **T** 仍从头切换。选中车辆不会给它下达指令。
+
+[操作说明](docs/T03.24-play.txt) · [全景与停车点](docs/phase-a/T03.24-map.png) · [回放测试](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
 ## 试玩 T03.23 · 车队能少停几次
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-23-stop-and-go) 的最新成功运行下载 **WI-T03.23-Windows-x64**，完整解压后运行 **wi_p3.exe**。
