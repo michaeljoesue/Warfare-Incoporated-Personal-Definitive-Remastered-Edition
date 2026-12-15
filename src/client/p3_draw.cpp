@@ -46,6 +46,69 @@ struct Painter {
         for (int i=-3;i<=3;++i)
             box(px-direction*std::abs(i)*2,py+2*i,4,2,color);
     }
+    // The rock islands occupy the exact cells removed from the two
+    // approach graphs. Keep the number plates off the drivable edges.
+    void approaches() const {
+        const auto& s=v.traffic.stats();
+        const float z=v.scale;
+        for (unsigned d:{0u,1u}) {
+            const Cell anchor=p3::bank(d,3,3);
+            const float cx=x(anchor.x+.5f),cy=y(anchor.y+.5f);
+            const float size=p3::reach*z,l=cx-size/2,t=cy-size/2;
+            const auto accent=d?gold:mint;
+            const float facing=float(p3::sign[d]);
+            box(l+2,t+3,size,size,0x794734);
+            box(l,t,size,size,0x523628);
+            box(l+2,t+2,size-4,size-5,0x986349);
+            box(l+3,t+3,size-6,size-8,0xbb8056);
+            box(l+4,t+3,size-8,2,0xeab479);
+            for (int j=1;j<10;++j) {
+                const float a=l+z*(.16f+float(17*j%43)*.1f);
+                const float b=t+z*(.28f+float(29*j%41)*.1f);
+                box(a,b,z*.34f,z*.17f,0x9a6140);
+                box(a,b,z*.24f,1,0xe9ad72);
+            }
+            // Axial roads on the two inner sides of each island.
+            for (int i=0;i<=p3::reach;++i) for (int lane=0;lane<2;++lane) {
+                const auto pos=p3::bank(d,lane?0:i,lane?i:0);
+                const float px=x(pos.x+.5f),py=y(pos.y+.5f);
+                box(px-z*.5f,py-z*.5f,z+.5f,z+.5f,0x805944);
+                box(px-z*.42f,py-z*.42f,z*.84f,z*.84f,0x9d6e52);
+                if (lane) box(px-1,py-z*.2f,2,z*.4f,accent);
+                else box(px-z*.2f,py-1,z*.4f,2,accent);
+            }
+            for (unsigned lane=0;lane<2;++lane) {
+                const auto n=d*2+lane;
+                const auto pos=p3::inlet(n);
+                const bool closed=(s.blocks&(1u<<n))!=0;
+                const auto color=closed?coral:accent;
+                const float px=x(pos.x+.5f),py=y(pos.y+.5f);
+                const float bx=px-(lane?0.f:facing*z*.5f);
+                const float by=py-(lane?facing*z*.5f:0.f);
+                const float mx=cx+(lane?1.f:-1.f)*1.24f*z*facing;
+                const float my=cy+(lane?-1.f:1.f)*1.24f*z*facing;
+                const float w=std::clamp(z*1.28f,14.f,34.f);
+                box(mx-w/2,my-w/2,w,w,ink);
+                box(mx-w/2+1,my+w/2-4,w-2,3,color);
+                const float font=w/12.f;
+                label(mx-font*2.5f,my-font*4.4f,std::to_string(n+1),font,color);
+                for (float offset:{-.48f,.48f}) {
+                    const float xx=bx+(lane?offset*z:0.f),yy=by+(lane?0.f:offset*z);
+                    box(xx-3,yy-3,6,6,ink); box(xx-2,yy-2,4,4,color);
+                }
+                if (closed && !s.roads[n].clearing) {
+                    if (lane) box(bx-z*.5f,by-3,z,6,ink);
+                    else box(bx-3,by-z*.5f,6,z,ink);
+                    for (int i=0;i<5;++i) {
+                        const float posn=(float(i)*.2f-.5f)*z;
+                        const auto stripe=i%2?paper:coral;
+                        if (lane) box(bx+posn,by-2,z*.2f,4,stripe);
+                        else box(bx-2,by+posn,4,z*.2f,stripe);
+                    }
+                }
+            }
+        }
+    }
     void terrain() const {
         const auto& s=v.traffic.stats();
         const SDL_Rect clip{0,60,960,600};
@@ -55,6 +118,7 @@ struct Painter {
         auto* ground=art.terrain.get();
         mod(ground,0xffffff);
         require(SDL_RenderTexture(r,ground,nullptr,&dst));
+        if (v.traffic.options().split) approaches();
         const int active=s.owner;
         const bool hold=!v.open || s.draining;
         const auto color=hold?coral:active<0?paper:active?gold:mint;
@@ -107,20 +171,22 @@ struct Painter {
         require(SDL_SetRenderClipRect(r,nullptr));
     }
 
-    void map() const {
-        const float k=radar.w/128;
+    void map(const SDL_FRect& chart) const {
+        const float k=chart.w/128;
         auto* ground=art.terrain.get();
         mod(ground,0x8e8580);
-        require(SDL_RenderTexture(r,ground,nullptr,&radar));
+        require(SDL_RenderTexture(r,ground,nullptr,&chart));
         mod(ground,0xffffff);
         for (unsigned i=0;i<p3::count;++i) {
             const auto p=v.poses.sample(i,v.alpha,v.smooth).center;
-            box(radar.x+float(p.x)*k-1,radar.y+float(p.y)*k-1,2,2,v.traffic.side(i)?gold:mint);
+            box(chart.x+float(p.x)*k-1,chart.y+float(p.y)*k-1,2,2,v.traffic.side(i)?gold:mint);
         }
         const float w=field.w/v.scale,h=field.h/v.scale;
-        const SDL_FRect visible{radar.x+(v.cx-w/2)*k,radar.y+(v.cy-h/2)*k,k*w,k*h};
+        const SDL_FRect visible{chart.x+(v.cx-w/2)*k,chart.y+(v.cy-h/2)*k,k*w,k*h};
         tint(paper); require(SDL_RenderRect(r,&visible));
-        label(985,166,"W",2,muted); label(1243,166,"E",2,muted);
+        if (!v.traffic.options().split) {
+            label(985,166,"W",2,muted); label(1243,166,"E",2,muted);
+        }
     }
     void stream(unsigned d,float top) const {
         const auto& t=v.traffic.stats().side[d];
@@ -141,6 +207,39 @@ struct Painter {
         line(85,"GATE MAX",seconds(t.gatePeak));
         line(104,"STOP MAX",seconds(t.longest));
     }
+    void roads() const {
+        const auto& s=v.traffic.stats();
+        const auto row=[&](float y,std::string_view title,unsigned value) {
+            label(1146,y,title,1.55f,muted);
+            right(1250,y,std::to_string(value),1.8f,paper);
+        };
+        row(84,"BATCH",v.traffic.options().batch);
+        row(114,"INSIDE",s.inside);
+        row(144,"TURNS",s.turns);
+        label(1146,175,v.releaseAt?"CLEAR IN":"PASS",1.5f,muted);
+        if (v.releaseAt) label(1146,195,seconds(v.releaseAt-s.ticks),1.8f,coral);
+        else label(1146,195,v.traffic.complete()?"DONE":!v.open?"HELD":s.draining?"SWITCH":
+                  s.owner<0?"OPEN":s.owner?"WEST":"EAST",1.8f,!v.open?coral:s.owner==1?gold:mint);
+        label(982,237,"ROAD",1.5f,muted);
+        label(1044,237,"STATE",1.5f,muted);
+        right(1145,237,"IN",1.5f,muted);
+        right(1252,237,"RESTART",1.5f,muted);
+        for (unsigned n=0;n<4;++n) {
+            const auto& gate=s.roads[n];
+            const float top=roadList+float(n)*roadHeight;
+            const bool shut=(s.blocks&(1u<<n))!=0;
+            const auto base=n<2?mint:gold;
+            box(978,top,284,roadHeight-2,shut?0x482e2b:0x18353d);
+            box(978,top,3,roadHeight-2,base);
+            label(992,top+6,std::to_string(n+1),1.9f,base);
+            arrow(1017,top+12,n<2?1:-1,base);
+            label(1044,top+7,gate.clearing?"DRAIN":shut?"SHUT":"OPEN",1.6f,shut?coral:paper);
+            right(1145,top+7,std::to_string(gate.entered),1.6f,paper);
+            right(1252,top+7,gate.resumed?seconds(gate.resumed):gate.pending?"WAIT":"-",
+                  1.55f,gate.resumed?mint:muted);
+        }
+    }
+
     void hud() const {
         const auto& s=v.traffic.stats();
         const auto& cfg=v.traffic.options();
@@ -148,29 +247,32 @@ struct Painter {
         box(960,60,2,600,edge);
         arrow(25,29,-1,gold); arrow(49,29,1,mint);
         label(68,20,"NEEDLE PASS",2.7f,paper);
-        label(277,24,"P3 / TWO WAY",1.9f,muted);
+        label(277,24,cfg.split?"P3 / 4 ROADS":"P3 / TWO WAY",1.9f,muted);
         const auto state=v.traffic.complete()?"COMPLETE":v.clock.suspended()?"PAUSED":
-                         !v.open?"GATE HELD":s.draining?"CLEARING":"IN TRANSIT";
+                         !v.open?"GATE HELD":s.draining?"CLEARING":s.blocks==15?"ALL SHUT":s.blocks?"DIVERSION":"IN TRANSIT";
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(s.ticks),2.1f,paper);
-        label(982,23,"T03.19",1.8f,muted);
+        label(982,23,"T03.20",1.8f,muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
-        map();
-        label(985,285,"BATCH",1.6f,muted);
-        label(1081,285,"INSIDE",1.6f,muted);
-        label(1188,285,"TURNS",1.6f,muted);
-        label(985,306,std::to_string(cfg.batch),2.4f,paper);
-        label(1081,306,std::to_string(s.inside),2.4f,paper);
-        label(1188,306,std::to_string(s.turns),2.4f,paper);
-        box(982,336,274,1,edge);
-        if (s.ticks<cfg.delay)
-            label(985,352,"WEST IN "+seconds(cfg.delay-s.ticks),1.7f,gold);
+        map(cfg.split?smallMap:radar);
+        if (cfg.split) roads();
         else {
-            label(985,352,"ROAD",1.65f,muted);
-            right(1254,352,v.traffic.complete()?"ALL PARKED":!v.open?(s.inside?"DRAINING":"HELD"):
-                  s.draining?"SWITCHING":s.owner<0?"OPEN":s.owner?"WESTBOUND":"EASTBOUND",
-                  1.75f,!v.open?coral:s.owner==1?gold:mint);
+            label(985,285,"BATCH",1.6f,muted);
+            label(1081,285,"INSIDE",1.6f,muted);
+            label(1188,285,"TURNS",1.6f,muted);
+            label(985,306,std::to_string(cfg.batch),2.4f,paper);
+            label(1081,306,std::to_string(s.inside),2.4f,paper);
+            label(1188,306,std::to_string(s.turns),2.4f,paper);
+            box(982,336,274,1,edge);
+            if (s.ticks<cfg.delay)
+                label(985,352,"WEST IN "+seconds(cfg.delay-s.ticks),1.7f,gold);
+            else {
+                label(985,352,"ROAD",1.65f,muted);
+                right(1254,352,v.traffic.complete()?"ALL PARKED":!v.open?(s.inside?"DRAINING":"HELD"):
+                      s.draining?"SWITCHING":s.owner<0?"OPEN":s.owner?"WESTBOUND":"EASTBOUND",
+                      1.75f,!v.open?coral:s.owner==1?gold:mint);
+            }
         }
         stream(0,384); stream(1,520);
         box(0,660,1280,60,ink);
@@ -184,9 +286,16 @@ struct Painter {
         key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
         key(710,675,"J","CLOSE UP"); key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");
         key(1044,675,"R","RESET"); key(1166,675,"ESC","EXIT");
-        key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
-        key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");
-        key(792,697,"WHEEL","ZOOM"); key(966,697,"MMB","PAN"); key(1115,697,"MAP","JUMP");
+        if (cfg.split) {
+            key(20,697,"F1-5","CLASSIC"); key(196,697,"F6","4 ROADS");
+            key(354,697,"F7","DETOUR"); key(514,697,"F8","ALL SHUT");
+            key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"0","OPEN ALL");
+            key(1100,697,"MAP","JUMP");
+        } else {
+            key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
+            key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");
+            key(792,697,"F6","4 ROADS"); key(966,697,"MMB","PAN"); key(1115,697,"MAP","JUMP");
+        }
     }
 };
 } // namespace

@@ -23,6 +23,20 @@ jobs:
       - name: Test movement, viewport, clock, traffic, convoys and command replay
         run: ctest --preset win-release --verbose
 
+      - name: Check paired P3 replays and closure traces
+        shell: pwsh
+        run: |
+          foreach ($pair in 'split/splitReplay','block1/rerun') {
+            $files = $pair.Split('/')
+            $a = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[0]).csv"
+            $b = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[1]).csv"
+            if ($a.Hash -ne $b.Hash) { throw "P3 trace mismatch for $pair" }
+          }
+          $block = Import-Csv -LiteralPath build/win-x64/p3-block15.csv
+          if ($block[179].blocks -ne '0' -or $block[180].blocks -ne '15' -or
+              $block[659].blocks -ne '15' -or $block[660].blocks -ne '0' -or
+              [int]$block[-1].first_after_clear -lt 1) { throw 'Missing full-stop recovery' }
+          Write-Host 'P3 paired traces match and full-stop recovery is recorded'
       - name: Preserve per-step P2 and P3 traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -65,7 +79,18 @@ jobs:
           foreach ($item in 'wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.20-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/T03.19.txt
+          foreach ($tag in 'approaches','detour','reopened','standstill') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+            Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
+            if ($tag -in 'detour','approaches') {
+              $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
+              for ($i=0; $i -lt $frame.Length; $i+=4096) {
+                Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
+              }
+            }
+          }
           Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/T03.18.txt
           Copy-Item -LiteralPath build/win-x64/crossing.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/crossing-detail.png -Destination trial
@@ -194,14 +219,14 @@ jobs:
           $probe = Start-Process -FilePath $twoWay -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $probe.WaitForExit(45000)) { throw 'Staged P3 test timed out' }
           if ($probe.ExitCode -ne 0) { throw "Staged P3 returned $($probe.ExitCode)" }
-          foreach ($image in 'crossing.png','crossing-detail.png') {
+          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
           }
-          Write-Host 'T03.19 staged P3, P2 and T03.7 controls, twenty-four images and two traces passed'
+          Write-Host 'T03.20 staged P3, P2 and T03.7 controls, twenty-eight images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.19-Windows-x64
+          name: WI-T03.20-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

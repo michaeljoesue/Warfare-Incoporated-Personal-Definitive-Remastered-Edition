@@ -8,6 +8,8 @@
 
 namespace wi::client::cross {
 constexpr SDL_FRect field{0,60,960,600},radar{1025,77,190,190};
+constexpr SDL_FRect smallMap{980,74,144,144};
+constexpr float roadList=258,roadHeight=28;
 constexpr float centerX=480,centerY=360;
 constexpr unsigned rates[]{1,4,8,16,32};
 constexpr unsigned batches[]{1,8,16,32,64};
@@ -18,13 +20,13 @@ struct View {
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
-    unsigned rate=2;
+    unsigned rate=2,releaseAt=0;
     float cx=64.5f,cy=64.5f,scale=8;
     double alpha=0;
     bool running=true,open=true,smooth=true,dragging=false,rest=false;
     float lastX=0,lastY=0;
 
-    explicit View(const Grid& g):grid(g),traffic(g) {
+    explicit View(const Grid& g):grid(g),traffic(g,{250,16,0,0,true}) {
         poses.reset(traffic.members());
         clock.clear(0);
     }
@@ -38,9 +40,19 @@ struct View {
         return x>=box.x && x<box.x+box.w && y>=box.y && y<box.y+box.h;
     }
 
+    void setRoads(unsigned mask) {
+        if (!traffic.options().split || traffic.complete()) return;
+        releaseAt=0; // A manual change replaces a timed closure.
+        traffic.block(mask);
+    }
+    void toggleRoad(unsigned n) {
+        setRoads(traffic.stats().blocks^(1u<<n));
+    }
+
     void step() {
         if (!traffic.complete()) {
             traffic.tick(open);
+            if (releaseAt && traffic.stats().ticks>=releaseAt) setRoads(0);
             poses.capture(traffic.members());
         } else if (!rest) {
             poses.capture(traffic.members(),true);
@@ -50,6 +62,9 @@ struct View {
 
     void reset(SDL_Keycode key) {
         p3::Options opts;
+        opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
+                   (key==SDLK_R && traffic.options().split);
+        releaseAt=0;
         if (key==SDLK_F3) opts.east=350;
         if (key==SDLK_F4) opts.east=150;
         if (key==SDLK_F5) opts.delay=360;
@@ -59,6 +74,15 @@ struct View {
         clock.pause(false,time);
         alpha=0; dragging=rest=false; open=true;
         scale=8; focus(64.5f,64.5f); rate=2;
+        if (key==SDLK_F7 || key==SDLK_F8) {
+            const bool all=key==SDLK_F8;
+            while (traffic.stats().ticks<180) step();
+            traffic.block(all?15u:1u);
+            releaseAt=all?660:540;
+            while (traffic.stats().ticks<(all?600u:300u)) step();
+            scale=25; focus(64.5f,64.5f); rate=all?0:1;
+            clock.pause(true,time);
+        }
         if (key==SDLK_F2) {
             const auto& s=traffic.stats();
             while (s.ticks<1000 && !(s.inside>=6 && s.owner>=0 && s.side[1-s.owner].gateWait))
@@ -98,6 +122,10 @@ struct View {
             }
             case SDLK_F: scale=8; focus(64.5f,64.5f); break;
             case SDLK_J: scale=24; focus(64.5f,64.5f); rate=0; break;
+            case SDLK_0: setRoads(0); break;
+            case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
+                toggleRoad(unsigned(e.key.key-SDLK_1)); break;
+            case SDLK_F6: case SDLK_F7: case SDLK_F8: case SDLK_F1:
             case SDLK_R: case SDLK_F2: case SDLK_F3: case SDLK_F4: case SDLK_F5:
                 reset(e.key.key); break;
             default: break;
@@ -115,8 +143,12 @@ struct View {
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
-            if (b.button==SDL_BUTTON_LEFT && inside(b.x,b.y,radar))
-                focus((b.x-radar.x)*128/radar.w,(b.y-radar.y)*128/radar.h);
+            const auto chart=traffic.options().split?smallMap:radar;
+            if (b.button==SDL_BUTTON_LEFT && inside(b.x,b.y,chart))
+                focus((b.x-chart.x)*128/chart.w,(b.y-chart.y)*128/chart.h);
+            if (b.button==SDL_BUTTON_LEFT && traffic.options().split &&
+                inside(b.x,b.y,{978,roadList,284,4*roadHeight}))
+                toggleRoad(unsigned((b.y-roadList)/roadHeight));
             if (b.button==SDL_BUTTON_MIDDLE && inside(b.x,b.y,field)) {
                 dragging=true; lastX=b.x; lastY=b.y;
             }

@@ -24,6 +24,50 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     };
     const auto& s=v.traffic.stats();
     check(s.side[0].total==250 && s.side[1].total==250 && v.open && !s.ticks,"Default crossing");
+    check(v.traffic.options().split,"Missing multi-road start");
+    advance(460);
+    for (const auto& lane:s.roads) check(lane.entered>0,"Unused road");
+    show("approaches.png");
+    key(SDLK_F7);
+    check(s.ticks==300 && v.clock.paused() && s.blocks==1 && v.releaseAt==540,
+          "Wrong diversion preset");
+    show("detour.png");
+    const auto in1=s.roads[0].entered,in2=s.roads[1].entered;
+    advance(4);
+    check(s.ticks==300 && s.blocks==1,"Closed timer advanced during pause");
+    key(SDLK_SPACE); advance(240);
+    check(!s.blocks && !v.releaseAt && s.roads[0].entered==in1 &&
+          s.roads[1].entered>in2 && s.roads[0].pending,"Diversion failed");
+    advance(300);
+    check(s.roads[0].resumed && s.roads[0].entered>in1,"Inlet did not resume");
+    show("reopened.png");
+    key(SDLK_F8);
+    check(s.ticks==600 && !s.inside && s.blocks==15 && v.releaseAt==660 &&
+          v.clock.paused(),"All-road pause");
+    for (const auto& car:v.traffic.members()) check(car.motion.from==car.motion.to,"Still moving");
+    show("standstill.png");
+    key(SDLK_SPACE); advance(60);
+    check(s.ticks==660 && !s.blocks && !v.releaseAt,"Automatic reopen");
+    advance(5500);
+    check(v.traffic.complete(),"Window failed to recover");
+    key(SDLK_F7); key(SDLK_2);
+    check(s.blocks==3 && !v.releaseAt && v.clock.paused(),"Manual override");
+    key(SDLK_3); key(SDLK_4);
+    check(s.blocks==15,"Number keys");
+    key(SDLK_0);
+    check(!s.blocks && s.roads[0].pending,"Remove all barriers");
+    key(SDLK_F6);
+    check(!s.ticks && !v.clock.paused() && !s.blocks && v.traffic.options().split,
+          "Multi-road reset");
+    SDL_Event pick{};
+    pick.type=SDL_EVENT_MOUSE_BUTTON_DOWN; pick.button.button=SDL_BUTTON_LEFT;
+    pick.button.x=1120; pick.button.y=roadList+2.5f*roadHeight;
+    v.event(pick);
+    check(s.blocks==4,"Road click");
+    key(SDLK_1); key(SDLK_R);
+    check(!s.blocks && v.traffic.options().split,"R should clear barriers");
+    key(SDLK_F1); key(SDLK_1);
+    check(!s.blocks && !v.traffic.options().split && !s.ticks,"Classic reset");
     advance(440);
     check(s.ticks==440 && s.turns && s.side[0].passed && s.side[1].passed,"Two directions");
     show("crossing.png");
@@ -67,6 +111,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
           s.side[0].arrived==250 && s.side[1].arrived==250,"Window lost arrivals");
     const auto finish=s.ticks;
     advance(12); check(s.ticks==finish,"Finished clock drift");
+    std::printf("P3 roads: manual blocks, timed detour, four-way recovery and legacy controls passed\n");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,s.turns);
