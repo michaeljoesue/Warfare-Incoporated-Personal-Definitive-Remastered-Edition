@@ -1,5 +1,6 @@
 #include "p2_view.hpp"
 #include <string>
+#include <cmath>
 
 namespace wi::client::pass {
 namespace {
@@ -207,8 +208,9 @@ struct Painter {
         label(70,19,"NEEDLE PASS",3,paper);
         const bool reference=v.column.parking()==flow::Parking::original;
         const bool legacy=v.column.repeat()==flow::Repeat::legacy;
-        label(300,23,reference?"T03.15 / REF":legacy?"T03.16 / REF":"T03.17 / P2",2,
-              reference || legacy?gold:muted);
+        const bool prior=v.column.repeat()==flow::Repeat::adaptive;
+        label(300,23,reference?"T03.15 / REF":legacy?"T03.16 / REF":
+              prior?"T03.17 / REF":"T03.18 / P2",2,reference || legacy || prior?gold:muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -259,13 +261,34 @@ struct Painter {
                 row(574,"NEXT START",east.next?duration(east.next):std::string("--"),muted);
                 row(599,"MAX WAIT",duration(east.longest),muted);
             }
+        } else if (v.panel==Panel::search) {
+            if (!v.response.total) {
+                label(986,474,"ROUTE SEARCH",1.85f,paper);
+                label(986,513,"F9   PARKED",1.7f,mint);
+                label(986,543,"F10  GATE OPEN",1.7f,mint);
+                label(986,573,"F11  SHORT GAP",1.7f,mint);
+                label(986,601,"SHIFT FOR T03.17",1.6f,muted);
+            } else {
+                const auto row=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                    label(986,top,name,1.6f,muted);
+                    label(1255-10.2f*float(value.size()),top,value,1.7f,color);
+                };
+                row(474,"NODES",std::to_string(s.expanded-v.orderNodes),mint);
+                row(499,"PEAK / TICK",std::to_string(v.peakNodes),paper);
+                row(524,"SEARCHES",std::to_string(s.searches-v.orderSearches),paper);
+                row(549,"RETRIES",std::to_string(s.retries),gold);
+                row(574,"RETRY NODES",std::to_string(s.retryNodes),gold);
+                const int r=int(std::lround(100*std::sqrt(double(v.parkingRadius2()))));
+                const auto radius=std::to_string(r/100)+"."+(r%100<10?"0":"")+std::to_string(r%100);
+                row(599,"PARKED MAX",s.arrived?radius+" CELLS":"--",0x81d9ff);
+            }
         } else if (v.panel==Panel::orders) {
             const auto& a=v.response;
             if (!a.total) {
                 label(986,474,"LATEST ORDER",1.8f,mint);
                 label(986,515,"F9  REPEAT TRIAL",1.7f,paper);
                 label(986,546,"N  SEND SOUTH",1.7f,gold);
-                label(986,578,"SHIFT F9  T03.16",1.7f,muted);
+                label(986,578,"SHIFT F9  T03.17",1.7f,muted);
             } else {
                 const auto line=[&](float top,std::string_view name,std::string value,Uint32 color) {
                     label(986,top,name,1.6f,muted);
@@ -370,6 +393,8 @@ struct Painter {
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
+            v.panel==Panel::search?(v.active==1 && v.selected.count()==125 && v.column.serial()==3?
+                "N  SEND 125 SOUTH":"U FOR ORDER TIMES"):
             v.panel==Panel::orders?(v.active==1 && v.selected.count()==125 && v.column.serial()==3?
                 "N  SEND 125 SOUTH":"U FOR SELECTION"):
             v.panel==Panel::parking?"ALL 500 / E TO CLOSE":
@@ -395,7 +420,7 @@ struct Painter {
         key(855,"TAB","SPEED");
         key(970,"G",v.open?"CLOSE":"OPEN");
         key(1065,"R","RESET");
-        key(1152,"I Q E","PANELS");
+        key(1152,"L","SEARCH");
     }
 };
 } // namespace

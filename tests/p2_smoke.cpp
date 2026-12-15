@@ -312,7 +312,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.column.parking()==flow::Parking::nearby && !v.column.stats().ticks,
           "Reference leaked after reset");
     for (bool prior:{false,true}) {
-        key(SDLK_F9,prior?SDL_KMOD_SHIFT:SDL_KMOD_NONE);
+        key(SDLK_F9,prior?SDL_KMOD_CTRL:SDL_KMOD_SHIFT);
         check(v.clock.paused() && v.panel==Panel::orders && v.active==1 &&
               v.column.stats().ticks==2067 && v.column.serial()==3 &&
               v.response.total==250 && v.queues.last==2067 &&
@@ -333,7 +333,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         key(SDLK_2); key(SDLK_SPACE); advance(48); key(SDLK_SPACE);
         check(v.column.stats().ticks==2115 && v.peakStop && v.peakStop<=48 &&
               v.column.stats().expanded>v.orderNodes,"Missing order metrics");
-        if (!prior) show("repeat.png");
+        if (!prior) check(v.column.repeat()==flow::Repeat::adaptive,"T03.17 comparison");
         key(SDLK_T); key(SDLK_Q); key(SDLK_U); advance(2);
         check(v.panel==Panel::orders && v.queues.last==2115,"Order overlay advanced");
         key(SDLK_SPACE); advance(p2::timeout);
@@ -341,10 +341,38 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
               v.queues.last-2067==(prior?799u:747u) && v.peakStop==(prior?636u:496u) &&
               v.response.last==(prior?585u:497u),"Repeat timing");
     }
+    for (auto k:{SDLK_F9,SDLK_F10,SDLK_F11}) for (bool ref:{false,true}) {
+        key(k,ref?SDL_KMOD_SHIFT:SDL_KMOD_NONE);
+        const auto& s=v.column.stats();
+        const unsigned at=k==SDLK_F9?2067u:k==SDLK_F10?1490u:1989u;
+        check(s.ticks==at && v.column.serial()==3 && v.clock.paused() &&
+              v.panel==(k==SDLK_F9?Panel::orders:Panel::search) &&
+              v.column.repeat()==(ref?flow::Repeat::adaptive:flow::Repeat::compact) &&
+              v.selected.count()==125 && v.response.total==250,"Search preset");
+        for (unsigned i=0;i<p2::count;++i)
+            check(v.selected[i]==(i%4==0) &&
+                  v.column.members()[i].goal==(i%2?p2::rally:p2::north),"Search roster");
+        key(SDLK_N); key(SDLK_N); advance(3);
+        check(v.column.serial()==4 && v.response.issued==at && v.orderNodes==s.expanded &&
+              v.orderSearches==s.searches && !s.retryNodes && !s.retries && !v.peakNodes,
+              "Stale search counters");
+        key(SDLK_SPACE); advance(48); key(SDLK_SPACE);
+        if (k==SDLK_F9 && !ref) show("repeat.png");
+        const auto expanded=s.expanded;
+        key(SDLK_U); key(SDLK_L); key(SDLK_1); key(SDLK_2); advance(3);
+        check(s.ticks==at+48 && v.panel==Panel::search && v.response.total==125 &&
+              s.expanded==expanded && v.peakNodes && v.peakNodes<=p2::sliced,"Search overlay");
+        key(SDLK_SPACE); advance(p2::timeout);
+        check(v.column.complete() && v.response.started==125 && v.parkingRadius2()<=625 &&
+              s.retryNodes<=s.expanded-v.orderNodes,"Search did not finish");
+        if (k==SDLK_F10 && !ref) show("search.png");
+        const unsigned base=k==SDLK_F9?103960u:k==SDLK_F10?301681u:397237u;
+        check(ref?s.expanded-v.orderNodes==base:s.expanded-v.orderNodes<base,"Preset work");
+    }
     key(SDLK_R);
-    check(v.column.repeat()==flow::Repeat::adaptive && v.priorBookings.none() &&
-          !v.orderNodes && !v.peakStop && !v.column.stats().ticks,"Repeat reset");
+    check(v.column.repeat()==flow::Repeat::compact && v.priorBookings.none() &&
+          !v.orderNodes && !v.orderSearches && !v.peakNodes && !v.peakStop && !v.column.stats().ticks,"Repeat reset");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, repeat orders, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, repeat orders, search counters, rejoin and replay passed");
 }
 } // namespace wi::client::pass

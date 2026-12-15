@@ -63,7 +63,7 @@ jobs:
           foreach ($item in 'wi_client.exe','wi_p2.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.17-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/README.txt
           Copy-Item -LiteralPath docs/T03.7-play.txt -Destination trial/T03.7.txt
           Copy-Item -LiteralPath build/win-x64/passage.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/passage-detail.png -Destination trial
@@ -76,7 +76,12 @@ jobs:
           Copy-Item -LiteralPath build/win-x64/queues.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/parking.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/repeat.png -Destination trial
-          Write-Host "P2 repeat frame blob $(git hash-object trial/repeat.png)"
+          Copy-Item -LiteralPath build/win-x64/search.png -Destination trial
+          $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'trial/search.png').Path))
+          for ($i=0; $i -lt $frame.Length; $i+=4096) {
+            Write-Host ('P2_FRAME ' + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
+          }
+          Write-Host "P2 search frame blob $(git hash-object trial/search.png)"
           Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial
@@ -178,14 +183,14 @@ jobs:
           $test = Start-Process -FilePath $bench -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $test.WaitForExit(30000)) { throw 'Staged P2 test timed out' }
           if ($test.ExitCode -ne 0) { throw "Staged P2 returned $($test.ExitCode)" }
-          foreach ($name in 'passage.png','passage-detail.png','rally.png','selection.png','groups.png','response.png','diversion.png','handoff.png','queues.png','parking.png','repeat.png') {
+          foreach ($name in 'passage.png','passage-detail.png','rally.png','selection.png','groups.png','response.png','diversion.png','handoff.png','queues.png','parking.png','repeat.png','search.png') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $name)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $name)).Hash) { throw "P2 mismatch for $name" }
           }
-          Write-Host 'T03.17 packaged P2 and T03.7 controls, twenty-one images and two traces passed'
+          Write-Host 'T03.18 packaged P2 and T03.7 controls, twenty-two images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.17-Windows-x64
+          name: WI-T03.18-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

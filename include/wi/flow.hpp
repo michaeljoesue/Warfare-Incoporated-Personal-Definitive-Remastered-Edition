@@ -12,7 +12,7 @@ namespace wi::flow {
 enum class Routes { axial, octile };
 enum class Handoff { rebuild, carry };
 enum class Parking { original, nearby };
-enum class Repeat { legacy, adaptive };
+enum class Repeat { legacy, adaptive, compact };
 enum class Merge { oldest, pressure, pairs };
 
 struct Member {
@@ -26,7 +26,6 @@ struct Member {
     unsigned launch=0;
     bool diverting=false; // Follow the existing booking until a new suffix is safe.
     unsigned diversionOrder=0;
-    unsigned resume=0;
 };
 
 struct Stats {
@@ -36,6 +35,7 @@ struct Stats {
     unsigned candidates=0,inherited=0,continued=0;
     unsigned searches=0,resetCells=0;
     unsigned gateTrials=0,gateChanges=0; // Lifetime alternative and replacement counts.
+    unsigned retries=0,retryNodes=0; // Failed rolling searches since the last order.
     unsigned retained=0,diverted=0; // Most recent command, not lifetime counts.
 };
 
@@ -45,13 +45,12 @@ class Passage {
 public:
     Passage(const Grid& grid,std::span<const Cell> starts,Merge merge=Merge::pairs,
             Handoff handoff=Handoff::carry,Parking parking=Parking::nearby,
-            Repeat repeat=Repeat::adaptive);
+            Repeat repeat=Repeat::compact);
     void order(Cell entry,Cell rally,Routes routes=Routes::axial);
     // Keep the gate and incoming queue. Replace the destination on its
     // eastern side, even while distributing or after the last arrival.
     bool retarget(Cell goal);
     bool retarget(std::span<const unsigned> ids,Cell goal);
-    unsigned study=0,failed=0,failNodes=0,began=0;
     bool split() const { return split_.has_value(); }
     bool grouped() const { return split() || pending_>=0; }
     bool routing() const;
@@ -105,6 +104,7 @@ private:
         // A stationary, booked unit may owe other routes its departure.
         // Defer the diversion search until that first edge is underway.
         std::vector<bool> onDeparture;
+        std::vector<unsigned> retryAfter; // First tick with a new junction to try.
         std::deque<int> restarts;
         std::vector<long long> cost;
         std::vector<int> fallback;
@@ -112,10 +112,10 @@ private:
         std::vector<std::vector<Slot>> calendar;
         std::size_t head=0;
         int destination=-1,origin=-1;
-        unsigned yields=0,searchTick=0;
+        unsigned yields=0,searchTick=0,searchNodes=0;
         bool indexed=false,live=false,drained=false,reusing=false;
         bool denseHandoff=false,localParking=false;
-        bool batchRebuild=false,turnColumn=false;
+        bool batchRebuild=false,turnColumn=false,compact=false;
     };
     std::optional<Split> split_;
     bool amendSplit(std::span<const unsigned char> selected,Cell goal,bool keepQueue);

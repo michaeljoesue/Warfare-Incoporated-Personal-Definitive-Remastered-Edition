@@ -14,7 +14,7 @@ inline constexpr unsigned timeout=6000;
 inline flow::Passage approach(const Grid& grid,flow::Merge merge=flow::Merge::pairs,
                               flow::Handoff handoff=flow::Handoff::carry,
                               flow::Parking parking=flow::Parking::nearby,
-                              flow::Repeat repeat=flow::Repeat::adaptive) {
+                              flow::Repeat repeat=flow::Repeat::compact) {
     if (grid.width()!=128 || grid.height()!=128) throw std::invalid_argument("P2 dimensions");
     std::vector<Cell> starts;
     for (unsigned i=0;i<count;++i)
