@@ -1,5 +1,5 @@
 #pragma once
-#include "wi/counterflow.hpp"
+#include "p3_transit.hpp"
 #include <array>
 #include <vector>
 
@@ -12,8 +12,10 @@ struct Visit {
     bool operator==(const Visit&) const = default;
 };
 struct Trails {
+    TransitLog transit;
     std::array<std::vector<Visit>,p3::count> paths;
     void reset(const p3::Crossing& traffic) {
+        transit={};
         unsigned i=0;
         for (const auto& car:traffic.members()) {
             auto& path=paths[i++];
@@ -24,6 +26,7 @@ struct Trails {
     void capture(const p3::Crossing& traffic) {
         unsigned i=0;
         for (const auto& car:traffic.members()) {
+            transit.record(i,traffic);
             const auto& m=car.motion;
             auto& path=paths[i++];
             if (m.from!=m.to && m.part==m.duration) path.push_back({m.to});

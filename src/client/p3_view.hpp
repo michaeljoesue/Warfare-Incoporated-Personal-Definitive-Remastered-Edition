@@ -31,6 +31,10 @@ struct View {
     Selection selection;
     bool shiftDown=false,ctrlDown=false;
     Trails trails;
+    enum class Panel { automatic,transit,standard };
+    Panel reportMode=Panel::automatic;
+    TransitLog otherTransit;
+    bool paired=false;
     std::vector<Change> changes;
     flow::Poses poses;
     StepClock clock;
@@ -47,8 +51,12 @@ struct View {
         clock.clear(0);
     }
     bool comparison() const { return trial!=p3::Trial::none; }
+    bool transitVisible() const {
+        return reportMode==Panel::transit ||
+               (reportMode==Panel::automatic && comparison() && selection.ids.count()>1);
+    }
     SDL_FRect area() const {
-        return comparison()?SDL_FRect{field.x,field.y,field.w,field.h-100}:field;
+        return comparison() || transitVisible()?SDL_FRect{field.x,field.y,field.w,field.h-100}:field;
     }
     float midY() const { return field.y+area().h/2; }
     void focus(float x,float y) {
@@ -215,6 +223,18 @@ struct View {
         selection.box={};
         groupKey(0,false,false);
     }
+    // Freeze the roster from the M exercise before either replay advances.
+    // The two runs may disperse these cars onto different roads.
+    void transitDemo(bool finish) {
+        groupDemo();
+        groupKey(1,false,true);
+        groupKey(2,true,false);
+        while (!traffic.complete() && (finish || traffic.stats().ticks<1800)) step();
+        reportMode=Panel::transit;
+        match();
+        scale=finish?8.f:13.f;
+        focus(64.5f,64.5f);
+    }
     void apply(Control type,unsigned value) {
         switch (type) {
         case Control::roads:
@@ -227,6 +247,7 @@ struct View {
         }
     }
     void change(Control type,unsigned value) {
+        paired=false;
         if (comparison()) changes.push_back({observed(),type,value});
         apply(type,value);
     }
@@ -239,6 +260,7 @@ struct View {
 
     void step() {
         if (!traffic.complete()) {
+            paired=false;
             traffic.tick(open);
             trails.capture(traffic);
             plan.apply(traffic);
@@ -282,6 +304,10 @@ struct View {
     void match() {
         if (!comparison() || !selected()) return;
         selection.box.pressed=false;
+        // Cache all IDs, not just a roll-up. A different group can be
+        // recalled at the same observation tick without another simulation.
+        otherTransit=trails.transit;
+        paired=false;
         const unsigned target=observed();
         const bool settled=rest;
         clock.pause(true,time);
@@ -318,6 +344,8 @@ struct View {
                 if (input->control!=Control::roads) apply(input->control,input->value);
         }
         if (traffic.complete() && (settled || end<target)) step();
+        paired=true;
+        if (selection.ids.count()>1) reportMode=Panel::transit;
         centerSelection();
     }
 
@@ -349,6 +377,8 @@ struct View {
         opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
                    (key==SDLK_R && traffic.options().split);
         releaseAt=0;
+        paired=false;
+        reportMode=Panel::automatic;
         selection={};
         clearSelection();
         showTrail=true; parkedAt=0; changes.clear();
@@ -444,6 +474,11 @@ struct View {
                 watched=selection.replace(Members{}.set(),watched); following=false; break;
             case SDLK_N: cycle(shiftDown); break;
             case SDLK_M: groupDemo(); break;
+            case SDLK_P: transitDemo(shiftDown); break;
+            case SDLK_U:
+                reportMode=transitVisible()?Panel::standard:Panel::transit;
+                if (following) centerSelection(); else focus(cx,cy);
+                break;
             case SDLK_ESCAPE: running=false; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_TAB: rate=(rate+1)%std::size(rates); break;
@@ -464,7 +499,12 @@ struct View {
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
                 toggleRoad(unsigned(e.key.key-SDLK_1)); break;
             case SDLK_I: inspectLongest(); break;
-            case SDLK_K: if (comparison()) pacePanel=!pacePanel; break;
+            case SDLK_K:
+                if (comparison()) {
+                    if (!transitVisible()) pacePanel=!pacePanel;
+                    reportMode=Panel::standard;
+                }
+                break;
             case SDLK_H: case SDLK_T:
             case SDLK_Q: case SDLK_F9: case SDLK_F10: case SDLK_F11: case SDLK_F12:
             case SDLK_F6: case SDLK_F7: case SDLK_F8: case SDLK_F1:

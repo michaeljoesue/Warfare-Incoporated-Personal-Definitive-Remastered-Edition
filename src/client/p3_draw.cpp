@@ -36,10 +36,10 @@ struct Painter {
     }
     float x(float a) const { return centerX+(a-v.cx)*v.scale; }
     float y(float b) const { return v.midY()+(b-v.cy)*v.scale; }
-    std::string seconds(unsigned ticks) const {
-        const auto cs=ticks*8;
+    std::string centiseconds(std::uint64_t cs) const {
         return std::to_string(cs/100)+"."+(cs%100<10?"0":"")+std::to_string(cs%100)+" S";
     }
+    std::string seconds(unsigned ticks) const { return centiseconds(std::uint64_t(ticks)*8); }
     void right(float px,float py,std::string_view text,float size,Uint32 color) const {
         label(px-6*size*float(text.size()),py,text,size,color);
     }
@@ -495,6 +495,66 @@ struct Painter {
         }
     }
 
+    void transit() const {
+        const auto& choice=v.selection;
+        Members ids=choice.ids;
+        if (ids.none()) ids.set();
+        const auto current=v.trails.transit.sum(ids);
+        const bool old=v.baseline || v.priorRules;
+        box(0,560,960,100,slate);
+        box(0,560,960,2,edge);
+        const std::string title=choice.ids.none()?"ALL 500":choice.active>=0?
+            "GROUP "+std::to_string(digit(unsigned(choice.active))):"PICK "+std::to_string(current.size);
+        label(17,572,title,1.65f,lime);
+        right(238,572,"AVG WAIT",1.65f,muted);
+        right(353,572,"MAX STOP",1.65f,muted);
+        right(466,572,"PASSED",1.65f,muted);
+        right(584,572,"FIRST OUT",1.65f,muted);
+        right(693,572,"ALL OUT",1.65f,muted);
+        right(807,572,"PARKED",1.65f,muted);
+        right(939,572,"ALL IN",1.65f,muted);
+        const auto stamp=[&](unsigned tick) {
+            return tick?seconds(tick):std::string("-");
+        };
+        const auto row=[&](float y,std::string_view rule,Uint32 color,bool live,const TransitTotals& t) {
+            const auto inkText=live?paper:muted;
+            if (live) {
+                box(0,y-6,960,29,0x1d3941);
+                box(0,y-6,4,29,color);
+                label(12,y,">",1.7f,color);
+            }
+            label(29,y,rule,1.7f,color);
+            right(238,y,centiseconds(t.meanCs()),1.73f,inkText);
+            right(353,y,seconds(t.peak),1.73f,inkText);
+            const auto progress=[&](float end,const Milestone& mark) {
+                right(end,y,std::to_string(mark.count)+"/"+std::to_string(t.size),1.73f,inkText);
+                box(end-82,y+16,82,3,ink);
+                if (mark.count) box(end-82,y+16,82.f*mark.count/float(t.size),3,color);
+            };
+            progress(466,t.passed);
+            right(584,y,stamp(t.passed.first),1.73f,inkText);
+            right(693,y,stamp(t.passed.completeAt(t.size)),1.73f,inkText);
+            progress(807,t.parked);
+            right(939,y,stamp(t.parked.completeAt(t.size)),1.73f,inkText);
+        };
+        if (!v.comparison()) {
+            row(598,"LIVE",mint,true,current);
+            label(18,632,"TOTAL WAIT  "+centiseconds(current.wait*8),1.65f,muted);
+            label(339,632,"FIRST IN  "+stamp(current.parked.first),1.65f,muted);
+            right(939,632,"P  COMPARE DEMO",1.65f,mint);
+            return;
+        }
+        const auto prior=v.legacyPair?"T03.21":"T03.22";
+        row(old?630:598,old?prior:"T03.23",old?gold:mint,true,current);
+        if (v.paired) {
+            row(old?598:630,old?"T03.23":prior,old?mint:gold,false,v.otherTransit.sum(ids));
+        } else {
+            const float y=old?598.f:630.f;
+            label(29,y,old?"T03.23":prior,1.7f,muted);
+            label(148,y,v.selected()?"T  COMPARE AT THIS TIME":"A  SELECT ALL THEN T TO COMPARE",1.65f,muted);
+        }
+    }
+
     void schedule() const {
         using Mode=p3::RoadPlan::Mode;
         const auto& s=v.traffic.stats();
@@ -569,14 +629,17 @@ struct Painter {
             const auto mode=v.plan.mode();
             label(277,24,"F"+std::to_string(8+unsigned(v.trial))+
                   (mode==p3::RoadPlan::Mode::manual?" / MANUAL":v.reference?" / OPEN":" / AUTO"),1.9f,muted);
-            if (v.pacePanel) pace(); else schedule();
+            if (!v.transitVisible()) {
+                if (v.pacePanel) pace(); else schedule();
+            }
         } else label(277,24,cfg.split?"P3 / 4 ROADS":"P3 / TWO WAY",1.9f,muted);
+        if (v.transitVisible()) transit();
         const auto state=v.traffic.complete()?"COMPLETE":v.clock.suspended()?"PAUSED":
                          !v.open?"GATE HELD":s.draining?"CLEARING":s.blocks==15?"ALL SHUT":s.blocks?"DIVERSION":"IN TRANSIT";
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(v.observed()),2.1f,paper);
-        label(982,23,!v.comparison()?"T03.25":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
+        label(982,23,!v.comparison()?"T03.26":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map(cfg.split?smallMap:radar);
         if (cfg.split) roads();
@@ -618,12 +681,12 @@ struct Painter {
             key(511,675,"CTRL+0-9","SAVE"); key(659,675,"ALT+0-9","RECALL");
             key(814,675,"SHIFT","ADD"); key(948,675,"A","ALL");
             key(1037,675,"I",v.selected()?"CLEAR":"INSPECT");
-            key(1166,675,"M","DEMO");
+            key(1154,675,"P","REPORT");
             key(511,697,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
             if (v.selected()) {
                 key(659,697,"C",v.following?"FREE CAM":"FOLLOW");
                 key(787,697,"L","TRAIL"); key(886,697,"N","NEXT");
-                key(990,697,"F","OVERVIEW");
+                key(982,697,"U",v.transitVisible()?"HIDE DATA":"STATS");
                 if (v.comparison()) key(1138,697,"T","COMPARE");
                 else key(1138,697,"R","RESET");
             } else {
@@ -650,21 +713,21 @@ struct Painter {
             box(840,699,8,8,coral); label(857,697,"STOP",1.65f,paper);
             box(937,697,12,12,gold); box(941,701,4,4,ink);
             label(961,697,"LONGEST",1.65f,paper);
-            key(1090,697,"CTRL+0-9","SAVE");
+            key(1090,697,"U",v.transitVisible()?"HIDE DATA":"GROUP STATS");
         } else if (v.comparison()) {
             key(20,697,"F9-12","TEST"); key(148,697,"H","PACE"); key(250,697,"CTRL+H","OLD");
             key(379,697,"K",v.pacePanel?"ROADS":"STATS"); key(484,697,"T",v.baseline?"T03.23":"T03.22");
-            key(611,697,"I",v.watched<p3::count?"UNPIN":"INSPECT"); key(736,697,"Q","WAIT");
+            key(611,697,"I","INSPECT"); key(736,697,"P","DATA");
             key(830,697,"1-4","TOGGLE"); key(966,697,"0","CLEAR"); key(1082,697,"M","GROUP DEMO");
         } else if (cfg.split) {
             key(20,697,"F1-5","CLASSIC"); key(196,697,"F6","4 ROADS");
             key(354,697,"F7","DETOUR"); key(514,697,"F8","ALL SHUT");
-            key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"LMB","BOX");
-            key(1050,697,"F9-12","TEST"); key(1160,697,"M","DEMO");
+            key(689,697,"1-4","ROADS"); key(804,697,"P","REPORT"); key(927,697,"LMB","BOX");
+            key(1050,697,"F9-12","TEST"); key(1160,697,"M","GROUPS");
         } else {
             key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
             key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");
-            key(792,697,"F6","4 ROADS"); key(966,697,"LMB","BOX"); key(1115,697,"M","GROUPS");
+            key(792,697,"F6","4 ROADS"); key(966,697,"U","STATS"); key(1115,697,"P","REPORT");
         }
     }
 };
