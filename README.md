@@ -4,6 +4,19 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.20 · 四入口与临时封路
+
+在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-20-approaches) 的最新成功运行中下载 **WI-T03.20-Windows-x64**，完整解压后运行 **wi_p3.exe**。默认 500 辆车从四条进路汇入同一条山口。
+
+- **F7** 暂停在 1 号路封闭后的近景。按空格继续，看 2 号路接走等待的车。倒计时结束后，观察 1 号路的 RESTART。
+- **F8** 暂停在四路全封、车辆全部停下的时刻。按空格继续，4.80 游戏秒后自动清障。
+- **F6** 重开四路试场。按 **1–4** 或点击右侧路名开关路障，**0** 清除所有路障。手动操作会取消自动清障。**G** 单独控制中央山口。
+- **F1** 回到 T03.19 开局。上一版预设 F2 至 F5 仍然可用。单向改令和步兵小队试场分别保留在 **wi_p2.exe** 与 **wi_client.exe**。
+
+[操作说明](docs/T03.20-play.txt) · [实测对照](docs/phase-a/A02.md) · [通行规则](docs/phase-a/A04.md) · [试玩清单](docs/phase-a/A05.md)
+
+![1 号入口临时封闭，另一条进路仍在通车](docs/phase-a/T03.20.png)
+
 ## 试玩 T03.19 · 500 辆车双向过山口
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-19-two-way) 的最新成功运行下载 **WI-T03.19-Windows-x64**，完整解压后运行 **wi_p3.exe**。包内另有已验收的单向试场 **wi_p2.exe** 和小队试场 **wi_client.exe**。

@@ -219,7 +219,9 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     if (opts.split) {
         if (job.record) {
             *job.record=path;
-            for (auto n:roads) check(n>0,"Default road was starved");
+            for (auto n:roads) check(n>=80,"Unbalanced default road split");
+            check(s.ticks<=4000 && std::max(a.longest,b.longest)<=1000,
+                  "Default multi-road queue regression");
         }
         if (job.inFlight) check(job.mask && roads[0]>1,"No in-flight closure");
         if (job.mask==15) check(settled>0 && firstNew && firstNew<=8,"Failed full-stop restart");

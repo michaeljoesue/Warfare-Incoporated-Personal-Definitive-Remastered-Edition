@@ -140,10 +140,12 @@ struct Painter {
         const float gx=x(64.5f),gy=y(64.5f)-std::max(36.f,2.f*z);
         const auto status=v.traffic.complete()?"DONE":!v.open?"HOLD":
                           s.draining?"CLEAR":active<0?"READY":active?"WEST":"EAST";
-        box(gx-49,gy-12,98,25,ink);
-        box(gx-49,gy+11,98,2,color);
+        const bool compact=v.traffic.options().split && z<12;
+        const float half=compact?31.f:49.f;
+        box(gx-half,gy-12,2*half,25,ink);
+        box(gx-half,gy+11,2*half,2,color);
         label(gx-float(std::string_view(status).size())*5,gy-6,status,1.7f,color);
-        if (active>=0 && v.open && !s.draining && !v.traffic.complete()) {
+        if (!compact && active>=0 && v.open && !s.draining && !v.traffic.complete()) {
             arrow(gx+(active?-34:34),gy,active?-1:1,color);
             arrow(gx+(active?-40:40),gy,active?-1:1,color);
         }
