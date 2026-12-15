@@ -28,6 +28,7 @@ struct Options {
     unsigned batch=16;
     unsigned delay=0;    // Release the westbound column this many ticks later.
     unsigned first=0;    // Tie-break only.
+    unsigned variant=0;
     bool split=false;    // Two approach roads per bank.
 };
 

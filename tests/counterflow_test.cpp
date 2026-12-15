@@ -242,13 +242,17 @@ int main(int argc,char** argv) try {
     const auto clean=play(map,"split",split,false,{0,180,540,nullptr,&base});
     check(clean==play(map,"splitReplay",split),"Unstable multi-inlet replay");
     for (unsigned mask:{1u,2u,4u,8u,3u,5u,15u}) {
-        Works job{mask,180,mask==15?420u:540u,&base};
+        Works job{mask,180,mask==15?660u:540u,&base};
         const auto result=play(map,"block"+std::to_string(mask),split,false,job);
         if (mask==1)
             check(result==play(map,"rerun",split,false,job),"Unstable diversion replay");
     }
     play(map,"mixed",split,true,{10,120,660,&base});
     play(map,"early",split,false,{1,0,840,&base});
+    for (unsigned variant=1;variant<=24;++variant) {
+        split.variant=variant;
+        play(map,"branch"+std::to_string(variant),split);
+    }
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;
     return 1;

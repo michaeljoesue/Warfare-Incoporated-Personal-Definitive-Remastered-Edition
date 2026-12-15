@@ -125,7 +125,25 @@ void Crossing::rebuildBank(unsigned d) {
                 queue.push_back(j);
             } else if (depth_[j]==depth_[k]+1) {
                 // At equal distance prefer the axis with more ground left.
-                if ((x>=y && delta.x) || (x<y && delta.y)) parent_[j]=k;
+                bool horizontal=x>=y;
+                const auto n=options_.variant;
+                if (n>=1 && n<=9) horizontal=x*(10-int(n))<y*int(n);
+                if (n==10) horizontal=true;
+                if (n==11) horizontal=false;
+                if (n==12) horizontal=x>y;
+                if (n==13) horizontal=(x+y)%2;
+                if (n==14) horizontal=x%2;
+                if (n==15) horizontal=y%2;
+                if (n==16) horizontal=(x+y)%3!=0;
+                if (n==17) horizontal=(x+y)%3==0;
+                if (n==18) horizontal=x>reach+1;
+                if (n==19) horizontal=y<=reach+1;
+                if (n==20) horizontal=x<=reach+1;
+                if (n==21) horizontal=y>reach+1;
+                if (n==22) horizontal=(x%4)<2;
+                if (n==23) horizontal=(y%4)<2;
+                if (n==24) horizontal=x<=y;
+                if ((horizontal && delta.x) || (!horizontal && delta.y)) parent_[j]=k;
             }
         }
     }
