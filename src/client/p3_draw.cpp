@@ -202,7 +202,7 @@ struct Painter {
             const float left=std::clamp(b.x,4.f,field.w-136);
             const float top=b.y>=field.y+30?b.y-28:b.y+5;
             box(left,top,132,24,ink);
-            label(left+9,top+6,std::string(pick.box.add?"ADD   ":"BOX   ")+
+            label(left+9,top+6,std::string(pick.box.add?"TOTAL ":"BOX   ")+
                   std::to_string(shown.count()),1.8f,mint);
         }
     }
@@ -231,7 +231,9 @@ struct Painter {
         label(left+20,202,"N  UNIT "+std::to_string(v.watched+1),1.7f,paper);
         const auto& car=v.traffic.members()[v.watched];
         right(left+274,202,v.following?"FOLLOWING":car.arrived?"PARKED":
-              car.wait?seconds(car.wait):"NEXT",1.6f,mint);
+              car.wait?seconds(car.wait):!v.traffic.stats().ticks ||
+              (v.traffic.side(v.watched) && v.traffic.stats().ticks<=v.traffic.options().delay)?
+              "NOT STARTED":"MOVING",1.6f,mint);
     }
 
     void inspect() const {
@@ -481,7 +483,7 @@ struct Painter {
             label(113,632,"GAP",1.6f,gold);
             label(206,632,"STOP",1.6f,coral);
             label(307,632,"OFF / DONE",1.55f,muted);
-            values(602,"#"+std::to_string(id+1),v.traffic.stop(id).pace,mint);
+            values(602,"UNIT "+std::to_string(id+1),v.traffic.stop(id).pace,mint);
             values(631,"ALL 500",{a.restarts+b.restarts,a.oneCell+b.oneCell,
                                 a.brief+b.brief,a.spacing+b.spacing},paper);
         } else {
@@ -613,7 +615,7 @@ struct Painter {
                 if (count) right(b.x+38,b.y+25,std::to_string(count),1.8f,paper);
                 else box(b.x+28,b.y+31,10,2,edge);
             }
-            key(511,675,"CTRL+#","SAVE"); key(659,675,"ALT+#","RECALL");
+            key(511,675,"CTRL+0-9","SAVE"); key(659,675,"ALT+0-9","RECALL");
             key(814,675,"SHIFT","ADD"); key(948,675,"A","ALL");
             key(1037,675,"I",v.selected()?"CLEAR":"INSPECT");
             key(1166,675,"M","DEMO");
@@ -648,7 +650,7 @@ struct Painter {
             box(840,699,8,8,coral); label(857,697,"STOP",1.65f,paper);
             box(937,697,12,12,gold); box(941,701,4,4,ink);
             label(961,697,"LONGEST",1.65f,paper);
-            key(1090,697,"CTRL+#","SAVE");
+            key(1090,697,"CTRL+0-9","SAVE");
         } else if (v.comparison()) {
             key(20,697,"F9-12","TEST"); key(148,697,"H","PACE"); key(250,697,"CTRL+H","OLD");
             key(379,697,"K",v.pacePanel?"ROADS":"STATS"); key(484,697,"T",v.baseline?"T03.23":"T03.22");
