@@ -4,6 +4,22 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.26 · 同一组车什么时候到齐
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-26-group-transit) 的最新成功运行下载 **WI-T03.26-Windows-x64**。完整解压后运行 **wi_p3.exe**。
+
+按 **P** 暂停在第 144.00 游戏秒。两行显示同一批 105 辆车的平均等待、最长停车、通过山口和停到车位的进度。箭头指向地图正在展示的一行。按 **T** 交换地图上的通行规则，表格顺序保持不变。
+
+| P · 途中 | Shift + P · 完赛 |
+|---|---|
+| ![同刻对照两套规则下的通行进度](docs/phase-a/T03.26.png) | ![核对同一编队最后过山口和到齐的时刻](docs/phase-a/T03.26-end.png) |
+
+- 点底部的 **1、2、3 号格**，分别看 68 辆东行车、37 辆西行车或全部 105 辆。也可以重新框选，表格会按新车号计算两行。
+- **Shift + P** 重开同一示例并跑到结束。**ALL OUT** 是该组最后一辆车驶出山口的时刻，**ALL IN** 是全部停到目标车位的时刻。未发生的事件显示横线。
+- **U** 显示或隐藏统计。**F9 至 F12** 选车后按 **T** 可做同刻对照。空格继续播放后，表格只保留当前进度。按 **T** 可重新对照。
+
+[按键与读表](docs/T03.26-play.txt) · [实时画面](docs/phase-a/T03.26-live.png) · [逐车核对](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
 ## 试玩 T03.25 · 在 500 辆车中框选和召回编队
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-25-control-groups) 的最新成功运行下载 **WI-T03.25-Windows-x64**。完整解压，运行 **wi_p3.exe**。
