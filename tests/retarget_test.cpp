@@ -265,7 +265,8 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     if (name=="quarter" || name=="slow" || name=="sixth")
         check(booked && !changed && !extraStop,"Another column was interrupted");
     if (name=="quarter")
-        check(booked>=125 && starts.last<585 && elapsed<799 && s.expanded-initialNodes<232917,
+        check(booked==141 && starts.last<=497 && elapsed<=747 && s.expanded-initialNodes<60000 &&
+              radius<=22*22 && s.retries<320 && s.retryNodes<30000,
               "Partial repeat regression");
     if (name=="reverse")
         check(extraStop<24 && starts.last<489 && elapsed<666 && s.expanded-initialNodes<310888,
@@ -274,8 +275,15 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
         check(extraStop<159 && starts.last<612 && elapsed<866 && s.expanded-initialNodes<382721,
               "Overlapping repeat regression");
     if (name=="mix")
-        check(booked==118 && !lost && elapsed<1091 && s.expanded-initialNodes<310000,
+        check(booked==118 && !lost && elapsed<=770 && s.expanded-initialNodes<170000 &&
+              radius<=18*18 && s.retries<199 && s.retryNodes<40000,
               "Gate repeat regression");
+    if (name=="pending")
+        check(booked==76 && !lost && elapsed<=979 && s.expanded-initialNodes<300000 &&
+              s.retries<250 && s.retryNodes<60000,"Short interval repeat regression");
+    if (name=="slow")
+        check(peak<=512 && s.expanded-initialNodes<70000 && radius<=22*22 &&
+              elapsed<=808,"Low-budget repeat regression");
     out.close(); check(bool(out),"Repeat summary");
     t.trace.close(); check(bool(t.trace),"Repeat trace");
     check(s.retryNodes<=s.expanded-initialNodes && peak<=budget,"Bad retry accounting");
@@ -423,7 +431,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(std::abs(p.x-p2::north.x)+std::abs(p.y-p2::north.y)<=3,"Single-unit accuracy");
     }
     if (tag=="parked") check(s.longest<1000,"Dense departure stalled");
-    if (tag=="parked" || tag=="south") check(radius2<=25*25,"Overly dispersed parking");
+    if (tag=="parked" || tag=="south") check(radius2<=22*22,"Overly dispersed parking");
     if (tag=="cross") check(s.ticks<=2769 && s.longest<=535,"Early multi-order queue regressed");
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;
@@ -536,6 +544,11 @@ int main(int argc,char** argv) {
         repeatOrder(map,"oldSlow",90,4,1977,512,flow::Repeat::adaptive);
         repeatOrder(map,"oldEarlyMix",48,4,900,sliced,flow::Repeat::adaptive);
         repeatOrder(map,"oldSixth",135,6,1977,sliced,flow::Repeat::adaptive);
+        // Additional timings not used in selecting the search and bay rules.
+        repeatOrder(map,"short",30,4);
+        repeatOrder(map,"oldShort",30,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"midGate",72,4,1200);
+        repeatOrder(map,"oldMidGate",72,4,1200,sliced,flow::Repeat::adaptive);
         supersedeBatch(map);
         return 0;
     }

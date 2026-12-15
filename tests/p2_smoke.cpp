@@ -368,6 +368,14 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         if (k==SDLK_F10 && !ref) show("search.png");
         const unsigned base=k==SDLK_F9?103960u:k==SDLK_F10?301681u:397237u;
         check(ref?s.expanded-v.orderNodes==base:s.expanded-v.orderNodes<base,"Preset work");
+        const unsigned retries=k==SDLK_F9?241u:k==SDLK_F10?176u:218u;
+        const unsigned original=k==SDLK_F9?929u:k==SDLK_F10?199u:673u;
+        check(s.retries==(ref?original:retries) && s.retryNodes &&
+              v.peakNodes==p2::sliced,"Search counter regression");
+        if (k==SDLK_F9) check(v.parkingRadius2()==(ref?577u:445u),"Parking radius");
+        const auto frozen=s.retryNodes;
+        key(SDLK_L); key(SDLK_Q); key(SDLK_L); advance(2);
+        check(v.panel==Panel::search && s.retryNodes==frozen,"Lost search totals");
     }
     key(SDLK_R);
     check(v.column.repeat()==flow::Repeat::compact && v.priorBookings.none() &&

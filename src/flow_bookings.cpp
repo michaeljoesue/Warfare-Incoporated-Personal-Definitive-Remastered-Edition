@@ -73,7 +73,7 @@ void Passage::startRoute(int who) {
         // A later subgroup may keep these appointments. Favor a compact
         // perimeter at initial assignment, not by disturbing booked cars
         // after a split. Keep distant bays legal when the lot is full.
-        if (repeat_==Repeat::compact && s.drained && !s.turnColumn) {
+        if (parking_==Parking::nearby && repeat_==Repeat::compact && s.drained && !s.turnColumn) {
             constexpr int radius=21;
             score+=4*std::max(0,score-radius*radius);
         }

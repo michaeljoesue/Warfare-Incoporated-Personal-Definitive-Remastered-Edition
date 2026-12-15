@@ -4,6 +4,18 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.18 · 寻路重试与停车范围
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-18-bounded-reroutes) 的最新成功运行下载 **WI-T03.18-Windows-x64**，完整解压后运行 **wi_p2.exe**。
+
+1. 按 **F10** 重开，250 辆车在关口仍有车流时开始北行，90 步后暂停，选中其中 125 辆。按 **N** 改派南面，再按空格。预设会替换原编组。
+2. 按 **L** 看寻路开销和已停稳车辆离各自目标最远的距离，按 **U** 查看起步和到齐时间。等 ARRIVED 显示 500 后再比较最终车位。
+3. **F9** 和 **F11** 都从东侧停车区出发，分别在北行命令后 90 步和 12 步暂停。按住 **Shift** 再按 F9、F10 或 F11 可在同一程序中切到 T03.17。松开 Shift 再下令。T03.16 的对照改用 **Ctrl + F9**。
+
+[完整按键](docs/T03.18-play.txt) · [对照记录](docs/phase-a/A02.md) · [调度规则](docs/phase-a/A04.md)
+
+![F10 试场完成后的寻路开销和停车距离](docs/phase-a/T03.18.png)
+
 ## 试玩 T03.17 · 行进中再次改令
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-17-repeat-orders) 的最新成功运行下载 **WI-T03.17-Windows-x64**，完整解压后运行 **wi_p2.exe**。
