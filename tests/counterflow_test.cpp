@@ -34,6 +34,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     RoadPlan plan(job.run==Run::rolling?RoadPlan::Mode::scheduled:RoadPlan::Mode::off);
     unsigned reopened[4]{},restarted[4]{},stamp[4]{},peakRestart[4]{};
     unsigned lastOut[2]{},gap[2]{},firstOut[2]{},changes=0;
+    unsigned reclosed=0,activePeak=0;
     flow::Poses poses;
     poses.reset(c.members());
     const auto& s=c.stats();
@@ -94,6 +95,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             for (unsigned n=0;n<4;++n) {
                 const unsigned bit=1u<<n;
                 if (!((desired^priorBlocks)&bit)) continue;
+                if ((desired&bit) && stamp[n] && !first[n]) ++reclosed;
                 first[n]=stamp[n]=0;
                 if (!(desired&bit)) {
                     stamp[n]=t-1;
@@ -159,6 +161,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                         if (stamp[n] && !first[n]) {
                             first[n]=t-stamp[n];
                             ++restarted[n];
+                            activePeak=std::max(activePeak,t-std::max(stamp[n],d?opts.delay:0u));
                             peakRestart[n]=std::max(peakRestart[n],first[n]);
                             if (!firstNew) firstNew=first[n];
                         }
@@ -272,11 +275,17 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                   "Default multi-road queue regression");
         }
         if (series) {
-            unsigned requests=0,starts=0,maxRestart=0;
+            unsigned requests=0,starts=0,maxRestart=0,unused=0;
             for (const auto& r:s.roads) {
                 requests+=r.reopened;
+                if (r.pending) ++unused;
                 starts+=r.restarted;
                 maxRestart=std::max(maxRestart,r.peakRestart);
+            }
+            check(requests==starts+reclosed+unused,"Lost reopening event");
+            if (name=="f9" || name=="f10" || name=="f11" || name=="f12") {
+                check(requests==16 && starts==requests && s.ticks<=4000 &&
+                      std::max(a.maxGap,b.maxGap)<=250,"Rolling trial recovery regression");
             }
             if (job.run==Run::rolling) check(!s.blocks && !plan.next() && changes==works.size() &&
                                             plan.applied()==changes,"Missed road change");
@@ -284,6 +293,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             check(a.firstPass && b.firstPass>opts.delay && a.finish && b.finish,"Starved direction");
             std::cout<<"P3 trial_"<<name<<" delay="<<opts.delay<<" steps="<<changes
                      <<" requests="<<requests<<" starts="<<starts<<" peakRestart="<<maxRestart
+                     <<" activePeak="<<activePeak<<" reclosed="<<reclosed<<" unused="<<unused
                      <<" aGap="<<gap[0]<<" bGap="<<gap[1]<<" aTotal="<<waited[0]
                      <<" bTotal="<<waited[1]<<std::endl;
         }

@@ -34,7 +34,7 @@ struct Painter {
         require(SDL_SetTextureColorMod(texture,Uint8(color>>16),Uint8(color>>8),Uint8(color)));
     }
     float x(float a) const { return centerX+(a-v.cx)*v.scale; }
-    float y(float b) const { return centerY+(b-v.cy)*v.scale; }
+    float y(float b) const { return v.midY()+(b-v.cy)*v.scale; }
     std::string seconds(unsigned ticks) const {
         const auto cs=ticks*8;
         return std::to_string(cs/100)+"."+(cs%100<10?"0":"")+std::to_string(cs%100)+" S";
@@ -111,7 +111,7 @@ struct Painter {
     }
     void terrain() const {
         const auto& s=v.traffic.stats();
-        const SDL_Rect clip{0,60,960,600};
+        const SDL_Rect clip{0,60,960,int(v.area().h)};
         require(SDL_SetRenderClipRect(r,&clip));
         const float z=v.scale;
         const SDL_FRect dst{x(0),y(0),z*128,z*128};
@@ -154,7 +154,7 @@ struct Painter {
             const unsigned side=v.traffic.side(i);
             const auto pose=v.poses.sample(i++,v.alpha,v.smooth);
             const float px=x(float(pose.center.x)),py=y(float(pose.center.y)),d=z*.95f;
-            if (px<-z || px>field.w+z || py<field.y-z || py>field.y+field.h+z) continue;
+            if (px<-z || px>field.w+z || py<field.y-z || py>field.y+v.area().h+z) continue;
             auto* rover=art.rover.get();
             SDL_FRect body{px-d*.42f,py-d*.39f,d,d};
             mod(rover,0x4a2d23);
@@ -183,7 +183,7 @@ struct Painter {
             const auto p=v.poses.sample(i,v.alpha,v.smooth).center;
             box(chart.x+float(p.x)*k-1,chart.y+float(p.y)*k-1,2,2,v.traffic.side(i)?gold:mint);
         }
-        const float w=field.w/v.scale,h=field.h/v.scale;
+        const float w=field.w/v.scale,h=v.area().h/v.scale;
         const SDL_FRect visible{chart.x+(v.cx-w/2)*k,chart.y+(v.cy-h/2)*k,k*w,k*h};
         tint(paper); require(SDL_RenderRect(r,&visible));
         if (!v.traffic.options().split) {
@@ -242,6 +242,69 @@ struct Painter {
         }
     }
 
+    void schedule() const {
+        using Mode=p3::RoadPlan::Mode;
+        const auto& s=v.traffic.stats();
+        const auto& cfg=v.traffic.options();
+        const auto& plan=v.plan;
+        const bool timed=plan.mode()==Mode::scheduled;
+        const bool manual=plan.mode()==Mode::manual;
+        const auto next=plan.next();
+        box(0,560,960,100,slate);
+        box(0,560,960,2,edge);
+        box(490,573,2,74,edge);
+        label(20,573,timed?"ROAD PLAN  "+std::to_string(plan.applied())+" / 12":
+              manual?"MANUAL CONTROL":"OPEN RUN",1.75f,paper);
+        if (next) right(468,573,"NEXT IN "+seconds(next->after-s.ticks),1.7f,gold);
+        else right(468,573,timed?"PLAN FINISHED":manual?"AUTO OFF":"NO CLOSURES",1.7f,muted);
+        // The four strips share a linear time axis. Stop the cursor at
+        // the end of the plan, even when parking takes much longer.
+        const auto pos=[](unsigned tick) {
+            return 42.f+426.f*float(tick)/float(p3::works.back().after);
+        };
+        for (unsigned n=0;n<4;++n) {
+            const auto tintRoad=n<2?mint:gold;
+            const float y=596.f+14.f*float(n);
+            label(21,y,std::to_string(n+1),1.45f,tintRoad);
+            const unsigned bit=1u<<n;
+            if (timed) {
+                unsigned from=0,mask=0;
+                for (const auto& event:p3::works) {
+                    const float start=pos(from);
+                    const auto roadColor=(mask&bit)?coral:(n<2?0x32736c:0x906939);
+                    box(start,y+1,pos(event.after)-start-2,9,roadColor);
+                    if (mask&bit) box(start,y+4,pos(event.after)-start-2,2,0x672d26);
+                    from=event.after;
+                    mask=event.mask;
+                }
+            } else {
+                box(42,y+1,340,9,(s.blocks&bit)?coral:(n<2?0x32736c:0x906939));
+                right(466,y,(s.blocks&bit)?"SHUT":"OPEN",1.45f,(s.blocks&bit)?coral:tintRoad);
+            }
+        }
+        if (timed) {
+            const float cursor=pos(std::min(s.ticks,p3::works.back().after));
+            box(cursor-1,593,3,60,paper);
+            box(cursor-4,592,9,4,paper);
+        }
+        label(512,573,"TEAM",1.65f,muted);
+        right(701,573,"FIRST",1.65f,muted);
+        right(816,573,"MAX GAP",1.65f,muted);
+        right(937,573,"DONE",1.65f,muted);
+        for (unsigned d:{0u,1u}) {
+            const float y=d?632.f:604.f;
+            const auto& side=s.side[d];
+            const auto delay=d?cfg.delay:0u;
+            const bool waiting=s.ticks<delay;
+            const auto color=d?gold:mint;
+            label(512,y,waiting?"WEST IN":d?"WEST":"EAST",1.8f,color);
+            right(701,y,waiting?seconds(delay-s.ticks):side.firstPass?
+                  seconds(side.firstPass-delay):"-",1.75f,waiting?gold:paper);
+            right(816,y,side.passed>=2?seconds(side.maxGap):"-",1.75f,paper);
+            right(937,y,side.finish?seconds(side.finish):"-",1.75f,color);
+        }
+    }
+
     void hud() const {
         const auto& s=v.traffic.stats();
         const auto& cfg=v.traffic.options();
@@ -249,13 +312,18 @@ struct Painter {
         box(960,60,2,600,edge);
         arrow(25,29,-1,gold); arrow(49,29,1,mint);
         label(68,20,"NEEDLE PASS",2.7f,paper);
-        label(277,24,cfg.split?"P3 / 4 ROADS":"P3 / TWO WAY",1.9f,muted);
+        if (v.comparison()) {
+            const auto mode=v.plan.mode();
+            label(277,24,"F"+std::to_string(8+unsigned(v.trial))+
+                  (mode==p3::RoadPlan::Mode::manual?" / MANUAL":v.reference?" / OPEN":" / AUTO"),1.9f,muted);
+            schedule();
+        } else label(277,24,cfg.split?"P3 / 4 ROADS":"P3 / TWO WAY",1.9f,muted);
         const auto state=v.traffic.complete()?"COMPLETE":v.clock.suspended()?"PAUSED":
                          !v.open?"GATE HELD":s.draining?"CLEARING":s.blocks==15?"ALL SHUT":s.blocks?"DIVERSION":"IN TRANSIT";
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(s.ticks),2.1f,paper);
-        label(982,23,"T03.20",1.8f,muted);
+        label(982,23,"T03.21",1.8f,muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map(cfg.split?smallMap:radar);
         if (cfg.split) roads();
@@ -288,11 +356,16 @@ struct Painter {
         key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
         key(710,675,"J","CLOSE UP"); key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");
         key(1044,675,"R","RESET"); key(1166,675,"ESC","EXIT");
-        if (cfg.split) {
+        if (v.comparison()) {
+            key(20,697,"F9","350/150"); key(170,697,"F10","150/350");
+            key(339,697,"F11","DELAY"); key(487,697,"F12","MIX");
+            key(615,697,"SHIFT+F9-12","OPEN RUN"); key(874,697,"1-4","TOGGLE");
+            key(1024,697,"0","CLEAR"); key(1153,697,"F6","BACK");
+        } else if (cfg.split) {
             key(20,697,"F1-5","CLASSIC"); key(196,697,"F6","4 ROADS");
             key(354,697,"F7","DETOUR"); key(514,697,"F8","ALL SHUT");
             key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"0","OPEN ALL");
-            key(1100,697,"MAP","JUMP");
+            key(1082,697,"F9-12","ROAD TESTS");
         } else {
             key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
             key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");

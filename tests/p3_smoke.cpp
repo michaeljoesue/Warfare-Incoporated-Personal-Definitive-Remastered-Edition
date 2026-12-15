@@ -109,11 +109,67 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     advance(6500);
     check(v.traffic.complete() && v.rest && !s.inside &&
           s.side[0].arrived==250 && s.side[1].arrived==250,"Window lost arrivals");
-    const auto finish=s.ticks;
+    const auto finish=s.ticks,classicTurns=s.turns;
     advance(12); check(s.ticks==finish,"Finished clock drift");
     std::printf("P3 roads: manual blocks, timed detour, four-way recovery and legacy controls passed\n");
+    using Mode=p3::RoadPlan::Mode;
+    key(SDLK_V); key(SDLK_F9);
+    check(v.comparison() && !v.reference && s.side[0].total==350 && v.area().h==500 &&
+          v.plan.mode()==Mode::scheduled,"Missing F9 plan");
+    advance(179); check(!s.blocks && !v.plan.applied(),"Early first closure");
+    advance(1); check(s.blocks==5 && v.plan.applied()==1,"First change boundary");
+    key(SDLK_G); advance(120);
+    check(!v.open && s.blocks==10 && v.plan.applied()==2,"Gate interrupted schedule");
+    key(SDLK_G); key(SDLK_0); advance(290);
+    check(!s.blocks && v.plan.mode()==Mode::manual && !v.plan.next(),"Override lost");
+    key(SDLK_R); check(!s.ticks && v.plan.next() && s.side[0].total==350,"R lost schedule");
+    key(SDLK_F10); advance(500);
+    check(s.side[0].total==150 && s.side[1].total==350 &&
+          s.side[0].passed && s.side[1].passed,"F10 asymmetric traffic");
+    key(SDLK_F11); advance(360);
+    check(!s.side[1].waitTicks && !s.side[1].admitted && s.side[0].passed &&
+          s.side[1].total==250,"Delayed split roster");
+    key(SDLK_F12);
+    check(s.ticks==300 && s.blocks==10 && v.clock.paused() && v.plan.applied()==2 &&
+          s.side[1].total==150 && v.rate==1,"F12 pause");
+    show("departure.png");
+    advance(3); check(s.ticks==300,"Paused plan moved");
+    wheel.wheel.mouse_y=600; v.event(wheel);
+    check(v.scale==10,"Wheel under statistics strip");
+    key(SDLK_SPACE); advance(60);
+    check(!s.side[1].waitTicks && !s.side[1].admitted,"Counted pre-launch wait");
+    advance(260); key(SDLK_J);
+    check(s.ticks==620 && s.blocks==9 && s.side[1].firstPass>360,"Delayed first pass");
+    show("rolling.png");
+    key(SDLK_F); advance(280);
+    check(s.ticks==900 && s.blocks==15 && v.plan.applied()==7,"Full closure skipped");
+    advance(720);
+    check(!s.blocks && !v.plan.next() && v.plan.applied()==12,"Plan did not finish");
+    advance(4500);
+    check(v.traffic.complete() && v.rest && s.side[0].arrived==350 && s.side[1].arrived==150 &&
+          s.side[0].maxGap && s.side[1].maxGap,"Rolling traffic incomplete");
+    const auto rollingTicks=s.ticks;
+    show("rolling-finish.png");
+    key(SDLK_F12,SDL_KMOD_SHIFT);
+    check(v.reference && !v.plan.next() && !s.blocks && v.clock.paused() && s.ticks==300,
+          "Different time origin for open run");
+    key(SDLK_SPACE); advance(5500);
+    check(v.traffic.complete() && !s.blocks && !v.plan.applied(),"Open run incomplete");
+    std::printf("P3 trials: F12 rolling=%u open=%u, schedule and manual override passed\n",
+                rollingTicks,s.ticks);
+    key(SDLK_R);
+    check(!s.ticks && !v.clock.paused() && v.reference && !v.plan.next(),"Open run replay");
+    key(SDLK_F12); key(SDLK_B,SDL_KMOD_SHIFT);
+    check(v.traffic.options().batch==8 && v.plan.applied()==2 && v.clock.paused(),"F12 batch edit");
+    key(SDLK_SPACE); advance(5200);
+    check(v.traffic.complete() && s.side[1].maxGap<150 && s.ticks>rollingTicks,
+          "Smaller quota did not shorten the west passage gap");
+    key(SDLK_F10,SDL_KMOD_SHIFT); v.event(pick);
+    check(s.blocks==4 && v.plan.mode()==Mode::manual && !v.plan.next(),"Click override");
+    key(SDLK_F6);
+    check(!v.comparison() && !s.blocks && !v.plan.next() && v.area().h==600,"Trial leaked into F6");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
-                finish,s.turns);
+                finish,classicTurns);
 }
 } // namespace wi::client::cross

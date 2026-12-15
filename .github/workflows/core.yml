@@ -26,7 +26,7 @@ jobs:
       - name: Check paired P3 replays and closure traces
         shell: pwsh
         run: |
-          foreach ($pair in 'split/splitReplay','block1/rerun') {
+          foreach ($pair in 'split/splitReplay','block1/rerun','f12/f12Replay') {
             $files = $pair.Split('/')
             $a = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[0]).csv"
             $b = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[1]).csv"
@@ -36,7 +36,26 @@ jobs:
           if ($block[179].blocks -ne '0' -or $block[180].blocks -ne '15' -or
               $block[659].blocks -ne '15' -or $block[660].blocks -ne '0' -or
               [int]$block[-1].first_after_clear -lt 1) { throw 'Missing full-stop recovery' }
-          Write-Host 'P3 paired traces match and full-stop recovery is recorded'
+          $actual = Import-Csv -LiteralPath build/win-x64/p3-f12.csv
+          $reference = Import-Csv -LiteralPath build/win-x64/p3-f12Open.csv
+          $transitions = @(180,300,420,540,660,780,900,1080,1200,1320,1500,1620)
+          $masks = @(0,5,10,0,9,6,0,15,5,10,15,10,0)
+          $phase = 0
+          foreach ($row in $actual) {
+            if ($phase -lt $transitions.Count -and [int]$row.tick -gt $transitions[$phase]) { $phase++ }
+            if ([int]$row.phase -ne $phase -or [int]$row.blocks -ne $masks[$phase]) {
+              throw "Incorrect F12 schedule on step $($row.tick)"
+            }
+            if ([int]$row.tick -le 360 -and ($row.west_ticks_waiting -ne '0' -or $row.west_in -ne '0')) {
+              throw 'West queue started before release'
+            }
+          }
+          if ($phase -ne 12 -or $actual[-1].east_arrived -ne '350' -or
+              $actual[-1].west_arrived -ne '150' -or $actual[179].digest -ne $reference[179].digest -or
+              $reference[-1].phase -ne '0' -or $reference[-1].west_arrived -ne '150') {
+            throw 'F12 start or end mismatch'
+          }
+          Write-Host 'P3 three paired replays match and all twelve F12 changes passed'
       - name: Preserve per-step P2 and P3 traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -79,11 +98,18 @@ jobs:
           foreach ($item in 'wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.20-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.21-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.20-play.txt -Destination trial/T03.20.txt
           Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/T03.19.txt
-          foreach ($tag in 'approaches','detour','reopened','standstill') {
+          foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
             Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
+            if ($tag -in 'departure','rolling','rolling-finish') {
+              $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
+              for ($i=0; $i -lt $frame.Length; $i+=4096) {
+                Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
+              }
+            }
           }
           Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/T03.18.txt
           Copy-Item -LiteralPath build/win-x64/crossing.png -Destination trial
@@ -213,14 +239,14 @@ jobs:
           $probe = Start-Process -FilePath $twoWay -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $probe.WaitForExit(45000)) { throw 'Staged P3 test timed out' }
           if ($probe.ExitCode -ne 0) { throw "Staged P3 returned $($probe.ExitCode)" }
-          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png') {
+          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png','departure.png','rolling.png','rolling-finish.png') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
           }
-          Write-Host 'T03.20 staged P3, P2 and T03.7 controls, twenty-eight images and two traces passed'
+          Write-Host 'T03.21 staged P3, P2 and T03.7 controls, thirty-one images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.20-Windows-x64
+          name: WI-T03.21-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

@@ -1,6 +1,6 @@
 #pragma once
 #include "art.hpp"
-#include "wi/counterflow.hpp"
+#include "wi/road_trial.hpp"
 #include "wi/flow_pose.hpp"
 #include "wi/session.hpp"
 #include <algorithm>
@@ -17,6 +17,9 @@ constexpr unsigned batches[]{1,8,16,32,64};
 struct View {
     const Grid& grid;
     p3::Crossing traffic;
+    p3::Trial trial=p3::Trial::none;
+    p3::RoadPlan plan;
+    bool reference=false;
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
@@ -30,8 +33,13 @@ struct View {
         poses.reset(traffic.members());
         clock.clear(0);
     }
+    bool comparison() const { return trial!=p3::Trial::none; }
+    SDL_FRect area() const {
+        return comparison()?SDL_FRect{field.x,field.y,field.w,field.h-100}:field;
+    }
+    float midY() const { return field.y+area().h/2; }
     void focus(float x,float y) {
-        const float hw=field.w/(2*scale),hh=field.h/(2*scale);
+        const float hw=field.w/(2*scale),hh=area().h/(2*scale);
         cx=std::clamp(x,hw,128-hw);
         cy=std::clamp(y,hh,128-hh);
     }
@@ -43,7 +51,8 @@ struct View {
     void setRoads(unsigned mask) {
         if (!traffic.options().split || traffic.complete()) return;
         releaseAt=0; // A manual change replaces a timed closure.
-        traffic.block(mask);
+        if (comparison()) plan.overrideWith(traffic,mask);
+        else traffic.block(mask);
     }
     void toggleRoad(unsigned n) {
         setRoads(traffic.stats().blocks^(1u<<n));
@@ -52,6 +61,7 @@ struct View {
     void step() {
         if (!traffic.complete()) {
             traffic.tick(open);
+            plan.apply(traffic);
             if (releaseAt && traffic.stats().ticks>=releaseAt) setRoads(0);
             poses.capture(traffic.members());
         } else if (!rest) {
@@ -60,11 +70,25 @@ struct View {
         }
     }
 
-    void reset(SDL_Keycode key) {
+    void reset(SDL_Keycode key,bool shift=false) {
+        const bool replay=key==SDLK_R && comparison();
+        if (!replay) {
+            switch (key) {
+            case SDLK_F9: trial=p3::Trial::east; break;
+            case SDLK_F10: trial=p3::Trial::west; break;
+            case SDLK_F11: trial=p3::Trial::late; break;
+            case SDLK_F12: trial=p3::Trial::combined; break;
+            default: trial=p3::Trial::none; break;
+            }
+            reference=comparison() && shift;
+        }
+        using Mode=p3::RoadPlan::Mode;
+        plan=p3::RoadPlan(comparison() && !reference?Mode::scheduled:Mode::off);
         p3::Options opts;
         opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
                    (key==SDLK_R && traffic.options().split);
         releaseAt=0;
+        if (comparison()) opts=p3::roster(trial);
         if (key==SDLK_F3) opts.east=350;
         if (key==SDLK_F4) opts.east=150;
         if (key==SDLK_F5) opts.delay=360;
@@ -74,6 +98,14 @@ struct View {
         clock.pause(false,time);
         alpha=0; dragging=rest=false; open=true;
         scale=8; focus(64.5f,64.5f); rate=2;
+        if (key==SDLK_F12) {
+            // Pause before the smaller column is released, at exactly
+            // the same time in both the scheduled and reference runs.
+            while (traffic.stats().ticks<300) step();
+            rate=1;
+            scale=10;
+            clock.pause(true,time);
+        }
         if (key==SDLK_F7 || key==SDLK_F8) {
             const bool all=key==SDLK_F8;
             while (traffic.stats().ticks<180) step();
@@ -125,20 +157,21 @@ struct View {
             case SDLK_0: setRoads(0); break;
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
                 toggleRoad(unsigned(e.key.key-SDLK_1)); break;
+            case SDLK_F9: case SDLK_F10: case SDLK_F11: case SDLK_F12:
             case SDLK_F6: case SDLK_F7: case SDLK_F8: case SDLK_F1:
             case SDLK_R: case SDLK_F2: case SDLK_F3: case SDLK_F4: case SDLK_F5:
-                reset(e.key.key); break;
+                reset(e.key.key,(e.key.mod&SDL_KMOD_SHIFT)!=0); break;
             default: break;
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL: {
             const auto& w=e.wheel;
-            if (!inside(w.mouse_x,w.mouse_y,field)) break;
+            if (!inside(w.mouse_x,w.mouse_y,area())) break;
             const float delta=w.direction==SDL_MOUSEWHEEL_FLIPPED?-w.y:w.y;
             const float prior=scale;
             scale=std::clamp(scale*std::pow(1.25f,delta),7.5f,38.f);
             focus(cx+(w.mouse_x-centerX)*(1/prior-1/scale),
-                  cy+(w.mouse_y-centerY)*(1/prior-1/scale));
+                  cy+(w.mouse_y-midY())*(1/prior-1/scale));
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
@@ -149,7 +182,7 @@ struct View {
             if (b.button==SDL_BUTTON_LEFT && traffic.options().split &&
                 inside(b.x,b.y,{978,roadList,284,4*roadHeight}))
                 toggleRoad(unsigned((b.y-roadList)/roadHeight));
-            if (b.button==SDL_BUTTON_MIDDLE && inside(b.x,b.y,field)) {
+            if (b.button==SDL_BUTTON_MIDDLE && inside(b.x,b.y,area())) {
                 dragging=true; lastX=b.x; lastY=b.y;
             }
             break;
