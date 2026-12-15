@@ -75,10 +75,11 @@ if(BUILD_TESTING)
   target_link_libraries(wi_retarget_tests PRIVATE wi_session)
   add_test(NAME passage_redirect COMMAND wi_retarget_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
   add_test(NAME passage_groups COMMAND wi_retarget_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map" --groups)
+  add_test(NAME passage_repeat COMMAND wi_retarget_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map" --repeat)
   add_executable(wi_response_tests tests/response_test.cpp)
   target_link_libraries(wi_response_tests PRIVATE wi_session)
   add_test(NAME passage_response COMMAND wi_response_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
-  set_tests_properties(passage_500 passage_redirect passage_groups passage_response PROPERTIES TIMEOUT 90)
+  set_tests_properties(passage_500 passage_redirect passage_groups passage_repeat passage_response PROPERTIES TIMEOUT 90)
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)

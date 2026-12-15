@@ -1,4 +1,5 @@
 #include "wi/p2.hpp"
+#include "wi/response.hpp"
 #include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
@@ -179,6 +180,90 @@ struct Trial {
              <<s.passed<<','<<s.arrived<<','<<admit<<','<<hash<<'\n';
     }
 };
+
+// Replay a second order against a copy that received only the first.
+// Count a delay as a trajectory change even if the eventual bay matches.
+std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
+                          unsigned stride=2,unsigned firstAt=1977,unsigned budget=p2::sliced) {
+    using namespace wi::p2;
+    Trial t(grid,"repeat-"+name);
+    auto& run=t.group;
+    const auto& s=run.stats();
+    std::vector<unsigned> first,second;
+    for (unsigned i=0;i<count;++i) {
+        if (i%2==0) first.push_back(i);
+        if (i%stride==0) second.push_back(i);
+    }
+    while (s.ticks<firstAt && !run.complete()) t.tick(sliced);
+    t.select(first,north);
+    for (unsigned j=0;j<gap;++j) t.tick(sliced);
+    check(!run.complete(),"Missing active order");
+    auto control=run;
+    const auto initialNodes=s.expanded;
+    Response starts;
+    starts.begin(run,second,south);
+    t.select(second,south);
+    struct Record {
+        unsigned wait=0,peak=0,streak=0;
+        bool booked=false,early=false,changed=false,extraStop=false;
+    };
+    std::vector<Record> log(count);
+    for (unsigned i=0;i<count;++i) {
+        const auto& u=control.members()[i];
+        log[i].booked=!starts.delay[i] && !u.arrived && u.bay>=0;
+    }
+    unsigned peak=0;
+    for (unsigned j=1;j<=timeout && !(run.complete() && control.complete());++j) {
+        if (!run.complete()) {
+            t.tick(budget);
+            starts.sample(run);
+            peak=std::max(peak,s.nodes);
+        }
+        if (!control.complete()) control.tick(budget);
+        const auto motion=[&](const Passage& g,unsigned i) {
+            const auto& m=g.members()[i].motion;
+            return g.stats().ticks<starts.issued+j?Motion{m.to,m.to,1,1}:m;
+        };
+        for (unsigned i=0;i<count;++i) {
+            auto& r=log[i];
+            const auto a=motion(run,i),b=motion(control,i);
+            const bool waiting=a.from==a.to && !run.members()[i].arrived;
+            r.streak=waiting?r.streak+1:0;
+            r.peak=std::max(r.peak,r.streak);
+            r.wait+=waiting;
+            if (starts.delay[i]) continue;
+            r.early|=j<=48 && a!=b;
+            r.changed|=a!=b;
+            r.extraStop|=waiting && b.from!=b.to;
+        }
+    }
+    check(run.complete() && control.complete() && starts.started==second.size(),"Repeat stranded");
+    std::ofstream out("p2-repeat-"+name+".csv");
+    out<<"id,selected,start,wait,peak,booked,early,changed,extra_stop,radius_squared\n";
+    unsigned early=0,changed=0,extraStop=0,booked=0,lost=0,longest=0,radius=0,wait=0;
+    for (unsigned i=0;i<count;++i) {
+        const auto& r=log[i];
+        const auto& u=run.members()[i];
+        const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
+        const unsigned rr=unsigned(dx*dx+dy*dy);
+        radius=std::max(radius,rr);
+        longest=std::max(longest,r.peak);
+        early+=r.early; changed+=r.changed; extraStop+=r.extraStop;
+        booked+=r.booked; lost+=r.booked && r.changed; wait+=r.wait;
+        out<<i<<','<<(starts.delay[i]!=0)<<','<<starts.delay[i]<<','<<r.wait<<','<<r.peak
+           <<','<<r.booked<<','<<r.early<<','<<r.changed<<','<<r.extraStop<<','<<rr<<'\n';
+    }
+    out.close(); check(bool(out),"Repeat summary");
+    t.trace.close(); check(bool(t.trace),"Repeat trace");
+    std::cout<<"P2 repeat_"<<name<<" n="<<second.size()<<" at="<<starts.issued
+             <<" half="<<starts.half<<" last="<<starts.last<<" early="<<early
+             <<" changed="<<changed<<" extra="<<extraStop<<" booked="<<booked<<" lost="<<lost
+             <<" longest="<<longest<<" wait="<<wait<<" maxR2="<<radius
+             <<" builds="<<run.builds()-control.builds()<<" done="<<s.ticks-starts.issued
+             <<" nodes="<<s.expanded-initialNodes
+             <<" peak="<<peak<<" hash="<<t.hash<<std::endl;
+    return t.hash;
+}
 
 struct Command { unsigned step; Cell target; };
 std::uint64_t run(const Grid& map,std::string name,std::initializer_list<Command> orders,
@@ -375,6 +460,17 @@ int main(int argc,char** argv) {
     std::ifstream source(argv[1]);
     const wi::Grid map(source);
     using namespace wi::p2;
+    if (argc==3 && std::string(argv[2])=="--repeat") {
+        repeatOrder(map,"opening",12);
+        repeatOrder(map,"reverse",90);
+        repeatOrder(map,"middle",180);
+        repeatOrder(map,"late",360);
+        repeatOrder(map,"quarter",90,4);
+        repeatOrder(map,"overlap",90,3);
+        repeatOrder(map,"mix",90,4,1400);
+        repeatOrder(map,"smallBudget",90,2,1977,512);
+        return 0;
+    }
     if (argc==3) {
         const auto a=groups(map,"live",640,5);
         check(a==groups(map,"replay",640,5),"Group replay changed");
