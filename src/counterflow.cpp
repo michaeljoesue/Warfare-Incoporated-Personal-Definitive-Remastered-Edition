@@ -123,6 +123,29 @@ void Crossing::move(unsigned i) {
         const Cell corner=cell(parent_[next]);
         if (p.x!=corner.x && p.y!=corner.y && clear(i,corner)) q=corner;
     }
+    if (options_.study && !entering && !u.assigned) {
+        const auto root=entry(d);
+        const auto less=[](int a){return (a>0)-(a<0);};
+        const int x=root.x-p.x,y=root.y-p.y;
+        const int dist=depth_[id(p)];
+        const auto closer=[&](Cell m) {
+            const int depth=depth_[id(m)];
+            return depth>=0 && depth<dist && clear(i,m);
+        };
+        const Cell diag{p.x+less(x),p.y+less(y)};
+        const Cell horiz{diag.x,p.y},vert{p.x,diag.y};
+        const auto mode=options_.study;
+        const bool across=(mode&4)?std::abs(x)>=std::abs(y):
+                          (mode&8)?std::abs(x)<std::abs(y):bool(mode&16);
+        const auto a=across?horiz:vert,b=across?vert:horiz;
+        if ((mode&1) && x && y && closer(diag)) q=diag;
+        else if ((mode&28) && closer(a)) q=a;
+        else if ((mode&2) && closer(b)) q=b;
+        else if (mode&32) {
+            if (!clear(i,q) && closer(a)) q=a;
+            if (!clear(i,q) && closer(b)) q=b;
+        }
+    }
     if (!clear(i,q)) return;
     if (entering) admit(i);
     if (u.passed) u.exit.pop_back();
@@ -167,6 +190,8 @@ void Crossing::tick(bool open) {
     // for the tail to finish its edge off the shared row.
     s.draining=!open || (s.owner>=0 && request[1-s.owner] && s.batchUsed>=options_.batch);
     std::sort(ready_.begin(),ready_.end(),[&](unsigned a,unsigned b){
+        if ((options_.study&64) && rank_[a]>0 && rank_[b]>0 && units_[a].wait!=units_[b].wait)
+            return units_[a].wait>units_[b].wait;
         if (rank_[a]!=rank_[b]) return rank_[a]<rank_[b];
         if (units_[a].wait!=units_[b].wait) return units_[a].wait>units_[b].wait;
         return a<b;

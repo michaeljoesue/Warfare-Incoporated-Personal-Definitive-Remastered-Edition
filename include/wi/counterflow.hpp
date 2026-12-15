@@ -14,6 +14,7 @@ struct Options {
     unsigned east=250;   // Number starting in the west and moving east.
     unsigned batch=16;
     unsigned delay=0;    // Release the westbound column this many ticks later.
+    unsigned study=0;
     unsigned first=0;    // Tie-break only.
 };
 
