@@ -4,6 +4,16 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.19 · 500 辆车双向过山口
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-19-two-way) 的最新成功运行下载 **WI-T03.19-Windows-x64**，完整解压后运行 **wi_p3.exe**。包内另有已验收的单向试场 **wi_p2.exe** 和小队试场 **wi_client.exe**。
+
+按 **F2** 看第一批进山口的车和对面等候的车。按空格继续，按 **G** 关闭入口，观察已进入的车辆全部驶出。再按 **G** 放行。按 **B** 改变每批数量，比较两边的队首等待和全队停稳用时。**R** 重开，**F3 / F4** 改变两边车数，**F5** 让西行车队晚出发。
+
+[按键与读数](docs/T03.19-play.txt) · [通行和等待对照](docs/phase-a/A02.md) · [调度规则](docs/phase-a/A04.md) · [试玩清单](docs/phase-a/A05.md)
+
+![山口会车试场中的两支车队与放行状态](docs/phase-a/T03.19.png)
+
 ## 试玩 T03.18 · 寻路重试与停车范围
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-18-bounded-reroutes) 的最新成功运行下载 **WI-T03.18-Windows-x64**，完整解压后运行 **wi_p2.exe**。

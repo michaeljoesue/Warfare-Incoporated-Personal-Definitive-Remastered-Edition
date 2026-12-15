@@ -70,12 +70,6 @@ jobs:
           Copy-Item -LiteralPath build/win-x64/crossing.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/crossing-detail.png -Destination trial
           Write-Host "P3 crossing frame blob $(git hash-object trial/crossing.png)"
-          foreach ($tag in 'crossing','crossing-detail') {
-            $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
-            for ($i=0; $i -lt $frame.Length; $i+=4096) {
-              Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
-            }
-          }
           Write-Host "P3 detail frame blob $(git hash-object trial/crossing-detail.png)"
           Copy-Item -LiteralPath docs/T03.7-play.txt -Destination trial/T03.7.txt
           Copy-Item -LiteralPath build/win-x64/passage.png -Destination trial

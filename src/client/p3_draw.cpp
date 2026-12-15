@@ -127,7 +127,7 @@ struct Painter {
         const auto color=d?gold:mint;
         box(978,top,284,124,0x162f37);
         box(978,top,3,124,color);
-        arrow(d?998:1003,top+17,d?-1:1,color);
+        arrow(d?998.f:1003.f,top+17,d?-1:1,color);
         label(1016,top+11,d?"WESTBOUND":"EASTBOUND",1.85f,color);
         right(1250,top+11,std::to_string(t.passed)+" / "+std::to_string(t.total),1.8f,paper);
         box(992,top+32,256,4,edge);
