@@ -4,6 +4,22 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.25 · 在 500 辆车中框选和召回编队
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-25-control-groups) 的最新成功运行下载 **WI-T03.25-Windows-x64**。完整解压，运行 **wi_p3.exe**。
+
+按 **M** 暂停在山口两侧都有车辆的时刻。点击底部的 **2** 号格，再按住 **Shift** 点击 **1** 号格，把 68 辆东行车与 37 辆西行车合成一组。确认面板显示 **SELECTED 105**，按 **Ctrl + 3** 保存，按 **I** 清空当前选择，再双击 **3** 号格找回刚才那批车。
+
+| 左键反向拖框 | 两组合并后保存到 3 号格 |
+|---|---|
+| ![松手前的选框及命中数量](docs/phase-a/T03.25-box.png) | ![组合后的车数、行驶方向和当前观察车](docs/phase-a/T03.25-union.png) |
+
+- **左键拖框**选取框内车辆。**Shift + 单击**逐辆增减，**Shift + 拖框**追加，**A** 选中全场 500 辆。
+- **Ctrl + 数字**保存，**Alt + 数字**召回，**Shift + 数字**合并。按住 Alt 快速连按两次数字可定位。单按 **1 至 4** 和 **0** 仍控制路障。
+- **N** 切换白框车，**C** 跟随，**L** 查看轨迹。在 F9 至 F12 选车后按 **T** 切换规则，保留车号、编队和观察时刻。重开会清空编队。选择操作不会改变车队行驶计划。
+
+[操作说明](docs/T03.25-play.txt) · [M 预设画面](docs/phase-a/T03.25.png) · [测试记录](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
 ## 试玩 T03.24 · 跟着一辆车过山口
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-24-unit-tracking) 的最新成功运行下载 **WI-T03.24-Windows-x64**，完整解压后运行 **wi_p3.exe**。
