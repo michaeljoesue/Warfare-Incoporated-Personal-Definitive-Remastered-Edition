@@ -29,6 +29,7 @@ struct Options {
     unsigned delay=0;    // Release the westbound column this many ticks later.
     unsigned first=0;    // Tie-break only.
     bool split=false;    // Two approach roads per bank.
+    unsigned survey=0;
 };
 
 struct Direction {
@@ -60,6 +61,7 @@ public:
     void tick(bool open=true);
     void batch(unsigned size);
     void block(unsigned mask);
+    void observe(unsigned who,std::array<unsigned,6>& trace,std::vector<unsigned>& hotspots) const;
     const Options& options() const { return options_; }
     const Report& stats() const { return state_; }
     bool complete() const { return state_.side[0].arrived+state_.side[1].arrived==count; }
@@ -75,7 +77,7 @@ private:
     std::vector<int> parent_,depth_,origins_,chain_,rank_;
     std::vector<unsigned> ready_;
     std::vector<int> claim_;
-    std::vector<unsigned> queued_;
+    std::vector<unsigned> queued_,age_,sum_;
     int id(Cell c) const { return c.y*grid_->width()+c.x; }
     Cell cell(int k) const { return {k%grid_->width(),k/grid_->width()}; }
     std::vector<int> basin(Cell root,Cell center,unsigned n,bool inbound);

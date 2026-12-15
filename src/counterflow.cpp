@@ -14,7 +14,7 @@ Crossing::Crossing(const Grid& grid,Options setup):grid_(&grid),options_(setup) 
         if (!grid.passable({x,row})) throw std::invalid_argument("P3 corridor blocked");
     const int n=grid.width()*grid.height();
     parent_.assign(n,-1); depth_.assign(n,-1);
-    claim_.resize(n); queued_.resize(n);
+    claim_.resize(n); queued_.resize(n); age_.resize(n); sum_.resize(n);
     origins_.resize(n); chain_.resize(count); rank_.resize(count);
     units_.resize(count); ready_.reserve(count);
     for (unsigned d:{0u,1u}) {
@@ -134,11 +134,32 @@ void Crossing::rebuildBank(unsigned d) {
     }
 }
 
+void Crossing::observe(unsigned who,std::array<unsigned,6>& trace,std::vector<unsigned>& hotspots) const {
+    const auto& u=units_[who];
+    const int k=id(u.motion.to);
+    if (u.assigned || depth_[k]<0) { ++trace[0]; return; }
+    int i=int(who);
+    for (int c=k;depth_[c]>0;) {
+        const int target=parent_[c];
+        if (claim_[target]!=i) {
+            ++trace[c==k?1:2]; ++hotspots[target]; return;
+        }
+        int ahead=origins_[target];
+        while (ahead>=0 && units_[ahead].motion.from!=units_[ahead].motion.to)
+            ahead=chain_[ahead];
+        if (ahead<0) { ++trace[c==k?3:4]; return; }
+        c=target; i=ahead;
+    }
+    ++trace[5];
+}
+
 // Each stationary approach car represents itself and the uninterrupted
 // queue feeding it. ready_ runs nearest-first, so count in reverse.
 void Crossing::reserveMerges() {
     std::fill(claim_.begin(),claim_.end(),-1);
     std::fill(queued_.begin(),queued_.end(),0);
+    std::fill(age_.begin(),age_.end(),0);
+    std::fill(sum_.begin(),sum_.end(),0);
     for (auto it=ready_.rbegin();it!=ready_.rend();++it) {
         const auto& u=units_[*it];
         if (u.assigned) continue;
@@ -146,13 +167,50 @@ void Crossing::reserveMerges() {
         if (depth_[k]<=0) continue;
         ++queued_[k];
         queued_[parent_[k]]+=queued_[k];
+        age_[k]=std::max(age_[k],u.wait);
+        age_[parent_[k]]=std::max(age_[parent_[k]],age_[k]);
+        sum_[k]+=u.wait;
+        sum_[parent_[k]]+=sum_[k];
     }
 
     // Weight a wait by the number it holds up. A reserved turn survives
     // the current tick even if an adjacent vehicle could cut in first.
-    const auto priority=[&](unsigned i) {
+    const auto priority=[&](unsigned i)->unsigned long long {
         const auto& u=units_[i];
-        return static_cast<unsigned long long>(u.wait)*queued_[id(u.motion.to)];
+        const int k=id(u.motion.to);
+        using Score=unsigned long long;
+        const Score w=u.wait,n=queued_[k],a=age_[k],sum=sum_[k],base=w*n;
+        switch(options_.survey) {
+        case 1:return w;
+        case 2:return w*w*n;
+        case 3:return w*n*n;
+        case 4:return a;
+        case 5:return a*n;
+        case 6:return sum;
+        case 7:return sum+base;
+        case 8:return a+w;
+        case 9:return a*n+w;
+        case 10:return a*a*n;
+        case 11:return sum+a;
+        case 12:return sum*sum/n;
+        case 13:return base+a;
+        case 14:return base+4*a;
+        case 15:return base+16*a;
+        case 16:return base+64*a;
+        case 17:return w>=180?(1ULL<<50)+w:base;
+        case 18:return w>=360?(1ULL<<50)+w:base;
+        case 19:return a>=180?(1ULL<<50)+a:base;
+        case 20:return a>=360?(1ULL<<50)+a:base;
+        case 21:return a>=600?(1ULL<<50)+a:base;
+        case 22:return a>=800?(1ULL<<50)+a:base;
+        case 23:return base+sum*4;
+        case 24:return a*sum;
+        case 25:return a+w*n/8;
+        case 26:return sum+a*4;
+        case 27:return w+a*n/4;
+        case 28:return w*n+sum*sum/(1+base);
+        default:return base;
+        }
     };
     for (unsigned i:ready_) {
         const auto& u=units_[i];
