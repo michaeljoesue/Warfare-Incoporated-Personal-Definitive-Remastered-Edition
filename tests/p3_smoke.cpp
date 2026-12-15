@@ -283,8 +283,11 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
             key(SDLK_I);
         }
     }
-    choose(87,2);
-    check(v.following && v.scale>=22 && aligned(),"Double-click camera");
+    choose(87);
+    const auto firstPress=v.point(87);
+    advance(17);
+    click(v.screenX(firstPress.x),v.screenY(firstPress.y),2);
+    check(v.watched==87 && v.following && v.scale>=22 && aligned(),"Double-click camera");
     advance(63);
     check(v.watched==87 && aligned(),"Lost tracked car");
     wheel.wheel.mouse_x=550; wheel.wheel.mouse_y=200;
@@ -323,7 +326,9 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(waited==v.traffic.stop(v.watched).total && waited==2769,"Lost pre-selection stops");
     const auto path=v.trails.paths[v.watched];
     show("track-live.png");
+    const auto replayStart=SDL_GetTicksNS();
     click(v.panelLeft()+211,245);
+    const auto replayTime=SDL_GetTicksNS()-replayStart;
     check(v.baseline && v.watched==p3::paceUnit && v.following && aligned() &&
           s.ticks==p3::paceTick && v.clock.paused() && v.traffic.stop(v.watched).pace==oldPace &&
           v.trails.paths[v.watched]!=path,"Matched comparison did not rebuild the old route");
@@ -333,7 +338,28 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
           v.traffic.stop(v.watched).pace==pace && v.trails.paths[v.watched]==path &&
           v.history[v.watched]==record,"Round trip changed trail or counters");
     key(SDLK_F);
+    for (const auto& visit:path) {
+        const float px=v.screenX(visit.cell.x+.5f),py=v.screenY(visit.cell.y+.5f);
+        check(View::inside(px,py,v.area()) &&
+              !View::inside(px,py,{v.panelLeft(),78,294,194}),"Route cropped in overview");
+    }
     show("track-map.png");
+    // Alternate on and off at the same paused frame. These software
+    // timings are observations only and do not gate slower runners.
+    constexpr unsigned samples=24;
+    Uint64 renderTime[2]{};
+    for (unsigned pair=0;pair<=samples;++pair) {
+        for (int j=0;j<2;++j) {
+            key(SDLK_L);
+            const auto start=SDL_GetTicksNS();
+            drawPass(r,art,v);
+            require(SDL_RenderPresent(r));
+            if (pair) renderTime[v.showTrail?1:0]+=SDL_GetTicksNS()-start;
+        }
+    }
+    std::printf("P3 timing: tick=%u pairs=%u off=%.3f ms on=%.3f ms replay=%.1f ms\n",
+                s.ticks,samples,double(renderTime[0])/samples/1e6,
+                double(renderTime[1])/samples/1e6,double(replayTime)/1e6);
     key(SDLK_SPACE); advance(650);
     check(v.traffic.complete() && s.ticks==3395 && v.watched==p3::paceUnit,"Lost car on arrival");
     for (unsigned i=0;i<p3::count;++i) {

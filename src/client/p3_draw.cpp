@@ -140,7 +140,15 @@ struct Painter {
         const bool close=!chart && v.scale>=15;
         route(ink,close?2:1);
         route(0x87eaff,close?1:0);
-        if (chart) return;
+        if (chart) {
+            if (peak.longest) {
+                const float a=tx(peak.cell.x+.5f),b=ty(peak.cell.y+.5f);
+                box(a-4,b-4,8,8,ink);
+                box(a-3,b-3,6,6,gold);
+                box(a-1,b-1,2,2,ink);
+            }
+            return;
+        }
         // A small coral square marks each stop. Outline the longest stop
         // in gold, even when the unit has since driven out of view.
         for (std::size_t n=0;n<end;++n) {
@@ -248,13 +256,12 @@ struct Painter {
             arrow(gx+(active?-34:34),gy,active?-1:1,color);
             arrow(gx+(active?-40:40),gy,active?-1:1,color);
         }
-        trail();
-        unsigned i=0;
-        for (const auto& u:v.traffic.members()) {
+        const auto vehicle=[&](unsigned i) {
+            const auto& u=v.traffic.members()[i];
             const unsigned side=v.traffic.side(i);
-            const auto pose=v.poses.sample(i++,v.alpha,v.smooth);
+            const auto pose=v.poses.sample(i,v.alpha,v.smooth);
             const float px=x(float(pose.center.x)),py=y(float(pose.center.y)),d=z*.95f;
-            if (px<-z || px>field.w+z || py<field.y-z || py>field.y+v.area().h+z) continue;
+            if (px<-z || px>field.w+z || py<field.y-z || py>field.y+v.area().h+z) return;
             auto* rover=art.rover.get();
             SDL_FRect body{px-d*.42f,py-d*.39f,d,d};
             mod(rover,0x4a2d23);
@@ -269,7 +276,12 @@ struct Painter {
                 box(px-span,py-span,2*span,2,ink);
                 box(px-span+1,py-span,2*span-2,2,paper);
             }
-        }
+        };
+        for (unsigned i=0;i<p3::count;++i) if (i!=v.watched) vehicle(i);
+        // Keep the route visible through a standing queue, then draw the
+        // selected vehicle above the line and its stop markers.
+        trail();
+        if (v.selected()) vehicle(v.watched);
         inspect();
         require(SDL_SetRenderClipRect(r,nullptr));
     }

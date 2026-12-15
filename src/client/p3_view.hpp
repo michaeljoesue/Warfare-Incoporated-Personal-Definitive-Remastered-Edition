@@ -76,9 +76,31 @@ struct View {
         following=enable && selected();
         if (following) centerSelection();
     }
+    void overview() {
+        following=false;
+        scale=8;
+        // Keep the pass and the travelled part of the route in frame.
+        // Leave space above the car for the numeric tag.
+        float top=64.5f,bottom=64.5f;
+        if (selected()) {
+            const auto include=[&](float y) {
+                top=std::min(top,y); bottom=std::max(bottom,y);
+            };
+            include(float(point(watched).y));
+            for (const auto& visit:trails.paths[watched]) include(visit.cell.y+.5f);
+            scale=std::clamp((area().h-80)/(bottom-top+1),7.5f,8.f);
+        }
+        focus(64.5f,(top+bottom)*.5f);
+    }
     float panelLeft() const {
         const auto pos=point(watched);
-        return screenX(pos.x)<345 && screenY(pos.y)<315?648.f:18.f;
+        // Prefer the bank opposite the start of this trip. Move the
+        // panel aside if the selected vehicle passes underneath it.
+        if (screenY(pos.y)<315) {
+            if (screenX(pos.x)<345) return 648.f;
+            if (screenX(pos.x)>615) return 18.f;
+        }
+        return traffic.side(watched)?18.f:648.f;
     }
     unsigned hit(float x,float y) const {
         if (!inside(x,y,area())) return p3::count;
@@ -94,7 +116,9 @@ struct View {
     }
     void pick(float x,float y,bool twice) {
         if (!inside(x,y,area())) return;
-        const auto i=hit(x,y);
+        // A moving car can travel several cells between the two clicks
+        // at 8x. SDL already matched the second press to the first one.
+        const auto i=twice && selected()?watched:hit(x,y);
         if (i==p3::count) { clearSelection(); return; }
         watched=i;
         if (twice) scale=std::max(scale,22.f);
@@ -320,7 +344,7 @@ struct View {
                 change(Control::batch,batches[(int(pos-std::begin(batches))+n+dir)%n]);
                 break;
             }
-            case SDLK_F: following=false; scale=8; focus(64.5f,64.5f); break;
+            case SDLK_F: overview(); break;
             case SDLK_J: following=false; scale=24; focus(64.5f,64.5f); rate=0; break;
             case SDLK_0: setRoads(0); break;
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
