@@ -291,6 +291,53 @@ struct Painter {
         }
     }
 
+    void pace() const {
+        const auto& s=v.traffic.stats();
+        const auto& a=s.side[0].pace;
+        const auto& b=s.side[1].pace;
+        box(0,560,960,100,slate);
+        box(0,560,960,2,edge);
+        box(447,572,2,77,edge);
+        const auto values=[&](float y,std::string title,const p3::Pace& p,Uint32 color) {
+            label(465,y,title,1.7f,color);
+            right(663,y,std::to_string(p.restarts),1.9f,paper);
+            right(763,y,std::to_string(p.oneCell),1.9f,paper);
+            right(851,y,std::to_string(p.brief),1.9f,paper);
+            right(940,y,std::to_string(p.spacing),1.9f,gold);
+        };
+        label(465,574,"PACE",1.65f,muted);
+        right(663,574,"RESTARTS",1.55f,muted);
+        right(763,574,"1 CELL",1.55f,muted);
+        right(851,574,"BRIEF",1.55f,muted);
+        right(940,574,"GAP T",1.55f,muted);
+        if (v.watched<p3::count) {
+            const auto id=v.watched;
+            label(20,573,"UNIT "+std::to_string(id+1)+"   LAST 8 S",1.8f,paper);
+            right(421,573,"NOW",1.6f,muted);
+            box(20,596,400,23,ink);
+            for (unsigned j=0;j<View::window && j<s.ticks;++j) {
+                const auto mark=v.history[id][(s.ticks-1-j)%View::window];
+                const auto color=mark==View::Mark::roll?mint:mark==View::Mark::space?gold:
+                                 mark==View::Mark::wait?coral:edge;
+                box(416-4.f*j,596,4,23,color);
+            }
+            for (int i=0;i<=8;++i) box(20+50.f*i,619,1,4,muted);
+            label(20,632,"ROLL",1.6f,mint);
+            label(113,632,"GAP",1.6f,gold);
+            label(206,632,"STOP",1.6f,coral);
+            label(307,632,"OFF / DONE",1.55f,muted);
+            values(602,"#"+std::to_string(id+1),v.traffic.stop(id).pace,mint);
+            values(631,"ALL 500",{a.restarts+b.restarts,a.oneCell+b.oneCell,
+                                a.brief+b.brief,a.spacing+b.spacing},paper);
+        } else {
+            label(20,573,"STOP AND GO",1.85f,mint);
+            label(20,602,"1 CELL   STOP AFTER ONE MOVE",1.6f,paper);
+            label(20,631,"BRIEF    STOP UP TO 0.16 S",1.6f,paper);
+            values(602,"EAST",a,mint);
+            values(631,"WEST",b,gold);
+        }
+    }
+
     void schedule() const {
         using Mode=p3::RoadPlan::Mode;
         const auto& s=v.traffic.stats();
@@ -365,14 +412,14 @@ struct Painter {
             const auto mode=v.plan.mode();
             label(277,24,"F"+std::to_string(8+unsigned(v.trial))+
                   (mode==p3::RoadPlan::Mode::manual?" / MANUAL":v.reference?" / OPEN":" / AUTO"),1.9f,muted);
-            schedule();
+            if (v.pacePanel) pace(); else schedule();
         } else label(277,24,cfg.split?"P3 / 4 ROADS":"P3 / TWO WAY",1.9f,muted);
         const auto state=v.traffic.complete()?"COMPLETE":v.clock.suspended()?"PAUSED":
                          !v.open?"GATE HELD":s.draining?"CLEARING":s.blocks==15?"ALL SHUT":s.blocks?"DIVERSION":"IN TRANSIT";
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(s.ticks),2.1f,paper);
-        label(982,23,v.priorRules?"T03.21":"T03.22",1.8f,v.priorRules?gold:muted);
+        label(982,23,v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map(cfg.split?smallMap:radar);
         if (cfg.split) roads();
@@ -406,16 +453,15 @@ struct Painter {
         key(710,675,"J","CLOSE UP"); key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");
         key(1044,675,"R","RESET"); key(1166,675,"ESC","EXIT");
         if (v.comparison()) {
-            key(20,697,"F9-12","TRIALS"); key(180,697,"SHIFT","OPEN");
-            key(309,697,"CTRL","T03.21"); key(462,697,"Q","F9 UNIT");
-            key(592,697,"I",v.watched<p3::count?"UNPIN":"INSPECT");
-            key(722,697,"1-4","TOGGLE"); key(873,697,"0","CLEAR"); key(995,697,"F6","BACK");
-            key(1128,697,"MAP","JUMP");
+            key(20,697,"F9-12","TEST"); key(148,697,"H","PACE"); key(250,697,"CTRL+H","OLD");
+            key(379,697,"K",v.pacePanel?"ROADS":"STATS"); key(484,697,"T",v.baseline?"T03.23":"T03.22");
+            key(611,697,"I",v.watched<p3::count?"UNPIN":"INSPECT"); key(736,697,"Q","WAIT");
+            key(830,697,"1-4","TOGGLE"); key(966,697,"0","CLEAR"); key(1082,697,"F6","BACK"); key(1188,697,"MAP","JUMP");
         } else if (cfg.split) {
             key(20,697,"F1-5","CLASSIC"); key(196,697,"F6","4 ROADS");
             key(354,697,"F7","DETOUR"); key(514,697,"F8","ALL SHUT");
             key(689,697,"1-4","TOGGLE ROAD"); key(921,697,"0","OPEN ALL");
-            key(1050,697,"F9-12","TEST"); key(1174,697,"Q","UNIT");
+            key(1050,697,"F9-12","TEST"); key(1174,697,"H","PACE");
         } else {
             key(20,697,"F2","AT THE GATE"); key(220,697,"F3","350 / 150");
             key(398,697,"F4","150 / 350"); key(580,697,"F5","WEST DELAY");

@@ -30,16 +30,27 @@ struct Options {
     unsigned first=0;    // Tie-break only.
     bool split=false;    // Two approach roads per bank.
     bool fair=false;     // Pass the oldest stop forward through each waiting line.
-    unsigned survey=0;
+    bool adaptive=false; // Leave room for a second move when restarting upstream.
+};
+
+// Only count a restart after a completed move, a real stop, and
+// another departure. Initial queuing and parking do not count.
+struct Pace {
+    unsigned restarts=0,oneCell=0,brief=0,spacing=0;
+    bool operator==(const Pace&) const = default;
 };
 
 struct Stop {
+    Pace pace{};
+    unsigned run=0;  // Edges since the latest start.
+    unsigned yieldedAt=0; // Latest tick spent waiting for a second space.
     unsigned longest=0,end=0,total=0;
     Cell cell{};
     unsigned start() const { return longest?end-longest+1:0; }
 };
 
 struct Direction {
+    Pace pace{};
     unsigned total=0,admitted=0,passed=0,arrived=0;
     unsigned firstPass=0,lastPass=0,finish=0,maxGap=0;
     unsigned waiting=0,longest=0,gateWait=0,gatePeak=0;
@@ -89,10 +100,11 @@ private:
     int id(Cell c) const { return c.y*grid_->width()+c.x; }
     Cell cell(int k) const { return {k%grid_->width(),k/grid_->width()}; }
     std::vector<int> basin(Cell root,Cell center,unsigned n,bool inbound);
-    bool clear(unsigned who,Cell dest,int extra=0) const;
+    bool clear(unsigned who,Cell dest) const;
     void rebuildBank(unsigned d);
     void reserveMerges();
     void admit(unsigned who);
+    bool waitForSpace(unsigned i,Cell next) const;
     void move(unsigned who);
 };
 } // namespace wi::p3

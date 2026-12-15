@@ -19,7 +19,11 @@ struct View {
     p3::Crossing traffic;
     p3::Trial trial=p3::Trial::none;
     p3::RoadPlan plan;
-    bool reference=false,priorRules=false;
+    bool reference=false,priorRules=false,baseline=false,pacePanel=false;
+    enum class Mark : unsigned char { idle,roll,space,wait };
+    static constexpr unsigned window=100;
+    // Indexed by simulation time. No capture on a redraw or pause.
+    std::array<std::array<Mark,window>,p3::count> history{};
     unsigned watched=p3::count;
     flow::Poses poses;
     StepClock clock;
@@ -64,6 +68,16 @@ struct View {
             traffic.tick(open);
             plan.apply(traffic);
             if (releaseAt && traffic.stats().ticks>=releaseAt) setRoads(0);
+            if (comparison()) {
+                const unsigned column=(traffic.stats().ticks-1)%window;
+                unsigned i=0;
+                for (const auto& car:traffic.members()) {
+                    const auto& m=car.motion;
+                    const bool spacing=traffic.stop(i).yieldedAt==traffic.stats().ticks;
+                    history[i++][column]=m.from!=m.to?Mark::roll:spacing?Mark::space:
+                                         car.wait?Mark::wait:Mark::idle;
+                }
+            }
             poses.capture(traffic.members());
         } else if (!rest) {
             poses.capture(traffic.members(),true);
@@ -90,17 +104,25 @@ struct View {
     }
 
     void reset(SDL_Keycode key,bool shift=false,bool ctrl=false) {
-        const bool replay=key==SDLK_R && comparison();
+        const bool replay=(key==SDLK_R || key==SDLK_T) && comparison();
+        if (key==SDLK_T) {
+            if (!comparison()) return;
+            baseline=!baseline;
+            priorRules=false;
+            pacePanel=true;
+        }
         if (!replay) {
             switch (key) {
-            case SDLK_Q: case SDLK_F9: trial=p3::Trial::east; break;
+            case SDLK_H: case SDLK_Q: case SDLK_F9: trial=p3::Trial::east; break;
             case SDLK_F10: trial=p3::Trial::west; break;
             case SDLK_F11: trial=p3::Trial::late; break;
             case SDLK_F12: trial=p3::Trial::combined; break;
             default: trial=p3::Trial::none; break;
             }
-            reference=comparison() && shift && key!=SDLK_Q;
-            priorRules=comparison() && ctrl;
+            reference=comparison() && shift && key!=SDLK_Q && key!=SDLK_H;
+            priorRules=comparison() && ctrl && key!=SDLK_H;
+            baseline=(key==SDLK_Q && !ctrl) || (key==SDLK_H && ctrl);
+            pacePanel=key==SDLK_H;
         }
         using Mode=p3::RoadPlan::Mode;
         plan=p3::RoadPlan(comparison() && !reference?Mode::scheduled:Mode::off);
@@ -112,6 +134,7 @@ struct View {
         if (comparison()) {
             opts=p3::roster(trial);
             opts.fair=!priorRules;
+            opts.adaptive=!priorRules && !baseline;
         }
         if (key==SDLK_F3) opts.east=350;
         if (key==SDLK_F4) opts.east=150;
@@ -122,6 +145,14 @@ struct View {
         clock.pause(false,time);
         alpha=0; dragging=rest=false; open=true;
         scale=8; focus(64.5f,64.5f); rate=2;
+        if (key==SDLK_H) {
+            while (traffic.stats().ticks<p3::paceTick && !traffic.complete()) step();
+            inspect(p3::paceUnit);
+            scale=26; rate=0;
+            const auto point=poses.sample(watched,alpha,smooth).center;
+            focus(float(point.x),float(point.y));
+            clock.pause(true,time);
+        }
         if (key==SDLK_Q) {
             while (traffic.stats().ticks<p3::probeTick && !traffic.complete()) step();
             inspect(p3::probeUnit);
@@ -187,6 +218,8 @@ struct View {
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
                 toggleRoad(unsigned(e.key.key-SDLK_1)); break;
             case SDLK_I: inspectLongest(); break;
+            case SDLK_K: if (comparison()) pacePanel=!pacePanel; break;
+            case SDLK_H: case SDLK_T:
             case SDLK_Q: case SDLK_F9: case SDLK_F10: case SDLK_F11: case SDLK_F12:
             case SDLK_F6: case SDLK_F7: case SDLK_F8: case SDLK_F1:
             case SDLK_R: case SDLK_F2: case SDLK_F3: case SDLK_F4: case SDLK_F5:

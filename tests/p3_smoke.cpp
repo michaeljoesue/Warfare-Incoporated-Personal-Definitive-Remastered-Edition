@@ -3,6 +3,38 @@
 #include <stdexcept>
 
 namespace wi::client::cross {
+void compareWindows(const Grid& map) {
+    using namespace wi::p3;
+    auto opts=roster(Trial::east);
+    opts.adaptive=false;
+    Crossing a(map,opts);
+    opts.adaptive=true;
+    Crossing b(map,opts);
+    RoadPlan x(RoadPlan::Mode::scheduled),y(RoadPlan::Mode::scheduled);
+    struct Record { Pace old,now; };
+    std::vector<Record> window(count*100);
+    int score=0;
+    for (unsigned t=1;t<=2900;++t) {
+        x.apply(a); y.apply(b); a.tick(); b.tick();
+        for (unsigned i=0;i<count;++i) {
+            auto& base=window[(t%100)*count+i];
+            const auto& l=a.stop(i).pace; const auto& r=b.stop(i).pace;
+            const int old=int(l.restarts-base.old.restarts),now=int(r.restarts-base.now.restarts);
+            const int one=int(l.oneCell-base.old.oneCell),two=int(r.oneCell-base.now.oneCell);
+            base={l,r};
+            const auto& u=a.members()[i];
+            const auto& v=b.members()[i];
+            if (t<100 || v.assigned || u.assigned || now<1 || old<=now || one<=two || v.wait>2 || !u.wait) continue;
+            const int value=(old-now)*10+(one-two)*12+std::min(now,4)+int(l.oneCell)-int(r.oneCell);
+            if (value<=score) continue;
+            score=value;
+            paceUnit=i; paceTick=t;
+            std::printf("P3 pick i=%u t=%u starts=%d/%d one=%d/%d stop=%u/%u score=%d\n",
+                        i+1,t,old,now,one,two,u.wait,v.wait,score);
+        }
+    }
+}
+
 void smoke(SDL_Renderer* r,const Art& art,View& v) {
     const auto check=[](bool ok,const char* message) {
         if (!ok) throw std::runtime_error(message);
@@ -214,6 +246,44 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_F6); check(!v.priorRules && !v.traffic.options().fair && v.watched==p3::count,
                         "Comparison leaked into four-road preset");
     std::printf("P3 wait: tracked same unit and tick, replayed previous rules and inspected peak\n");
+    compareWindows(v.grid);
+    key(SDLK_H,SDL_KMOD_CTRL);
+    check(v.comparison() && v.clock.paused() && v.baseline && !v.traffic.options().adaptive &&
+          v.pacePanel && v.watched==p3::paceUnit && s.ticks==p3::paceTick,"T03.22 pace bookmark");
+    const auto oldPace=v.traffic.stop(v.watched).pace;
+    show("pace-before.png");
+    key(SDLK_H);
+    check(v.comparison() && v.clock.paused() && v.traffic.options().adaptive && v.rate==0 &&
+          v.pacePanel && v.watched==p3::paceUnit && s.ticks==p3::paceTick,"T03.23 pace bookmark");
+    const auto newPace=v.traffic.stop(v.watched).pace;
+    check(s.side[0].pace.spacing+s.side[1].pace.spacing>0,"Missing spacing history");
+    show("pace-after.png");
+    const auto tape=v.history[v.watched];
+    key(SDLK_K); check(!v.pacePanel,"Road plan hidden");
+    advance(3); key(SDLK_K);
+    check(v.pacePanel && s.ticks==p3::paceTick && v.history[v.watched]==tape &&
+          v.traffic.stop(v.watched).pace==newPace,"Pause changed drive history");
+    key(SDLK_SPACE); advance(1);
+    check(s.ticks==p3::paceTick+1 && v.watched==p3::paceUnit,"Lost pace selection");
+    key(SDLK_F); key(SDLK_I); advance(3600);
+    check(v.traffic.complete() && v.watched==p3::count && v.pacePanel,"Pace totals incomplete");
+    show("pace-totals.png");
+    const auto restarts=s.side[0].pace.restarts+s.side[1].pace.restarts;
+    const auto hops=s.side[0].pace.oneCell+s.side[1].pace.oneCell;
+    key(SDLK_T);
+    check(v.baseline && !v.traffic.options().adaptive && !s.ticks && !s.side[0].pace.restarts,
+          "Pace comparison did not reset");
+    advance(3600);
+    check(v.traffic.complete() && s.side[0].pace.restarts+s.side[1].pace.restarts>restarts &&
+          s.side[0].pace.oneCell+s.side[1].pace.oneCell>hops,"Pace comparison has no benefit");
+    key(SDLK_F11,SDL_KMOD_SHIFT); key(SDLK_T); key(SDLK_R);
+    check(v.reference && v.baseline && v.pacePanel && !s.ticks && !v.plan.next(),"Lost open reference");
+    key(SDLK_T); check(v.reference && v.traffic.options().adaptive && !v.baseline,"Cannot return to new rules");
+    key(SDLK_F6); key(SDLK_T); key(SDLK_K);
+    check(!v.pacePanel && !v.traffic.options().adaptive && !v.baseline,"Pace trial leaked into F6");
+    std::printf("P3 pace: unit=%u tick=%u starts=%u/%u one=%u/%u all=%u hops=%u\n",
+                p3::paceUnit+1,p3::paceTick,oldPace.restarts,newPace.restarts,oldPace.oneCell,
+                newPace.oneCell,restarts,hops);
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

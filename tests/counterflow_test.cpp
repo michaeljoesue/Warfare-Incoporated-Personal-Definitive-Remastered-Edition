@@ -69,6 +69,9 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     unsigned closedAt=0,stalled=0,inside=0,admitted[2]{},passed[2]{},done[2]{};
     int lane=-1;
     unsigned used=0,turns=0,head[2]{},peak[2]{},worst[2]{};
+    std::array<Pace,count> pace{};
+    std::array<unsigned,count> edges{};
+    std::array<Pace,2> sums{};
     std::vector<unsigned> stationary(count),maxStops(count),totals(count),ended(count);
     std::vector<Cell> location(count);
     unsigned long long waited[2]{};
@@ -197,6 +200,25 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             }
             check(entered[i]==u.assigned && left[i]==u.passed,"Pass accounting");
             if (u.arrived) check(left[i] && m.to==u.goal && u.exit.empty(),"Wrong bay");
+            // Reconstruct runs from completed edges, independently of the
+            // engine's launch counters. A diagonal also counts as one edge.
+            auto& pc=pace[i];
+            if (m.from!=m.to) {
+                if (m.part==1 && stationary[i] && edges[i]) {
+                    ++pc.restarts;
+                    if (stationary[i]<=2) ++pc.brief;
+                    edges[i]=0;
+                }
+                if (m.part==m.duration) {
+                    ++edges[i];
+                    check(m.duration==(m.from.x!=m.to.x && m.from.y!=m.to.y?4:3),"Changed travel speed");
+                }
+            } else if (!u.arrived && b.from!=b.to && edges[i]==1 && pc.restarts) ++pc.oneCell;
+            if (c.stop(i).yieldedAt==t) {
+                check(opts.adaptive && stationary[i] && m.from==m.to && !u.assigned && !u.arrived,
+                      "Spacing hold outside a stopped approach");
+                ++pc.spacing;
+            }
             if (m.from==m.to && !u.arrived && (!d || t>opts.delay)) {
                 ++waiting[d]; ++waited[d];
                 worst[d]=std::max(worst[d],++stationary[i]);
@@ -278,10 +300,32 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     }
     for (unsigned i=0;i<count;++i) {
         const auto& stop=c.stop(i);
+        check(stop.pace==pace[i] && stop.run==edges[i],"Incorrect restart history");
+        auto& sum=sums[c.side(i)];
+        sum.restarts+=pace[i].restarts;
+        sum.oneCell+=pace[i].oneCell;
+        sum.brief+=pace[i].brief;
+        sum.spacing+=pace[i].spacing;
         check(stop.longest==maxStops[i] && stop.total==totals[i] && stop.end==ended[i] &&
               location[i]==stop.cell,"Individual wait mismatch");
     }
+    for (unsigned d:{0u,1u})
+        check(sums[d]==s.side[d].pace && (opts.adaptive || !sums[d].spacing),"Incorrect pace totals");
     if (series) {
+        std::ofstream drive("p3-"+name+"-pace.csv");
+        drive<<"unit,direction,restarts,one_cell_stops,brief_stops,spacing_ticks\n";
+        for (unsigned i=0;i<count;++i) {
+            const auto& p=pace[i];
+            drive<<i+1<<','<<(c.side(i)?"west":"east")<<','<<p.restarts<<','<<p.oneCell
+                 <<','<<p.brief<<','<<p.spacing<<'\n';
+        }
+        drive.close(); check(bool(drive),"Pace CSV");
+        const auto& l=sums[0]; const auto& r=sums[1];
+        std::cout<<"P3 pace_"<<name<<" events="<<l.restarts+r.restarts<<" hops="<<l.oneCell+r.oneCell
+                 <<" brief="<<l.brief+r.brief<<" spacing="<<l.spacing+r.spacing<<" a="<<l.restarts
+                 <<" b="<<r.restarts<<" unit="<<probeUnit+1<<" uEvents="<<pace[probeUnit].restarts
+                 <<" uHops="<<pace[probeUnit].oneCell<<" uBrief="<<pace[probeUnit].brief
+                 <<" uSpacing="<<pace[probeUnit].spacing<<std::endl;
         std::ofstream stops("p3-"+name+"-stops.csv");
         stops<<"unit,direction,longest_ticks,start_tick,end_tick,x,y,total_wait_ticks\n";
         for (unsigned i=0;i<count;++i) {
@@ -308,7 +352,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
         check(stop.longest==1836 && stop.end==probeTick && stop.cell==Cell{45,23},
               "Original wait no longer reproducible");
     }
-    if (name=="f9")
+    if (name=="f9" || name=="base-f9")
         check(std::max(a.longest,b.longest)<=750 && maxStops[474]<=700 &&
               a.finish<=3395 && b.finish<=2357 && b.maxGap<=147,"F9 delay regression");
     check(a.arrived==opts.east && b.arrived==count-opts.east,"Missing vehicles");
@@ -336,15 +380,25 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                 check(requests==16 && starts==requests && s.ticks<=4000 &&
                       std::max(a.maxGap,b.maxGap)<=250,"Rolling trial recovery regression");
                 auto& old=*job.previous;
-                if (!opts.fair) old={maxStops.back(),maxStops[474],s.side};
-                else {
-                    check(maxStops.back()<old.longest && maxStops[474]<old.p95,
-                          "Longest stop or P95 did not improve");
+                if (opts.fair) {
+                    if (!opts.adaptive) {
+                        check(maxStops.back()<old.longest && maxStops[474]<old.p95,
+                              "Longest stop or P95 did not improve");
+                    } else {
+                        const auto& x=old.side[0].pace;
+                        const auto& y=old.side[1].pace;
+                        check(a.pace.restarts+b.pace.restarts<x.restarts+y.restarts &&
+                              a.pace.oneCell+b.pace.oneCell<x.oneCell+y.oneCell,
+                              "No reduction in restarts or one-cell stops");
+                        check(maxStops.back()<=old.longest && maxStops[474]<=old.p95,
+                              "Longer stops than T03.22");
+                    }
                     for (unsigned d=0;d<2;++d) {
                         check(s.side[d].maxGap<=old.side[d].maxGap,"Wider passage gap");
                         check(s.side[d].finish<=old.side[d].finish,"Slower directional finish");
                     }
                 }
+                if (!opts.adaptive) old={maxStops.back(),maxStops[474],s.side};
             }
             if (job.run==Run::rolling) check(!s.blocks && !plan.next() && changes==works.size() &&
                                             plan.applied()==changes,"Missed road change");
@@ -372,85 +426,12 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
              <<" wait="<<a.waitTicks+b.waitTicks<<" hash="<<hash<<std::endl;
     return hash;
 }
-bool study(const Grid& map,Trial trial,unsigned rule) {
-    auto opts=roster(trial); opts.survey=rule;
-    Crossing c(map,opts);
-    RoadPlan plan(RoadPlan::Mode::scheduled);
-    const auto& s=c.stats();
-    unsigned events=0,hops=0,shortStops=0,slow=0,motion=0;
-    unsigned area[4]{},hopArea[4]{},duration[4]{};
-    struct Measure { unsigned run=0,cycles=0,hops=0,gap=0; };
-    std::array<Measure,count> track{};
-    while (!c.complete() && s.ticks<4300) {
-        plan.apply(c);
-        c.tick();
-        unsigned i=0;
-        for (const auto& u:c.members()) {
-            auto& x=track[i];
-            const auto& m=u.motion;
-            const auto d=c.side(i++);
-            if (u.arrived || (d && s.ticks<=opts.delay)) continue;
-            if (m.from!=m.to) {
-                ++motion;
-                if (m.part==1) {
-                    ++x.run;
-                    if (m.duration>(m.from.x!=m.to.x && m.from.y!=m.to.y?4:3)) ++slow;
-                }
-                continue;
-            }
-            if (!x.run) continue;
-            const auto e=entry(d);
-            const int k=u.passed?3:u.assigned?2:std::max(std::abs(m.to.x-e.x),std::abs(m.to.y-e.y))<=reach?1:0;
-            ++area[k]; ++events;
-            if (x.run==1 && x.cycles) { ++x.hops; ++hops; ++hopArea[k]; }
-            ++x.cycles; x.run=0;
-            x.gap=s.ticks;
-        }
-        i=0;
-        for (const auto& u:c.members()) {
-            auto& x=track[i++];
-            if (x.gap && u.motion.from!=u.motion.to) {
-                const unsigned ticks=s.ticks-x.gap;
-                if (ticks<=2) ++shortStops;
-                ++duration[ticks==1?0:ticks==2?1:ticks<=4?2:3];
-                x.gap=0;
-            }
-        }
-    }
-    std::vector<unsigned> waits;
-    const auto& a=s.side[0]; const auto& b=s.side[1];
-    unsigned starts=0,peak=0,worst=0,who=0;
-    for (unsigned i=0;i<count;++i) {
-        waits.push_back(c.stop(i).longest);
-        if (track[i].hops>worst) { worst=track[i].hops; who=i; }
-    }
-    std::sort(waits.begin(),waits.end());
-    for (const auto& r:s.roads) { starts+=r.restarted; peak=std::max(peak,r.peakRestart); }
-    std::cout<<"P3 study_"<<rule<<"f"<<8+unsigned(trial)<<" t="<<s.ticks
-             <<" aEnd="<<a.finish<<" bEnd="<<b.finish<<" aGap="<<a.maxGap<<" bGap="<<b.maxGap
-             <<" a="<<a.longest<<" b="<<b.longest<<" p95="<<waits[474]<<" starts="<<starts<<" peak="<<peak
-             <<" total="<<a.waitTicks+b.waitTicks<<" events="<<events<<" hops="<<hops<<" short="<<shortStops
-             <<" worst="<<worst<<" who="<<who+1<<" slow="<<slow<<" motion="<<motion;
-    for (int j=0;j<4;++j) std::cout<<" area"<<j<<"="<<area[j]<<" hop"<<j<<"="<<hopArea[j]<<" len"<<j<<"="<<duration[j];
-    std::cout<<std::endl;
-    const unsigned n=unsigned(trial)-1;
-    constexpr unsigned times[]={3395,3393,3592,3480},ae[]={3395,2357,3221,3480},be[]={2357,3393,3592,2907};
-    constexpr unsigned ag[]={223,147,147,147},bg[]={147,218,218,223},worstWait[]={693,755,666,545},p95[]={662,680,545,497};
-    return !rule || (s.ticks<=times[n] && a.finish<=ae[n] && b.finish<=be[n] && starts==16 &&
-                    waits.back()<=worstWait[n] && waits[474]<=p95[n] && a.maxGap<=ag[n] && b.maxGap<=bg[n]);
-}
 }
 
 int main(int argc,char** argv) try {
-    if (argc!=2 && argc!=3) return 2;
+    if (argc!=2) return 2;
     std::ifstream file(argv[1]);
     const Grid map(file);
-    if (argc==3) {
-        for (unsigned mode=0;mode<=480;++mode)
-            if (study(map,Trial::west,mode) && study(map,Trial::east,mode) && study(map,Trial::combined,mode))
-                study(map,Trial::late,mode);
-        return 0;
-    }
     const auto a=play(map,"balanced",{});
     check(a==play(map,"replay",{}),"Unstable crossing replay");
     play(map,"one",{250,1});
@@ -479,34 +460,36 @@ int main(int argc,char** argv) try {
     play(map,"committed",split,false,{0,0,0,&base,nullptr,true});
 
     std::array<Baseline,4> previous{};
-    const auto compare=[&](const std::string& name,Options opts,bool fair,Baseline* old=nullptr) {
-        opts.fair=fair;
-        const std::string label=fair?name:"old-"+name;
+    const auto compare=[&](const std::string& name,Options opts,unsigned version,Baseline* old=nullptr) {
+        opts.fair=version>=22;
+        opts.adaptive=version==23;
+        const std::string prefix=version==21?"old-":version==22?"base-":"";
+        const std::string label=prefix+name;
         std::vector<int> paths;
         Works ref; ref.record=&paths; ref.run=Run::reference;
         play(map,label+"Open",opts,false,ref);
         Works work; work.baseline=&paths; work.run=Run::rolling; work.previous=old;
         const auto hash=play(map,label,opts,false,work);
-        if (label=="f9")
-            check(hash==play(map,"f9Replay",opts,false,work),"Unstable fair replay");
+        if (name=="f9" && opts.fair)
+            check(hash==play(map,label+"Replay",opts,false,work),"Unstable fair replay");
         if (name=="f12") {
             check(hash==play(map,label+"Replay",opts,false,work),"Unstable rolling replay");
             work.run=Run::rapid;
-            play(map,fair?"rapid":"old-rapid",opts,false,work);
+            play(map,prefix+"rapid",opts,false,work);
         }
     };
-    for (bool fair:{false,true}) {
-        compare("f9",roster(Trial::east),fair,&previous[0]);
-        compare("f10",roster(Trial::west),fair,&previous[1]);
-        compare("f11",roster(Trial::late),fair,&previous[2]);
-        compare("f12",roster(Trial::combined),fair,&previous[3]);
-        compare("thinWest",{450,16,360,0,true},fair);
-        compare("thinEast",{50,16,0,0,true},fair);
+    for (unsigned version:{21u,22u,23u}) {
+        compare("f9",roster(Trial::east),version,&previous[0]);
+        compare("f10",roster(Trial::west),version,&previous[1]);
+        compare("f11",roster(Trial::late),version,&previous[2]);
+        compare("f12",roster(Trial::combined),version,&previous[3]);
+        compare("thinWest",{450,16,360,0,true},version);
+        compare("thinEast",{50,16,0,0,true},version);
         for (unsigned batch:{8u,32u,64u})
-            compare("quota"+std::to_string(batch),{350,batch,360,0,true},fair);
-        compare("threeTwo",{300,16,0,0,true},fair);
-        compare("offset",{225,16,175,0,true},fair);
-        compare("fourOne",{400,16,180,0,true},fair);
+            compare("quota"+std::to_string(batch),{350,batch,360,0,true},version);
+        compare("threeTwo",{300,16,0,0,true},version);
+        compare("offset",{225,16,175,0,true},version);
+        compare("fourOne",{400,16,180,0,true},version);
     }
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;

@@ -177,12 +177,12 @@ void Crossing::reserveMerges() {
     }
 }
 
-bool Crossing::clear(unsigned who,Cell dest,int extra) const {
+bool Crossing::clear(unsigned who,Cell dest) const {
     const Cell p=units_[who].motion.to;
     if (!traffic::legal(*grid_,p,dest,false)) return false;
     const int owner=claim_[id(dest)];
     if (!units_[who].assigned && owner>=0 && owner!=int(who)) return false;
-    const traffic::Tick m{p,dest,1,(p.x!=dest.x && p.y!=dest.y?4:3)+extra};
+    const traffic::Tick m{p,dest,1,p.x!=dest.x && p.y!=dest.y?4:3};
     // Origins stay fixed throughout this planning pass. The swept boxes
     // of two one-cell moves can intersect only within two cells.
     for (int y=std::max(0,p.y-2);y<=std::min(grid_->height()-1,p.y+2);++y)
@@ -212,12 +212,40 @@ void Crossing::admit(unsigned i) {
     state_.peakInside=std::max(state_.peakInside,state_.inside);
 }
 
+// A legal first step can still put a stopped car immediately behind
+// another one. Check the second cell on the current approach tree.
+// Keep feeding the island. Never pause a committed move or a departure
+// from the central lane.
+bool Crossing::waitForSpace(unsigned i,Cell next) const {
+    const auto& car=units_[i];
+    const int k=id(next),from=id(car.motion.to);
+    if (!options_.adaptive || !options_.fair || !car.wait || depth_[k]<reach+1) return false;
+    const auto& team=state_.side[side(i)];
+    // Only the outer part of the larger column can hold a whole
+    // branch. Nearer the merge, only a lone car can yield briefly.
+    constexpr int outerDepth=22;
+    constexpr unsigned branchLimit=240,soloLimit=24; // 19.20 s and 1.92 s
+    if (team.total>count/2 && depth_[k]>=outerDepth) {
+        if (oldestWait_[from]>=branchLimit) return false;
+    } else if (car.wait>=soloLimit || queueSize_[from]!=1) return false;
+
+    // The leader may already have committed to the second cell during
+    // this tick, even though its origin is still the first cell.
+    const int ahead=parent_[k];
+    for (int j=origins_[k];j>=0;j=chain_[j])
+        if (id(units_[j].motion.to)==ahead) return true;
+    for (int j=origins_[ahead];j>=0;j=chain_[j]) {
+        const auto& m=units_[j].motion;
+        if (m.from==m.to) return true;
+    }
+    return false;
+}
+
 void Crossing::move(unsigned i) {
     auto& u=units_[i];
     const auto p=u.motion.to;
     const auto d=side(i);
     const bool entering=!u.assigned && p==entry(d);
-    int extra=0;
     Cell q{};
     if (u.passed) q=cell(u.exit.back());
     else if (u.assigned)
@@ -240,34 +268,9 @@ void Crossing::move(unsigned i) {
         if (p.x!=corner.x && p.y!=corner.y &&
             (!options_.split || (outside(p) && outside(corner))) && clear(i,corner)) q=corner;
         else if (!clear(i,q)) return;
-        const auto rule=options_.survey;
-        if (rule && u.wait) {
-            const unsigned mode=(rule-1)%16;
-            const int minDepth=14+int(mode);
-            const unsigned variant=(rule-1)/16;
-            const unsigned threshold[]={144,192,240,288,360};
-            const auto limit=threshold[variant%5];
-            const unsigned policy=variant/5;
-            const int k=id(q),a=parent_[k];
-            if (depth_[k]>=reach+1 && a>=0) {
-                bool close=false;
-                for (int j=origins_[k]; j>=0;j=chain_[j]) {
-                    const auto& m=units_[j].motion;
-                    if (id(m.to)==a) close=true;
-                }
-                for (int j=origins_[a];j>=0;j=chain_[j])
-                    if (units_[j].motion.from==units_[j].motion.to) close=true;
-                if (close) {
-                    const auto& team=state_.side[d];
-                    const auto remaining=team.total-team.admitted;
-                    const bool busy=(policy==0 || policy==4) ? team.total>count/2 : (policy==1 || policy==5) ? remaining>count/2 :
-                                    policy==2 ? remaining>224 : remaining>192;
-                    if (busy && policy>=4 && depth_[k]<minDepth) { }
-                    else if (busy && depth_[k]>=minDepth) {
-                        if (oldestWait_[id(p)]<limit) return;
-                    } else if (u.wait<24 && queueSize_[id(p)]==1) return;
-                }
-            }
+        if (waitForSpace(i,q)) {
+            stops_[i].yieldedAt=state_.ticks;
+            return;
         }
     }
     if ((entering || u.assigned) && !clear(i,q)) return;
@@ -287,7 +290,7 @@ void Crossing::move(unsigned i) {
     if (entering) admit(i);
     if (u.passed) u.exit.pop_back();
     u.heading={q.x-p.x,q.y-p.y};
-    u.motion={p,q,1,(p.x!=q.x && p.y!=q.y?4:3)+extra};
+    u.motion={p,q,1,p.x!=q.x && p.y!=q.y?4:3};
 }
 
 void Crossing::tick(bool open) {
@@ -347,10 +350,19 @@ void Crossing::tick(bool open) {
         const auto d=side(i);
         auto& v=s.side[d];
         if (u.arrived || (d && s.ticks<=options_.delay)) continue;
+        auto& stop=stops_[i];
+        auto& pace=stop.pace;
         if (m.from==m.to) {
+            if (stop.yieldedAt==s.ticks) {
+                ++pace.spacing;
+                ++v.pace.spacing;
+            }
+            if (!u.wait && stop.run==1 && pace.restarts) {
+                ++pace.oneCell;
+                ++v.pace.oneCell;
+            }
             ++v.waitTicks; ++v.waiting;
             v.longest=std::max(v.longest,++u.wait);
-            auto& stop=stops_[i];
             ++stop.total;
             if (u.wait>stop.longest) {
                 stop.longest=u.wait;
@@ -359,6 +371,15 @@ void Crossing::tick(bool open) {
             }
             if (m.to==entry(d)) stopped[d]=true;
             continue;
+        }
+        if (m.part==1) {
+            if (u.wait && stop.run) {
+                ++pace.restarts;
+                ++v.pace.restarts;
+                if (u.wait<=2) { ++pace.brief; ++v.pace.brief; }
+                stop.run=0;
+            }
+            ++stop.run;
         }
         u.wait=0;
         if (m.part!=m.duration) continue;
