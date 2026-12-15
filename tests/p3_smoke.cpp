@@ -3,38 +3,6 @@
 #include <stdexcept>
 
 namespace wi::client::cross {
-void compareWindows(const Grid& map) {
-    using namespace wi::p3;
-    auto opts=roster(Trial::east);
-    opts.adaptive=false;
-    Crossing a(map,opts);
-    opts.adaptive=true;
-    Crossing b(map,opts);
-    RoadPlan x(RoadPlan::Mode::scheduled),y(RoadPlan::Mode::scheduled);
-    struct Record { Pace old,now; };
-    std::vector<Record> window(count*100);
-    int score=0;
-    for (unsigned t=1;t<=2900;++t) {
-        x.apply(a); y.apply(b); a.tick(); b.tick();
-        for (unsigned i=0;i<count;++i) {
-            auto& base=window[(t%100)*count+i];
-            const auto& l=a.stop(i).pace; const auto& r=b.stop(i).pace;
-            const int old=int(l.restarts-base.old.restarts),now=int(r.restarts-base.now.restarts);
-            const int one=int(l.oneCell-base.old.oneCell),two=int(r.oneCell-base.now.oneCell);
-            base={l,r};
-            const auto& u=a.members()[i];
-            const auto& v=b.members()[i];
-            if (t<100 || v.assigned || u.assigned || now<1 || old<=now || one<=two || v.wait>2 || !u.wait) continue;
-            const int value=(old-now)*10+(one-two)*12+std::min(now,4)+int(l.oneCell)-int(r.oneCell);
-            if (value<=score) continue;
-            score=value;
-            paceUnit=i; paceTick=t;
-            std::printf("P3 pick i=%u t=%u starts=%d/%d one=%d/%d stop=%u/%u score=%d\n",
-                        i+1,t,old,now,one,two,u.wait,v.wait,score);
-        }
-    }
-}
-
 void smoke(SDL_Renderer* r,const Art& art,View& v) {
     const auto check=[](bool ok,const char* message) {
         if (!ok) throw std::runtime_error(message);
@@ -246,7 +214,6 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_F6); check(!v.priorRules && !v.traffic.options().fair && v.watched==p3::count,
                         "Comparison leaked into four-road preset");
     std::printf("P3 wait: tracked same unit and tick, replayed previous rules and inspected peak\n");
-    compareWindows(v.grid);
     key(SDLK_H,SDL_KMOD_CTRL);
     check(v.comparison() && v.clock.paused() && v.baseline && !v.traffic.options().adaptive &&
           v.pacePanel && v.watched==p3::paceUnit && s.ticks==p3::paceTick,"T03.22 pace bookmark");
@@ -256,7 +223,8 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.comparison() && v.clock.paused() && v.traffic.options().adaptive && v.rate==0 &&
           v.pacePanel && v.watched==p3::paceUnit && s.ticks==p3::paceTick,"T03.23 pace bookmark");
     const auto newPace=v.traffic.stop(v.watched).pace;
-    check(s.side[0].pace.spacing+s.side[1].pace.spacing>0,"Missing spacing history");
+    check(oldPace.restarts==53 && oldPace.oneCell==53 && newPace.restarts==11 &&
+          newPace.oneCell==9 && newPace.spacing==91,"Changed pace example");
     show("pace-after.png");
     const auto tape=v.history[v.watched];
     key(SDLK_K); check(!v.pacePanel,"Road plan hidden");

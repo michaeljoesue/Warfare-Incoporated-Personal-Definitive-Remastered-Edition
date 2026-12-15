@@ -32,7 +32,7 @@ struct Works {
     std::vector<int>* record=nullptr;
     bool inFlight=false;
     Run run=Run::single;
-    Baseline* previous=nullptr;
+    std::array<Baseline,2>* previous=nullptr;
 };
 
 std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hold=false,Works job={}) {
@@ -323,9 +323,9 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
         const auto& l=sums[0]; const auto& r=sums[1];
         std::cout<<"P3 pace_"<<name<<" events="<<l.restarts+r.restarts<<" hops="<<l.oneCell+r.oneCell
                  <<" brief="<<l.brief+r.brief<<" spacing="<<l.spacing+r.spacing<<" a="<<l.restarts
-                 <<" b="<<r.restarts<<" unit="<<probeUnit+1<<" uEvents="<<pace[probeUnit].restarts
-                 <<" uHops="<<pace[probeUnit].oneCell<<" uBrief="<<pace[probeUnit].brief
-                 <<" uSpacing="<<pace[probeUnit].spacing<<std::endl;
+                 <<" b="<<r.restarts<<" unit="<<paceUnit+1<<" uEvents="<<pace[paceUnit].restarts
+                 <<" uHops="<<pace[paceUnit].oneCell<<" uBrief="<<pace[paceUnit].brief
+                 <<" uSpacing="<<pace[paceUnit].spacing<<" uWait="<<c.stop(paceUnit).total<<" uPeak="<<c.stop(paceUnit).longest<<std::endl;
         std::ofstream stops("p3-"+name+"-stops.csv");
         stops<<"unit,direction,longest_ticks,start_tick,end_tick,x,y,total_wait_ticks\n";
         for (unsigned i=0;i<count;++i) {
@@ -379,7 +379,8 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             if (job.previous && job.run==Run::rolling) {
                 check(requests==16 && starts==requests && s.ticks<=4000 &&
                       std::max(a.maxGap,b.maxGap)<=250,"Rolling trial recovery regression");
-                auto& old=*job.previous;
+                // Each replay reads the preceding version, never its own first run.
+                const auto& old=(*job.previous)[opts.adaptive?1:0];
                 if (opts.fair) {
                     if (!opts.adaptive) {
                         check(maxStops.back()<old.longest && maxStops[474]<old.p95,
@@ -398,7 +399,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                         check(s.side[d].finish<=old.side[d].finish,"Slower directional finish");
                     }
                 }
-                if (!opts.adaptive) old={maxStops.back(),maxStops[474],s.side};
+                if (!opts.adaptive) (*job.previous)[opts.fair?1:0]={maxStops.back(),maxStops[474],s.side};
             }
             if (job.run==Run::rolling) check(!s.blocks && !plan.next() && changes==works.size() &&
                                             plan.applied()==changes,"Missed road change");
@@ -459,8 +460,8 @@ int main(int argc,char** argv) try {
     play(map,"early",split,false,{1,0,840,&base});
     play(map,"committed",split,false,{0,0,0,&base,nullptr,true});
 
-    std::array<Baseline,4> previous{};
-    const auto compare=[&](const std::string& name,Options opts,unsigned version,Baseline* old=nullptr) {
+    std::array<std::array<Baseline,2>,4> previous{};
+    const auto compare=[&](const std::string& name,Options opts,unsigned version,std::array<Baseline,2>* old=nullptr) {
         opts.fair=version>=22;
         opts.adaptive=version==23;
         const std::string prefix=version==21?"old-":version==22?"base-":"";
