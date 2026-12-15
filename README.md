@@ -4,6 +4,21 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.21 · 连续封路时，小车队多久能通过
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-21-rolling-closures) 的最新成功运行下载 **WI-T03.21-Windows-x64**，完整解压后运行 **wi_p3.exe**。按 **F12** 看 350 辆东行、150 辆西行的组合试验。橙色车队晚出发 28.80 游戏秒。画面会自动暂停在它出发前 4.80 秒。
+
+按空格继续，观察下方四条入口时间线。白线表示当前时刻，红色带深线的区间表示封路。两队的 FIRST、MAX GAP 和 DONE 分别记录首车通过用时、同向车辆通过山口的最大间隔和全队停稳时刻。
+
+- **Shift + F12** 用相同起点和出发时刻重开，四路保持开放。对照两次西行车队的间隔与到齐时刻。
+- **F9、F10** 交换两边数量，**F11** 让等量车队错时出发。各组都可以按住 Shift 打开无路障对照。
+- **1 至 4** 切换路障，**0** 全部清障。手动操作会取消后续计划，按 **R** 从第 0 步重播原场景。
+- **F6** 回到默认四入口试场。上一版 F1 至 F8、单向试场 wi_p2.exe 和小队试场 wi_client.exe 均保留。
+
+[按键与读数](docs/T03.21-play.txt) · [回放结果](docs/phase-a/A02.md) · [时间表](docs/phase-a/A04.md) · [试玩清单](docs/phase-a/A05.md)
+
+![四条入口的封路时间线与双向通行数据](docs/phase-a/T03.21.png)
+
 ## 试玩 T03.20 · 四入口与临时封路
 
 在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-20-approaches) 的最新成功运行中下载 **WI-T03.20-Windows-x64**，完整解压后运行 **wi_p3.exe**。默认 500 辆车从四条进路汇入同一条山口。
