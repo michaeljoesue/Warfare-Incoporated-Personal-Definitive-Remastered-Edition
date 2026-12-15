@@ -14,18 +14,18 @@ double bearing(Cell h) {
 }
 } // namespace
 
-void Poses::reset(const Passage& group) {
+void Poses::reset(std::span<const Member> units) {
     frames_.clear();
-    for (const auto& u:group.members()) {
+    for (const auto& u:units) {
         const auto speed=velocity(u.motion);
         frames_.push_back({{},speed,speed,bearing(u.heading),0,bearing(u.heading)});
     }
-    capture(group);
+    capture(units);
 }
 
-void Poses::capture(const Passage& group,bool rest) {
+void Poses::capture(std::span<const Member> units,bool rest) {
     std::size_t i=0;
-    for (const auto& u:group.members()) {
+    for (const auto& u:units) {
         auto& f=frames_.at(i++);
         const auto& m=u.motion;
         f.start=interpolate(m.from,m.to,rest?1.0:double(m.part-1)/m.duration);
