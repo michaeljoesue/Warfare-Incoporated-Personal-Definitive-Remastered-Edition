@@ -38,6 +38,9 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     auto id=[&](Cell p){return p.y*map.width()+p.x;};
     unsigned closedAt=0,stalled=0,inside=0,admitted[2]{},passed[2]{},done[2]{};
     int lane=-1;
+    unsigned used=0,turns=0,head[2]{},peak[2]{},worst[2]{};
+    std::vector<unsigned> stationary(count);
+    unsigned long long waited[2]{};
     const bool detailed=name=="balanced" || hold;
     for (unsigned t=1;t<=26000 && !c.complete();++t) {
         if (hold && !closedAt && s.inside>=4) closedAt=t;
@@ -48,7 +51,21 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
         }
         const int previous=s.owner;
         const auto occupied=s.inside;
+        bool request[2]{};
+        for (unsigned i=0;i<count;++i) {
+            const unsigned d=i<opts.east?0:1;
+            const auto& b=before[i];
+            if (!entered[i] && (!d || t>opts.delay) && b.part==b.duration && b.to==entry(d))
+                request[d]=true;
+        }
         c.tick(open);
+        if (previous!=s.owner) {
+            check(open && !occupied && s.owner>=0 && request[s.owner],"Invalid ownership");
+            if (previous>=0) ++turns;
+            used=0;
+        }
+        unsigned waiting[2]{};
+        bool stopped[2]{};
         if (detailed) poses.capture(c.members());
         check(s.ticks==t && (!occupied || previous==s.owner),"Turn with occupants");
         std::fill(cells.begin(),cells.end(),-1);
@@ -67,6 +84,8 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             if (m.from.y!=row && m.to.y==row && m.part==1) {
                 check(open && !entered[i] && m.from==entry(d) &&
                       s.owner==int(d) && (!inside || lane==int(d)),"Opposing or closed entry");
+                check(!request[1-d] || used<c.options().batch,"Exceeded contested batch");
+                ++used;
                 lane=int(d); ++inside; ++admitted[d]; entered[i]=true;
             }
             if (m.from.y==row && m.to.y==row && m.from!=m.to)
@@ -77,6 +96,11 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             }
             check(entered[i]==u.assigned && left[i]==u.passed,"Pass accounting");
             if (u.arrived) check(left[i] && m.to==u.goal && u.exit.empty(),"Wrong bay");
+            if (m.from==m.to && !u.arrived && (!d || t>opts.delay)) {
+                ++waiting[d]; ++waited[d];
+                worst[d]=std::max(worst[d],++stationary[i]);
+                if (m.to==entry(d)) stopped[d]=true;
+            } else stationary[i]=0;
             if (detailed) {
                 auto view=poses.sample(i,0,true);
                 const auto& old=prior[i];
@@ -96,6 +120,7 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             hash^=(std::uint64_t(id(m.to))<<8)|(m.part<<4)|m.duration;
             hash*=1099511628211ULL;
         }
+        check(turns==s.turns && used==s.batchUsed,"Wrong batch or turn count");
         check(inside==s.inside && (inside==0 || lane==s.owner),"Inside counter");
         if (open && !moving && t>opts.delay) ++stalled; else stalled=0;
         check(stalled<16,"Open pass stalled");
@@ -105,6 +130,10 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             check(v.admitted==admitted[d] && v.passed==passed[d] && v.arrived>=done[d] &&
                   v.arrived<=v.passed,"Direction totals");
             done[d]=v.arrived;
+            head[d]=stopped[d]?head[d]+1:0;
+            peak[d]=std::max(peak[d],head[d]);
+            check(waiting[d]==v.waiting && waited[d]==v.waitTicks && worst[d]==v.longest &&
+                  head[d]==v.gateWait && peak[d]==v.gatePeak,"Wrong wait accounting");
             csv<<','<<v.admitted<<','<<v.passed<<','<<v.arrived<<','<<v.waiting<<','<<v.gateWait;
         }
         csv<<','<<hash<<'\n';
@@ -118,7 +147,11 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     }
     const auto& a=s.side[0]; const auto& b=s.side[1];
     check(a.arrived==opts.east && b.arrived==count-opts.east,"Missing vehicles");
-    std::cout<<"P3 result_"<<name<<" batch="<<opts.batch<<" ticks="<<s.ticks<<" turns="<<s.turns
+    if (name=="balanced") {
+        check(s.ticks<=4000 && s.turns>0 && std::max(a.gatePeak,b.gatePeak)<=160 &&
+              std::max(a.longest,b.longest)<=1250,"Default queue delay regression");
+    }
+    std::cout<<"P3 result_"<<name<<" batch="<<c.options().batch<<" ticks="<<s.ticks<<" turns="<<s.turns
              <<" peak="<<s.peakInside<<" held="<<s.held<<" east="<<a.arrived<<" west="<<b.arrived
              <<" aFirst="<<a.firstPass<<" bFirst="<<b.firstPass<<" aDone="<<a.finish<<" bDone="<<b.finish
              <<" aHead="<<a.gatePeak<<" bHead="<<b.gatePeak<<" aWait="<<a.longest<<" bWait="<<b.longest
@@ -142,11 +175,7 @@ int main(int argc,char** argv) try {
     play(map,"late",{250,16,360});
     play(map,"closure",{},true);
     play(map,"solo",{500,16});
-    for (bool pilot:{false,true}) for (unsigned mode:{1u,2u,6u,18u,66u,258u})
-        for (unsigned grace:{0u,16u}) {
-            Options opts; opts.policy=mode; opts.grace=grace; opts.pilot=pilot;
-            play(map,"merge"+std::to_string(mode)+"-"+std::to_string(grace)+"-"+std::to_string(pilot),opts);
-        }
+    play(map,"soloWest",{0,16});
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;
     return 1;

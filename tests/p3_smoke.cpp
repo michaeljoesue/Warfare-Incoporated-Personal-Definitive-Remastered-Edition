@@ -29,7 +29,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     show("crossing.png");
     key(SDLK_F2);
     const auto at=s.ticks,entered=s.side[0].admitted+s.side[1].admitted;
-    check(at<1000 && v.clock.paused() && s.inside>=3 && s.owner>=0 &&
+    check(at<1000 && v.clock.paused() && s.inside>=6 && s.owner>=0 &&
           s.side[1-s.owner].gateWait && v.rate==0,"Contested preset");
     advance(2);
     check(s.ticks==at,"Pause advanced");
@@ -39,6 +39,10 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
           s.held==180,"Closure did not drain");
     key(SDLK_B); check(v.traffic.options().batch==32,"Batch control");
     key(SDLK_B,SDL_KMOD_SHIFT); check(v.traffic.options().batch==16,"Reverse batch control");
+    for (auto quota:{32u,64u,1u,8u,16u}) {
+        key(SDLK_B);
+        check(v.traffic.options().batch==quota && s.ticks==at+180 && !v.open,"Live batch cycle");
+    }
     key(SDLK_G); key(SDLK_TAB); advance(220);
     check(v.rate==1 && s.turns && v.open && s.side[0].passed && s.side[1].passed,"Did not resume");
     key(SDLK_F); check(v.scale==8,"Overview");

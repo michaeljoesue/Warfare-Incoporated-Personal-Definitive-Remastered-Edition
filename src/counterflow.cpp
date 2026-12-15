@@ -14,6 +14,7 @@ Crossing::Crossing(const Grid& grid,Options setup):grid_(&grid),options_(setup) 
         if (!grid.passable({x,row})) throw std::invalid_argument("P3 corridor blocked");
     const int n=grid.width()*grid.height();
     parent_.assign(n,-1); depth_.assign(n,-1);
+    claim_.resize(n); queued_.resize(n);
     origins_.resize(n); chain_.resize(count); rank_.resize(count);
     units_.resize(count); ready_.reserve(count);
     for (unsigned d:{0u,1u}) {
@@ -70,11 +71,41 @@ std::vector<int> Crossing::basin(Cell root,Cell center,unsigned n,bool inbound) 
     return slots;
 }
 
+// Each stationary approach car represents itself and the uninterrupted
+// queue feeding it. ready_ runs nearest-first, so count in reverse.
+void Crossing::reserveMerges() {
+    std::fill(claim_.begin(),claim_.end(),-1);
+    std::fill(queued_.begin(),queued_.end(),0);
+    for (auto it=ready_.rbegin();it!=ready_.rend();++it) {
+        const auto& u=units_[*it];
+        if (u.assigned) continue;
+        const int k=id(u.motion.to);
+        if (depth_[k]<=0) continue;
+        ++queued_[k];
+        queued_[parent_[k]]+=queued_[k];
+    }
+
+    // Weight a wait by the number it holds up. A reserved turn survives
+    // the current tick even if an adjacent vehicle could cut in first.
+    const auto priority=[&](unsigned i) {
+        const auto& u=units_[i];
+        return static_cast<unsigned long long>(u.wait)*queued_[id(u.motion.to)];
+    };
+    for (unsigned i:ready_) {
+        const auto& u=units_[i];
+        if (u.assigned) continue;
+        const int k=id(u.motion.to);
+        if (depth_[k]<=0) continue;
+        auto& winner=claim_[parent_[k]];
+        if (winner<0 || priority(i)>priority(unsigned(winner))) winner=int(i);
+    }
+}
+
 bool Crossing::clear(unsigned who,Cell dest) const {
     const Cell p=units_[who].motion.to;
     if (!traffic::legal(*grid_,p,dest,false)) return false;
-    if (options_.policy && !units_[who].assigned && claim_[id(dest)]>=0 &&
-        claim_[id(dest)]!=int(who)) return false;
+    const int owner=claim_[id(dest)];
+    if (!units_[who].assigned && owner>=0 && owner!=int(who)) return false;
     const traffic::Tick m{p,dest,1,p.x!=dest.x && p.y!=dest.y?4:3};
     // Origins stay fixed throughout this planning pass. The swept boxes
     // of two one-cell moves can intersect only within two cells.
@@ -124,22 +155,9 @@ void Crossing::move(unsigned i) {
         // Exiting cars keep FIFO order on the receiving tree.
         const Cell corner=cell(parent_[next]);
         if (p.x!=corner.x && p.y!=corner.y && clear(i,corner)) q=corner;
+        else if (!clear(i,q)) return;
     }
-    if (options_.pilot && !entering && !u.assigned) {
-        const auto root=entry(d);
-        const auto less=[](int a){return (a>0)-(a<0);};
-        const int x=root.x-p.x,y=root.y-p.y;
-        const int dist=depth_[id(p)];
-        const auto closer=[&](Cell m) {
-            const int depth=depth_[id(m)];
-            return depth>=0 && depth<dist && clear(i,m);
-        };
-        const Cell horiz{p.x+less(x),p.y},vert{p.x,p.y+less(y)};
-        const bool across=std::abs(x)<std::abs(y);
-        if (closer(across?horiz:vert)) q=across?horiz:vert;
-        else if (closer(across?vert:horiz)) q=across?vert:horiz;
-    }
-    if (!clear(i,q)) return;
+    if ((entering || u.assigned) && !clear(i,q)) return;
     if (entering) admit(i);
     if (u.passed) u.exit.pop_back();
     u.heading={q.x-p.x,q.y-p.y};
@@ -187,28 +205,7 @@ void Crossing::tick(bool open) {
         if (units_[a].wait!=units_[b].wait) return units_[a].wait>units_[b].wait;
         return a<b;
     });
-    if (options_.policy) {
-        claim_.assign(depth_.size(),-1);
-        loads_.assign(depth_.size(),0);
-        for (auto it=ready_.rbegin();it!=ready_.rend();++it) {
-            const auto& u=units_[*it];
-            if (u.assigned) continue;
-            const int k=id(u.motion.to);
-            if (depth_[k]>0) loads_[parent_[k]]+=++loads_[k];
-        }
-        const auto priority=[&](unsigned i) {
-            const auto& u=units_[i];
-            const unsigned n=loads_[id(u.motion.to)];
-            return options_.policy==1?u.wait*n:u.wait+(options_.policy-2)*n;
-        };
-        for (unsigned i:ready_) {
-            const auto& u=units_[i];
-            const int k=id(u.motion.to);
-            if (u.assigned || depth_[k]<=0 || u.wait<options_.grace) continue;
-            auto& pick=claim_[parent_[k]];
-            if (pick<0 || priority(i)>priority(unsigned(pick))) pick=int(i);
-        }
-    }
+    reserveMerges();
     for (unsigned i:ready_) move(i);
 
     for (auto& v:s.side) v.waiting=0;

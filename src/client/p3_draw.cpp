@@ -30,10 +30,6 @@ struct Painter {
             x+=size*6;
         }
     }
-    void number(float right,float y,unsigned n,float size,Uint32 c) const {
-        const auto str=std::to_string(n);
-        label(right-float(str.size())*size*6,y,str,size,c);
-    }
     static void mod(SDL_Texture* texture,Uint32 color) {
         require(SDL_SetTextureColorMod(texture,Uint8(color>>16),Uint8(color>>8),Uint8(color)));
     }
@@ -62,7 +58,7 @@ struct Painter {
         const int active=s.owner;
         const bool hold=!v.open || s.draining;
         const auto color=hold?coral:active<0?paper:active?gold:mint;
-        for (int i=59;i<=69;++i) {
+        for (int i=p3::mouth[0];i<=p3::mouth[1];++i) {
             for (float k:{64.01f,64.92f}) {
                 box(x(float(i)),y(k),z,std::max(1.f,.09f*z),0x574235);
                 box(x(i+.12f),y(k),.45f*z,std::max(1.f,.09f*z),0xffdc89);
@@ -158,8 +154,8 @@ struct Painter {
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(s.ticks),2.1f,paper);
-        label(982,23,"T03.19",1.9f,muted);
-        right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 IN",1.8f,mint);
+        label(982,23,"T03.19",1.8f,muted);
+        right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map();
         label(985,285,"BATCH",1.6f,muted);
         label(1081,285,"INSIDE",1.6f,muted);

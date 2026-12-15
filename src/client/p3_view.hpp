@@ -38,7 +38,6 @@ struct View {
         return x>=box.x && x<box.x+box.w && y>=box.y && y<box.y+box.h;
     }
 
-
     void step() {
         if (!traffic.complete()) {
             traffic.tick(open);
@@ -62,7 +61,7 @@ struct View {
         scale=8; focus(64.5f,64.5f); rate=2;
         if (key==SDLK_F2) {
             const auto& s=traffic.stats();
-            while (s.ticks<1000 && !(s.inside>=3 && s.owner>=0 && s.side[1-s.owner].gateWait))
+            while (s.ticks<1000 && !(s.inside>=6 && s.owner>=0 && s.side[1-s.owner].gateWait))
                 step();
             scale=22; focus(64.5f,64.5f); rate=0;
             clock.pause(true,time);
