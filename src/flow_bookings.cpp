@@ -72,6 +72,14 @@ void Passage::startRoute(int who) {
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
+        if (from!=entry_ && !s.reusing && (s.denseHandoff || s.drained)) {
+            const int travel=estimate(u.motion.to,p);
+            const int bias=s.yielding[who]?nearYield:nearDepart;
+            if (bias<0) score=x*x+y*y-bias*travel;
+            else score+=bias*travel;
+            const auto eta=stats_.ticks+travel;
+            if (s.last[k]>=eta) score+=bookingPenalty*int(std::min(96u,s.last[k]-eta+1));
+        }
         // A rolling handoff cannot rely on waiting at a junction.
         // Favor a free approach to the bay over crossing a later booking.
         if (u.diverting && s.last[k]>=stats_.ticks+estimate(cell(from),p)) score+=64;
@@ -205,6 +213,15 @@ void Passage::bookRoute(int who) {
                     const auto eta=s.searchTick+estimate(cell(s.origin),q);
                     if (s.last[next]>=eta) cost+=4;
                 }
+            }
+            if (s.origin!=entry_ && !s.reusing && (s.denseHandoff || s.drained) && routeBias) {
+                cost=s.cost[k]+duration;
+                if (cost>=s.cost[next]) continue;
+                if (routeBias<0) {
+                    const auto eta=s.searchTick+s.travel[k]+duration;
+                    if (s.last[next]>=eta) cost-=routeBias;
+                } else if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration)) cost+=routeBias;
+                if (!s.fallback.empty() && s.last[next]>=s.searchTick+estimate(cell(s.origin),q)) cost+=4;
             }
             if (cost>=s.cost[next]) continue;
             if (u.diverting && !u.exit.empty() &&

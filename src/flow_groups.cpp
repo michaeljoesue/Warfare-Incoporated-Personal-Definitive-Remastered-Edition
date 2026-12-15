@@ -215,6 +215,7 @@ void Passage::buildRoads(unsigned budget) {
     for (auto it=s.order.rbegin();it!=s.order.rend();++it)
         if (s.roads[*it]) s.roads[s.parent[*it]]=1;
 
+    s.yielding.resize(team_.size());
     // Parent before child lets a boxed-in unit use an aisle opened by
     // its neighbors. A yielding neighbor retains its own rally.
     for (int k:s.order) {
@@ -222,7 +223,7 @@ void Passage::buildRoads(unsigned budget) {
             const int who=s.solid[k];
             if (who<0) continue;
             auto& u=team_[who];
-            if (u.arrived) { u.arrived=false; --stats_.arrived; ++s.yields; }
+            if (u.arrived) { s.yielding[who]=true; u.arrived=false; --stats_.arrived; ++s.yields; }
             s.work.push_back(who);
         } else if (s.solid[k]<0) {
             const auto p=cell(k);
