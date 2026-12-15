@@ -117,26 +117,32 @@ if(WI_BUILD_CLIENT)
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
         "$<TARGET_FILE_DIR:wi_client>" VERBATIM)
   endif()
-  add_executable(wi_p2 WIN32 src/client/p2_main.cpp src/client/p2_draw.cpp
-    src/client/art.cpp src/client/scout.cpp)
-  target_include_directories(wi_p2 PRIVATE src/client)
-  target_link_libraries(wi_p2 PRIVATE wi_session SDL3::SDL3)
-  if(MSVC)
-    target_compile_options(wi_p2 PRIVATE /W4 /permissive- /utf-8)
-  endif()
-  add_custom_command(TARGET wi_p2 POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/P2.map"
-      "$<TARGET_FILE_DIR:wi_p2>/P2.map" VERBATIM)
-  if(WIN32 AND TARGET SDL3::SDL3-shared)
-    add_custom_command(TARGET wi_p2 POST_BUILD
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
-        "$<TARGET_FILE_DIR:wi_p2>" VERBATIM)
-  endif()
+  foreach(probe IN ITEMS p2 p3)
+    add_executable(wi_${probe} WIN32 src/client/${probe}_main.cpp src/client/${probe}_draw.cpp
+      src/client/art.cpp src/client/scout.cpp)
+    target_include_directories(wi_${probe} PRIVATE src/client)
+    target_link_libraries(wi_${probe} PRIVATE wi_session SDL3::SDL3)
+    if(MSVC)
+      target_compile_options(wi_${probe} PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_custom_command(TARGET wi_${probe} POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/P2.map"
+        "$<TARGET_FILE_DIR:wi_${probe}>/P2.map" VERBATIM)
+    if(WIN32 AND TARGET SDL3::SDL3-shared)
+      add_custom_command(TARGET wi_${probe} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
+          "$<TARGET_FILE_DIR:wi_${probe}>" VERBATIM)
+    endif()
+  endforeach()
   if(BUILD_TESTING)
     target_sources(wi_p2 PRIVATE tests/p2_smoke.cpp)
     target_compile_definitions(wi_p2 PRIVATE WI_WITH_SMOKE)
     add_test(NAME passage_window COMMAND wi_p2 --smoke)
     set_tests_properties(passage_window PROPERTIES TIMEOUT 30 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+    target_sources(wi_p3 PRIVATE tests/p3_smoke.cpp)
+    target_compile_definitions(wi_p3 PRIVATE WI_WITH_SMOKE)
+    add_test(NAME crossing_window COMMAND wi_p3 --smoke)
+    set_tests_properties(crossing_window PROPERTIES TIMEOUT 45 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
     target_sources(wi_client PRIVATE tests/client_smoke.cpp tests/squad_smoke.cpp tests/infantry_smoke.cpp tests/column_smoke.cpp)
     target_compile_definitions(wi_client PRIVATE WI_WITH_SMOKE)
     add_test(NAME canyon_window COMMAND wi_client --smoke)

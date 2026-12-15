@@ -14,8 +14,9 @@ struct Options {
     unsigned east=250;   // Number starting in the west and moving east.
     unsigned batch=16;
     unsigned delay=0;    // Release the westbound column this many ticks later.
-    unsigned study=0;
     unsigned first=0;    // Tie-break only.
+    unsigned policy=0,grace=0;
+    bool pilot=true;
 };
 
 struct Direction {
@@ -52,6 +53,7 @@ private:
     // The four shortest-path trees cover disjoint quadrants.
     std::vector<int> parent_,depth_,origins_,chain_,rank_;
     std::vector<unsigned> ready_;
+    std::vector<int> claim_,loads_;
     int id(Cell c) const { return c.y*grid_->width()+c.x; }
     Cell cell(int k) const { return {k%grid_->width(),k/grid_->width()}; }
     std::vector<int> basin(Cell root,Cell center,unsigned n,bool inbound);

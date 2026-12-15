@@ -73,6 +73,8 @@ std::vector<int> Crossing::basin(Cell root,Cell center,unsigned n,bool inbound) 
 bool Crossing::clear(unsigned who,Cell dest) const {
     const Cell p=units_[who].motion.to;
     if (!traffic::legal(*grid_,p,dest,false)) return false;
+    if (options_.policy && !units_[who].assigned && claim_[id(dest)]>=0 &&
+        claim_[id(dest)]!=int(who)) return false;
     const traffic::Tick m{p,dest,1,p.x!=dest.x && p.y!=dest.y?4:3};
     // Origins stay fixed throughout this planning pass. The swept boxes
     // of two one-cell moves can intersect only within two cells.
@@ -123,7 +125,7 @@ void Crossing::move(unsigned i) {
         const Cell corner=cell(parent_[next]);
         if (p.x!=corner.x && p.y!=corner.y && clear(i,corner)) q=corner;
     }
-    if (options_.study && !entering && !u.assigned) {
+    if (options_.pilot && !entering && !u.assigned) {
         const auto root=entry(d);
         const auto less=[](int a){return (a>0)-(a<0);};
         const int x=root.x-p.x,y=root.y-p.y;
@@ -132,19 +134,10 @@ void Crossing::move(unsigned i) {
             const int depth=depth_[id(m)];
             return depth>=0 && depth<dist && clear(i,m);
         };
-        const Cell diag{p.x+less(x),p.y+less(y)};
-        const Cell horiz{diag.x,p.y},vert{p.x,diag.y};
-        const auto mode=options_.study;
-        const bool across=(mode&4)?std::abs(x)>=std::abs(y):
-                          (mode&8)?std::abs(x)<std::abs(y):bool(mode&16);
-        const auto a=across?horiz:vert,b=across?vert:horiz;
-        if ((mode&1) && x && y && closer(diag)) q=diag;
-        else if ((mode&28) && closer(a)) q=a;
-        else if ((mode&2) && closer(b)) q=b;
-        else if (mode&32) {
-            if (!clear(i,q) && closer(a)) q=a;
-            if (!clear(i,q) && closer(b)) q=b;
-        }
+        const Cell horiz{p.x+less(x),p.y},vert{p.x,p.y+less(y)};
+        const bool across=std::abs(x)<std::abs(y);
+        if (closer(across?horiz:vert)) q=across?horiz:vert;
+        else if (closer(across?vert:horiz)) q=across?vert:horiz;
     }
     if (!clear(i,q)) return;
     if (entering) admit(i);
@@ -190,12 +183,32 @@ void Crossing::tick(bool open) {
     // for the tail to finish its edge off the shared row.
     s.draining=!open || (s.owner>=0 && request[1-s.owner] && s.batchUsed>=options_.batch);
     std::sort(ready_.begin(),ready_.end(),[&](unsigned a,unsigned b){
-        if ((options_.study&64) && rank_[a]>0 && rank_[b]>0 && units_[a].wait!=units_[b].wait)
-            return units_[a].wait>units_[b].wait;
         if (rank_[a]!=rank_[b]) return rank_[a]<rank_[b];
         if (units_[a].wait!=units_[b].wait) return units_[a].wait>units_[b].wait;
         return a<b;
     });
+    if (options_.policy) {
+        claim_.assign(depth_.size(),-1);
+        loads_.assign(depth_.size(),0);
+        for (auto it=ready_.rbegin();it!=ready_.rend();++it) {
+            const auto& u=units_[*it];
+            if (u.assigned) continue;
+            const int k=id(u.motion.to);
+            if (depth_[k]>0) loads_[parent_[k]]+=++loads_[k];
+        }
+        const auto priority=[&](unsigned i) {
+            const auto& u=units_[i];
+            const unsigned n=loads_[id(u.motion.to)];
+            return options_.policy==1?u.wait*n:u.wait+(options_.policy-2)*n;
+        };
+        for (unsigned i:ready_) {
+            const auto& u=units_[i];
+            const int k=id(u.motion.to);
+            if (u.assigned || depth_[k]<=0 || u.wait<options_.grace) continue;
+            auto& pick=claim_[parent_[k]];
+            if (pick<0 || priority(i)>priority(unsigned(pick))) pick=int(i);
+        }
+    }
     for (unsigned i:ready_) move(i);
 
     for (auto& v:s.side) v.waiting=0;

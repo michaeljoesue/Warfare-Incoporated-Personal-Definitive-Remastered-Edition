@@ -27,7 +27,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-P2-traces
+          name: WI-P2-P3-traces
           path: |
             build/win-x64/p2-*.csv
             build/win-x64/p3-*.csv
@@ -55,17 +55,28 @@ jobs:
       - name: Configure native client
         run: cmake --preset win-x64 -DWI_BUILD_CLIENT=ON "-DSDL3_DIR=$env:SDL3_DIR" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build native client
-        run: cmake --build --preset win-release --parallel --target wi_client wi_p2
+        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3
       - name: Exercise SDL events and read back a frame
-        run: ctest --preset win-release -R "^(canyon_window|passage_window)$" --verbose
+        run: ctest --preset win-release -R "^(canyon_window|passage_window|crossing_window)$" --verbose
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path trial
-          foreach ($item in 'wi_client.exe','wi_p2.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
+          foreach ($item in 'wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/T03.18.txt
+          Copy-Item -LiteralPath build/win-x64/crossing.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/crossing-detail.png -Destination trial
+          Write-Host "P3 crossing frame blob $(git hash-object trial/crossing.png)"
+          foreach ($tag in 'crossing','crossing-detail') {
+            $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
+            for ($i=0; $i -lt $frame.Length; $i+=4096) {
+              Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
+            }
+          }
+          Write-Host "P3 detail frame blob $(git hash-object trial/crossing-detail.png)"
           Copy-Item -LiteralPath docs/T03.7-play.txt -Destination trial/T03.7.txt
           Copy-Item -LiteralPath build/win-x64/passage.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/passage-detail.png -Destination trial
@@ -185,10 +196,18 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $name)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $name)).Hash) { throw "P2 mismatch for $name" }
           }
-          Write-Host 'T03.18 packaged P2 and T03.7 controls, twenty-two images and two traces passed'
+          $twoWay = (Resolve-Path 'trial/wi_p3.exe').Path
+          $probe = Start-Process -FilePath $twoWay -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $probe.WaitForExit(45000)) { throw 'Staged P3 test timed out' }
+          if ($probe.ExitCode -ne 0) { throw "Staged P3 returned $($probe.ExitCode)" }
+          foreach ($image in 'crossing.png','crossing-detail.png') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
+          }
+          Write-Host 'T03.19 staged P3, P2 and T03.7 controls, twenty-four images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.18-Windows-x64
+          name: WI-T03.19-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

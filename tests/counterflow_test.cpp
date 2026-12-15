@@ -142,10 +142,11 @@ int main(int argc,char** argv) try {
     play(map,"late",{250,16,360});
     play(map,"closure",{},true);
     play(map,"solo",{500,16});
-    for (unsigned mode:{1u,2u,4u,5u,6u,7u,8u,9u,10u,11u,16u,17u,18u,19u,32u,33u,64u,65u,71u,75u,83u,97u}) {
-        Options opts; opts.study=mode;
-        play(map,"pilot"+std::to_string(mode),opts);
-    }
+    for (bool pilot:{false,true}) for (unsigned mode:{1u,2u,6u,18u,66u,258u})
+        for (unsigned grace:{0u,16u}) {
+            Options opts; opts.policy=mode; opts.grace=grace; opts.pilot=pilot;
+            play(map,"merge"+std::to_string(mode)+"-"+std::to_string(grace)+"-"+std::to_string(pilot),opts);
+        }
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;
     return 1;
