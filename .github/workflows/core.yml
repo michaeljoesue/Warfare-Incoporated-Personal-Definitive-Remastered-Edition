@@ -117,12 +117,6 @@ jobs:
           foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish','queue-old','queue-new','queue-peak') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
             Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
-            if ($tag -in 'queue-old','queue-new','queue-peak') {
-              $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
-              for ($i=0; $i -lt $frame.Length; $i+=4096) {
-                Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
-              }
-            }
           }
           Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/T03.18.txt
           Copy-Item -LiteralPath build/win-x64/crossing.png -Destination trial

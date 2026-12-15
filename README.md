@@ -4,6 +4,24 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.22 · 长队中的一辆车能等多久
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-22-queue-fairness) 的最新成功运行下载 **WI-T03.22-Windows-x64**，完整解压后运行 **wi_p3.exe**。
+
+先按 **Ctrl + Q**，找到 F9 中连续停了 146.88 游戏秒的 349 号车。再按 **Q**，用新的汇流顺序重开。两次都暂停在第 1870 步，镜头指向同一辆车。对照左上角的最长停车、发生位置和累计等待，按空格继续。
+
+349 号车全程最长一次停车降至 **25.52 游戏秒**。F9 全队最长一次停车降至 **55.44 游戏秒**，超过 60 秒的车从 75 辆减到 0 辆。150 辆西行车仍在 188.56 秒时全部到齐，500 辆车仍在 271.60 秒时全部停稳。
+
+- **I** 解除标记。未标记时按 I，镜头会移到本轮截至当前连续停得最久的车辆。选中后保持同一编号。
+- **F9 至 F12** 使用新顺序。**Ctrl** 加相同功能键使用 T03.21 的顺序。再按住 **Shift** 可以保持四个入口全开。
+- **F1 至 F8** 沿用原来的规则。单向改令和小队试场仍分别使用 wi_p2.exe 与 wi_client.exe。
+
+[操作说明](docs/T03.22-play.txt) · [逐车对照](docs/phase-a/A02.md) · [汇流规则](docs/phase-a/A04.md) · [试玩清单](docs/phase-a/A05.md)
+
+| Ctrl + Q · T03.21 | Q · T03.22 |
+| --- | --- |
+| ![349 号车仍在 X 45、Y 23 等待](docs/phase-a/T03.22-before.png) | ![349 号车在同一时刻已经继续行驶](docs/phase-a/T03.22.png) |
+
 ## 试玩 T03.21 · 连续封路时，小车队多久能通过
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-21-rolling-closures) 的最新成功运行下载 **WI-T03.21-Windows-x64**，完整解压后运行 **wi_p3.exe**。按 **F12** 看 350 辆东行、150 辆西行的组合试验。橙色车队晚出发 28.80 游戏秒。画面会自动暂停在它出发前 4.80 秒。
