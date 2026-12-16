@@ -37,7 +37,11 @@ struct Trails {
 
 // Manual changes take effect between completed ticks, after the scheduled
 // road change at that time. Preserve insertion order even while paused.
-enum class Control { roads,gate,batch };
+enum class Control { roads,gate,batch,rally };
+struct RallyOrder {
+    Members ids;
+    Cell target;
+};
 struct Change {
     unsigned after;
     Control control;

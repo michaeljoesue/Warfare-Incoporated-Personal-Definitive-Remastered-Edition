@@ -1,6 +1,7 @@
 #pragma once
 #include "wi/flow.hpp"
 #include <array>
+#include <bitset>
 
 namespace wi::p3 {
 inline constexpr unsigned count=500;
@@ -71,6 +72,19 @@ struct Report {
     bool draining=false;
 };
 
+using Roster=std::bitset<count>;
+inline constexpr int rallyRadius=12;
+enum class RallyStatus { accepted,empty,invalid,wrongSide,committed,noRoom };
+struct RallyResult {
+    RallyStatus status;
+    Roster accepted{};
+};
+struct RallyPlan {
+    Cell target;
+    Roster members; // Includes cars already admitted under this order.
+    std::vector<Cell> reserved; // Unallocated bays, deepest at the back.
+};
+
 // One shared, reversible single-lane corridor between two staging areas.
 // Approaches and receiving yards occupy separate halves of each bank.
 class Crossing {
@@ -79,6 +93,8 @@ public:
     void tick(bool open=true);
     void batch(unsigned size);
     void block(unsigned mask);
+    RallyResult rally(const Roster& selected,Cell target);
+    std::span<const RallyPlan> rallies() const { return rallies_; }
     const Options& options() const { return options_; }
     const Report& stats() const { return state_; }
     bool complete() const { return state_.side[0].arrived+state_.side[1].arrived==count; }
@@ -92,6 +108,7 @@ private:
     std::vector<flow::Member> units_;
     std::array<Stop,count> stops_{};
     std::array<std::vector<int>,2> bays_;
+    std::vector<RallyPlan> rallies_;
     // The four shortest-path trees cover disjoint quadrants.
     std::vector<int> parent_,depth_,origins_,chain_,rank_;
     std::vector<unsigned> ready_;

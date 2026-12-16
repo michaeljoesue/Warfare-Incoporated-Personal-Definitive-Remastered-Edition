@@ -11,7 +11,7 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
@@ -85,6 +85,10 @@ if(BUILD_TESTING)
   target_link_libraries(wi_crossing_tests PRIVATE wi_session)
   add_test(NAME crossing_500 COMMAND wi_crossing_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
   set_tests_properties(crossing_500 PROPERTIES TIMEOUT 120)
+  add_executable(wi_rally_tests tests/rally_test.cpp)
+  target_link_libraries(wi_rally_tests PRIVATE wi_session)
+  add_test(NAME crossing_rally COMMAND wi_rally_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
+  set_tests_properties(crossing_rally PROPERTIES TIMEOUT 45)
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)

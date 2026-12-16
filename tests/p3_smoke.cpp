@@ -741,6 +741,90 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(pickSet.ids.all() && !v.comparison(),"Classic report click picked a car");
     key(SDLK_U); check(v.area().h==600 && pickSet.ids.all(),"Classic report changed selection");
     std::printf("P3 transit: 2000 vehicle records verified, live, regroup, controls and unequal finishes passed\n");
+    const auto rightClick=[&](float x,float y) {
+        SDL_Event ev{};
+        ev.type=SDL_EVENT_MOUSE_BUTTON_DOWN; ev.button.button=SDL_BUTTON_RIGHT;
+        ev.button.x=x; ev.button.y=y;
+        v.event(ev);
+        ev.type=SDL_EVENT_MOUSE_BUTTON_UP;
+        v.event(ev);
+    };
+    const auto onMap=[&](SDL_FRect chart,Cell p) {
+        rightClick(chart.x+(p.x+.5f)*chart.w/128,chart.y+(p.y+.5f)*chart.h/128);
+    };
+    using Status=p3::RallyStatus;
+    key(SDLK_F1);
+    onMap(radar,{82,31});
+    check(v.notice.status==Status::empty && v.traffic.rallies().empty(),"No selection");
+    key(SDLK_A); onMap(radar,{44,109});
+    check(v.notice.accepted.count()==250 && v.orders.empty(),"Classic radar order");
+    key(SDLK_D);
+    check(v.clock.paused() && s.ticks==460 && v.orders.size()==1 &&
+          v.orders.front().ids==firstTeam.ids && v.notice.accepted==firstTeam.ids &&
+          v.traffic.rallies().front().reserved.size()==68,"Rally demo");
+    show("rally-plan.png");
+    rightClick(v.panelLeft()+20,130); rightClick(448,610); rightClick(1040,roadList+6);
+    check(v.changes.size()==1 && !s.blocks,"HUD forwarded an order");
+    onMap(smallMap,{44,109});
+    check(v.notice.status==Status::wrongSide,"Wrong bank");
+    onMap(smallMap,{127,31});
+    check(v.notice.status==Status::invalid && v.orders.size()==1,"Cliff changed order");
+    const auto initialBays=v.traffic.rallies()[0].reserved;
+    onMap(smallMap,{116,50});
+    check(v.orders.size()==2 && v.orders.back().target==Cell{116,50} &&
+          v.traffic.rallies().size()==1,"Small map replacement");
+    rightClick(v.screenX(82.5),v.screenY(31.5));
+    check(v.orders.size()==3 && v.orders.back().target==Cell{82,31} &&
+          v.traffic.rallies()[0].reserved==initialBays && pickSet.ids==firstTeam.ids &&
+          s.ticks==460 && v.clock.paused(),"Field replacement");
+    key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    onMap(smallMap,{44,109});
+    check(v.notice.accepted==secondTeam.ids && v.requested==105 && v.orders.size()==4,
+          "Mixed selection redirected the wrong cars");
+    key(SDLK_G); key(SDLK_1); key(SDLK_B);
+    key(SDLK_2,SDL_KMOD_ALT); release(SDLK_LALT);
+    key(SDLK_SPACE); advance(40); key(SDLK_G); advance(320); key(SDLK_SPACE);
+    const auto commanded=v.trails.transit;
+    key(SDLK_T); key(SDLK_T);
+    check(s.ticks==820 && v.paired && !v.baseline && v.orders.size()==4 &&
+          v.changes.size()==8 && v.traffic.rallies().size()==2 &&
+          v.traffic.rallies()[0].members==firstTeam.ids &&
+          v.traffic.rallies()[1].members==secondTeam.ids && pickSet.ids==secondTeam.ids &&
+          v.trails.transit.cars==commanded.cars && !v.replaySkipped && v.open && s.blocks==1,
+          "Replay with controls or a different selection");
+    key(SDLK_D); key(SDLK_SPACE); advance(740); key(SDLK_SPACE);
+    const auto underway=v.trails.transit.sum(firstTeam.ids);
+    check(s.ticks==1200 && underway.parked.count && underway.parked.count<68,"Rally in progress");
+    show("rally-run.png");
+    key(SDLK_D,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(v.traffic.complete() && v.clock.paused() && v.traffic.rallies()[0].reserved.empty(),
+          "Unfinished rally");
+    const auto gathered=v.trails.transit.sum(firstTeam.ids);
+    for (unsigned i=0;i<p3::count;++i) {
+        const auto& trip=v.trails.transit.cars[i];
+        const auto& original=final23.cars[i];
+        check(trip.passed==original.passed && trip.wait==original.wait,"Gate or wait drift");
+        if (!firstTeam.ids[i]) check(trip==original,"Unselected arrival changed");
+        else {
+            const auto& car=v.traffic.members()[i];
+            const auto dx=car.goal.x-82,dy=car.goal.y-31;
+            check(car.motion.to==car.goal && dx*dx+dy*dy<=p3::rallyRadius*p3::rallyRadius,
+                  "Parked outside rally area");
+        }
+    }
+    show("rally-end.png");
+    onMap(smallMap,{116,50});
+    check(v.notice.status==Status::committed && v.orders.size()==1,"Parked order");
+    key(SDLK_T);
+    check(v.paired && v.baseline && v.replaySkipped>0,"Replay hid committed vehicles");
+    key(SDLK_T);
+    check(!v.replaySkipped && v.trails.transit.sum(firstTeam.ids)==gathered,"Rally replay drift");
+    std::printf("P3 rally: demo=%u at1200=%u passed=%u parked=%u original=%u finish=%u others=432\n",
+                gathered.size,underway.parked.count,gathered.passed.last,gathered.parked.last,
+                final23.sum(firstTeam.ids).parked.last,s.ticks);
+    key(SDLK_R);
+    check(v.changes.empty() && v.orders.empty() && !v.noticeLeft && !v.replaySkipped &&
+          v.traffic.rallies().empty() && !v.selected(),"Reset left rally state");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

@@ -204,7 +204,14 @@ void Crossing::admit(unsigned i) {
     const auto d=side(i);
     auto& stream=state_.side[d];
     u.assigned=true;
+    // Consume the original ordinal even on a diversion. Every other
+    // vehicle still receives its usual bay in the admission sequence.
     u.bay=bays_[d].at(stream.admitted++);
+    for (auto& plan:rallies_) if (plan.members[i]) {
+        u.bay=id(plan.reserved.back());
+        plan.reserved.pop_back();
+        break;
+    }
     u.goal=cell(u.bay);
     for (int k=u.bay;k!=id(exitCell(d));k=parent_[k]) u.exit.push_back(k);
     ++state_.inside;

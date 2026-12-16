@@ -5,7 +5,7 @@
 namespace wi::client::cross {
 namespace {
 constexpr Uint32 ink=0x0b1b22,slate=0x122830,edge=0x2c444b,paper=0xe8f3ee;
-constexpr Uint32 lime=0xc9f788;
+constexpr Uint32 lime=0xc9f788,lilac=0xe6bcff;
 constexpr Uint32 muted=0x91acae,mint=0x65f4ce,gold=0xffbd65,coral=0xff856e;
 
 struct Painter {
@@ -163,6 +163,44 @@ struct Painter {
             if (longest) box(a-2,b-2,4,4,ink);
         }
     }
+    // Mark the pool of available spaces before admission. After a car
+    // commits, leave only its actual goal lit until the car parks.
+    void reservations() const {
+        const float d=std::clamp(v.scale*.18f,1.6f,4.f);
+        const auto mark=[&](Cell p,Uint32 color) {
+            const float px=x(p.x+.5f),py=y(p.y+.5f);
+            box(px-d-1,py-d-1,d*2+2,d*2+2,ink);
+            box(px-d,py-d,d*2,d*2,color);
+        };
+        for (const auto& plan:v.traffic.rallies()) {
+            const auto shown=plan.members&v.selection.ids;
+            if (v.selected() && shown.none()) continue;
+            for (Cell p:plan.reserved) mark(p,lilac);
+            for (unsigned i=0;i<p3::count;++i) if (plan.members[i]) {
+                const auto& u=v.traffic.members()[i];
+                if (u.assigned && !u.arrived) mark(u.goal,paper);
+            }
+        }
+    }
+    void flags(const SDL_FRect* chart=nullptr) const {
+        for (const auto& plan:v.traffic.rallies()) {
+            if (v.selected() && (plan.members&v.selection.ids).none()) continue;
+            const float a=plan.target.x+.5f,b=plan.target.y+.5f;
+            if (chart) {
+                const float px=chart->x+a*chart->w/128,py=chart->y+b*chart->h/128;
+                box(px-5,py-1,11,3,ink); box(px-1,py-5,3,11,ink);
+                box(px-4,py,9,1,lilac); box(px,py-4,1,9,lilac);
+            } else {
+                const float px=x(a),py=y(b);
+                box(px-2,py-24,5,25,ink);
+                box(px-1,py-23,2,23,paper);
+                box(px,py-24,19,13,ink);
+                box(px+2,py-22,15,9,lilac);
+                box(px-4,py-1,9,3,ink);
+                box(px-3,py,7,1,lilac);
+            }
+        }
+    }
     void drawSelection() const {
         const auto& pick=v.selection;
         const bool preview=pick.box.visible();
@@ -304,6 +342,7 @@ struct Painter {
         mod(ground,0xffffff);
         require(SDL_RenderTexture(r,ground,nullptr,&dst));
         if (v.traffic.options().split) approaches();
+        reservations();
         const int active=s.owner;
         const bool hold=!v.open || s.draining;
         const auto color=hold?coral:active<0?paper:active?gold:mint;
@@ -360,6 +399,7 @@ struct Painter {
         // selected vehicle above the line and its stop markers.
         trail();
         if (v.selected()) vehicle(v.watched);
+        flags();
         drawSelection();
         inspect();
         require(SDL_SetRenderClipRect(r,nullptr));
@@ -382,6 +422,7 @@ struct Painter {
             }
         }
         trail(&chart);
+        flags(&chart);
         if (v.watched<p3::count) {
             const auto p=v.poses.sample(v.watched,v.alpha,v.smooth).center;
             const float px=chart.x+float(p.x)*k,py=chart.y+float(p.y)*k;
@@ -618,6 +659,48 @@ struct Painter {
         }
     }
 
+    bool rallyLine(float left) const {
+        using Status=p3::RallyStatus;
+        std::string msg;
+        if (v.noticeLeft) {
+            switch (v.notice.status) {
+            case Status::empty: msg="SELECT VEHICLES FIRST"; break;
+            case Status::invalid: msg="USE OPEN GROUND BEYOND THE EXIT"; break;
+            case Status::wrongSide: msg="WRONG SIDE  EAST > TOP RIGHT   WEST > BOTTOM LEFT"; break;
+            case Status::committed: msg="TOO LATE  VEHICLES ALREADY ENTERED"; break;
+            case Status::noRoom: msg="NO ROOM FOR GROUP  TRY ANOTHER POINT"; break;
+            case Status::accepted: break;
+            }
+        }
+        if (!msg.empty()) {
+            label(left,675,"RMB RALLY   "+msg,1.65f,coral);
+            return true;
+        }
+        Members marked;
+        unsigned points=0,parked=0;
+        Cell goal{};
+        for (const auto& plan:v.traffic.rallies()) {
+            const auto ids=v.selection.ids&plan.members;
+            if (ids.none()) continue;
+            marked|=ids; ++points; goal=plan.target;
+        }
+        if (v.noticeLeft) {
+            const auto n=unsigned(v.notice.accepted.count());
+            msg=std::to_string(n)+" SENT   "+std::to_string(v.requested-n)+" SKIPPED";
+        } else if (points) {
+            for (unsigned i=0;i<p3::count;++i)
+                if (marked[i] && v.traffic.members()[i].arrived) ++parked;
+            msg=std::to_string(parked)+"/"+std::to_string(marked.count())+" AT RALLY";
+        }
+        if (v.replaySkipped) msg+="   REPLAY SKIPPED "+std::to_string(v.replaySkipped);
+        else if (points==1) msg+="   X "+std::to_string(goal.x)+"  Y "+std::to_string(goal.y);
+        else if (points>1) msg+="   "+std::to_string(points)+" ORDERS";
+        if (msg.empty()) return false;
+        label(left,675,"RMB RALLY",1.65f,lilac);
+        label(left+117,675,msg,1.65f,paper);
+        right(1256,675,"D DEMO",1.65f,mint);
+        return true;
+    }
     void hud() const {
         const auto& s=v.traffic.stats();
         const auto& cfg=v.traffic.options();
@@ -639,7 +722,7 @@ struct Painter {
         label(462,23,state,2,!v.open?coral:v.clock.suspended()?gold:mint);
         label(661,23,std::to_string(rates[v.rate])+"X",2,paper);
         right(935,23,seconds(v.observed()),2.1f,paper);
-        label(982,23,!v.comparison()?"T03.26":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
+        label(982,23,!v.comparison()?"T03.27":v.priorRules?"T03.21":v.baseline?"T03.22":"T03.23",1.8f,cfg.adaptive?mint:muted);
         right(1257,23,std::to_string(s.side[0].arrived+s.side[1].arrived)+" / 500 PARKED",1.8f,mint);
         map(cfg.split?smallMap:radar);
         if (cfg.split) roads();
@@ -678,10 +761,13 @@ struct Painter {
                 if (count) right(b.x+38,b.y+25,std::to_string(count),1.8f,paper);
                 else box(b.x+28,b.y+31,10,2,edge);
             }
-            key(511,675,"CTRL+0-9","SAVE"); key(659,675,"ALT+0-9","RECALL");
-            key(814,675,"SHIFT","ADD"); key(948,675,"A","ALL");
-            key(1037,675,"I",v.selected()?"CLEAR":"INSPECT");
-            key(1154,675,"P","REPORT");
+            if (!rallyLine(511)) {
+                key(511,675,"CTRL+0-9","SAVE"); key(659,675,"ALT+0-9","RECALL");
+                key(814,675,"SHIFT","ADD"); key(948,675,"A","ALL");
+                key(1037,675,"I",v.selected()?"CLEAR":"INSPECT");
+                if (v.selected()) key(1154,675,"RMB","RALLY");
+                else key(1154,675,"D","RALLY");
+            }
             key(511,697,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
             if (v.selected()) {
                 key(659,697,"C",v.following?"FREE CAM":"FOLLOW");
@@ -695,11 +781,14 @@ struct Painter {
             }
             return;
         }
-        key(20,675,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
-        key(172,675,"TAB","SPEED"); key(300,675,"B","BATCH");
-        key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
-        key(710,675,"J","CLOSE UP"); key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");
-        key(1044,675,"R","RESET"); key(1166,675,"ESC","EXIT");
+        if (!rallyLine(20)) {
+            key(20,675,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
+            key(172,675,"TAB","SPEED"); key(300,675,"B","BATCH");
+            key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
+            if (v.selected()) key(710,675,"RMB","RALLY"); else key(710,675,"D","RALLY");
+            key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");
+            key(1044,675,"R","RESET"); key(1166,675,"ESC","EXIT");
+        }
         if (v.selected()) {
             key(20,697,"I","CLEAR");
             key(125,697,"C",v.following?"FREE CAM":"FOLLOW");

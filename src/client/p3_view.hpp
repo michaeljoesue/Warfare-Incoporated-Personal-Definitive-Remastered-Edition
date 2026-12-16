@@ -36,6 +36,10 @@ struct View {
     TransitLog otherTransit;
     bool paired=false;
     std::vector<Change> changes;
+    std::vector<RallyOrder> orders;
+    p3::RallyResult notice{p3::RallyStatus::empty};
+    unsigned requested=0,replaySkipped=0;
+    Nanoseconds noticeLeft=0;
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
@@ -240,6 +244,30 @@ struct View {
         scale=std::clamp(std::min((field.w-120)/(dx+1),(area().h-110)/(dy+1)),7.5f,13.f);
         focus((float(p.x)+64.5f)*.5f,(float(p.y)+64.5f)*.5f);
     }
+    void order(Cell target) {
+        requested=unsigned(selection.ids.count());
+        notice=traffic.rally(selection.ids,target);
+        noticeLeft=3'000'000'000;
+        if (notice.accepted.none()) return;
+        paired=false;
+        if (comparison()) {
+            // Freeze the actual recipients. The current selection may be
+            // completely different when T reconstructs the other trial.
+            changes.push_back({observed(),Control::rally,unsigned(orders.size())});
+            orders.push_back({notice.accepted,target});
+        }
+    }
+    void rallyDemo(bool finish) {
+        groupDemo();
+        scale=10.5f; focus(74.5f,47.5f);
+        order({82,31});
+        rate=3;
+        if (finish) {
+            while (!traffic.complete()) step();
+            step();
+            noticeLeft=0;
+        }
+    }
     void apply(Control type,unsigned value) {
         switch (type) {
         case Control::roads:
@@ -249,6 +277,12 @@ struct View {
             break;
         case Control::gate: open=value!=0; break;
         case Control::batch: traffic.batch(value); break;
+        case Control::rally: {
+            const auto& cmd=orders.at(value);
+            const auto sent=traffic.rally(cmd.ids,cmd.target);
+            replaySkipped+=unsigned(cmd.ids.count()-sent.accepted.count());
+            break;
+        }
         }
     }
     void change(Control type,unsigned value) {
@@ -328,6 +362,7 @@ struct View {
         releaseAt=parkedAt=0;
         poses.reset(traffic.members());
         trails.reset(traffic);
+        noticeLeft=replaySkipped=0;
         auto input=changes.begin();
         for (;;) {
             const auto now=traffic.stats().ticks;
@@ -387,6 +422,8 @@ struct View {
         selection={};
         clearSelection();
         showTrail=true; parkedAt=0; changes.clear();
+        orders.clear(); noticeLeft=requested=replaySkipped=0;
+        notice={p3::RallyStatus::empty};
         legacyPair=priorRules;
         if (comparison()) {
             opts=p3::roster(trial);
@@ -442,6 +479,7 @@ struct View {
     }
 
     void update(Nanoseconds delta) {
+        noticeLeft-=std::min(delta,noticeLeft);
         time+=std::min<Nanoseconds>(delta,250'000'000)*rates[rate];
         const auto f=clock.sample(time);
         for (unsigned i=0;i<f.steps;++i) step();
@@ -480,6 +518,7 @@ struct View {
             case SDLK_N: cycle(shiftDown); break;
             case SDLK_M: groupDemo(); break;
             case SDLK_P: transitDemo(shiftDown); break;
+            case SDLK_D: rallyDemo(shiftDown); break;
             case SDLK_U:
                 reportMode=transitVisible()?Panel::standard:Panel::transit;
                 if (following) centerSelection(); else focus(cx,cy);
@@ -535,6 +574,14 @@ struct View {
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
             const auto chart=traffic.options().split?smallMap:radar;
+            if (b.button==SDL_BUTTON_RIGHT && !dragging && !selection.box.pressed) {
+                if (inside(b.x,b.y,chart))
+                    order({int((b.x-chart.x)*128/chart.w),int((b.y-chart.y)*128/chart.h)});
+                else if (inside(b.x,b.y,area()) && !underPanel(b.x,b.y))
+                    order({int(std::floor(cx+(b.x-centerX)/scale)),
+                           int(std::floor(cy+(b.y-midY())/scale))});
+                break;
+            }
             if (b.button==SDL_BUTTON_LEFT && !dragging) {
                 selection.box.pressed=false;
                 selection.lastRecall=-1;
