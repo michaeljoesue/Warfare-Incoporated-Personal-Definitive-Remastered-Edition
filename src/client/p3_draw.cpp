@@ -781,9 +781,10 @@ struct Painter {
             }
             return;
         }
-        if (!rallyLine(20)) {
-            key(20,675,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
-            key(172,675,"TAB","SPEED"); key(300,675,"B","BATCH");
+        key(20,675,"SPACE",v.clock.paused()?"RESUME":"PAUSE");
+        key(172,675,"TAB","SPEED");
+        if (!rallyLine(300)) {
+            key(300,675,"B","BATCH");
             key(410,675,"G",v.open?"HOLD":"RELEASE"); key(544,675,"F","OVERVIEW");
             if (v.selected()) key(710,675,"RMB","RALLY"); else key(710,675,"D","RALLY");
             key(862,675,"V",v.smooth?"SMOOTH ON":"SMOOTH OFF");

@@ -778,6 +778,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
           v.traffic.rallies()[0].reserved==initialBays && pickSet.ids==firstTeam.ids &&
           s.ticks==460 && v.clock.paused(),"Field replacement");
     key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(!v.noticeLeft,"New selection shows the previous command result");
     onMap(smallMap,{44,109});
     check(v.notice.accepted==secondTeam.ids && v.requested==105 && v.orders.size()==4,
           "Mixed selection redirected the wrong cars");
@@ -802,9 +803,9 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     const auto gathered=v.trails.transit.sum(firstTeam.ids);
     for (unsigned i=0;i<p3::count;++i) {
         const auto& trip=v.trails.transit.cars[i];
-        const auto& original=final23.cars[i];
-        check(trip.passed==original.passed && trip.wait==original.wait,"Gate or wait drift");
-        if (!firstTeam.ids[i]) check(trip==original,"Unselected arrival changed");
+        const auto& referenceTrip=final23.cars[i];
+        check(trip.passed==referenceTrip.passed && trip.wait==referenceTrip.wait,"Gate or wait drift");
+        if (!firstTeam.ids[i]) check(trip==referenceTrip,"Unselected arrival changed");
         else {
             const auto& car=v.traffic.members()[i];
             const auto dx=car.goal.x-82,dy=car.goal.y-31;

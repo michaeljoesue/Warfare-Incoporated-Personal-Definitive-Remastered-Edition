@@ -4,6 +4,22 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## 试玩 T03.27 · 指挥编队到集合点停车
+
+在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-27-rally-orders) 中打开最新成功运行，下载 **WI-T03.27-Windows-x64**。完整解压后运行 **wi_p3.exe**。
+
+按 **D** 载入暂停的示例。第 1 组的 68 辆东行车接到指令，目标在右上方紫旗附近。按**空格**看它们依次穿过山口，驶向预留车位。**Shift + D** 会重开这个示例并直接显示最终结果。
+
+| D · 下令后 | Shift + D · 到齐后 |
+|---|---|
+| ![紫旗周围的预留车位](docs/phase-a/T03.27.png) | ![第 1 组在新集合点停车](docs/phase-a/T03.27-end.png) |
+
+- 自己下令时，按 **M** 进入编队练习，点击底部的 **1** 或 **2** 号格。在主地图或小地图上**右键点空地**。东行选右上方，西行选左下方。
+- **SENT** 是接令车数，**SKIPPED** 是跳过的车数。已进山口的车辆保留原目标。空地不够时会显示 **NO ROOM**，整次改令取消。
+- **I** 清空选择，车辆继续行驶。**R** 重开并清除指令。**Tab** 调速。
+
+[中文试玩说明](docs/T03.27-play.txt) · [途中画面](docs/phase-a/T03.27-run.png) · [逐车核对](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
 ## 试玩 T03.26 · 同一组车什么时候到齐
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-26-group-transit) 的最新成功运行下载 **WI-T03.26-Windows-x64**。完整解压后运行 **wi_p3.exe**。

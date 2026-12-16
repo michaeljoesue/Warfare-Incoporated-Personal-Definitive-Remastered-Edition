@@ -84,6 +84,7 @@ struct View {
         focus(float(p.x),float(p.y));
     }
     void clearSelection() {
+        noticeLeft=0;
         selection.box.pressed=false;
         watched=selection.replace({});
         following=false;
@@ -169,6 +170,7 @@ struct View {
             if (drag) hits|=selection.ids;
             else hits^=selection.ids;
         }
+        noticeLeft=0;
         watched=selection.replace(hits,b.add?watched:p3::count);
         const bool zoom=!drag && b.twice && selected();
         if (zoom) scale=std::max(scale,22.f);
@@ -199,6 +201,7 @@ struct View {
             return;
         }
         if (g.ids.none()) return;
+        noticeLeft=0;
         const bool locate=twice || (stamp && selection.lastRecall==int(slot) &&
             stamp>=selection.recalledAt && stamp-selection.recalledAt<=450'000'000);
         watched=selection.replace(add?selection.ids|g.ids:g.ids,add && selected()?watched:g.primary);
@@ -324,6 +327,7 @@ struct View {
     // Select one unit once. The highlighted car stays the same even if
     // another queue sets a higher record while the camera is moving.
     void inspect(unsigned i) {
+        noticeLeft=0;
         watched=selection.replace(Members{}.set(i)); following=false;
         scale=18;
         centerSelection();
@@ -514,6 +518,7 @@ struct View {
             selection.lastRecall=-1;
             switch (k) {
             case SDLK_A:
+                noticeLeft=0;
                 watched=selection.replace(Members{}.set(),watched); following=false; break;
             case SDLK_N: cycle(shiftDown); break;
             case SDLK_M: groupDemo(); break;
