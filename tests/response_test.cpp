@@ -139,6 +139,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     unsigned interrupted=0,stops=0,lastTurn=0;
     unsigned previous=0,kept=0,west=0,late=0,lag=0,westEarly=0;
     unsigned gate=0,westWait=0,unbooked=0,launch=0,yielding=0,yieldWait=0,maxGate=0;
+    unsigned eastMax=0;
     std::ofstream out("p2-response-"+tag+".csv");
     out<<"id,selected,start_ticks,changed_first_48,changed,extra_wait,route_changed,bay_changed,woken,booked,stopped,first_new_motion,assigned_route,waiting_west,pass_tick,control_pass_tick,west_wait,gate_contact,gate_wait,east_unbooked,east_launch_wait,yield_ticks,yield_wait\n";
     for (unsigned i=0;i<count;++i) {
@@ -165,6 +166,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
         gate+=q.gate; westWait+=q.west; unbooked+=q.unbooked; launch+=q.launch;
         yielding+=q.yielding; yieldWait+=q.yieldWait;
         maxGate=std::max(maxGate,q.gate);
+        eastMax=std::max(eastMax,q.launch+q.unbooked);
         out<<i<<','<<selected<<','<<response.delay[i]<<','<<u.different<<','<<u.changed
            <<','<<u.paused<<','<<detour<<','<<other<<','<<wake<<','<<u.booked
            <<','<<u.stopped<<','<<u.diverted<<','<<u.assignedRoute<<','<<u.waitingWest
@@ -175,7 +177,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     check(stationary==westWait+gate+unbooked+launch,"Missing or duplicated queue tick");
     check(std::count_if(queues.units.begin(),queues.units.end(),
           [](const QueueTimes& q){return q.yielding!=0;})==woken,"Yield trace mismatch");
-    std::cout<<"P2 queues_"<<tag<<" west="<<westWait<<" gate="<<gate<<" peak="<<maxGate
+    std::cout<<"P2 queues_"<<tag<<" eastMax="<<eastMax<<" west="<<westWait<<" gate="<<gate<<" peak="<<maxGate
              <<" noBay="<<unbooked<<" launch="<<launch<<" yield="<<yielding
              <<" yieldWait="<<yieldWait<<" trials="<<run.stats().gateTrials
              <<" used="<<run.stats().gateChanges<<" lag="<<lag<<" late="<<late<<" n="<<west
@@ -202,6 +204,28 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     // results. Delays sum only positive differences, for the same IDs.
     // Bound search growth separately from the per-tick budget.
     const auto done=run.stats().ticks-response.issued;
+    // Recorded on T03.15, commit 5b59f4f, same roster, budget and goals.
+    // Bound total waiting as well as last departure. An earlier start
+    // cannot be bought with a later finish or a larger gate backlog.
+    struct Baseline {
+        const char* tag;
+        unsigned east,yieldWait,last,lag,finish,nodes;
+    };
+    constexpr Baseline prior[]{
+        {"mix760",4363,942,319,25256,1444,83645},
+        {"first900",6853,1886,395,26617,1312,84630},
+        {"mix1050",7938,2777,264,12837,1081,91513},
+        {"mix1230",11688,4476,329,13037,993,151013},
+        {"first1400",17440,7281,355,7984,758,114807},
+        {"mix1520",22644,9334,408,6112,668,139634},
+        {"dense",52262,8654,540,0,765,301563},
+        {"south",63081,9832,532,0,731,277314},
+    };
+    for (const auto& b:prior) if (tag==b.tag) {
+        check(unbooked+launch<b.east && yieldWait<=b.yieldWait,"East parking wait regressed");
+        check(response.last<=b.last && lag<=b.lag && done<=b.finish,"Delay moved to another queue");
+        check(run.stats().expanded<b.nodes,"Parking search cost regressed");
+    }
     if (tag=="live")
         check(!run.stats().gateTrials && response.last<=165 && lag<=33715 && done<=1588,
               "A light handoff reshuffled the early column");
@@ -214,7 +238,7 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     }
     if (tag=="firstWest")
         check(!early && !westEarly && previous && kept==previous && !woken &&
-              late<west/2 && lag<48281 && run.builds()==control.builds()+1,
+              late<west/2 && lag<=1386 && done<=1436 && run.builds()==control.builds()+1,
               "Upstream order disturbed the original column");
     if (moving) {
         for (auto i:ids) check(traces[i].diverted>0,"No observable course change");
@@ -228,6 +252,11 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     if (tag=="parked12")
         check(early<204 && routes<273 && paused<272 && !woken &&
               response.half<=16 && response.last<=45,"Parked edit disrupted traffic");
+    if (tag=="refDense" || tag=="refSouth") {
+        const bool northbound=tag=="refDense";
+        check(response.last==(northbound?540u:532u) && done==(northbound?765u:731u) &&
+              run.stats().expanded==(northbound?301563u:277314u),"T03.15 parking reference drift");
+    }
     if (tag=="dense" || tag=="south") {
         const auto& s=run.stats();
         check(s.expanded<=(tag=="dense"?301563u:277314u) && s.searches>0 &&
@@ -358,4 +387,28 @@ int main(int argc,char** argv) {
     compare(run,"boxed",boxed,north);
     compare(run,"dense",dense,north);
     compare(run,"south",dense,south);
+    // Check the player-facing reference presets and two additional
+    // group sizes that were not used in the scheduling study.
+    auto original=approach(grid,flow::Merge::pairs,flow::Handoff::carry,
+                           flow::Parking::original,flow::Repeat::legacy);
+    original.order(entry,rally,flow::Routes::octile);
+    auto fresh=approach(grid);
+    fresh.order(entry,rally,flow::Routes::octile);
+    std::vector<unsigned> quarter,third;
+    for (unsigned i=0;i<count;++i) {
+        if (!(i%4)) quarter.push_back(i);
+        if (!(i%3)) third.push_back(i);
+    }
+    advance(original,900);
+    compare(original,"ref900",batch,north);
+    advance(original,1280); advance(fresh,1280);
+    compare(original,"refQuarter",quarter,south);
+    compare(fresh,"quarter",quarter,south);
+    advance(original,1400);
+    compare(original,"ref1400",batch,north);
+    advance(original,1977);
+    compare(original,"refDense",dense,north);
+    compare(original,"refSouth",dense,south);
+    compare(original,"refThird",third,north);
+    compare(run,"third",third,north);
 }

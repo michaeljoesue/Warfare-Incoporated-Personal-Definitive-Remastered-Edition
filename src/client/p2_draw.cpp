@@ -1,5 +1,6 @@
 #include "p2_view.hpp"
 #include <string>
+#include <cmath>
 
 namespace wi::client::pass {
 namespace {
@@ -86,7 +87,7 @@ struct Painter {
     }
 
     void routes() const {
-        if (!v.timing || !v.column.split() || v.selected.count()>24) return;
+        if (v.panel!=Panel::timing || !v.column.split() || v.selected.count()>24) return;
         const float d=std::clamp(v.scale*.17f,2.f,4.f);
         const int width=v.grid.width();
         const auto roster=v.column.members();
@@ -140,7 +141,28 @@ struct Painter {
             else mod(rover,u.arrived?0xbaffd4:0xffffff);
             require(SDL_RenderTextureRotated(r,rover,nullptr,&body,angle,nullptr,SDL_FLIP_NONE));
             if (partial && v.selected[i-1]) highlight(px,py,d);
-            if (u.wait && !u.arrived) box(px-d*.3f,py-d*.5f,d*.6f,std::max(1.f,d*.09f),gold);
+            if (v.panel==Panel::orders && v.priorBookings[i-1]) {
+                // This mark follows the issue-time roster, not the current selection.
+                const float a=std::max(3.f,.29f*d);
+                box(px-a/2-1,py-.6f*d-1,a+2,a+2,ink);
+                box(px-a/2,py-.6f*d,a,a,v.column.stats().retained?0x81d9ff:gold);
+            }
+            if (v.panel==Panel::parking) {
+                const auto state=v.queues.status(v.column,i-1);
+                // Top bar = stationary, lower square = yielding. Keep
+                // selection corners visible when both markers apply.
+                if (state.waiting) {
+                    const float w=.68f*d,h=std::max(2.f,.15f*d);
+                    box(px-w/2-1,py-.5f*d-1,w+2,h+2,ink);
+                    box(px-w/2,py-.5f*d,w,h,state.booked?gold:coral);
+                }
+                if (state.yielding) {
+                    const float a=std::max(3.f,.27f*d);
+                    box(px-a/2-1,py+.28f*d-1,a+2,a+2,ink);
+                    box(px-a/2,py+.28f*d,a,a,0x81d9ff);
+                }
+            } else if (u.wait && !u.arrived)
+                box(px-d*.3f,py-d*.5f,d*.6f,std::max(1.f,d*.09f),gold);
         }
         flags(false);
         if (v.boxing) {
@@ -184,7 +206,11 @@ struct Painter {
         box(0,0,1280,60,ink);
         for (int i=0;i<3;++i) box(22+10.f*i,30-6.f*i,6,12+6.f*i,mint);
         label(70,19,"NEEDLE PASS",3,paper);
-        label(300,23,"T03.15 / P2",2,muted);
+        const bool reference=v.column.parking()==flow::Parking::original;
+        const bool legacy=v.column.repeat()==flow::Repeat::legacy;
+        const bool prior=v.column.repeat()==flow::Repeat::adaptive;
+        label(300,23,reference?"T03.15 / REF":legacy?"T03.16 / REF":
+              prior?"T03.17 / REF":"T03.18 / P2",2,reference || legacy || prior?gold:muted);
         const auto paused=v.clock.suspended();
         const auto state=v.column.complete()?"COMPLETE":paused?"PAUSED":
             v.column.routing()?"PLANNING":!v.open?"GATE HELD":"IN TRANSIT";
@@ -213,7 +239,72 @@ struct Painter {
             return std::to_string(cs/100)+"."+(cs%100<10?"0":"")+
                    std::to_string(cs%100)+" S";
         };
-        if (v.showQueues) {
+        if (v.panel==Panel::parking) {
+            label(986,473,"EAST PARKING",1.8f,paper);
+            if (!v.column.split() || v.queues.units.empty()) {
+                label(986,508,"SELECTED",1.65f,muted);
+                number(1255,508,unsigned(v.selected.count()),1.75f,mint);
+                if (v.routes==flow::Routes::axial) label(986,544,"D FOR LIVE ORDERS",1.65f,gold);
+                else {
+                    label(986,544,"F8  PARKING TRIAL",1.65f,muted);
+                    label(986,575,"C NORTH   N SOUTH",1.65f,gold);
+                }
+            } else {
+                const auto east=v.queues.parking(v.column);
+                const auto row=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                    label(986,top,name,1.6f,color);
+                    label(1255-10.2f*float(value.size()),top,value,1.7f,paper);
+                };
+                row(499,"NO BAY",std::to_string(east.unbooked),coral);
+                row(524,"BOOKED WAIT",std::to_string(east.booked),gold);
+                row(549,"YIELDING",std::to_string(east.yielding),0x81d9ff);
+                row(574,"NEXT START",east.next?duration(east.next):std::string("--"),muted);
+                row(599,"MAX WAIT",duration(east.longest),muted);
+            }
+        } else if (v.panel==Panel::search) {
+            if (!v.response.total) {
+                label(986,474,"ROUTE SEARCH",1.85f,paper);
+                label(986,513,"F9   PARKED",1.7f,mint);
+                label(986,543,"F10  GATE OPEN",1.7f,mint);
+                label(986,573,"F11  SHORT GAP",1.7f,mint);
+                label(986,601,"SHIFT FOR T03.17",1.6f,muted);
+            } else {
+                const auto row=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                    label(986,top,name,1.6f,muted);
+                    label(1255-10.2f*float(value.size()),top,value,1.7f,color);
+                };
+                row(474,"NODES",std::to_string(s.expanded-v.orderNodes),mint);
+                row(499,"PEAK / TICK",std::to_string(v.peakNodes),paper);
+                row(524,"SEARCHES",std::to_string(s.searches-v.orderSearches),paper);
+                row(549,"RETRIES",std::to_string(s.retries),gold);
+                row(574,"RETRY NODES",std::to_string(s.retryNodes),gold);
+                const int hundredths=int(std::lround(100*std::sqrt(double(v.parkingRadius2()))));
+                const auto radius=std::to_string(hundredths/100)+"."+(hundredths%100<10?"0":"")+std::to_string(hundredths%100);
+                row(599,"PARKED MAX",s.arrived?radius+" CELLS":"--",0x81d9ff);
+            }
+        } else if (v.panel==Panel::orders) {
+            const auto& a=v.response;
+            if (!a.total) {
+                label(986,474,"LATEST ORDER",1.8f,mint);
+                label(986,515,"F9  REPEAT TRIAL",1.7f,paper);
+                label(986,546,"N  SEND SOUTH",1.7f,gold);
+                label(986,578,"SHIFT F9  T03.17",1.7f,muted);
+            } else {
+                const auto line=[&](float top,std::string_view name,std::string value,Uint32 color) {
+                    label(986,top,name,1.6f,muted);
+                    label(1255-10.2f*float(value.size()),top,value,1.7f,color);
+                };
+                const auto ratio=[](unsigned n,std::size_t total) {
+                    return std::to_string(n)+" / "+std::to_string(total);
+                };
+                line(474,"ELAPSED",duration(s.ticks-a.issued),paper);
+                line(499,"STARTED",ratio(a.started,a.total),mint);
+                line(524,"LAST START",a.last?duration(a.last):std::string("--"),paper);
+                line(549,"PEAK STOP",duration(v.peakStop),gold);
+                line(574,"KEPT",ratio(s.retained,v.priorBookings.count()),0x81d9ff);
+                line(599,"NODES",std::to_string(s.expanded-v.orderNodes),paper);
+            }
+        } else if (v.panel==Panel::queues) {
             const auto& log=v.queues;
             if (log.units.empty()) {
                 label(986,475,"QUEUE TIMES",1.9f,mint);
@@ -246,7 +337,7 @@ struct Painter {
                 row(574,"EAST AVG",duration(east,p2::count),paper);
                 row(599,"YIELDED",std::to_string(yielded)+" / 500",mint);
             }
-        } else if (v.timing) {
+        } else if (v.panel==Panel::timing) {
             const auto& a=v.response;
             label(986,474,"STARTED",1.75f,mint);
             const auto count=std::to_string(a.started)+" / "+std::to_string(a.total);
@@ -259,7 +350,7 @@ struct Painter {
             row(501,"FIRST",a.first);
             row(529,"HALF",a.half);
             row(557,"LAST",a.last);
-        } else if (v.diagnostics) {
+        } else if (v.panel==Panel::diagnostics) {
             label(986,474,"PEAK WAIT",1.7f,muted);
             label(1155,474,duration(s.longest),1.7f,gold);
             label(986,501,"NODES",1.65f,muted);
@@ -279,18 +370,18 @@ struct Painter {
                       v.active==i?ink:v.groups[i].any()?paper:muted);
             }
         }
-        if (v.timing) {
+        if (v.panel==Panel::timing) {
             if (v.response.total) {
                 label(986,591,"KEPT "+std::to_string(s.retained),1.6f,mint);
                 label(1103,591,"REROUTED "+std::to_string(s.diverted),1.6f,gold);
             } else label(986,591,"GIVE A RALLY ORDER",1.6f,gold);
-        } else if (v.diagnostics) {
+        } else if (v.panel==Panel::diagnostics) {
             label(986,562,"ROUTES KEPT",1.65f,muted);
             const auto kept=std::to_string(s.inherited)+" / "+std::to_string(s.candidates);
             label(1255-10.8f*float(kept.size()),561,kept,1.8f,mint);
             label(986,590,"GATE REUSE",1.65f,muted);
             number(1255,589,s.continued,1.8f,mint);
-        } else if (!v.showQueues) {
+        } else if (v.panel==Panel::selection) {
             label(986,563,"ORDER "+std::to_string(v.column.serial()-1),1.6f,muted);
             label(1123,563,std::string(flag(goal))+" "+std::to_string(goal.x)+" / "+
                   std::to_string(goal.y),1.65f,gold);
@@ -302,9 +393,14 @@ struct Painter {
             v.cue==Cue::invalid?"PICK OPEN GROUND EAST":
             v.cue==Cue::saved?"GROUP SAVED":v.cue==Cue::missing?"GROUP EMPTY":
             v.cue==Cue::empty || v.selected.none()?"SELECT UNITS FIRST":
-            v.showQueues?(v.queues.units.empty()?"Q FOR SELECTION":"ALL 500 / Q TO CLOSE"):
-            v.timing?"T FOR SELECTION":
-            v.diagnostics?(v.handoff==flow::Handoff::carry?"F2  CARRY / RESET":"F2  REBUILD / RESET"):
+            v.panel==Panel::search?(v.active==1 && v.selected.count()==125 && v.column.serial()==3?
+                "N  SEND 125 SOUTH":"U FOR ORDER TIMES"):
+            v.panel==Panel::orders?(v.active==1 && v.selected.count()==125 && v.column.serial()==3?
+                "N  SEND 125 SOUTH":"U FOR SELECTION"):
+            v.panel==Panel::parking?"ALL 500 / E TO CLOSE":
+            v.panel==Panel::queues?(v.queues.units.empty()?"Q FOR SELECTION":"ALL 500 / Q TO CLOSE"):
+            v.panel==Panel::timing?"T FOR SELECTION":
+            v.panel==Panel::diagnostics?(v.handoff==flow::Handoff::carry?"F2  CARRY / RESET":"F2  REBUILD / RESET"):
             v.routes==flow::Routes::axial?"D FOR LIVE ORDERS":
             v.response.total?"T FOR START TIMES":"CTRL 1 TO 9 SAVES";
         label(986,625,tip,1.8f,v.cue==Cue::invalid || v.cue==Cue::baseline?coral:mint);
@@ -324,8 +420,7 @@ struct Painter {
         key(855,"TAB","SPEED");
         key(970,"G",v.open?"CLOSE":"OPEN");
         key(1065,"R","RESET");
-        key(1152,"I","INFO");
-        key(1220,"Q","LOG");
+        key(1152,"L","SEARCH");
     }
 };
 } // namespace
