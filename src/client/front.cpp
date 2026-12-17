@@ -10,25 +10,6 @@ using std::to_string;
 std::filesystem::path path(const std::filesystem::path& folder,int i,bool previous=false) {
     return folder/("crossing-"+to_string(i+1)+(previous?".sav.bak":".sav"));
 }
-std::string on(bool flag) { return flag?"ON":"OFF"; }
-}
-Front::Front(std::filesystem::path where):folder(std::move(where)) {
-    std::filesystem::create_directories(folder);
-    std::ifstream file(folder/"front.ini");
-    std::string id;
-    Prefs p;
-    if ((file>>id>>p.speed>>p.contrast>>p.bars>>p.alternate>>p.addKeys) &&
-        id=="WI-FRONT-1" && (p.speed==1 || p.speed==2 || p.speed==4)) prefs=p;
-}
-void Front::storePrefs() {
-    try {
-        std::ofstream file(folder/"front.new",std::ios::trunc);
-        file<<"WI-FRONT-1 "<<prefs.speed<<" "<<prefs.contrast<<" "<<prefs.bars<<" "
-            <<prefs.alternate<<" "<<prefs.addKeys<<"\n";
-        file.close();
-        if (!file) { tell("SETTINGS NOT SAVED"); return; }
-        std::filesystem::rename(folder/"front.new",folder/"front.ini");
-    } catch (...) { tell("SETTINGS NOT SAVED"); }
 }
 void Front::tell(std::string s) { note=std::move(s); until=SDL_GetTicks()+2100; }
 Menu Front::menu() const {
@@ -43,12 +24,8 @@ Menu Front::menu() const {
             m.add("START   /   COPPER CROSSING");
             m.add(rule==Rule::drive?"ROUTES   /   CONTINUOUS":rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
             m.add("SEED   /   "+to_string(seed)); break;
-        case Page::options:
-            m.add("DEFAULT SPEED   /   "+to_string(prefs.speed)+"X");
-            m.add("HIGH CONTRAST   /   "+on(prefs.contrast));
-            m.add("HEALTH BARS   /   "+on(prefs.bars));
-            m.add(prefs.alternate?"ATTACK + TRAIN   /   Z  E":"ATTACK + TRAIN   /   F  T");
-            m.add("ADD ON GROUP RECALL   /   "+on(prefs.addKeys)); break;
+        case Page::options: case Page::sound: case Page::keys: case Page::moreKeys:
+        case Page::video: case Page::confirm: settingsMenu(m); break;
         case Page::loading: case Page::saving:
             for (int i=0;i<3;++i) m.add(to_string(i+1)+"   "+slots[i]);
             if (page==Page::loading) m.add(backup?"SHOW CURRENT SAVES":"SHOW PREVIOUS SAVES");
@@ -64,7 +41,7 @@ Menu Front::menu() const {
         default: break;
     }
     if (page!=Page::home && page!=Page::pause && page!=Page::finished &&
-        page!=Page::combat && page!=Page::ridge) m.add("BACK");
+        page!=Page::combat && page!=Page::ridge && page!=Page::confirm) m.add("BACK");
     return m;
 }
 void Front::visit(Page dest) {
@@ -81,6 +58,7 @@ void Front::back() {
 }
 void Front::begin() {
     game=Session(rule,seed);
+    ++audioEpoch; pulse=0; lastGroup=-1;
     game.speed=prefs.speed;
     slot=0;
     page=Page::combat; stack.clear();
@@ -106,7 +84,7 @@ void Front::readSlot(int i) {
     Session next;
     const auto error=load(path(folder,i,page==Page::loading && backup),next);
     if (!error.empty()) { tell(error); return; }
-    game=std::move(next); tape.reset();
+    game=std::move(next); tape.reset(); ++audioEpoch; pulse=0; lastGroup=-1;
     seed=game.world.seed; rule=game.world.rule; slot=i;
     page=game.world.result==Result::live?Page::combat:Page::finished;
     focus=0; drag=false; shown={}; paused=true; stack.clear();
@@ -135,13 +113,8 @@ void Front::choose(int i) {
             else readSlot(i);
             break;
         case Page::saving: writeSlot(i); break;
-        case Page::options:
-            if (!i) prefs.speed=prefs.speed==4?1:prefs.speed*2;
-            if (i==1) prefs.contrast=!prefs.contrast;
-            if (i==2) prefs.bars=!prefs.bars;
-            if (i==3) prefs.alternate=!prefs.alternate;
-            if (i==4) prefs.addKeys=!prefs.addKeys;
-            storePrefs(); break;
+        case Page::options: case Page::sound: case Page::keys: case Page::moreKeys:
+        case Page::video: case Page::confirm: settings(i); break;
         case Page::pause:
             if (!i) { back(); paused=false; }
             else visit(i==1?Page::saving:i==2?Page::loading:i==3?Page::options:
@@ -176,6 +149,7 @@ void Front::action(int which) {
     else tell(which==0?"CHECK CREDITS AND QUEUE":which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
 }
 void Front::replay() {
+    ++audioEpoch; pulse=0; lastGroup=-1;
     if (tape) {
         game=std::move(*tape);
         tape.reset(); paused=true; shown={};
@@ -200,6 +174,7 @@ void Front::tick() {
         return;
     }
     game.advance();
+    highlight&=game.world.live();
     if (game.world.result!=Result::live) { paused=true; page=Page::finished; focus=0; drag=false; until=0; }
 }
 int Front::rate() const {
@@ -210,6 +185,14 @@ int Front::rate() const {
 
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
+    if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
+        rebind=-1;
+        if (page==Page::confirm) cancelPreview();
+    }
+    if (rebind>=0) {
+        if (e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat) bind(e.key.key);
+        return;
+    }
     if (page==Page::ridge) {
         if (e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_ESCAPE) { back(); return; }
         ridge.event(e);
@@ -230,12 +213,13 @@ void Front::event(const SDL_Event& e) {
     if (page!=Page::combat) {
         const auto n=menu().size;
         if (k==SDLK_ESCAPE) {
-            if (page==Page::home) visit(Page::quit);
+            if (page==Page::confirm) cancelPreview();
+            else if (page==Page::home) visit(Page::quit);
             else if (page==Page::finished) choose(2);
             else back();
             return;
         }
-        if (k==SDLK_F5 && page==Page::finished) { replay(); return; }
+        if (k==prefs.key[replayKey] && page==Page::finished) { replay(); return; }
         if (k==SDLK_UP) focus=(focus+n-1)%n;
         if (k==SDLK_DOWN) focus=(focus+1)%n;
         if (k==SDLK_RETURN) { choose(focus); return; }
@@ -253,25 +237,29 @@ void Front::event(const SDL_Event& e) {
         else { paused=true; visit(Page::pause); }
         return;
     }
-    if (k==SDLK_SPACE) paused=!paused;
-    if (k==SDLK_TAB) game.speed=game.speed==4?1:game.speed*2;
-    if (k==SDLK_F5) { replay(); return; }
+    if (k==prefs.key[pause]) paused=!paused;
+    if (k==prefs.key[rateKey]) game.speed=game.speed==4?1:game.speed*2;
+    if (k==prefs.key[replayKey]) { replay(); return; }
     if (tape) return;
     if (key) {
-        if (k==SDLK_F6) writeSlot(slot);
-        if (k==SDLK_F9) readSlot(slot);
-        if (k==SDLK_A) game.selected=game.world.live();
-        if (k==(prefs.alternate?SDLK_E:SDLK_T)) action(0);
-        if (k==SDLK_C) action(1);
-        if (k==(prefs.alternate?SDLK_Z:SDLK_F)) action(2);
-        if (k==SDLK_S) action(3);
-        if (k==SDLK_X) action(4);
+        if (k==prefs.key[saveKey]) writeSlot(slot);
+        if (k==prefs.key[loadKey]) readSlot(slot);
+        if (k==prefs.key[selectAll]) game.selected=game.world.live();
+        for (int i=0;i<5;++i) if (k==prefs.key[i]) action(i);
         if (k>=SDLK_0 && k<=SDLK_9) {
-            auto& g=game.teams[(k-SDLK_0+9)%10];
+            const int index=int((k-SDLK_0+9)%10);
+            auto& g=game.teams[index];
             if (e.key.mod&SDL_KMOD_CTRL) {
-                g.assign(game.world,game.selected);
+                if (!game.selected) { tell("SELECT VEHICLES FIRST"); return; }
+                g.assign(game.world,game.selected); lastGroup=-1;
                 tell("GROUP "+std::to_string(k-SDLK_0)+" SAVED");
             } else if (auto picked=g.members(game.world)) {
+                const auto now=SDL_GetTicks();
+                if (lastGroup==index && now-groupAt<=Uint64(prefs.repeat)) {
+                    pulse=now+1200; highlight=picked;
+                    tell("LOCATED GROUP "+std::to_string(k-SDLK_0));
+                }
+                lastGroup=index; groupAt=now;
                 game.selected=((e.key.mod&SDL_KMOD_SHIFT) || prefs.addKeys)?game.selected|picked:picked;
             } else tell("GROUP EMPTY");
         }

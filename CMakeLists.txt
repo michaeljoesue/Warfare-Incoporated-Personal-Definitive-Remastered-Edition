@@ -180,6 +180,7 @@ option(WI_BUILD_CLIENT "Build the optional native T01 client" OFF)
 if(WI_BUILD_CLIENT)
   find_package(SDL3 3.4.22 EXACT CONFIG REQUIRED)
   add_executable(wi_front WIN32 src/client/front_main.cpp src/client/front.cpp src/client/front_draw.cpp
+      src/client/front_options.cpp src/client/front_audio.cpp
       src/client/watch_input.cpp src/client/watch_draw.cpp src/client/scout.cpp)
   target_include_directories(wi_front PRIVATE src/client)
   target_link_libraries(wi_front PRIVATE wi_copper wi_mission SDL3::SDL3)
@@ -195,7 +196,7 @@ if(WI_BUILD_CLIENT)
     target_sources(wi_front PRIVATE tests/front_smoke.cpp)
     target_compile_definitions(wi_front PRIVATE WI_FRONT_TEST)
     add_test(NAME front_window COMMAND wi_front --smoke)
-    set_tests_properties(front_window PROPERTIES TIMEOUT 60 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+    set_tests_properties(front_window PROPERTIES TIMEOUT 60 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
   endif()
 
   add_executable(wi_watch WIN32 src/client/watch_main.cpp src/client/watch_input.cpp src/client/watch_draw.cpp src/client/scout.cpp)

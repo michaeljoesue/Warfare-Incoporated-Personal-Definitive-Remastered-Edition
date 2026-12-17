@@ -1,4 +1,4 @@
-#include "front.hpp"
+#include "front_audio.hpp"
 #include "art.hpp"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
@@ -9,7 +9,7 @@ namespace wi::copper::ui {
 int run(bool test) {
     using client::require;
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.1",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -27,9 +27,18 @@ int run(bool test) {
     require(bool(root));
     const std::string dir(root.get());
     Front front{std::filesystem::path(std::u8string(dir.begin(),dir.end()))};
+    front.window=window.get();
+    if (!front.setVideo(front.prefs.video)) {
+        front.prefs.video=front.pendingMode=2;
+        front.setVideo(2);
+        front.tell("USING WINDOWED DEFAULT");
+    }
+    Mixer audio;
+    audio.start();
     Uint64 previous=SDL_GetTicksNS(),debt=0;
     while (front.running) {
         const auto now=SDL_GetTicksNS();
+        front.expire(SDL_GetTicks());
         const int speed=front.rate();
         SDL_Event event{};
         while (SDL_PollEvent(&event)) {
@@ -37,7 +46,13 @@ int run(bool test) {
                 event.type==SDL_EVENT_MOUSE_MOTION)
                 require(SDL_ConvertEventToRenderCoordinates(r.get(),&event));
             if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) infantry=client::infantryAtlas(r.get());
+            if (event.type==SDL_EVENT_AUDIO_DEVICE_REMOVED || event.type==SDL_EVENT_AUDIO_DEVICE_ADDED)
+                audio.start();
+            auto orders=front.game.orders.size();
             front.event(event);
+            if (front.game.orders.size()>orders && front.page==Page::combat) audio.cue(3,420,90);
+            else if ((event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat) || event.type==SDL_EVENT_MOUSE_BUTTON_DOWN)
+                audio.cue(1,880,52);
         }
         if (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MINIMIZED) {
             previous=now; debt=0; SDL_Delay(40); continue;
@@ -46,8 +61,10 @@ int run(bool test) {
         else debt+=std::min<Uint64>(now-previous,250000000)*60*speed;
         previous=now;
         for (int k=0;k<6 && front.rate() && debt>=1000000000;++k) {
-            front.tick(); debt-=1000000000;
+            front.tick(); audio.observe(front); debt-=1000000000;
         }
+        audio.observe(front);
+        audio.pump(front.prefs);
         front.draw(r.get(),infantry.get());
         require(SDL_RenderPresent(r.get()));
         if (!synced) SDL_DelayNS(4000000);

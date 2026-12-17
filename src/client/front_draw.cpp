@@ -101,13 +101,14 @@ void panorama(Canvas& c) {
 void menuDraw(Canvas& c,const Front& f) {
     panorama(c);
     c.box(84,60,46,8,amber);
-    c.label(145,56,"SINGLE PLAYER    /    T06.1",muted,2);
+    c.label(145,56,"SINGLE PLAYER    /    T06",muted,2);
     c.label(80,110,"COPPER",ivory,8);
     c.label(80,183,"CROSSING",amber,8);
     const auto p=f.page;
     const char* title[]{"MAIN MENU","PLAY GAME","STORY MISSION","RIDGEWATCH","CUSTOM MISSIONS",
         "SKIRMISH","OPTIONS   /   SKIRMISH","LOAD SAVED GAME","SAVE GAME","PAUSED","FIELD GUIDE",
-        "AFTER ACTION","QUIT TO DESKTOP?","LEAVE THIS MATCH?","RESTART THIS MATCH?"};
+        "AFTER ACTION","QUIT TO DESKTOP?","LEAVE THIS MATCH?","RESTART THIS MATCH?",
+        "DISPLAY","AUDIO MIXER","KEY BINDINGS  1 / 2","KEY BINDINGS  2 / 2","KEEP THESE SETTINGS?"};
     c.label(mx,264,title[int(p)],aqua,2);
     const auto m=f.menu();
     for (int i=0;i<m.size;++i) {
@@ -135,12 +136,26 @@ void menuDraw(Canvas& c,const Front& f) {
         info("NO CUSTOM MISSIONS","NO MAPS ARE INSTALLED.","BUILT-IN MISSIONS ARE IN STORY.","CUSTOM IMPORT PLANNED FOR T07");
     else if (p==Page::missions || p==Page::story)
         info("RIDGEWATCH   /   T05","DEFEND THE WEST RELAY.","D TO DEPLOY   /   SPACE TO START","SEPARATE SAVE   /   ESC TO RETURN");
+    else if (p==Page::confirm) {
+        const auto now=SDL_GetTicks();
+        info("DISPLAY TEST","KEEP ONLY IF THE SCREEN IS CLEAR.",
+             "RESTORING IN "+to_string(now<f.deadline?(f.deadline-now+999)/1000:0)+" SECONDS","ESC RESTORES PREVIOUS MODE.");
+    } else if (p==Page::video)
+        info("DISPLAY AND ACCESSIBILITY","PICK A MODE THEN RUN THE TEST.","KEEP TO SAVE OR ESC TO RESTORE.","THE TEST TIMES OUT IN 12 SEC.");
+    else if (p==Page::keys || p==Page::moreKeys)
+        info("SKIRMISH CONTROLS","CHOOSE A ROW AND PRESS A KEY.","DUPLICATE KEYS ARE SWAPPED.","ESC CANCELS   /   0-9 FOR GROUPS");
+    else if (p==Page::sound)
+        info("AUDIO MIXER","CLICK TO CHANGE IN 25% STEPS.","MASTER CONTROLS ALL CHANNELS.","0% MUTES THE CHANNEL.");
+    else if (p==Page::setup)
+        info("MOVEMENT   /   MATCH RULE","4D AND 8D USE GRID MOVES.","CONTINUOUS ADDS TURN AND BRAKE.","SAVED GAMES KEEP THEIR RULES.");
     else if (p==Page::options)
         info("LOCAL SETTINGS","SPEED APPLIES TO NEW MATCHES.","CHANGES ARE SAVED AUTOMATICALLY.","SAVED GAMES KEEP THEIR RULES.");
     else if (p==Page::help || p==Page::pause)
-        info("FIELD GUIDE","DRAG SELECT  /  RIGHT CLICK MOVE","A ALL   C AUTO BUILD   X CANCEL",f.prefs.alternate?"Z ATTACK   E TRAIN   S HOLD":"F ATTACK   T TRAIN   S HOLD");
+        info("FIELD GUIDE","SHIFT + RIGHT CLICK ADDS A STOP",
+             f.hot(selectAll)+" ALL   "+f.hot(automatic)+" AUTO   "+f.hot(cancel)+" CANCEL",
+             f.hot(attack)+" ATTACK  "+f.hot(train)+" TRAIN  "+f.hot(hold)+" HOLD");
     else info("01    /    COPPER FORD","CAPTURE THE TWO OIL WELLS.","DESTROY THE EAST COMMAND POST.","1 PLAYER   /   1 COMPUTER");
-    c.label(84,848,SDL_GetTicks()<f.until?f.note:"UP / DOWN     ENTER SELECT     ESC BACK",muted,1);
+    c.label(84,856,SDL_GetTicks()<f.until?f.note:"UP / DOWN     ENTER SELECT     ESC BACK",muted,1);
 }
 
 void landscape(Canvas& c,const World& w) {
@@ -225,6 +240,8 @@ void vehicles(Canvas& c,Front& f) {
         const bool selected=friendly && (g.selected&(1u<<i));
         const Color color=friendly?(f.prefs.contrast?0x64ddff:aqua):(f.prefs.contrast?0xffad47:red);
         if (friendly) f.shown[i]={{u,v},a.serial};
+        if (friendly && (f.highlight&(1u<<i)) && SDL_GetTicks()<f.pulse)
+            c.mark(u,v,24+float((f.pulse-SDL_GetTicks())%320)/40,amber);
         if (selected) {
             c.mark(u,v,19,color);
             if (a.job==Order::move) {
@@ -267,6 +284,10 @@ void vehicles(Canvas& c,Front& f) {
         if (shot) c.box(u+dx-2,v+dy-2,5,5,ivory);
         if (f.prefs.bars || selected) bar(c,u-15,v-22,30,a.hp,hull,color);
     }
+    if (f.prefs.bigPointer && at(f.mouse.x,f.mouse.y)!=off) {
+        c.mark(f.mouse.x,f.mouse.y,16,ivory);
+        c.mark(f.mouse.x,f.mouse.y,17,ink);
+    }
     if (f.drag) {
         const auto a=f.press,b=f.mouse;
         c.line(a.x,a.y,b.x,a.y,ivory); c.line(b.x,a.y,b.x,b.y,ivory);
@@ -284,7 +305,7 @@ void board(Canvas& c,Front& f) {
     c.box(0,0,1440,94,slate);
     c.box(35,24,6,48,amber);
     c.label(57,25,"COPPER FORD",ivory,3);
-    c.label(57,62,f.tape?"REPLAY   /   F5 RETURN":"SKIRMISH   /   WEST COMPANY",f.tape?amber:muted);
+    c.label(57,62,f.tape?"REPLAY   /   "+f.hot(replayKey)+" RETURN":w.rule==Rule::drive?"CONTINUOUS   /   WEST":"SKIRMISH   /   WEST COMPANY",f.tape?amber:muted);
     metric(365,"WEST HQ",to_string(b.hp)+"/440",aqua);
     metric(553,"CREDITS",to_string(b.credits),amber);
     metric(705,"VEHICLES",to_string(std::popcount(w.live()))+"/12",ivory);
@@ -302,24 +323,25 @@ void board(Canvas& c,Front& f) {
     c.label(1129,319,"FACTORY   "+to_string(b.queue)+" / 4",ivory,2);
     bar(c,1129,355,254,b.work,buildTime,amber);
     const std::string labels[]{"TRAIN   -40",std::string("AUTO    ")+(b.automatic?"ON":"OFF"),"ATTACK HQ","HOLD","CANCEL"};
-    const char* keys[]{f.prefs.alternate?"E":"T","C",f.prefs.alternate?"Z":"F","S","X"};
     for (int i=0;i<5;++i) {
         const auto q=actionY+i*56.f;
         c.box(panelX,q,296,48,i==1 && b.automatic?0x225044:slate);
         c.box(panelX+12,q+8,32,32,ink);
-        c.label(panelX+20,q+16,keys[i],i==1?aqua:amber,2);
+        const auto key=f.hot(i);
+        c.label(panelX+28-float(key.size())*(key.size()==1?8:4),q+(key.size()==1?16:20),key,i==1?aqua:amber,key.size()==1?2:1);
         c.label(panelX+59,q+16,labels[i],ivory,2);
     }
     c.box(panelX,700,296,50,edge);
     c.label(1130,717,"ESC   MENU",ivory,2);
     c.box(34,777,1372,1,edge);
-    std::string hint="Select a tank and right-click a well. C builds reinforcements.";
-    if (w.owner[0]==0 && w.owner[1]==0) hint=f.prefs.alternate?"Both wells secured. A selects all. Z attacks the east HQ.":"Both wells secured. A selects all. F attacks the east HQ.";
-    if (f.paused) hint=w.tick?"SPACE to resume. Esc opens the match menu.":"SPACE to start. Send vehicles to the two amber oil wells.";
-    if (f.tape) hint="Playing recorded orders. F5 returns to the live match.";
+    std::string hint="Right-click a well. "+f.hot(automatic)+" toggles automatic production.";
+    if (w.owner[0]==0 && w.owner[1]==0) hint="Both wells secured. "+f.hot(selectAll)+" selects all. "+f.hot(attack)+" attacks the east HQ.";
+    if (f.paused) hint=f.hot(pause)+(w.tick?" to resume. Esc opens the match menu.":" to start. Send vehicles to the two amber wells.");
+    if (f.tape) hint="Playing recorded orders. "+f.hot(replayKey)+" returns to the live match.";
     if (SDL_GetTicks()<f.until) hint=f.note;
     c.label(35,802,hint,ivory,2);
-    c.label(35,860,"A SELECT ALL    CTRL + 1-0 SET GROUP    RIGHT CLICK MOVE    F5 REPLAY    F6 SAVE    F9 LOAD    SPACE PAUSE    TAB SPEED    ESC MENU",muted);
+    c.label(35,860,f.hot(selectAll)+" ALL    CTRL + 1-0 GROUP    SHIFT + RMB WAYPOINT    "+f.hot(replayKey)+" REPLAY    "+f.hot(saveKey)+
+        " SAVE    "+f.hot(loadKey)+" LOAD    "+f.hot(pause)+" PAUSE    "+f.hot(rateKey)+" SPEED    ESC MENU",muted);
 }
 }
 void Front::draw(SDL_Renderer* r,SDL_Texture* infantry) {
