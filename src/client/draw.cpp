@@ -274,6 +274,16 @@ struct Paint {
         }
         marker(beaconA,"A",gold);
         marker(beaconB,"B",coral);
+        if (const auto* plan=s.fleet()) for (Cell cell:plan->barriers()) {
+            if (s.squad->light(cell)==ux::Light::unknown) continue;
+            const auto p=s.screen({cell.x+.5,cell.y+.5});
+            const double x=p.x,y=p.y;
+            fill({x-tile*.45,y-tile*.45,tile*.9,tile*.9},ink);
+            for (int i=-1;i<=1;++i) {
+                fill({x-tile*.38,y+tile*(.24*i-.08),tile*.76,tile*.16},coral);
+                fill({x-tile*.12,y+tile*(.24*i-.08),tile*.24,tile*.16},ice);
+            }
+        }
         if (auto dest = s.sim.destination())
             crosshair(s.screen({dest->x+0.5,dest->y+0.5}),tile*0.49,gold);
         if (s.rejected)
@@ -281,7 +291,8 @@ struct Paint {
         if (!s.dragging) if (auto hover = viewport::pick(v,s.cursor)) {
             const auto p = s.screen({double(hover->x),double(hover->y)});
             const bool unknown = s.squad && s.squad->light(*hover)==ux::Light::unknown;
-            if (!s.selecting) frame({p.x,p.y,tile,tile},unknown?faint:(s.sim.world().map().passable(*hover)?ice:coral));
+            const auto& grid=s.fleet()?s.fleet()->navigation():s.sim.world().map();
+            if (!s.selecting) frame({p.x,p.y,tile,tile},unknown?faint:(grid.passable(*hover)?ice:coral));
         }
         if (s.squad) teamOverlay();
         else {
@@ -316,6 +327,9 @@ struct Paint {
         }
         blip({beaconA.x+0.5,beaconA.y+0.5},gold);
         blip({beaconB.x+0.5,beaconB.y+0.5},coral);
+        if (const auto* plan=s.fleet()) for (Cell cell:plan->barriers())
+            if (s.squad->light(cell)!=ux::Light::unknown)
+                blip({cell.x+.5,cell.y+.5},coral);
         if (s.squad) {
             for (unsigned i=0;i<s.squad->slots();++i)
                 blip(s.pending.radar[i],(s.squad->selection() & ux::bit(i)) ? mint : ice);
@@ -356,7 +370,7 @@ struct Paint {
         for (int j=0;j<3;++j) box(20+j*9,23-j*5,6,14+j*5,mint);
         const bool boots=s.squad && s.squad->infantry();
         text(64,17,boots?"INFANTRY":s.squad?"RELAY PASS":"CANYON PASS",3,ice);
-        text(296,21,s.fleet()?"T03.7 ["+std::to_string(s.roster)+"]":s.squad?"UX01":"T01",2,faint);
+        text(296,21,s.fleet()?"T03.30 ["+std::to_string(s.roster)+"]":s.squad?"UX01":"T01",1.85,faint);
         text(440,21,s.sim.clock.suspended()?"PAUSED":"LIVE",2,s.sim.clock.suspended()?gold:mint);
         text(594,21,"TAB",2,faint);
         text(648,21,s.fast?"2X":"1X",2,ice);
@@ -374,12 +388,17 @@ struct Paint {
                 text(x+12*static_cast<double>(key.size())+8,687,action,1.9,ice);
             };
             hotkey(18,"X","24",gold);
-            hotkey(94,"C","SPLIT",mint);
+            hotkey(94,"Z","BLOCKS",gold);
             hotkey(234,"G",plan->closed()?"SHUT":"OPEN",mint);
             hotkey(330,"F7",boots?"CARS":"INFANTRY",mint);
-            hotkey(475,"SPACE","PAUSE",mint);
-            hotkey(636,"R","RESET",mint);
-            hotkey(742,"F5",s.roster==traffic::size?"12 UNITS":"4 UNITS",mint);
+            if (plan->barriers().empty()) {
+                hotkey(475,"SPACE","PAUSE",mint);
+                hotkey(636,"R","RESET",mint);
+                hotkey(742,"F5",s.roster==traffic::size?"12 UNITS":"4 UNITS",mint);
+            } else {
+                hotkey(475,"CTRL+RMB","EDIT",gold);
+                hotkey(684,"BACKSPACE","CLEAR",mint);
+            }
             hotkey(892,"F6","SAVE",gold);
             hotkey(1012,"F9","LOAD",gold);
             hotkey(1141,"ESC","EXIT",faint);
@@ -389,6 +408,13 @@ struct Paint {
                 box(18,72,width,38,ink);
                 box(18,72,4,38,tint);
                 text(40,84,s.notice,2,tint);
+            } else if (!plan->barriers().empty() && plan->count()!=traffic::column) {
+                box(18,72,363,55,ink);
+                box(18,72,4,55,coral);
+                text(34,83,"BARRIERS  "+std::to_string(plan->barriers().size()),1.85,coral);
+                text(207,83,"REV  "+std::to_string(s.squad->dispatch()->version()),1.85,faint);
+                text(34,106,plan->state()==traffic::State::held?
+                     "CLEAR A PATH TO RESUME":"CTRL+RMB   ADD OR REMOVE",1.68,ice);
             } else if (plan->count()==traffic::column) {
                 const auto& team=*s.squad;
                 const unsigned passed=team.crossed(),waiting=team.queued();
@@ -406,8 +432,8 @@ struct Paint {
         text(314,687,"CTRL+WHEEL",2,mint); text(450,687,"ZOOM",2,ice);
         text(568,687,"SPACE",2,mint); text(643,687,"PAUSE",2,ice);
         text(778,687,"R",2,mint); text(806,687,"RESET",2,ice);
-        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.7",2,ice); }
-        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.7",2,ice);
+        if (s.squad) { text(888,687,"F4",2,mint); text(925,687,"T03.30",2,ice); }
+        text(1024,687,"F2",2,mint); text(1061,687,s.squad?"T01":"T03.30",2,ice);
         text(1170,687,"ESC",2,faint); text(1220,687,"EXIT",2,ice);
     }
 };

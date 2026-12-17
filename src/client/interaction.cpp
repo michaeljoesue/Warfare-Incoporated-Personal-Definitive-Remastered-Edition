@@ -144,7 +144,10 @@ bool Scene::squadInput(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods) {
         toggle_ = shift;
         double_ = e.button.clicks==2;
     } else if (e.button.button==SDL_BUTTON_RIGHT) {
-        if (const auto c = viewport::pick(presented.view,cursor)) order(*c,shift);
+        if (const auto c=viewport::pick(presented.view,cursor)) {
+            if (fleet() && (mods & SDL_KMOD_CTRL)) editBarrier(*c,now);
+            else order(*c,shift);
+        }
     }
     return true;
 }
