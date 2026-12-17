@@ -101,7 +101,7 @@ void panorama(Canvas& c) {
 void menuDraw(Canvas& c,const Front& f) {
     panorama(c);
     c.box(84,60,46,8,amber);
-    c.label(145,56,"SINGLE PLAYER    /    T06",muted,2);
+    c.label(145,56,"SINGLE PLAYER    /    T06.5",muted,2);
     c.label(80,110,"COPPER",ivory,8);
     c.label(80,183,"CROSSING",amber,8);
     const auto p=f.page;
@@ -128,7 +128,7 @@ void menuDraw(Canvas& c,const Front& f) {
         const auto& w=f.game.world;
         auto score=[](const Base& b){ return to_string(b.hp)+" HP   +"+to_string(b.earned)+"   BUILT "+to_string(b.built); };
         info(w.result==Result::victory?"VICTORY":w.result==Result::draw?"DRAW":"DEFEAT",
-             "WEST   "+score(w.base[0]),"EAST   "+score(w.base[1]),"TIME  "+clockText(w.tick)+"    TICK  "+to_string(w.tick));
+             "WEST   "+score(w.base[0]),"EAST   "+score(w.base[1]),std::string(w.config().name)+"   "+clockText(w.tick)+"    TICK  "+to_string(w.tick));
     } else if (p==Page::loading || p==Page::saving)
         info(f.backup?"PREVIOUS COPIES":"COPPER CROSSING   /   SAVES","3 SLOTS   /   ONE BACKUP EACH",
              "GAME SECONDS   /   RULE   /   SEED",p==Page::saving?"SAVE REPLACES CURRENT SLOT":"LOAD RESUMES PAUSED");
@@ -146,8 +146,27 @@ void menuDraw(Canvas& c,const Front& f) {
         info("SKIRMISH CONTROLS","CHOOSE A ROW AND PRESS A KEY.","DUPLICATE KEYS ARE SWAPPED.","ESC CANCELS   /   0-9 FOR GROUPS");
     else if (p==Page::sound)
         info("AUDIO MIXER","CLICK TO CHANGE IN 25% STEPS.","MASTER CONTROLS ALL CHANNELS.","0% MUTES THE CHANNEL.");
-    else if (p==Page::setup)
-        info("MOVEMENT   /   MATCH RULE","4D AND 8D USE GRID MOVES.","CONTINUOUS ADDS TURN AND BRAKE.","SAVED GAMES KEEP THEIR RULES.");
+    else if (p==Page::setup) {
+        const bool classic=f.rule==Rule::classic;
+        const auto cfg=rulesFor(f.rule);
+        if (profiled(f.rule)) {
+            info(std::string(cfg.name)+"   /   T-29 BROADSWORD",
+                 classic?"TURN THEN MOVE   /   HALT TO FIRE":"STEER AND FIRE   /   REROUTE",
+                 "450 CR   /   16 SEC   /   QUEUE "+to_string(cfg.queueMax),
+                 "125 HP   /   RANGE 3   /   HQ 500");
+        } else info("T06   /   ORIGINAL TRIAL","4D AND 8D USE GRID MOVES.","CONTINUOUS ADDS TURN AND BRAKE.","SAVED GAMES KEEP THEIR RULES.");
+        c.label(84,662,"ARTWORK",aqua,2);
+        if (f.art.active()) {
+            f.art.headquarters(130,730,false,cfg.baseHP,cfg.baseHP,0);
+            f.art.tank(203,731,0,1,0,false,0);
+            f.art.tank(272,731,1800,-1,0,true,0);
+            c.label(321,714,"HQ AND LIGHT TANK",ivory,2);
+            c.label(321,744,"LOCAL PNG   /   73 FRAMES",muted);
+        } else {
+            c.label(84,704,f.art.enabled?"USING BUILT-IN ART":"CLASSIC ART IS OFF",ivory,2);
+            c.label(84,742,"LINK THE CLASSIC FOLDER IN CLASSIC-PATH.TXT",muted);
+        }
+    }
     else if (p==Page::options)
         info("LOCAL SETTINGS","SPEED APPLIES TO NEW MATCHES.","CHANGES ARE SAVED AUTOMATICALLY.","SAVED GAMES KEEP THEIR RULES.");
     else if (p==Page::help || p==Page::pause)
@@ -158,7 +177,8 @@ void menuDraw(Canvas& c,const Front& f) {
     c.label(84,856,SDL_GetTicks()<f.until?f.note:"UP / DOWN     ENTER SELECT     ESC BACK",muted,1);
 }
 
-void landscape(Canvas& c,const World& w) {
+void landscape(Canvas& c,const World& w,const ClassicArt& art) {
+    const auto cfg=w.config();
     c.box(left-3,top-3,cols*tile+6,rows*tile+6,edge);
     for (int j=0;j<rows;++j) for (int i=0;i<cols;++i) {
         const auto u=left+tile*i,v=top+tile*j;
@@ -201,14 +221,17 @@ void landscape(Canvas& c,const World& w) {
     for (int k=0;k<2;++k) {
         const auto u=x(hq[k]),v=y(hq[k]);
         const Color color=k?red:aqua;
-        c.box(u-22,v-20,46,45,ink);
-        c.box(u-18,v-19,36,36,0x668182);
-        for (int z=0;z<3;++z) c.box(u-15,v-13+z*8.f,30,5,0x2b4241);
-        c.box(u-15,v+10,30,5,color);
-        c.box(u+8,v-37,3,23,ivory); c.box(u+8,v-37,12,9,color);
+        if (art.active()) art.headquarters(u,v,k!=0,w.base[k].hp,cfg.baseHP,w.tick);
+        else {
+            c.box(u-22,v-20,46,45,ink);
+            c.box(u-18,v-19,36,36,0x668182);
+            for (int z=0;z<3;++z) c.box(u-15,v-13+z*8.f,30,5,0x2b4241);
+            c.box(u-15,v+10,30,5,color);
+            c.box(u+8,v-37,3,23,ivory); c.box(u+8,v-37,12,9,color);
+        }
         c.box(u-38,v+23,76,24,ink);
         c.label(u-28,v+26,k?"EAST HQ":"WEST HQ",color);
-        bar(c,u-35,v+38,70,w.base[k].hp,fort,color);
+        bar(c,u-35,v+38,70,w.base[k].hp,cfg.baseHP,color);
         const auto a=x(pump[k]),b=y(pump[k]);
         const auto owned=w.owner[k];
         const Color tone=owned==0?aqua:owned==1?red:amber;
@@ -217,7 +240,7 @@ void landscape(Canvas& c,const World& w) {
         c.box(a-8,b-10,16,19,tone);
         c.box(a-8,b-5,16,3,edge); c.box(a-8,b+3,16,3,edge);
         c.box(a-34,b-51,68,27,ink);
-        c.label(a-27,b-46,k?"SOUTH +5":"NORTH +5",tone);
+        c.label(a-27,b-46,std::string(k?"SOUTH +":"NORTH +")+to_string(cfg.well),tone);
         bar(c,a-31,b-34,62,std::abs(w.control[k]),90,w.control[k]<0?red:aqua);
     }
 }
@@ -296,22 +319,28 @@ void vehicles(Canvas& c,Front& f) {
             c.line(u,v,x(a.aim),y(a.aim),amber);
             c.box(x(a.aim)-4,y(a.aim)-4,8,8,amber);
         }
-        chassis(c,u,v,yaw*0.00174532925f,friendly,color);
         const Cell aim=a.fired && w.tick-a.fired<30?a.aim:a.target;
         float dx=float(aim.x-a.at.x),dy=float(aim.y-a.at.y);
-        if (w.rule==Rule::drive && !shot) {
+        if (motorized(w.rule) && !shot) {
             const float r=yaw*0.00174532925f;
             dx=std::cos(r); dy=std::sin(r);
         }
         if (!dx && !dy) dx=friendly?1.f:-1.f;
         const float len=std::hypot(dx,dy);
         dx*=19/len; dy*=19/len;
-        c.line(u,v,u+dx,v+dy,ink); c.line(u,v-1,u+dx,v+dy-1,ivory);
-        c.box(u-7,v-8,14,14,ink);
-        c.box(u-6,v-7,12,10,a.hit && w.tick-a.hit<9?ivory:color);
-        c.box(u-4,v-5,5,4,slate);
-        if (shot) c.box(u+dx-2,v+dy-2,5,5,ivory);
-        if (f.prefs.bars || selected) bar(c,u-15,v-22,30,a.hp,hull,color);
+        if (f.art.active()) {
+            if (!motorized(w.rule)) yaw=std::atan2(dy,dx)*572.957795f;
+            f.art.tank(u,v,yaw,dx,dy,!friendly,shot?(w.tick-a.fired<4?1:2):0);
+            c.box(u-6,v+15,12,3,color);
+        } else {
+            chassis(c,u,v,yaw*0.00174532925f,friendly,color);
+            c.line(u,v,u+dx,v+dy,ink); c.line(u,v-1,u+dx,v+dy-1,ivory);
+            c.box(u-7,v-8,14,14,ink);
+            c.box(u-6,v-7,12,10,a.hit && w.tick-a.hit<9?ivory:color);
+            c.box(u-4,v-5,5,4,slate);
+            if (shot) c.box(u+dx-2,v+dy-2,5,5,ivory);
+        }
+        if (f.prefs.bars || selected) bar(c,u-15,v-22,30,a.hp,w.config().unitHP,color);
     }
     const auto cursor=at(f.mouse.x,f.mouse.y);
     if (!f.tape && !f.drag && g.selected && cursor!=off) {
@@ -332,6 +361,7 @@ void board(Canvas& c,Front& f) {
     const auto& g=f.game;
     const auto& w=g.world;
     const auto& b=w.base[0];
+    const auto cfg=w.config();
     auto metric=[&](float u,const char* title,std::string value,Color color) {
         c.label(u,25,title,muted);
         c.label(u,48,value,color,2);
@@ -339,24 +369,29 @@ void board(Canvas& c,Front& f) {
     c.box(0,0,1440,94,slate);
     c.box(35,24,6,48,amber);
     c.label(57,25,"COPPER FORD",ivory,3);
-    c.label(57,62,f.tape?"REPLAY   /   "+f.hot(replayKey)+" RETURN":w.rule==Rule::drive?"CONTINUOUS   /   WEST":"SKIRMISH   /   WEST COMPANY",f.tape?amber:muted);
-    metric(365,"WEST HQ",to_string(b.hp)+"/440",aqua);
+    c.label(57,62,f.tape?"REPLAY   /   "+f.hot(replayKey)+" RETURN":profiled(w.rule)?std::string(cfg.name)+"   /   WEST   /   "+(f.art.active()?"CLASSIC ART":"BUILT-IN"):w.rule==Rule::drive?"CONTINUOUS   /   WEST":"SKIRMISH   /   WEST COMPANY",f.tape?amber:muted);
+    metric(365,"WEST HQ",to_string(b.hp)+"/"+to_string(cfg.baseHP),aqua);
     metric(553,"CREDITS",to_string(b.credits),amber);
     metric(705,"VEHICLES",to_string(std::popcount(w.live()))+"/12",ivory);
-    metric(883,"EAST HQ",to_string(w.base[1].hp)+"/440",red);
+    metric(883,"EAST HQ",to_string(w.base[1].hp)+"/"+to_string(cfg.baseHP),red);
     metric(1080,"ELAPSED",clockText(w.tick),ivory);
     metric(1260,"SPEED",f.paused?"PAUSED":to_string(g.speed)+"X",f.paused?amber:aqua);
-    landscape(c,w);
+    landscape(c,w,f.art);
     vehicles(c,f);
     c.box(1110,121,296,268,slate);
     c.label(1129,142,"FIELD ORDERS",ivory,2);
     c.label(1129,180,"TAKE BOTH OIL WELLS",muted);
     c.label(1129,199,"DESTROY THE EAST HQ",muted);
-    c.label(1129,235,"INCOME +"+to_string(2+5*std::count(w.owner.begin(),w.owner.end(),0))+"/SEC",amber,2);
+    c.label(1129,235,"INCOME +"+to_string(w.income(0))+"/SEC",amber,2);
     c.label(1129,278,"SELECTED   "+to_string(std::popcount(g.selected)),aqua,2);
-    c.label(1129,319,"FACTORY   "+to_string(b.queue)+" / 4",ivory,2);
-    bar(c,1129,355,254,b.work,buildTime,amber);
-    const std::string labels[]{"TRAIN   -40",std::string("AUTO    ")+(b.automatic?"ON":"OFF"),"ATTACK HQ","HOLD","CANCEL"};
+    c.label(1129,319,"FACTORY   "+to_string(b.queue)+" / "+to_string(cfg.queueMax),ivory,2);
+    bar(c,1129,351,254,b.work,cfg.buildTicks,amber);
+    if (cfg.installments && b.queue) {
+        const bool stalled=b.work<cfg.buildTicks && b.credits<cfg.paid(b.work+1)-cfg.paid(b.work);
+        c.label(1129,368,b.work==cfg.buildTicks?"WAITING FOR SPACE":stalled?"WAITING FOR FUNDS":
+            "PAID "+to_string(cfg.paid(b.work))+" / "+to_string(cfg.cost)+"   "+to_string((cfg.buildTicks-b.work+59)/60)+"S",stalled?red:muted);
+    }
+    const std::string labels[]{"TRAIN   -"+to_string(cfg.cost),std::string("AUTO    ")+(b.automatic?"ON":"OFF"),"ATTACK HQ","HOLD","CANCEL"};
     for (int i=0;i<5;++i) {
         const auto q=actionY+i*56.f;
         c.box(panelX,q,296,48,i==1 && b.automatic?0x225044:slate);
@@ -380,6 +415,7 @@ void board(Canvas& c,Front& f) {
 }
 void Front::draw(SDL_Renderer* r,SDL_Texture* infantry) {
     if (page==Page::ridge) { ridge.shown=watch::ui::draw(r,infantry,ridge); return; }
+    if (page==Page::setup || page==Page::combat) art.ensure(r,folder);
     Canvas c(r);
     c.color(ink); client::require(SDL_RenderClear(r));
     if (page==Page::combat) board(c,*this);

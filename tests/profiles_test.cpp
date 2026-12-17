@@ -61,6 +61,8 @@ void weapons(Rule rule) {
     walk.step();
     expect(target.hp==(rule==Rule::classic?125:116),"fire on move");
     World walls(rule);
+    // Remove the screening vehicles. A nearer tank takes target priority over HQ.
+    for (int i=capacity;i<total;++i) walls.units[i].hp=0;
     walls.units[0].at=walls.units[0].from=walls.units[0].target={19,7};
     walls.step(); expect(walls.base[1].hp==485,"HQ damage");
     World motion(rule);

@@ -1,6 +1,7 @@
 #pragma once
 #include "wi/copper.hpp"
 #include "watch_view.hpp"
+#include "classic_art.hpp"
 #include <optional>
 
 namespace wi::copper::ui {
@@ -61,7 +62,8 @@ struct Front {
     void settings(int row);
     void settingsMenu(Menu& m) const;
     std::string hot(int index) const { return keyName(prefs.key[index]); }
-    Rule rule=Rule::octile;
+    ClassicArt art;
+    Rule rule=Rule::classic;
     Word seed=1;
     bool running=true,paused=true,backup=false,drag=false,append=false;
     SDL_FPoint mouse{-1,-1},press{};

@@ -9,7 +9,7 @@ namespace wi::copper::ui {
 int run(bool test) {
     using client::require;
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06.5",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -45,7 +45,9 @@ int run(bool test) {
             if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_MOUSE_BUTTON_UP ||
                 event.type==SDL_EVENT_MOUSE_MOTION)
                 require(SDL_ConvertEventToRenderCoordinates(r.get(),&event));
-            if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) infantry=client::infantryAtlas(r.get());
+            if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) {
+                front.art.reset(); infantry=client::infantryAtlas(r.get());
+            }
             if (event.type==SDL_EVENT_AUDIO_DEVICE_REMOVED) audio.lost(event.adevice.which);
             if (event.type==SDL_EVENT_AUDIO_DEVICE_ADDED && audio.queued()<0) audio.start();
             auto orders=front.game.orders.size();
