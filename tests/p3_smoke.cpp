@@ -1,4 +1,5 @@
 #include "p3_view.hpp"
+#include "pass_sample.hpp"
 #include <cstdio>
 #include <stdexcept>
 
@@ -826,6 +827,119 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(v.changes.empty() && v.orders.empty() && !v.noticeLeft && !v.replaySkipped &&
           v.traffic.rallies().empty() && !v.selected(),"Reset left rally state");
+    // Aiming is read-only, including when a replacement cannot fit.
+    const auto hover=[&](float x,float y) {
+        SDL_Event ev{};
+        ev.type=SDL_EVENT_MOUSE_MOTION;
+        ev.motion.x=x; ev.motion.y=y;
+        v.event(ev);
+        return v.preview();
+    };
+    key(SDLK_Y);
+    check(v.preview() && v.preview()->plan.status==Status::accepted &&
+          v.preview()->plan.eligible==firstTeam.ids && v.preview()->cell==Cell{82,31} &&
+          v.orders.empty() && v.traffic.rallies().empty() && s.ticks==460,"Aim only");
+    const auto suggested=v.preview()->plan;
+    show("aim.png");
+    check(!hover(v.panelLeft()+10,90) && !hover(224,610),"Aim through panels");
+    key(SDLK_RETURN);
+    check(v.orders.empty(),"Confirm behind panel");
+    v.focus(81,42);
+    const auto* tight=hover(smallMap.x+98.5f*smallMap.w/128,smallMap.y+44.5f*smallMap.h/128);
+    check(tight && tight->plan.status==Status::noRoom && tight->plan.eligible==firstTeam.ids &&
+          tight->plan.capacity<68 && tight->plan.slots.size()==tight->plan.capacity,
+          "Not enough room forecast");
+    const auto available=tight->plan.capacity;
+    show("aim-full.png");
+    key(SDLK_RETURN);
+    check(v.notice.status==Status::noRoom && v.orders.empty() && !v.preview(),"Rejected aim");
+    const auto* opposite=hover(smallMap.x+12.5f*smallMap.w/128,smallMap.y+90.5f*smallMap.h/128);
+    check(opposite && opposite->plan.status==Status::wrongSide,"Opposite approach");
+    v.focus(74.5f,47.5f);
+    const auto* again=hover(v.screenX(82.5),v.screenY(31.5));
+    check(again && again->plan.slots==suggested.slots,"Mouse aim changed slots");
+    key(SDLK_RETURN);
+    check(v.notice.accepted==suggested.eligible && v.orders.size()==1 &&
+          v.traffic.rallies()[0].reserved==suggested.slots && !v.preview(),"Confirm differs");
+    key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    const float rx=smallMap.x+116.5f*smallMap.w/128,ry=smallMap.y+50.5f*smallMap.h/128;
+    const auto* mixedAim=hover(rx,ry);
+    check(mixedAim && mixedAim->plan.eligible==firstTeam.ids && v.requested==68 &&
+          v.traffic.rallies()[0].reserved==suggested.slots,"Replacement changed old order");
+    const auto replacement=mixedAim->plan.slots;
+    rightClick(rx,ry);
+    check(v.requested==105 && v.notice.accepted==firstTeam.ids &&
+          v.traffic.rallies()[0].reserved==replacement,"Minimap prediction mismatch");
+    hover(rx,ry);
+    SDL_Event leave{};
+    leave.type=SDL_EVENT_WINDOW_MOUSE_LEAVE; v.event(leave);
+    check(!v.preview(),"Stale aim on leave");
+    key(SDLK_Y); key(SDLK_SPACE); advance(740); key(SDLK_SPACE);
+    const auto* later=v.preview();
+    check(later && later->plan.eligible.any() && later->plan.eligible.count()<68 &&
+          v.orders.empty() && s.ticks==1200,"Stale eligibility after entry");
+    const auto leftToSend=later->plan.eligible;
+    key(SDLK_RETURN);
+    check(v.notice.accepted==leftToSend,"Admission changed preview");
+    key(SDLK_Y); key(SDLK_R);
+    check(!v.preview() && v.changes.empty(),"Stale hint after reset");
+    std::printf("P3 preview: ready=%zu free=%u tight=%u later=%zu staged=0\n",
+                suggested.eligible.count(),suggested.capacity,available,leftToSend.count());
+    key(SDLK_D);
+    const auto beforeLab=v.trails.transit;
+    key(SDLK_E);
+    auto& lab=v.driveLab;
+    const auto labSteps=[&](unsigned count) {
+        while (count--) v.update(StepClock::period/DriveTrial::speeds[lab.rate]);
+    };
+    labSteps(65);
+    key(SDLK_SPACE);
+    check(lab.visible && lab.paused && lab.run().tick==65 && s.ticks==460 &&
+          v.orders.size()==1 && v.clock.paused(),"Drive trial advanced the crossing");
+    show("drive.png");
+    const auto carPoint=lab.pose(6);
+    click(float(carPoint.x),float(carPoint.y));
+    check(lab.watched==6,"Pick a moving drive car");
+    key(SDLK_G); key(SDLK_T); key(SDLK_TAB);
+    key(SDLK_F6);
+    const auto savedPair=lab.live;
+    key(SDLK_SPACE); labSteps(80);
+    const auto heldPair=lab.live;
+    check(heldPair.runs[0].released==savedPair.runs[0].released &&
+          heldPair.runs[1].released==savedPair.runs[1].released,"Drive gate still admitting");
+    key(SDLK_R); key(SDLK_T); key(SDLK_N); key(SDLK_F9);
+    check(lab.paused && lab.shown==1 && lab.watched==6 && !lab.live.open &&
+          lab.live.runs==savedPair.runs && lab.live.previous==savedPair.previous,"Drive bookmark");
+    key(SDLK_SPACE); labSteps(80);
+    check(lab.live.runs==heldPair.runs,"Drive replay changed");
+    key(SDLK_G); labSteps(4600);
+    check(lab.live.done(),"Drive restart stalled");
+    key(SDLK_R); labSteps(4600);
+    check(lab.live.done() && lab.live.runs[0].tick!=lab.live.runs[1].tick,"Drive comparison");
+    show("drive-end.png");
+    std::printf("T03 drive: SDL brisk=%u steady=%u controls, bookmark and replay passed\n",
+                lab.live.runs[0].tick,lab.live.runs[1].tick);
+    key(SDLK_E);
+    check(!lab.visible && s.ticks==460 && v.clock.paused() && v.orders.size()==1 &&
+          v.trails.transit.cars==beforeLab.cars && pickSet.ids==firstTeam.ids,
+          "Experiment changed group or simulation");
+    const auto paintSample=[&](bool present) {
+        if (present) require(SDL_RenderPresent(r));
+        else drawPass(r,art,v);
+    };
+    const auto quiet=[](unsigned) { return false; };
+    key(SDLK_Y);
+    const auto holdStep=s.ticks;
+    samplePass(v,"p3","idle",paintSample,quiet);
+    check(s.ticks==holdStep && v.orders.empty(),"Idle sample changed traffic");
+    samplePass(v,"p3","aim",paintSample,[&](unsigned i) {
+        hover(v.screenX(77.5+i%9),v.screenY(30.5+i%4));
+        return true;
+    });
+    check(s.ticks==holdStep && v.orders.empty(),"Preview profiling emitted commands");
+    key(SDLK_RETURN); key(SDLK_SPACE);
+    samplePass(v,"p3","rolling",paintSample,quiet);
+    check(s.ticks>holdStep && v.orders.size()==1,"Rolling sample did not execute order");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

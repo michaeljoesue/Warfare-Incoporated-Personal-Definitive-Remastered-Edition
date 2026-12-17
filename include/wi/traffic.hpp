@@ -38,6 +38,7 @@ struct Lane {
 using Lanes = std::vector<Lane>;
 
 enum class State { ready, moving, held, limit };
+enum class Edit { placed,removed,busy,invalid };
 struct Pose { viewport::Point center; double degrees; };
 
 bool legal(const Grid& grid, Cell from, Cell to, bool closed);
@@ -62,6 +63,8 @@ public:
     void tick();
     const Lane& lane(unsigned i) const { return lanes_.at(i); }
     bool closed() const { return closed_; }
+    const Grid& navigation() const { return map_; }
+    std::span<const Cell> barriers() const { return barriers_; }
     State state() const;
     bool adjusted() const { return adjusted_; }
     unsigned expansions() const { return expanded_; }
@@ -71,7 +74,8 @@ private:
     friend struct wi::QuickSave;
     Result prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& changed) const;
     friend struct FleetFixture; // Tests can restore in-flight segments from captured traces.
-    Grid map_;
+    Grid ground_,map_;
+    std::vector<Cell> barriers_;
     Lanes lanes_{};
     bool closed_ = false, adjusted_ = false, limited_ = false;
     unsigned expanded_ = 0;
@@ -106,6 +110,8 @@ public:
     Result order(unsigned mask,Cell target,bool append=false);
     void stop(unsigned mask);
     bool toggleGate();
+    Edit toggleBarrier(Cell cell);
+    bool clearBarriers();
     bool crossing();
     bool formationRoute(std::span<const Cell> offsets);
     void tick(unsigned budget=normalBudget);
@@ -126,5 +132,6 @@ private:
     void beginJob();
     void proceed();
     void interrupt(unsigned stopped);
+    bool replaceBarriers(std::vector<Cell> next);
 };
 } // namespace wi::traffic

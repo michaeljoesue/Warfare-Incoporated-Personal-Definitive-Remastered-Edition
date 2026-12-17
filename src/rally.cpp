@@ -3,7 +3,7 @@
 #include <utility>
 
 namespace wi::p3 {
-RallyResult Crossing::rally(const Roster& selected,Cell target) {
+RallyPreview Crossing::preview(const Roster& selected,Cell target) const {
     using Status=RallyStatus;
     if (selected.none()) return {Status::empty};
     const unsigned d=target.y<row?0u:1u;
@@ -20,16 +20,6 @@ RallyResult Crossing::rally(const Roster& selected,Cell target) {
     }
     if (ids.none()) return {sameSide?Status::committed:Status::wrongSide};
 
-    // Work on a copy until the entire new group fits. A replacement
-    // releases only unassigned spaces from the superseded orders.
-    auto plans=rallies_;
-    for (auto& plan:plans) {
-        const auto removed=(plan.members&ids).count();
-        plan.members&=~ids;
-        plan.reserved.erase(plan.reserved.begin(),plan.reserved.begin()+removed);
-    }
-    std::erase_if(plans,[](const RallyPlan& p){return p.members.none();});
-
     // Independent queues may share roads, but cannot park on each
     // other's paths. Protect both ancestors and descendants of each bay.
     // Within a queue we allocate deepest first in actual admission order.
@@ -40,8 +30,12 @@ RallyResult Crossing::rally(const Roster& selected,Cell target) {
         for (;k!=root && !path[k];k=parent_[k]) path[k]=true;
     };
     for (int k:bays_[d]) protect(k);
-    for (const auto& plan:plans) if (inYard(plan.target))
-        for (Cell p:plan.reserved) protect(id(p));
+    for (const auto& plan:rallies_) if (inYard(plan.target)) {
+        // Replacing a pending order will release its shallowest slots.
+        // Never release an admitted car's bay, even when selected again.
+        const auto released=(plan.members&ids).count();
+        for (auto j=released;j<plan.reserved.size();++j) protect(id(plan.reserved[j]));
+    }
     for (unsigned i=0;i<count;++i)
         if (side(i)==d && units_[i].assigned) protect(units_[i].bay);
 
@@ -59,7 +53,8 @@ RallyResult Crossing::rally(const Roster& selected,Cell target) {
             while (k!=root && !bay[k]) k=parent_[k];
             if (k==root) slots.push_back(p);
         }
-    if (slots.size()<ids.count()) return {Status::noRoom};
+    const auto capacity=unsigned(slots.size());
+    if (slots.size()<ids.count()) return {Status::noRoom,ids,std::move(slots),capacity};
     std::sort(slots.begin(),slots.end(),[&](Cell a,Cell b) {
         return std::pair{distance(a),id(a)}<std::pair{distance(b),id(b)};
     });
@@ -67,8 +62,25 @@ RallyResult Crossing::rally(const Roster& selected,Cell target) {
     std::stable_sort(slots.begin(),slots.end(),[&](Cell a,Cell b) {
         return depth_[id(a)]<depth_[id(b)];
     });
-    plans.push_back({target,ids,std::move(slots)});
+    return {Status::accepted,ids,std::move(slots),capacity};
+}
+
+RallyResult Crossing::rally(const Roster& selected,Cell target) {
+    // Recheck at click time. Admission can change eligibility even when
+    // the pointer has not moved since the last frame.
+    auto choice=preview(selected,target);
+    if (choice.status!=RallyStatus::accepted) return {choice.status};
+    const auto& ids=choice.eligible;
+    auto plans=rallies_;
+    for (auto& plan:plans) {
+        const auto removed=(plan.members&ids).count();
+        plan.members&=~ids;
+        plan.reserved.erase(plan.reserved.begin(),plan.reserved.begin()+removed);
+    }
+    std::erase_if(plans,[](const RallyPlan& p){return p.members.none();});
+
+    plans.push_back({target,ids,std::move(choice.slots)});
     rallies_=std::move(plans);
-    return {Status::accepted,ids};
+    return {RallyStatus::accepted,ids};
 }
 } // namespace wi::p3

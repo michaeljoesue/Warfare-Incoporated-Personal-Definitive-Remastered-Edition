@@ -79,6 +79,12 @@ struct RallyResult {
     RallyStatus status;
     Roster accepted{};
 };
+struct RallyPreview {
+    RallyStatus status;
+    Roster eligible{}; // The entire group must fit before any order takes effect.
+    std::vector<Cell> slots{};
+    unsigned capacity=0;
+};
 struct RallyPlan {
     Cell target;
     Roster members; // Includes cars already admitted under this order.
@@ -93,6 +99,7 @@ public:
     void tick(bool open=true);
     void batch(unsigned size);
     void block(unsigned mask);
+    RallyPreview preview(const Roster& selected,Cell target) const;
     RallyResult rally(const Roster& selected,Cell target);
     std::span<const RallyPlan> rallies() const { return rallies_; }
     const Options& options() const { return options_; }
