@@ -6,7 +6,7 @@
 
 namespace wi::client {
 namespace {
-// Build the three immutable placeholder textures once, even when zoom changes.
+// Build the immutable trial textures once, even when zoom changes.
 struct Bitmap {
     int width, height;
     std::vector<Uint32> pixels;
@@ -151,5 +151,6 @@ Texture letters(SDL_Renderer* r) {
 } // namespace
 
 Art::Art(SDL_Renderer* renderer, const Grid& map)
-    : terrain(canyon(renderer,map)), rover(vehicle(renderer)), font(letters(renderer)) {}
+    : terrain(canyon(renderer,map)), rover(vehicle(renderer)), font(letters(renderer)),
+      scout(infantryAtlas(renderer)) {}
 } // namespace wi::client
