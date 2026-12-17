@@ -1,25 +1,8 @@
 #include "wi/flow.hpp"
+#include "wi/edge_motion.hpp"
 #include <algorithm>
 
 namespace wi::flow {
-namespace {
-void advanceOrPark(traffic::Tick& m) {
-    if (m.part<m.duration) ++m.part;
-    else m={m.to,m.to,1,1};
-}
-
-// Check the whole commitment, even if the other vehicle stops at the
-// end of its edge. A following vehicle must always be able to stop too.
-bool compatible(traffic::Tick a,traffic::Tick b) {
-    while (true) {
-        if (!traffic::separated(a,b)) return false;
-        if (a.part==a.duration && b.part==b.duration) return true;
-        advanceOrPark(a);
-        advanceOrPark(b);
-    }
-}
-} // namespace
-
 bool Passage::clear(int who,const traffic::Tick& move) const {
     const Cell p=move.from,q=move.to;
     for (int y=std::max(0,p.y-2);y<=std::min(grid_.height()-1,p.y+2);++y)
@@ -37,7 +20,7 @@ bool Passage::clear(int who,const traffic::Tick& move) const {
     return true;
 }
 
-void Passage::chooseOctile(bool admit) {
+void Passage::chooseOctile(bool admit,unsigned budget) {
     // A diagonal can still be underway when a parallel straight edge has
     // finished. Advance each commitment separately, never on a shared phase.
     bool advancing=false;
@@ -48,6 +31,12 @@ void Passage::chooseOctile(bool admit) {
     if (planning() && stage_!=Stage::redistribute) {
         if (!advancing) ++stats_.held;
         return;
+    }
+    if (split()) {
+        dispatchTeams(budget);
+        advancing|=std::any_of(team_.begin(),team_.end(),[](const Member& u){
+            return u.assigned && u.motion.from!=u.motion.to;
+        });
     }
     std::fill(occupant_.begin(),occupant_.end(),-1);
     std::fill(origins_.begin(),origins_.end(),-1);
@@ -63,6 +52,7 @@ void Passage::chooseOctile(bool admit) {
         origins_[from]=i;
         occupant_[here]=i;
         if (u.arrived || from!=here) continue;
+        if (split() && (here==entry_ || u.assigned)) continue;
         if (redirected() && here==entry_) u.assigned=true;
         if (u.assigned && planning()) continue;
         if (here==entry_ && !u.assigned) assign(u);

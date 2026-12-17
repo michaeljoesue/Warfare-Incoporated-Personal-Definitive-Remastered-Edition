@@ -36,11 +36,23 @@ bool Passage::canRetarget(Cell goal) const {
 }
 
 bool Passage::retarget(Cell goal) {
-    if (!canRetarget(goal) || goal==rally()) return false;
+    if (!canRetarget(goal) || (!grouped() && goal==rally())) return false;
     for (const auto& u:team_) {
         const int endpoint=id(u.motion.to);
         if (u.assigned && endpoint!=entry_ && !east_.reachable[endpoint]) return false;
     }
+    if (pending_>=0 && id(goal)==rally_) {
+        // Cancel a deferred split without disrupting the original queue.
+        pending_=-1;
+        ++serial_;
+        for (auto& u:team_) u.goal=goal;
+        return true;
+    }
+    pending_=-1;
+    split_.reset();
+    stats_.retained=stats_.diverted=0;
+    stats_.retries=stats_.retryNodes=0;
+    stats_.candidates=stats_.inherited=stats_.continued=0;
     ++serial_; ++builds_;
     east_.goal=id(goal);
     // Keep each already committed edge and the lifetime passage counters.
@@ -48,6 +60,7 @@ bool Passage::retarget(Cell goal) {
     stats_.arrived=0;
     places_.clear();
     for (auto& u:team_) {
+        u.goal=goal; u.bay=-1; u.launch=0; u.diverting=false;
         u.arrived=false;
         u.exit.clear();
     }
