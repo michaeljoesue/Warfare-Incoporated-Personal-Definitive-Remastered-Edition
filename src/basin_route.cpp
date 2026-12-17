@@ -104,10 +104,10 @@ void World::route(const std::vector<atlas::Request>& intents) {
         r.waited=a.wait; r.team=a.side;
         r.speed=a.def().speed; r.carry=a.credit;
         r.heading=a.motion.duration?a.dir:-1;
-        r.waypoint=a.stops>0;
+        r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
             r.committed=a.next; r.motion=a.motion;
-            if (a.action==travel || a.action==sweep) r.goal=a.goal;
+            if (a.action==travel || a.action==sweep || a.action==patrol) r.goal=a.goal;
         }
         units.push_back(&a); batch.push_back(r);
     }
@@ -128,15 +128,9 @@ void World::route(const std::vector<atlas::Request>& intents) {
         const auto& b=fleet.units()[i];
         if (a.next>=0 || batch[i].goal<0) continue;
         if (!b.moving()) {
-            if (fleet.parked(i) && (a.action==travel || a.action==sweep)) {
+            if (fleet.parked(i) && (a.action==travel || a.action==sweep || a.action==patrol)) {
                 a.wait=0;
-                if (!pending[a.side*tiles+a.goal]) {
-                    if (a.stops) {
-                        a.goal=a.route[0];
-                        for (int j=1;j<a.stops;++j) a.route[j-1]=a.route[j];
-                        a.route[--a.stops]=0;
-                    } else { a.action=idle; a.goal=-1; }
-                }
+                if (!pending[a.side*tiles+a.goal]) a.onward();
             } else a.wait=std::min(10000000,a.wait+1);
             continue;
         }

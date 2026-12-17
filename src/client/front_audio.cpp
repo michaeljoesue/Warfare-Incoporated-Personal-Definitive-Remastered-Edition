@@ -39,8 +39,11 @@ void Mixer::observe(const Front& f) {
                 float pan=(basin::col(e.origin)-view.leftCol-16)/16.f;
                 if (pan>=-1 && pan<=1 && basin::row(e.origin)>=view.topRow &&
                     basin::row(e.origin)<view.topRow+basin::ui::downMap) {
-                    cue(2,e.damage?102.f+float(e.kind%4)*12:53.f,e.damage?90:245,pan);
-                    if (e.damage) ++shots;
+                    if (e.damage>=basin::built) cue(4,400.f+float(e.damage)*32,140,pan);
+                    else {
+                        cue(2,e.damage?102.f+float(e.kind%4)*12:53.f,e.damage?90:245,pan);
+                        if (e.damage) ++shots;
+                    }
                 }
             }
             if (world.team[view.side].delivered/500>basinIncome/500) cue(4,565,90);

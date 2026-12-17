@@ -67,7 +67,7 @@ void View::reset(int layout) {
     leftCol=topRow=0; scrolling=false;
     preset=layout; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
-    tool=-1; drag=assault=brush=help=leave=false; paused=true;
+    directive=0; report=false; tool=-1; drag=assault=brush=help=leave=false; paused=true;
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
@@ -102,7 +102,7 @@ std::vector<Item> View::items() {
     return list;
 }
 void View::choose(int k) {
-    tool=-1; assault=false; drag=false; brush=false;
+    directive=0; tool=-1; assault=false; drag=false; brush=false;
     if (tab==3 || (k>=addOre && k<=damage)) { brush=true; tool=k; return; }
     if (tab==4) {
         auto& b=world.team[side];
@@ -152,16 +152,20 @@ void View::target(int p,bool more) {
     const char* error=nullptr;
     int accepted=0;
     for (int id:selected) {
-        if (const auto* e=world.direct(id,p,more,assault)) error=e; else ++accepted;
+        if (directive) {
+            const int ally=directive==defend && b && b->side==side?b->id:0;
+            if (world.protect(id,p,directive==patrol,ally)) ++accepted;
+            else error="CHOOSE ARMED UNITS AND A VALID DESTINATION";
+        } else if (const auto* e=world.direct(id,p,more,assault)) error=e; else ++accepted;
     }
     if (!accepted && error) tell(error); else if (error) tell("PARTIAL ORDER   /   "+std::string(error));
     else if (factory(focus()->kind)) tell("RALLY POINT SET");
     else tell(assault?"ATTACK MOVE":"ORDER ACCEPTED");
-    assault=false;
+    directive=0; assault=false;
 }
 void View::command(int which) {
     auto* a=focus();
-    const auto file=folder/"basin-v3.sav";
+    const auto file=folder/"basin-v4.sav";
     if (which==6 && !anchor) return;
     if (which==6) { tell(write(file,world)?"SANDBOX SAVED":"SAVE FAILED"); return; }
     if (which==7 || which==10) {
@@ -169,22 +173,24 @@ void View::command(int which) {
         auto source=file;
         if (which==10) source+=".bak";
         if (!std::filesystem::exists(source))
+            source=folder/(which==10?"basin-v3.sav.bak":"basin-v3.sav");
+        if (!std::filesystem::exists(source))
             source=folder/(which==10?"basin-v2.sav.bak":"basin-v2.sav");
         if (!std::filesystem::exists(source))
             source=folder/(which==10?"basin-v1.sav.bak":"basin-v1.sav");
         if (!read(source,world)) { tell("SLOT MISSING OR INVALID"); return; }
         selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
-        tool=-1; brush=assault=drag=false; recordFromHere();
+        directive=0; tool=-1; brush=assault=drag=false; recordFromHere();
         tell("SANDBOX RESTORED   /   PAUSED"); return;
     }
-    tool=-1; brush=assault=drag=false;
+    directive=0; tool=-1; brush=assault=drag=false;
     if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
     if (which==0) {
         for (int id:selected) {
             auto* v=world.get(id);
-            v->action=idle; v->service=v->ticket=v->target=v->stops=v->timer=v->wait=0; v->goal=-1;
+            v->clearOrders();
         }
         tell("STOP   /   GUARD IN PLACE");
     }
@@ -196,7 +202,7 @@ void View::command(int which) {
         if (a->kind==dominion) tell(world.deploy(a->id)?"HQ DEPLOYED":"STOP ON CLEAR GROUND");
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
-                v->action=v->cargo?haul:seek; v->service=v->ticket=v->timer=v->target=v->stops=0; v->goal=-1;
+                v->clearOrders(); v->action=v->cargo?haul:seek;
             }
             tell("MINING CYCLE ACTIVE");
         } else { assault=true; tell("RIGHT CLICK THE DESTINATION"); }
@@ -213,7 +219,7 @@ void View::command(int which) {
         if (a->kind==bullpup) { command(1); return; }
         const bool hold=a->action!=guarding;
         for (int id:selected) if (auto* v=world.get(id);v->def().range && v->kind!=raider) {
-            v->action=hold?guarding:idle; v->target=v->stops=0; v->goal=-1;
+            v->clearOrders(); v->action=hold?guarding:idle;
         }
         tell(hold?"HOLD FIRE":"WEAPONS FREE");
     }
@@ -244,7 +250,7 @@ void View::event(const SDL_Event& e) {
         } else if (key && e.key.key==SDLK_TAB) speed=speed==8?1:speed*2;
         return;
     }
-    if (key && e.key.key==SDLK_F5 && !help && !leave && !confirm) {
+    if (key && e.key.key==SDLK_F5 && !report && !help && !leave && !confirm) {
         if (overflow || !anchor || anchor->ticks>=world.ticks) { tell("NO COMPLETE REPLAY"); return; }
         playback=std::make_unique<View>(folder);
         playback->world=*anchor; playback->side=initialSide; playback->preset=preset;
@@ -258,7 +264,7 @@ void View::event(const SDL_Event& e) {
         (e.key.key==SDLK_LEFT || e.key.key==SDLK_RIGHT || e.key.key==SDLK_UP || e.key.key==SDLK_DOWN)) || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         (scrolling && e.type==SDL_EVENT_MOUSE_MOTION) || e.type==SDL_EVENT_MOUSE_WHEEL ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
-    if (record && !(key && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
+    if (record && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
         if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers,subTick});
         else overflow=true;
     }
@@ -277,6 +283,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
     if (up) scrolling=false;
     if (down || up) { x=e.button.x; y=e.button.y; }
     const bool left=down && e.button.button==SDL_BUTTON_LEFT;
+    if (report) { if (key || down) report=false; return; }
     if (leave || confirm || help) {
         if (help) { if (key || down) help=false; return; }
         if (code==SDLK_ESCAPE || (left && inside(x,y,747,488,202,52))) { leave=false; confirm=0; return; }
@@ -300,7 +307,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (e.key.repeat) return;
         const bool shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;
         if (code==SDLK_ESCAPE) {
-            if (tool>=0 || assault || drag) { tool=-1; brush=assault=drag=false; until=0; }
+            if (tool>=0 || directive || assault || drag) { directive=0; tool=-1; brush=assault=drag=false; until=0; }
             else leave=true;
         }
         if (code==SDLK_SPACE) paused=!paused;
@@ -320,6 +327,12 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             if (a->repeat>=0) { a->repeat=-1; tell("REPEAT OFF"); }
             else if (a->n) { a->repeat=a->queue[a->n-1]; tell("REPEAT "+std::string(spec[a->repeat].name)); }
             else tell("QUEUE A UNIT FIRST");
+        }
+        if (code==SDLK_F7) { report=true; drag=scrolling=false; return; }
+        if ((code==SDLK_G || code==SDLK_P) && focus()) {
+            directive=code==SDLK_G?defend:patrol;
+            tool=-1; brush=assault=drag=false;
+            tell(directive==patrol?"PATROL   /   CLICK OTHER END":"GUARD   /   CLICK GROUND OR AN ALLY");
         }
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
@@ -368,7 +381,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (inside(x,y,24,18,40,50)) { leave=true; return; }
         if (inside(x,y,884,850,164,36)) { command(9); return; }
         if (inside(x,y,panel,oy,345,42)) {
-            tab=int(x-panel)/69; page=0; tool=-1; brush=assault=false; until=0; return;
+            tab=int(x-panel)/69; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
         }
         if (inside(x,y,panel,144,344,290)) {
             const int n=2*(int(y-144)/58)+int(x-panel)/172;
@@ -384,7 +397,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (!valid(p)) return;
         if (tool>=0) { apply(p); return; }
-        if (assault) { target(p,shift); return; }
+        if (assault || directive) { target(p,shift); return; }
         drag=true; startX=x; startY=y; pressed=pick(x,y);
     }
     if (up && drag && e.button.button==SDL_BUTTON_LEFT) {

@@ -285,7 +285,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     std::printf("CRUISE UI frames=%d pixels=%d pause=ok pick=ok replay=ok\n",samples,pixels);
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
-    for (auto name:{"basin-v3.sav","basin-v3.sav.bak"}) std::filesystem::remove(root/name);
+    for (auto name:{"basin-v4.sav","basin-v4.sav.bak"}) std::filesystem::remove(root/name);
     std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
 }
 void smoke(SDL_Renderer* r,SDL_Texture* t) {

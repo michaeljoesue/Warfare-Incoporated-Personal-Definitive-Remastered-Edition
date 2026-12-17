@@ -61,6 +61,8 @@ struct View {
     void process(const SDL_Event& e,SDL_Keymod modifiers);
     bool exitRequested=false;
     bool paused=true,drag=false,brush=false,assault=false,help=false,leave=false,showArt=true;
+    bool report=false;
+    int directive=0;
     int pressed=0,side=0,tab=0,page=0,speed=1,phase=0,tool=-1,preset=1,confirm=0;
     float x=-1,y=-1,startX=0,startY=0;
     std::string message;
@@ -77,6 +79,6 @@ struct View {
     void event(const SDL_Event& e);
     void tick(int pulses=5);
     void draw(SDL_Renderer* r);
-    int rate() const { return playback?speed:paused || help || leave || confirm?0:speed; }
+    int rate() const { return playback?speed:paused || report || help || leave || confirm?0:speed; }
 };
 }

@@ -407,7 +407,60 @@ void legacyTransit() {
     resume(old,24);
     run(old,240);
     check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
-    std::cout<<"CRUISE legacy=V2 moving=ok resave=V3 continuation=ok\n";
+    std::cout<<"CRUISE legacy=V2 moving=ok resave=V4 continuation=ok\n";
+}
+void commandChain() {
+    World w;
+    const int tank=w.spawn(0,broadsword,cell(2,5)),target=w.spawn(1,wall,cell(10,5));
+    w.get(target)->hp=10;
+    check(!w.direct(tank,cell(7,5)) && !w.direct(tank,cell(10,5),true) &&
+          !w.direct(tank,cell(17,5),true,true),"mixed queue");
+    run(w,50); resume(w,120);
+    check(w.get(target) && w.get(tank)->stops==2,"attack preempted route");
+    run(w,270);
+    check(!w.get(target) && w.get(tank)->pos==cell(17,5) && w.team[0].kills==1 &&
+          w.team[1].lost==1 && w.safe(),"attack then resume");
+    const int hauler=w.spawn(0,bullpup,cell(20,5));
+    check(w.protect(tank,cell(20,5),false,hauler) && !w.direct(hauler,cell(34,5)),"escort order");
+    run(w,70); resume(w,80); run(w,300);
+    check(w.get(tank)->action==escort && w.get(hauler)->distance(w.get(tank)->pos)<=4 && w.safe(),"escort follows");
+    w.erase(hauler); w.step();
+    check(w.get(tank)->action==idle,"escort released");
+    check(w.protect(tank,cell(38,6)),"post");
+    run(w,170);
+    const int foe=w.spawn(1,raider,cell(42,6));
+    check(foe,"ambush");
+    w.get(foe)->hp=1; run(w,200);
+    check(!w.get(foe) && w.get(tank)->distance(cell(38,6))<=1,"defend and return");
+    const int origin=w.get(tank)->pos,end=cell(45,6);
+    check(w.protect(tank,end,true),"patrol order");
+    bool turned=false,back=false;
+    for (int t=0;t<450;++t) {
+        w.step();
+        if (w.get(tank)->pos==end) turned=true;
+        if (turned && w.get(tank)->pos==origin) { back=true; break; }
+    }
+    check(back && w.safe(),"patrol loop");
+    World force;
+    const int shooter=force.spawn(0,guard,cell(5,5)),obstacle=force.spawn(0,wall,cell(6,5));
+    check(force.fireAt(shooter,cell(6,5)),"force order");
+    force.get(obstacle)->hp=1; force.step();
+    check(!force.get(obstacle) && !force.team[0].kills && force.team[0].lost==1,"force fire accounting");
+    std::cout<<"PLAY mixed_orders=ok escort=ok defend=ok patrol=ok force=ok stats=ok\n";
+}
+void assignedMine() {
+    World w;
+    w.team[0].credits=0;
+    w.spawn(0,processor,cell(4,4));
+    const int m=w.spawn(0,bullpup,cell(5,6)),patch=cell(12,6);
+    for (int x:{3,12,13,14}) w.paint(cell(x,6),50);
+    check(!w.direct(m,patch),"pin field");
+    for (int n=0;n<900 && w.team[0].delivered<1000;++n) w.step();
+    check(w.team[0].delivered==1000 && w.get(m)->patch==patch,"pinned load");
+    resume(w,60);
+    for (int n=0;n<300 && w.ore[cell(14,6)]==50;++n) w.step();
+    check(w.ore[cell(14,6)]<50 && w.ore[cell(3,6)]==50 && w.safe(),"return to assigned patch");
+    std::cout<<"PLAY assigned_mine=ok unload=ok return=ok\n";
 }
 void saves() {
     auto w=World::start(1);
@@ -427,6 +480,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); legacyTransit(); cruise(); independentClocks(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); legacyTransit(); commandChain(); assignedMine(); cruise(); independentClocks(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

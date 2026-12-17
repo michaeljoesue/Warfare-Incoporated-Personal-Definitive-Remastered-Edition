@@ -19,13 +19,32 @@ int source(int k) {
     return constructible(k)?hq:-1;
 }
 void stop(Actor& a) {
-    a.action=idle; a.target=0; a.goal=-1; a.timer=0; a.wait=0; a.stops=0; a.service=a.ticket=0;
+    a.clearOrders();
 }
 void finish(Actor& a) {
     for (int i=1;i<a.n;++i) a.queue[i-1]=a.queue[i];
     if (a.n) a.queue[--a.n]=0;
     a.site=a.paid=a.work=0;
 }
+}
+void Actor::clearOrders() {
+    action=idle; target=0; goal=post=patch=-1; timer=wait=stops=service=ticket=0;
+    route={}; orders={}; refs={};
+}
+void Actor::onward() {
+    if (!stops) {
+        if (action==patrol && valid(post)) { std::swap(post,goal); wait=0; }
+        else clearOrders();
+        return;
+    }
+    action=orders[0]; target=refs[0]; goal=route[0]; wait=0;
+    if (action==attack || action==duplicate) goal=-1;
+    if (action==seek) { patch=goal; if (cargo>90) { action=haul; goal=-1; } }
+    for (auto* list:{&route,&orders,&refs}) {
+        for (int j=1;j<stops;++j) (*list)[j-1]=(*list)[j];
+        (*list)[stops-1]=0;
+    }
+    --stops;
 }
 bool Actor::covers(int p) const {
     const int x=col(p)-col(pos),y=row(p)-row(pos);
@@ -175,6 +194,10 @@ bool World::cancel(int id) {
     finish(*a);
     return true;
 }
+void World::signal(const Actor& a,int event) {
+    if (effects.size()<limit*3)
+        effects.push_back({a.kind,a.side,a.pos,a.pos,ticks,ticks,ticks+12,0,event});
+}
 void World::retire(Actor& a,bool take,int owner) {
     const int prev=a.side;
     if (a.builder) if (auto* b=get(a.builder)) finish(*b);
@@ -193,6 +216,7 @@ void World::retire(Actor& a,bool take,int owner) {
     if (take) {
         a.side=owner; a.repair=a.n=a.paid=a.work=a.site=a.freeMiner=0;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
+        ++team[owner].captured; signal(a,taken);
     } else a={};
 }
 bool World::erase(int id) {
@@ -205,7 +229,7 @@ bool World::sell(int id) {
     if (!a || !a->ready() || portable(a->kind) || a->kind==command || a->kind==replicator || a->kind==wall) return false;
     const int refund=a->def().price/2,side=a->side;
     while (a->n) cancel(id);
-    retire(*a); team[side].credits+=refund;
+    signal(*a,salvaged); retire(*a); team[side].credits+=refund;
     return true;
 }
 bool World::deploy(int id) {
@@ -215,7 +239,8 @@ bool World::deploy(int id) {
     if (!fits(hq,p,id)) return false;
     const int side=a->side;
     const int health=std::max(1,a->hp*spec[hq].hp/a->def().hp);
-    *a={}; a->id=id; a->side=side; a->kind=hq; a->pos=p; a->hp=health;
+    *a={}; a->id=id; a->side=side; a->kind=hq; a->pos=p; a->hp=health; a->born=ticks;
+    signal(*a,expanded);
     return true;
 }
 int World::release(Actor& a,int k) {
@@ -225,6 +250,7 @@ int World::release(Actor& a,int k) {
         auto* b=get(id);
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }
         if (valid(a.rally)) direct(id,a.rally);
+        if (factory(a.kind)) { ++team[a.side].trained; signal(*b,built); }
         return id;
     }
     return 0;
@@ -251,9 +277,9 @@ void World::produce(Actor& a) {
         if (++a.work<time) return;
     }
     if (site) {
-        site->builder=0;
+        site->builder=0; site->born=ticks; ++s.builtCount; signal(*site,built);
         if (k==processor && !release(*site,bullpup)) site->freeMiner=1;
-    } else if (k>=count) s.tech|=1<<(k-count);
+    } else if (k>=count) { s.tech|=1<<(k-count); signal(a,upgraded); }
     else if (!release(a,k)) return;
     finish(a);
     if (factory(a.kind) && a.repeat>=0 && !requirement(a.side,a.repeat)) a.queue[a.n++]=a.repeat;
@@ -266,32 +292,54 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     if (dest==a->pos && a->next<0 && !append && !ore[dest]) { stop(*a); return nullptr; }
     auto* b=get(at(dest));
     if (b==a) b=nullptr;
+    auto give=[&](int mode,int ref=0)->const char* {
+        if (append && portable(a->kind) && (a->action==travel || a->action==sweep || a->action==attack)) {
+            if (a->stops>=int(a->route.size())) return "ROUTE FULL";
+            const int i=a->stops++;
+            a->route[i]=dest; a->orders[i]=mode; a->refs[i]=ref;
+        } else {
+            stop(*a); a->action=mode; a->target=ref;
+            if (mode==travel || mode==sweep || mode==seek) a->goal=dest;
+            if (mode==seek) {
+                a->patch=dest;
+                if (a->cargo>90) { a->action=haul; a->goal=-1; }
+            }
+        }
+        return nullptr;
+    };
     if (b && b->side!=a->side && b->kind!=replicator) {
         if (!seen(a->side,*b)) return "TARGET OUT OF SIGHT";
         if (a->kind==raider) {
             if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
         if (!portable(a->kind) && b->distance(a->pos)>sq(a->def().range)) return "OUT OF RANGE";
-        stop(*a); a->action=attack; a->target=b->id; return nullptr;
+        return give(attack,b->id);
     }
     if (!portable(a->kind)) return "SELECT MOBILE UNIT";
     if (b && b->kind==replicator && seen(a->side,*b)) {
-        stop(*a); a->action=duplicate; a->target=b->id; return nullptr;
+        return give(duplicate,b->id);
     }
     if (a->kind==bullpup) {
-        if (a->cargo && ore[dest] && a->cargo>90) { stop(*a); a->action=haul; return nullptr; }
         if (b && b->kind==processor && b->ready()) {
             stop(*a); a->home=b->id; a->action=a->cargo?haul:seek; return nullptr;
         }
-        if (ore[dest]) { stop(*a); a->goal=dest; a->action=seek; return nullptr; }
+        if (ore[dest]) return give(seek);
     }
     if (b && !portable(b->kind)) return "OCCUPIED";
-    if (append && (a->action==travel || a->action==sweep)) {
-        if (a->stops>=6) return "ROUTE FULL";
-        a->route[a->stops++]=dest; return nullptr;
-    }
-    stop(*a); a->action=attackMove?sweep:travel; a->goal=dest;
-    return nullptr;
+    return give(attackMove?sweep:travel);
+}
+bool World::protect(int id,int p,bool patrolRoute,int ally) {
+    auto* a=get(id);
+    if (!a || !portable(a->kind) || a->kind==raider || !a->def().period ||
+        !valid(p) || rock[p]) return false;
+    const auto* friendUnit=get(ally);
+    if (ally && (!friendUnit || id==ally || friendUnit->side!=a->side)) return false;
+    if (patrolRoute && (p==a->pos || (at(p) && !portable(get(at(p))->kind)))) return false;
+    stop(*a);
+    a->action=patrolRoute?patrol:ally?escort:defend;
+    a->target=ally; a->goal=p;
+    a->post=patrolRoute?a->pos:p;
+    return true;
 }
 void World::move(Actor& a,int to,int range,int object) {
     if (!valid(to)) return;
@@ -319,7 +367,7 @@ void World::gather(Actor& a) {
             a.wait=0; a.goal=-1;
             int best=100000;
             for (int p=0;p<tiles;++p) if (ore[p] && p!=skip) {
-                int d=dist(a.pos,p);
+                int d=dist(valid(a.patch)?a.patch:a.pos,p);
                 for (const auto& b:all) if (b.alive() && b.id!=a.id && b.action==seek && b.goal==p) d+=30;
                 if (d<best) { a.goal=p; best=d; }
             }
@@ -380,7 +428,7 @@ void World::gather(Actor& a) {
 }
 bool World::fireAt(int id,int dest) {
     auto* a=get(id);
-    if (!a || !valid(dest) || !a->ready() || !a->def().period ||
+    if (!a || !valid(dest) || !a->ready() || !a->def().period || a->kind==raider ||
         (!portable(a->kind) && dist(a->pos,dest)>sq(a->def().range))) return false;
     stop(*a);
     a->action=barrage; a->goal=dest;
@@ -396,15 +444,17 @@ void World::fire(Actor& a,int pos,const Actor* enemy) {
     const bool shell=(a.kind==cyclops || a.kind==hydra || a.kind==rocket || a.kind==liberator);
     const int delay=shell && dist(a.pos,pos)>4?4:0;
     effects.push_back({a.kind,a.side,a.pos,pos,ticks,ticks+delay,ticks+delay+4,
-        enemy?enemy->id:0,1});
+        enemy?enemy->id:0,a.action==barrage?forced:shot});
 }
 
 void World::impacts() {
     std::erase_if(effects,[&](auto& e){return e.end<=ticks;});
     copper::Volley<limit> damage;
-    for (auto& e:effects) if (e.damage && e.due==ticks) {
+    std::array<bool,limit> hostile{};
+    for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
-        if (i<0 || all[i].side==e.side || all[i].kind==replicator) continue;
+        if (i<0 || (e.damage!=forced && all[i].side==e.side) || all[i].kind==replicator) continue;
+        if (all[i].side!=e.side) hostile[i]=true;
         const auto& gun=spec[e.kind];
         const int k=all[i].kind;
         e.dest=all[i].location();
@@ -415,6 +465,8 @@ void World::impacts() {
         const int left=damage.remaining(i,a.hp);
         if (left) a.hp=left;
         else {
+            ++team[a.side].lost;
+            if (hostile[i]) ++team[1-a.side].kills;
             effects.push_back({a.kind,a.side,a.location(),a.location(),ticks,ticks,
                                ticks+(portable(a.kind)?10:18),0,0});
             retire(a);
@@ -429,7 +481,7 @@ void World::act(Actor& a) {
     if (a.action==seek || a.action==haul) { gather(a); return; }
     auto* b=get(a.target);
     if (a.action==duplicate) {
-        if (!b || b->kind!=replicator) { stop(a); return; }
+        if (!b || b->kind!=replicator) { a.onward(); return; }
         const int entry=offset(b->pos,2,-1),out=offset(b->pos,1,4),copy=offset(b->pos,3,4);
         if (!valid(entry) || !valid(out) || !valid(copy)) { stop(a); return; }
         if (a.pos!=entry) { move(a,entry,0); return; }
@@ -439,11 +491,32 @@ void World::act(Actor& a) {
         const int twin=spawn(a.side,a.kind,copy);
         if (!twin) return;
         s.credits-=fee; s.spent+=fee; get(twin)->hp=a.hp;
-        a.pos=out; a.cargo=0; stop(a); return;
+        a.pos=out; a.cargo=0; ++s.copies; signal(*b,copied); a.onward(); return;
     }
     if (a.action==travel) { move(a,a.goal,0); return; }
+    if (a.action==defend || a.action==escort) {
+        if (a.action==escort) {
+            if (!b || b->side!=a.side) { stop(a); return; }
+            a.goal=b->location();
+        }
+        const int anchor=a.goal;
+        const Actor* threat=nullptr;
+        int rank=100000;
+        const int reach=a.def().range;
+        for (const auto& e:all) if (e.alive() && e.side!=a.side && e.kind!=wall &&
+            e.kind!=replicator && e.distance(anchor)<=sq(reach+2) && seen(a.side,e)) {
+            const int score=e.distance(a.pos)+(portable(e.kind)?0:100);
+            if (score<rank) { rank=score; threat=&e; }
+        }
+        if (threat && dist(a.pos,anchor)<=sq(reach+3)) {
+            if (threat->distance(a.pos)<=sq(reach)) fire(a,threat->location(),threat);
+            else move(a,threat->location(),reach,threat->id);
+        } else if (b?b->distance(a.pos)>4:dist(a.pos,anchor)>1)
+            move(a,anchor,b?2:1,a.target);
+        return;
+    }
     if (a.kind==raider && a.action==attack) {
-        if (!b || !capturable(*b) || b->side==a.side || !seen(a.side,*b)) { stop(a); return; }
+        if (!b || !capturable(*b) || b->side==a.side || !seen(a.side,*b)) { a.onward(); return; }
         if (b->distance(a.pos)>1) { move(a,b->pos,1,b->id); return; }
         retire(*b,true,a.side); a={}; return;
     }
@@ -453,7 +526,7 @@ void World::act(Actor& a) {
         else fire(a,a.goal,nullptr);
         return;
     }
-    if (a.action==attack && (!b || b->side==a.side || !seen(a.side,*b))) { stop(a); b=nullptr; }
+    if (a.action==attack && (!b || b->side==a.side || !seen(a.side,*b))) { a.onward(); return; }
     if (!b && def.range && a.kind!=raider && a.action!=guarding &&
         ((a.kind!=gatling && a.kind!=rocket) || powered(a))) {
         int best=100000;
@@ -463,7 +536,7 @@ void World::act(Actor& a) {
             if (d<=sq(def.range) && score<best) { best=score; b=&e; }
         }
     }
-    if (!b) { if (a.action==sweep) move(a,a.goal,0); return; }
+    if (!b) { if (a.action==sweep || a.action==patrol) move(a,a.goal,0); return; }
     if (b->distance(a.pos)>sq(def.range)) {
         if (portable(a.kind)) move(a,b->location(),def.range,b->id);
         else stop(a);
@@ -481,11 +554,8 @@ void World::step() {
         ++a.motion.elapsed;
         if (!a.motion.remaining()) {
             a.pos=a.next; a.next=-1; a.oldDir=a.dir;
-            if ((a.action==travel || a.action==sweep) && a.stops && a.goal==a.pos) {
-                a.goal=a.route[0];
-                for (int j=1;j<a.stops;++j) a.route[j-1]=a.route[j];
-                a.route[--a.stops]=0;
-            }
+            if (((a.action==travel || a.action==sweep) && a.stops && a.goal==a.pos) ||
+                (a.action==patrol && a.goal==a.pos)) a.onward();
         } else transit=std::max(transit,a.motion.remaining());
     }
     reveal();

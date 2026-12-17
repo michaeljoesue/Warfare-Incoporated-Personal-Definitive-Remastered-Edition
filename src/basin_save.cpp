@@ -13,10 +13,11 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit,int version=3) {
+template<class W,class F> void fields(W& w,F visit,int version=4) {
     const bool legacy=version==1;
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
+    if (version>=4) for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
     if (!legacy) {
         visit(w.fog,w.bases,w.result);
         int effects=int(w.effects.size());
@@ -48,6 +49,11 @@ template<class W,class F> void fields(W& w,F visit,int version=3) {
         if (!legacy) visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
+        if (version>=4) {
+            visit(a.post,a.patch);
+            for (auto& v:a.orders) visit(v);
+            for (auto& v:a.refs) visit(v);
+        }
     }
 }
 bool sane(const World& w) {
@@ -75,17 +81,20 @@ bool sane(const World& w) {
         if (w.ore[p]<0 || w.ore[p]>w.vein[p] || w.vein[p]>50 || w.ore[p]%10 || w.vein[p]%10 ||
             (w.rock[p]!=0 && w.rock[p]!=1) || (w.rock[p] && w.vein[p])) return false;
     }
+    for (const auto& b:w.team)
+        for (int n:{b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies})
+            if (n<0 || n>10000000) return false;
     for (const auto& e:w.effects)
         if (e.kind<0 || e.kind>=count || e.side<0 || e.side>1 || !valid(e.origin) ||
             !valid(e.dest) || e.start<0 || e.start>w.ticks || e.due<e.start || e.due>e.start+4 ||
             e.end<=w.ticks || e.end>e.start+18 || e.target<0 || e.target>=w.serial ||
-            (e.damage!=0 && e.damage!=1)) return false;
+            (e.damage<destroyed || e.damage>upgraded)) return false;
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             a.side<0 || a.side>1 || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
-            a.dir<0 || a.dir>7 || a.action<idle || a.action>barrage || a.n<0 || a.n>queueMax ||
+            a.dir<0 || a.dir>7 || a.action<idle || a.action>patrol || a.n<0 || a.n>queueMax ||
             a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 ||
             a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.motion.elapsed<0 || a.motion.duration<0 || a.motion.duration>128 ||
@@ -97,14 +106,23 @@ bool sane(const World& w) {
             a.service<0 || a.service>11 || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
             a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
-        for (int p:{a.next,a.goal,a.rally,a.aim}) if (p!=-1 && !valid(p)) return false;
+        for (int p:{a.next,a.goal,a.rally,a.aim,a.post,a.patch}) if (p!=-1 && !valid(p)) return false;
         for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
         if ((a.action==travel || a.action==sweep) && !valid(a.goal)) return false;
         if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding && a.action!=barrage))) return false;
         if ((a.action==seek || a.action==haul) && a.kind!=bullpup) return false;
         if (a.action==barrage && (!valid(a.goal) || !a.def().period)) return false;
         if (a.action==attack && !a.def().range) return false;
-        for (int i=0;i<a.stops;++i) if (!valid(a.route[i])) return false;
+        if (a.action>=defend && (!valid(a.goal) || !valid(a.post) || !a.def().period || a.kind==raider)) return false;
+        if (a.action==escort && !a.target) return false;
+        if (a.stops && !portable(a.kind)) return false;
+        for (int i=0;i<a.stops;++i) {
+            const int mode=a.orders[i],id=a.refs[i];
+            if (!valid(a.route[i]) || id<0 || id>=w.serial ||
+                ((mode==attack || mode==duplicate)!=(id!=0)) ||
+                !(mode==travel || mode==sweep || (mode==attack && a.def().range) ||
+                  mode==duplicate || (mode==seek && a.kind==bullpup))) return false;
+        }
         for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
             int p=offset(a.pos,x,y);
             if (!valid(p) || used[p] || w.rock[p]) return false;
@@ -143,7 +161,7 @@ std::string encode(const World& w) {
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
     const auto data=out.str();
-    return "BASIN-3 "+std::to_string(digest(data))+"\n"+data;
+    return "BASIN-4 "+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
@@ -151,18 +169,19 @@ bool decode(const std::string& bytes,World& out) {
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
     const bool old=bytes.substr(0,pos)=="BASIN-1 "+hash;
-    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:3;
-    if (version==3 && bytes.substr(0,pos)!="BASIN-3 "+hash) return false;
+    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:bytes.substr(0,pos)=="BASIN-3 "+hash?3:4;
+    if (version==4 && bytes.substr(0,pos)!="BASIN-4 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     fields(w,[&](auto&... x){ ((in>>x),...); },version);
     if (!in) return false;
-    if (version<3) {
+    if (version<4) {
         std::ostringstream check;
         check.imbue(std::locale::classic());
         fields(w,[&](auto... x){ ((check<<x<<' '),...); },version);
         if (check.str()!=data) return false;
+        for (auto& a:w.all) if (a.id) a.orders.fill(a.action==sweep?sweep:travel);
     }
     if (version==2) {
         if (w.transit<0 || w.transit>legacyLeg) return false;
@@ -186,7 +205,7 @@ bool decode(const std::string& bytes,World& out) {
             for (int& p:a.route) p=rebase(p);
         }
     }
-    if (!sane(w) || (version==3 && encode(w)!=bytes)) return false;
+    if (!sane(w) || (version==4 && encode(w)!=bytes)) return false;
     if (old) { w.reveal(); w.settle(); }
     out=w; return true;
 }

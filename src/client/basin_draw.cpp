@@ -227,13 +227,16 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     if (chosen) {
         outline(c,x-1,y-1,widthPx+1,heightPx+1,paper);
         int p=a.goal;
-        if (const auto* b=w.get(a.target)) p=b->pos;
+        if (const auto* b=w.get(a.target);b && w.seen(v.side,*b)) p=b->location();
         if (a.action==haul && w.get(a.home)) p=w.get(a.home)->pos;
         if (a.rally>=0) p=a.rally;
         if (valid(p)) {
             float u=mid,q=y+heightPx*.5f;
             for (int j=0;j<=a.stops;++j) {
-                if (j) p=a.route[j-1];
+                if (j) {
+                    p=a.route[j-1];
+                    if (const auto* b=w.get(a.refs[j-1]);b && w.seen(v.side,*b)) p=b->location();
+                }
                 const float endX=v.px(p)+16.f,endY=v.py(p)+16.f;
                 for (int i=0;i<24;++i) c.box(u+(endX-u)*i/24,q+(endY-q)*i/24,2,2,j?gold:paper);
                 outline(c,endX-5,endY-5,10,10,gold); u=endX; q=endY;
@@ -302,6 +305,19 @@ void effects(Canvas& c,const View& v) {
         const int time=v.world.ticks;
         const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
         const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
+        if (e.damage>=built) {
+            if (!v.world.visible(v.side,e.dest)) continue;
+            const auto& d=spec[e.kind];
+            const float pulse=float(time-e.start)+v.subTick;
+            const float pad=2+pulse*.7f;
+            const Color tint=e.damage==salvaged?gold:e.side?red:blue;
+            if (e.damage==copied) {
+                for (int i:{1,3}) outline(c,x+i*32-12-pad,y+128-12-pad,24+pad*2,24+pad*2,gold);
+            } else outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
+            const char* label[]{"READY","CAPTURED","COPIED","DEPLOYED","SOLD","UPGRADED"};
+            c.label(x-12,y-31-pulse,label[e.damage-built],tint);
+            continue;
+        }
         if (time<e.due || (e.damage && e.start==time)) {
             if (!v.world.visible(v.side,e.origin)) continue;
             if (e.due==time) c.line(x,y,u,t,gold);
@@ -389,7 +405,7 @@ void control(Canvas& c,View& v,Actor* a) {
     c.label(1223,454,"BASIN   64 X 64",gold);
     c.label(1223,476,"CLICK MAP TO PAN",paper);
     c.label(1223,496,"HOME BASE    END UNIT",muted);
-    c.label(1223,516,"C REPEAT   T REORDER",muted);
+    c.label(1223,516,a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
     if (v.tab==3) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
@@ -408,7 +424,7 @@ void control(Canvas& c,View& v,Actor* a) {
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
-            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE"};
+            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL"};
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
             if (a->kind==processor && w.docked(a->id)) {
@@ -428,13 +444,35 @@ void control(Canvas& c,View& v,Actor* a) {
         }
     } else {
         c.label(1087,613,"FIELD CONSOLE",paper,2); c.label(1087,654,"SELECT A UNIT OR STRUCTURE",muted);
-        c.label(1087,688,"F1   FIELD GUIDE",blue);
+        c.label(1087,688,"F1 GUIDE   F7 REPORT",blue);
     }
     const char* commands[]{"S   STOP",a && a->kind==dominion?"D   DEPLOY":a && a->kind==bullpup?"M   MINE":"F   ADVANCE",
         "R   REPAIR","SELL","X   CANCEL",a && a->kind==replicator?"H   POWER":"H   FIRE MODE","F6  SAVE","F9  LOAD"};
     for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
 }
 void overlay(Canvas& c,const View& v) {
+    if (v.report) {
+        const auto& s=v.world.team[v.side];
+        const auto g=v.world.grid(v.side);
+        c.box(372,165,688,560,ink); outline(c,372,165,688,560,blue);
+        c.label(410,201,v.side?"EAST   /   FIELD REPORT":"WEST   /   FIELD REPORT",v.side?red:blue,3);
+        int yy=271;
+        auto totals=[&](const char* label,int left,int right){
+            c.label(410,float(yy),label,muted,2);
+            c.label(813,float(yy),to_string(left)+" / "+to_string(right),paper,2);
+            yy+=49;
+        };
+        totals("CREDITS / STORAGE",s.credits,g.storage);
+        totals("DELIVERED / SPENT",s.delivered,s.spent);
+        totals("POWER / DRAIN",g.power,g.load);
+        totals("UNITS / STRUCTURES",g.mobiles,g.structures);
+        totals("TRAINED / BUILT",s.trained,s.builtCount);
+        totals("COPIED / CAPTURED",s.copies,s.captured);
+        totals("KILLS / LOSSES",s.kills,s.lost);
+        c.label(410,646,"HRC  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
+        c.label(410,692,"REPORT PAUSED   /   PRESS A KEY TO RETURN",paper);
+        return;
+    }
     if (!v.help && !v.leave && !v.confirm) return;
     if (v.help) {
         c.box(246,149,948,602,ink);
@@ -452,7 +490,7 @@ void overlay(Canvas& c,const View& v) {
             "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "ARROWS PAN   HOME BASE   END UNIT   F4 FOG   ESC BACK",
-            "C REPEAT   T REORDER   RIGHT CLICK MAP TO COMMAND"};
+            "G GUARD OR ESCORT    P PATROL    F7 FIELD REPORT"};
         for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
     } else {
         c.box(405,339,630,240,ink);
@@ -497,7 +535,7 @@ void View::draw(SDL_Renderer* r) {
     atlas::ui::require(SDL_SetRenderClipRect(r,nullptr));
     control(c,*this,a);
     if (world.result) button(c,ox+345,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
-    std::string tip=assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
+    std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
     if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));

@@ -55,7 +55,8 @@ constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) |
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
 constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
-enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage };
+enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol };
+enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded };
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
     bool operator==(const Effect&) const=default;
@@ -70,7 +71,10 @@ struct Actor {
     int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     int location() const { return next>=0 && motion.fraction()>=.5?next:pos; }
-    std::array<int,6> route{};
+    std::array<int,6> route{},orders{},refs{};
+    int post=-1,patch=-1;
+    void clearOrders();
+    void onward();
     std::array<int,queueMax> queue{};
     bool alive() const { return id>0 && hp>0; }
     bool ready() const { return alive() && builder==0; }
@@ -81,6 +85,7 @@ struct Actor {
 };
 struct Faction {
     int credits=5000,tech=0,delivered=0,spent=0;
+    int trained=0,builtCount=0,kills=0,lost=0,captured=0,copies=0;
     bool operator==(const Faction&) const=default;
 };
 struct Grid { int power=0,load=0,storage=0,depots=0,mobiles=0,structures=0;
@@ -97,6 +102,7 @@ struct World {
     int bases=0,result=0;
     std::vector<Effect> effects;
     bool fireAt(int id,int dest);
+    bool protect(int id,int p,bool patrolRoute=false,int ally=0);
     std::vector<int> sight=std::vector<int>(tiles);
     bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(4<<side))); }
     bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
@@ -133,6 +139,7 @@ struct World {
     void step();
     bool operator==(const World&) const=default;
 private:
+    void signal(const Actor& a,int event);
     void retire(Actor& a,bool take=false,int owner=0);
     void produce(Actor& a);
     void move(Actor& a,int to,int range,int object=0);
