@@ -6,8 +6,10 @@ namespace wi::flow {
 // ticks that won't have their own video frame.
 class Poses {
 public:
-    void reset(const Passage& group);
-    void capture(const Passage& group,bool rest=false);
+    void reset(std::span<const Member> units);
+    void capture(std::span<const Member> units,bool rest=false);
+    void reset(const Passage& group) { reset(group.members()); }
+    void capture(const Passage& group,bool rest=false) { capture(group.members(),rest); }
     traffic::Pose sample(std::size_t index,double alpha,bool smooth) const;
 private:
     struct Frame {
