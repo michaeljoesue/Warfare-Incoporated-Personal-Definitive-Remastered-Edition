@@ -59,7 +59,9 @@ void Passage::startRoute(int who) {
     // A bystander only needs to open its aisle. Avoid sending it
     // through the middle of the departing group to reach a deep bay.
     const bool local=s.localParking && !s.reusing && from!=entry_;
-    const bool yielding=local && s.yielding[who];
+    const bool turning=local && s.turnColumn;
+    const bool yielding=local && ((!s.yielding.empty() && s.yielding[who]) ||
+                                  (turning && id(u.goal)!=east_.goal));
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
@@ -68,11 +70,19 @@ void Passage::startRoute(int who) {
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
+        // A later subgroup may keep these appointments. Favor a compact
+        // perimeter at initial assignment, not by disturbing booked cars
+        // after a split. Keep distant bays legal when the lot is full.
+        if (parking_==Parking::nearby && repeat_==Repeat::compact && s.drained && !s.turnColumn) {
+            constexpr int radius=21;
+            score+=4*std::max(0,score-radius*radius);
+        }
         if (yielding) {
             score+=(s.drained?16:8)*estimate(u.motion.to,p);
         } else if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            const int lane=s.drained?16:8,depth=s.drained?12:8;
+            const bool deep=s.drained && !turning;
+            const int lane=deep?16:8,depth=deep?12:8;
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
         }
@@ -108,6 +118,7 @@ void Passage::beginSearch(int from) {
     auto& s=*split_;
     s.frontier={};
     s.searchTick=stats_.ticks;
+    s.searchNodes=0;
     s.travel[from]=0;
     // The tree has settled every reachable cell. Later searches reset
     // only cells actually written, including an abandoned frontier.
@@ -142,6 +153,17 @@ bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const
 
 void Passage::retryDiversion(int who) {
     auto& s=*split_;
+    ++stats_.retries;
+    stats_.retryNodes+=s.searchNodes;
+    const auto& u=team_[who];
+    if (s.compact && !u.exit.empty()) {
+        // While the current edge is in progress both the next junction
+        // and its earliest usable departure tick are unchanged. The
+        // following edge is committed after the planning loop, so sample
+        // its destination on the next tick.
+        if (s.retryAfter.empty()) s.retryAfter.resize(team_.size());
+        s.retryAfter[who]=stats_.ticks+unsigned(u.motion.duration-u.motion.part+2);
+    }
     // Keep the previous reservation intact, and let the other vehicles
     // try a junction before revisiting this one.
     s.frontier={};
@@ -159,6 +181,7 @@ void Passage::bookRoute(int who) {
         const auto [total,h,k]=s.frontier.top(); s.frontier.pop();
         if (s.cost[k]+h!=total) continue;
         ++stats_.nodes;
+        ++s.searchNodes;
         const auto p=cell(k);
         if (k==s.destination) {
             const int origin=id(u.motion.to);
@@ -205,7 +228,10 @@ void Passage::bookRoute(int who) {
                 // give them only a light bias against busy crossings.
                 const bool crossing=s.reusing && !s.drained && s.origin!=entry_ && s.last[next]!=0;
                 const auto backlog=std::max(0LL,s.last[next]-(s.searchTick+cost));
-                cost+=u.diverting ? (crossing?4LL:0LL)
+                // A rolling route must already pass the exact reservation
+                // check below. In a batch, charging it again for every
+                // previously visited cell biases it away from open aisles.
+                cost+=u.diverting ? (crossing && !s.compact?4LL:0LL)
                     : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             }
             if (!s.fallback.empty() && !gateAlternative) {

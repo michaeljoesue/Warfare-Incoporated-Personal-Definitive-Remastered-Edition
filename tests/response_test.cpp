@@ -252,6 +252,11 @@ void compare(flow::Passage run,const std::string& tag,std::vector<unsigned> ids,
     if (tag=="parked12")
         check(early<204 && routes<273 && paused<272 && !woken &&
               response.half<=16 && response.last<=45,"Parked edit disrupted traffic");
+    if (tag=="refDense" || tag=="refSouth") {
+        const bool northbound=tag=="refDense";
+        check(response.last==(northbound?540u:532u) && done==(northbound?765u:731u) &&
+              run.stats().expanded==(northbound?301563u:277314u),"T03.15 parking reference drift");
+    }
     if (tag=="dense" || tag=="south") {
         const auto& s=run.stats();
         check(s.expanded<=(tag=="dense"?301563u:277314u) && s.searches>0 &&
@@ -384,7 +389,8 @@ int main(int argc,char** argv) {
     compare(run,"south",dense,south);
     // Check the player-facing reference presets and two additional
     // group sizes that were not used in the scheduling study.
-    auto original=approach(grid,flow::Merge::pairs,flow::Handoff::carry,flow::Parking::original);
+    auto original=approach(grid,flow::Merge::pairs,flow::Handoff::carry,
+                           flow::Parking::original,flow::Repeat::legacy);
     original.order(entry,rally,flow::Routes::octile);
     auto fresh=approach(grid);
     fresh.order(entry,rally,flow::Routes::octile);

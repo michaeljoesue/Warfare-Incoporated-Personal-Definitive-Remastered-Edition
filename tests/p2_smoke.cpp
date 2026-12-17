@@ -1,4 +1,5 @@
 #include "p2_view.hpp"
+#include "pass_sample.hpp"
 #include <cstdio>
 
 namespace wi::client::pass {
@@ -99,10 +100,10 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     show("passage-detail.png");
     key(SDLK_SPACE);
     const auto t=v.column.stats().ticks;
-    const auto prior=v.column.members().front().motion;
+    const auto beforeComparison=v.column.members().front().motion;
     key(SDLK_V); advance(4);
     check(!v.smooth && v.column.stats().ticks==t && v.alpha==.25 &&
-          prior==v.column.members().front().motion,"Comparison changed simulation");
+          beforeComparison==v.column.members().front().motion,"Comparison changed simulation");
     drawPass(r,art,v);
     key(SDLK_V); check(v.smooth && v.column.stats().ticks==t,"Restore smooth");
     key(SDLK_SPACE); advance(p2::timeout);
@@ -311,7 +312,93 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(v.column.parking()==flow::Parking::nearby && !v.column.stats().ticks,
           "Reference leaked after reset");
+    for (bool prior:{false,true}) {
+        key(SDLK_F9,prior?SDL_KMOD_CTRL:SDL_KMOD_SHIFT);
+        check(v.clock.paused() && v.panel==Panel::orders && v.active==1 &&
+              v.column.stats().ticks==2067 && v.column.serial()==3 &&
+              v.response.total==250 && v.queues.last==2067 &&
+              v.column.parking()==flow::Parking::nearby &&
+              (v.column.repeat()==flow::Repeat::legacy)==prior,"Repeat preset");
+        for (unsigned i=0;i<p2::count;++i) {
+            check(v.selected[i]==(i%4==0) && v.groups[0][i]==(i%2==0) &&
+                  v.groups[1][i]==v.selected[i] && v.groups[2][i]==(i%3==0),"Repeat group");
+            check(v.column.members()[i].goal==(i%2?p2::rally:p2::north),"First order changed");
+        }
+        key(SDLK_N);
+        check(v.response.total==125 && v.response.issued==2067 && v.column.serial()==4 &&
+              v.priorBookings.count()==141 && v.column.stats().retained==(prior?0u:141u) &&
+              !v.peakStop,"Missing second order");
+        key(SDLK_N); key(SDLK_1); key(SDLK_3); advance(5);
+        check(v.selected.count()==167 && v.column.serial()==4 && v.response.started==0 &&
+              v.column.stats().ticks==2067 && v.queues.last==2067,"Paused replay changed");
+        key(SDLK_2); key(SDLK_SPACE); advance(48); key(SDLK_SPACE);
+        check(v.column.stats().ticks==2115 && v.peakStop && v.peakStop<=48 &&
+              v.column.stats().expanded>v.orderNodes,"Missing order metrics");
+        if (!prior) check(v.column.repeat()==flow::Repeat::adaptive,"T03.17 comparison");
+        key(SDLK_T); key(SDLK_Q); key(SDLK_U); advance(2);
+        check(v.panel==Panel::orders && v.queues.last==2115,"Order overlay advanced");
+        key(SDLK_SPACE); advance(p2::timeout);
+        check(v.column.complete() && v.response.started==125 &&
+              v.queues.last-2067==(prior?799u:747u) && v.peakStop==(prior?636u:496u) &&
+              v.response.last==(prior?585u:497u),"Repeat timing");
+    }
+    for (auto k:{SDLK_F9,SDLK_F10,SDLK_F11}) for (bool ref:{false,true}) {
+        key(k,ref?SDL_KMOD_SHIFT:SDL_KMOD_NONE);
+        const auto& s=v.column.stats();
+        const unsigned at=k==SDLK_F9?2067u:k==SDLK_F10?1490u:1989u;
+        check(s.ticks==at && v.column.serial()==3 && v.clock.paused() &&
+              v.panel==(k==SDLK_F9?Panel::orders:Panel::search) &&
+              v.column.repeat()==(ref?flow::Repeat::adaptive:flow::Repeat::compact) &&
+              v.selected.count()==125 && v.response.total==250,"Search preset");
+        for (unsigned i=0;i<p2::count;++i)
+            check(v.selected[i]==(i%4==0) &&
+                  v.column.members()[i].goal==(i%2?p2::rally:p2::north),"Search roster");
+        key(SDLK_N); key(SDLK_N); advance(3);
+        check(v.column.serial()==4 && v.response.issued==at && v.orderNodes==s.expanded &&
+              v.orderSearches==s.searches && !s.retryNodes && !s.retries && !v.peakNodes,
+              "Stale search counters");
+        key(SDLK_SPACE); advance(48); key(SDLK_SPACE);
+        if (k==SDLK_F9 && !ref) show("repeat.png");
+        const auto expanded=s.expanded;
+        key(SDLK_U); key(SDLK_L); key(SDLK_1); key(SDLK_2); advance(3);
+        check(s.ticks==at+48 && v.panel==Panel::search && v.response.total==125 &&
+              s.expanded==expanded && v.peakNodes && v.peakNodes<=p2::sliced,"Search overlay");
+        key(SDLK_SPACE); advance(p2::timeout);
+        check(v.column.complete() && v.response.started==125 && v.parkingRadius2()<=625 &&
+              s.retryNodes<=s.expanded-v.orderNodes,"Search did not finish");
+        if (k==SDLK_F10 && !ref) show("search.png");
+        const unsigned base=k==SDLK_F9?103960u:k==SDLK_F10?301681u:397237u;
+        check(ref?s.expanded-v.orderNodes==base:s.expanded-v.orderNodes<base,"Preset work");
+        const unsigned retries=k==SDLK_F9?241u:k==SDLK_F10?176u:218u;
+        const unsigned original=k==SDLK_F9?929u:k==SDLK_F10?199u:673u;
+        check(s.retries==(ref?original:retries) && s.retryNodes &&
+              v.peakNodes==p2::sliced,"Search counter regression");
+        if (k==SDLK_F9) check(v.parkingRadius2()==(ref?577u:445u),"Parking radius");
+        const auto frozen=s.retryNodes;
+        key(SDLK_L); key(SDLK_Q); key(SDLK_L); advance(2);
+        check(v.panel==Panel::search && s.retryNodes==frozen,"Lost search totals");
+    }
+    key(SDLK_R);
+    check(v.column.repeat()==flow::Repeat::compact && v.priorBookings.none() &&
+          !v.orderNodes && !v.orderSearches && !v.peakNodes && !v.peakStop && !v.column.stats().ticks,"Repeat reset");
+    const auto paintSample=[&](bool present) {
+        if (present) require(SDL_RenderPresent(r));
+        else drawPass(r,art,v);
+    };
+    const auto quiet=[](unsigned) { return false; };
+    key(SDLK_SPACE);
+    samplePass(v,"p2","idle",paintSample,quiet);
+    check(!v.column.stats().ticks,"P2 idle profile");
+    key(SDLK_SPACE);
+    samplePass(v,"p2","rolling",paintSample,quiet);
+    const auto priorOrder=v.column.serial();
+    samplePass(v,"p2","redirect",paintSample,[&](unsigned i) {
+        if (i%12) return false;
+        key(i%24?SDLK_N:SDLK_C);
+        return true;
+    });
+    check(v.column.serial()>priorOrder,"P2 profile did not redirect");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
-    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, rejoin and replay passed");
+    std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, repeat orders, search counters, rejoin and replay passed");
 }
 } // namespace wi::client::pass
