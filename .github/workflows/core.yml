@@ -410,13 +410,6 @@ jobs:
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "Watch mismatch for $tag" }
           }
           Write-Host 'T05.1 stage verified: six clients, 66 images, two traces'
-          # One review frame from the deterministic SDL dummy scene.
-          Write-Host '::group::Ridgewatch review frame'
-          $image = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'trial/watch-contact.png').Path))
-          for ($offset = 0; $offset -lt $image.Length; $offset += 4096) {
-            Write-Host ('RIDGE_PIXEL ' + $image.Substring($offset,[Math]::Min(4096,$image.Length-$offset)))
-          }
-          Write-Host '::endgroup::'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WI-T05.1-Windows-x64

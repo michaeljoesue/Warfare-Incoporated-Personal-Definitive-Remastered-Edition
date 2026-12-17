@@ -234,14 +234,14 @@ Frame draw(SDL_Renderer* r,SDL_Texture* infantry,const View& v) {
         c.label(u,48,value,color,2);
     };
     badge(373,"RELAY",to_string(m.baseHP())+"%",m.baseHP()>35?mint:coral);
-    badge(532,"CREDITS",to_string(m.credits())+" / 108",gold);
+    badge(532,"CREDITS / GOAL",to_string(m.credits())+" / 108",gold);
     badge(752,"WAVE",to_string(m.wave())+" / 2",white);
     badge(899,"RAIDERS",to_string(m.enemies()),m.enemies()?coral:muted);
     badge(1031,"SEED",to_string(m.seed()),white);
     badge(1147,"TICK",to_string(m.clock()),white);
     badge(1302,"SPEED",v.paused?"PAUSE":to_string(v.speed)+"X",v.paused?gold:mint);
     c.label(left,116,m.scenario()==Mode::delivery?"01  /  HOLD THE RELAY":"02  /  MANUAL SIGNAL",white,2);
-    c.label(606,121,"DEFEND THE RELAY   /   REPULSE TWO WAVES   /   EARN 108",muted);
+    c.label(598,121,"DEFEND THE RELAY   /   REPULSE TWO WAVES   /   REACH 108",muted);
     arena(c);
     beacon(c,m);
     const auto frame=positions(m);
@@ -260,7 +260,7 @@ Frame draw(SDL_Renderer* r,SDL_Texture* infantry,const View& v) {
     }
     const bool ended=m.outcome()!=Outcome::active;
     c.box(1106,728,298,56,ended?gold:v.paused?mint:muted);
-    c.label(1136,748,ended?"R   RESTART":v.paused?"SPACE   START":"SPACE   PAUSE",night,2);
+    c.label(1136,748,ended?"R   RESTART":v.paused?(m.clock()?"SPACE   RESUME":"SPACE   START"):"SPACE   PAUSE",night,2);
     std::string hint="Right-click ground to move or a raider to focus fire. Drag to select.";
     if (!m.wave() && m.scenario()==Mode::manual && !m.enabled()) hint="G toggles the signal. While offline no new wave can be planned.";
     if (v.paused) hint=m.commands().empty()?"D positions the squad at the line. Press SPACE to start.":"Orders set. Press SPACE to run.";

@@ -10,6 +10,8 @@
 
 [中文试玩说明](docs/T05.1-play.txt) · [D03 任务与验证条件](docs/phase-a/T05.md)
 
+![山脊哨站第一波交火](docs/phase-a/T05.1-contact.png)
+
 ## T04 已验收 · 矿车交货与基地生产
 
 Windows 试玩包 **WI-T04-Windows-x64** 完整解压后打开 **wi_depot.exe**。在 F3 按 D、W 依次放置发电机和仓库，按 B 在下方琥珀色地块放工厂。完工后右键点蓝色集结区，Shift + T 下五辆侦察车。F1、F2 保留两车单厂和双厂改派场景。
