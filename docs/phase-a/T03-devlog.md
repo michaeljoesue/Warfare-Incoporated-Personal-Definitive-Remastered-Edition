@@ -53,3 +53,7 @@ Atlas 折点共 2,807 个，Modern 为 2,785 个。车队按路段转向、加�
 ## 后续记录
 
 先从 T04 两辆矿车共用处理厂的场景复查 01、04。每项复验后，在此追加日期、编号、提交、输入、前后数据、结论和证据链接，保留未通过和未测项目。原始 Actions 附件有保留期限，可长期查阅[实测摘要](atlas-load.csv)、[技术设计](A04.md)及[复测工作流](../../.github/workflows/atlas-load.yml)。
+
+### 2026-12-17　01、04 初次集成复查
+
+[T04.1 开发分支](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/33)从两车单厂开始，加入有两辆车在近厂排队的 D02。以 [首个经济实现](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/5daf7cde10c83a77f10e6d838fc85b1291ebde6d) 为起点，修正满仓计时多计一步。内存模型中 D02 自动与手动改派的累计等待分别为 432 和 156 步，收入均为 24。输入、局限与复验命令见 [T04.1 记录](T04.md)。原生检查及大车队、公平性、生产与战斗联测仍待完成，01、04 保持开放。
