@@ -97,5 +97,6 @@ struct Front {
 };
 #ifdef WI_FRONT_TEST
 void smoke(SDL_Renderer*,SDL_Texture*);
+void reviewField(SDL_Renderer*,SDL_Texture*,const basin::ui::Art&);
 #endif
 }

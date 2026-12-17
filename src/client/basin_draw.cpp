@@ -130,14 +130,33 @@ void terrain(Canvas& c,const View& v) {
         }
     }
 }
-void fallback(Canvas& c,const Actor& a,float x,float y,Color color) {
+void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) {
     const int k=a.kind;
     const float w=32.f*a.def().w,h=32.f*a.def().h;
     if (k<hrc) {
         if (k<eagle) {
-            c.box(x+10,y+9,14,18,ink); c.box(x+12,y+10,10,14,color);
-            c.box(x+12,y+6,9,7,paper); c.box(x+9,y+16,14,4,slate);
-            c.label(x+13,y+15,k==raider?"R":k==guard?"G":k==trooper?"T":k==scout?"S":"M",paper);
+            const float aim=valid(a.aim) && a.delay?std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos))):
+                (a.dir-2)*.785398163f;
+            const float dx=std::cos(aim),dy=std::sin(aim);
+            const float stride=a.next>=0?std::sin(clock*.93f)*4:0;
+            const float bob=a.next>=0?std::abs(stride)*.45f:std::sin(clock*.14f);
+            c.box(x+7,y+23,21,5,0x392d27);
+            for (int sign:{-1,1}) {
+                const float side=sign*4.f;
+                c.box(x+13+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,6,6,ink);
+                c.box(x+14+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,4,4,muted);
+            }
+            const float cx=x+16,cy=y+14-bob;
+            c.box(cx-8,cy-4,16,13,ink); c.box(cx-6,cy-3,12,10,color);
+            if (k==scout) c.box(cx-10,cy-3,5,10,0x908457);
+            if (k==marksman) c.box(cx-7,cy-6,14,10,0x405452);
+            c.box(cx-5,cy-9,10,8,slate); c.box(cx-4,cy-9,8,3,color);
+            c.box(cx+dx*3-3,cy+dy*3-6,6,3,paper);
+            const float barrel=(k==marksman?18.f:k==trooper?15.f:12.f)-a.flash;
+            const float ex=cx+barrel*dx,ey=cy+barrel*dy;
+            for (int i=-1;i<=1;++i) c.line(cx,cy+i,ex,ey+i,i?ink:muted);
+            if (k==raider) c.box(ex-2,ey-2,5,5,gold);
+            else if (a.flash) c.box(ex-2,ey-2,5,5,a.flash==3?paper:gold);
         } else {
             c.box(x+2,y+6,28,22,ink); c.box(x+5,y+7,22,18,0x596b68);
             c.box(x+6,y+8,20,4,color); c.box(x+6,y+20,20,4,color);
@@ -252,8 +271,8 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
         }
     }
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
-    if (!local) fallback(c,a,x,y,color);
-    if (a.next>=0 && a.kind<eagle && (!local || !v.art.has(a.kind,16))) {
+    if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
+    if (local && a.next>=0 && a.kind<eagle && !v.art.has(a.kind,16)) {
         const int leg=(w.ticks/2)%2;
         c.box(x+10,y+23+leg*2,5,4,ink); c.box(x+18,y+25-leg*2,5,4,ink);
     }
@@ -289,7 +308,7 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
             c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
         }
     }
-    if (!portable(a.kind) && a.def().w>1) {
+    if (!portable(a.kind) && a.def().w>1 && (!local || chosen)) {
         std::string label=a.def().name;
         if (a.kind==radar) label="S.C.";
         if (a.kind==generator) label="GEN";
@@ -375,6 +394,15 @@ void effects(Canvas& c,const View& v) {
             if (e.damage && sprite==sparks && e.dest%3)
                 if (v.art.once(c.r,dust,e.dest%3,cx,cy,false,dt,span)) continue;
             if (v.art.once(c.r,clip,strip,cx,cy,!e.damage && e.side!=0,dt,span)) continue;
+        }
+        if (!e.damage && e.kind<eagle) {
+            const float drop=std::min(1.f,age*1.8f);
+            const float pivot=cx+(e.side?-1:1)*drop*10;
+            c.box(cx-6,cy+6,13,4,ink);
+            for (int i=-3;i<=3;++i)
+                c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:e.side?red:blue);
+            c.box(pivot-3,cy-11+14*drop,7,6,muted);
+            continue;
         }
         for (int j=0;j<12;++j) {
             const float d=r*(age+.16f)*(j%2?.72f:1.18f);

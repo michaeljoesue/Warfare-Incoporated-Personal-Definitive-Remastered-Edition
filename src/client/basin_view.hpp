@@ -13,11 +13,11 @@ inline int mapCell(float x,float y) {
 enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,foliage };
 struct Art {
     struct Layer {
-        std::shared_ptr<SDL_Texture> image;
+        std::shared_ptr<SDL_Texture> image,opposing;
         int x=0,y=0,w=0,h=0;
     };
     struct Frame {
-        std::shared_ptr<SDL_Texture> image;
+        std::shared_ptr<SDL_Texture> image,opposing;
         int x=0,y=0,w=0,h=0,hold=1;
         bool blank=false;
         std::vector<Layer> overlays;

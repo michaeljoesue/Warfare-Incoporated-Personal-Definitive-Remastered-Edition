@@ -109,7 +109,12 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
           fieldArt.show(r,b::guard,40,0,115,115,false,true),"sandbox sprite draw");
     const auto docs=dir/"sequences",parts=docs/"sri",bitmap=parts/"piece.png";
     check(fs::create_directories(parts),"sequence directory");
-    fs::copy_file(icon,bitmap);
+    const SDL_Rect paint{0,0,6,12},neutral{6,0,6,12};
+    const auto sequenceName=bitmap.u8string();
+    check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),255,0,255)) &&
+          SDL_FillSurfaceRect(png.get(),&paint,SDL_MapSurfaceRGB(png.get(),0,116,232)) &&
+          SDL_FillSurfaceRect(png.get(),&neutral,SDL_MapSurfaceRGB(png.get(),125,125,125)) &&
+          SDL_SavePNG(png.get(),std::string(sequenceName.begin(),sequenceName.end()).c_str()),"team paint fixture");
     const auto doc=docs/"sri.amx";
     auto fixture=[&](const char* name) {
         std::ofstream out(doc);
@@ -135,11 +140,24 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
         Uint8 red=0,g=0,b0=0,alpha=0;
         check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&red,&g,&b0,&alpha) && red!=7,"layer pixels");
     }
+    check(multi.show(r,b::guard,18,0,120,150,true,false,3),"east paint composition");
+    auto color=[&](int sx,int sy) {
+        const SDL_Rect rect{sx,sy,1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> snap(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+        Uint8 r0=0,g=0,b0=0,alpha=0;
+        check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&r0,&g,&b0,&alpha),"read team color");
+        return int(r0)*65536+int(g)*256+b0;
+    };
+    for (int x0:{113,129}) {
+        check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82e26,"team swatch");
+        check(color(x0+8,112)==0x7d7d7d && color(x0+8,146)==0x7d7d7d,"neutral paint");
+        check(color(x0+13,112)==0x070809 && color(x0+13,146)==0x070809,"transparent key");
+    }
     fixture("../piece.png"); multi.sequences(r,docs);
     fixture("missing.png"); multi.sequences(r,docs);
     check(multi.documents==1 && multi.rejected==2 && multi.has(b::guard,18),"keep last complete sequence");
     fs::remove(bitmap); fs::remove(parts); fs::remove(doc); fs::remove(docs);
-    std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok\n");
+    std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok teams=ok alpha=ok\n");
     fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
     const auto before=app.game;
     app.art.reset();
@@ -192,19 +210,22 @@ static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::pat
     }
     classicArtTest(r,t,root);
 }
-static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
+static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root,
+                         const wi::basin::ui::Art* library=nullptr) {
     namespace b=wi::basin;
     Front f(root);
     choose(f,0); choose(f,2);
     check(f.page==Page::sandbox && f.field && !f.rate(),"sandbox menu");
     auto& v=*f.field;
+    if (library) v.art=*library;
     auto& w=v.world;
     auto panelTab=[&](int n){ click(f,1090.f+n*69,103); };
     auto item=[&](int n){ click(f,1135.f+172*(n%2),158.f+58*(n/2)); };
     auto point=[&](int x,int y,bool right=false){ click(f,40.f+x*32,108.f+y*32,right); };
     auto image=[&](const char* path){
         const auto before=w; v.until=0;
-        frame(f,r,t,path); check(w==before,"basin render");
+        const auto output=library?(root/path).string():std::string(path);
+        frame(f,r,t,output.c_str()); check(w==before,"basin render");
     };
     image("front-basin.png");
     check(w.ore[b::cell(8,3)] && w.ore[b::cell(55,60)] && w.rock[b::cell(15,5)],"map resources");
@@ -368,6 +389,10 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     check(v.focus() && v.focus()->action==b::sweep,"minimap advance in match");
     advanceBy(125);
     click(f,1082+57*2,449+51*2);
+    if (library) {
+        for (int i=0;i<4500 && !w.result && !w.get(w.first(0,b::cyclops))->delay;++i) advanceBy(1);
+        image("front-siege.png");
+    }
     advanceBy(5000);
     check(w.result==1 && !w.first(1,b::hq) && w.team[0].trained==2 && w.team[0].builtCount==6 &&
           w.team[0].kills==1 && w.safe(),"victory in match");
@@ -386,6 +411,12 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     check(f.page==Page::play && !f.field,"exit");
     for (auto name:{"basin-v4.sav","basin-v4.sav.bak"}) std::filesystem::remove(root/name);
     std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
+}
+void reviewField(SDL_Renderer* r,SDL_Texture* t,const wi::basin::ui::Art& art) {
+    const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
+    check(std::filesystem::create_directory(root),"new isolated review folder");
+    sandboxCheck(r,t,root,&art);
+    std::printf("LIBRARY review=%s\n",root.string().c_str());
 }
 void smoke(SDL_Renderer* r,SDL_Texture* t) {
     const auto root=std::filesystem::path("copper-trial-"+std::to_string(SDL_GetPerformanceCounter()));

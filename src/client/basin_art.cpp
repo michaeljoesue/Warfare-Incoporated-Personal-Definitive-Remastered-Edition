@@ -36,14 +36,33 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
     using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
     Surface s(bmp?SDL_LoadBMP_IO(stream,true):SDL_LoadPNG_IO(stream,true),SDL_DestroySurface);
     if (!s || s->w!=w || s->h!=h) return false;
-    if (keyed) {
-        s.reset(SDL_ConvertSurface(s.get(),SDL_PIXELFORMAT_RGBA32));
-        if (!s || !SDL_SetSurfaceColorKey(s.get(),true,SDL_MapSurfaceRGB(s.get(),255,0,255))) return false;
-    }
+    s.reset(SDL_ConvertSurface(s.get(),SDL_PIXELFORMAT_RGBA32));
+    if (!s) return false;
+    auto each=[&](auto visit) {
+        for (int j=0;j<h;++j) {
+            auto* pixel=static_cast<Uint8*>(s->pixels)+j*s->pitch;
+            for (int i=0;i<w;++i,pixel+=4) visit(pixel);
+        }
+    };
+    if (keyed) each([](Uint8* p) { if (p[0]==255 && !p[1] && p[2]==255) p[3]=0; });
+    auto upload=[&](auto& target) {
+        target.reset(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
+        return target && SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_BLEND) &&
+               SDL_SetTextureScaleMode(target.get(),SDL_SCALEMODE_NEAREST);
+    };
     f.w=w; f.h=h;
-    f.image.reset(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
-    if (!f.image || !SDL_SetTextureBlendMode(f.image.get(),SDL_BLENDMODE_BLEND) ||
-        !SDL_SetTextureScaleMode(f.image.get(),SDL_SCALEMODE_NEAREST)) { f.image.reset(); return false; }
+    if (!upload(f.image)) return false;
+    // Remap only the saturated team paint. Keep dirt, steel, skin,
+    // transparent pixels and neutral highlights identical on both sides.
+    bool painted=false;
+    each([&](Uint8* p) {
+        if (p[3] && p[0]<24 && p[2]>=55 && p[1]>p[0]+18 && p[2]>p[1]*1.42f) {
+            const int blue=p[2],green=p[1];
+            p[0]=Uint8(blue); p[1]=Uint8(green*2/5); p[2]=Uint8(green/3);
+            painted=true;
+        }
+    });
+    if (painted && !upload(f.opposing)) { f.opposing.reset(); f.image.reset(); return false; }
     return true;
 }
 }
@@ -85,7 +104,7 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
                         complete=false; break;
                     }
                     if (!f.image) { f=image; f.x=part.x; f.y=part.y; }
-                    else f.overlays.push_back({image.image,part.x,part.y,image.w,image.h});
+                    else f.overlays.push_back({image.image,image.opposing,part.x,part.y,image.w,image.h});
                 }
                 if (!complete) break;
                 f.hold=frame.hold; strip.push_back(std::move(f)); ++total;
@@ -215,12 +234,10 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,bool ea
         const float scale=std::min(w/f.w,h/f.h);
         dst={x-scale*f.w*.5f,y-scale*f.h*.5f,scale*f.w,scale*f.h};
     }
-    client::require(SDL_SetTextureColorMod(f.image.get(),255,east?160:255,east?139:255));
-    client::require(SDL_RenderTexture(r,f.image.get(),nullptr,&dst));
+    client::require(SDL_RenderTexture(r,(east && f.opposing?f.opposing:f.image).get(),nullptr,&dst));
     if (!icon) for (const auto& part:f.overlays) {
         const SDL_FRect bounds{x+part.x,y+part.y,float(part.w),float(part.h)};
-        client::require(SDL_SetTextureColorMod(part.image.get(),255,east?160:255,east?139:255));
-        client::require(SDL_RenderTexture(r,part.image.get(),nullptr,&bounds));
+        client::require(SDL_RenderTexture(r,(east && part.opposing?part.opposing:part.image).get(),nullptr,&bounds));
     }
     return true;
 }

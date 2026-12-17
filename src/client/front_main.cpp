@@ -6,7 +6,7 @@
 #include <memory>
 #include <string_view>
 namespace wi::copper::ui {
-int run(bool test,bool audit) {
+int run(bool test,bool audit,bool review) {
     using client::require;
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("WI  /  Copper Crossing    T06.5",test?1440:1280,test?900:800,
@@ -61,6 +61,11 @@ int run(bool test,bool audit) {
         std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d sounds=%u delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,mixer.filePlays,w.team[0].delivered,int(w.safe()));
+#ifdef WI_FRONT_TEST
+        if (review) reviewField(r.get(),infantry.get(),art);
+#else
+        (void)review;
+#endif
         return art.types>=23 && art.documents>=15 && !bad && !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }
@@ -114,8 +119,9 @@ int main(int argc,char** argv) {
     int code=1;
     try {
         wi::client::require(SDL_Init(SDL_INIT_VIDEO));
-        const bool audit=argc==2 && std::string_view(argv[1])=="--check-library";
-        code=wi::copper::ui::run(audit || (argc==2 && std::string_view(argv[1])=="--smoke"),audit);
+        const bool review=argc==2 && std::string_view(argv[1])=="--review-library";
+        const bool audit=review || (argc==2 && std::string_view(argv[1])=="--check-library");
+        code=wi::copper::ui::run(audit || (argc==2 && std::string_view(argv[1])=="--smoke"),audit,review);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"COPPER error %s\n",e.what());
         if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);

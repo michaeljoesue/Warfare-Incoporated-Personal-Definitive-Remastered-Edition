@@ -329,7 +329,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             else tell("QUEUE A UNIT FIRST");
         }
         if (code==SDLK_F8) {
-            tell("LOCAL "+std::to_string(art.types)+"   CLIPS "+std::to_string(art.documents)+
+            tell("LOCAL "+std::to_string(art.types)+"   DOCS "+std::to_string(art.documents)+
                  "   FRAMES "+std::to_string(art.frames)+"   BAD "+std::to_string(art.rejected+art.missing)); return;
         }
         if (code==SDLK_F7) { report=true; drag=scrolling=false; return; }
