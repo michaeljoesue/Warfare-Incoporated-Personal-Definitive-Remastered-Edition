@@ -1,6 +1,7 @@
 #pragma once
 #include "wi/copper.hpp"
 #include "watch_view.hpp"
+#include "ground_view.hpp"
 #include <optional>
 
 namespace wi::copper::ui {
@@ -25,6 +26,7 @@ std::string keyName(SDL_Keycode key);
 inline constexpr int sizes[][2]{{960,600},{1152,720},{1280,800},{1440,900},{1600,1000},{1920,1080}};
 struct Prefs {
     int speed=1;
+    land::Theme theme=land::Theme::temperate;
     bool contrast=false,bars=true,addKeys=false,bigPointer=false;
     int video=2,repeat=450;
     std::array<SDL_Keycode,bindCount> key=defaults;
@@ -49,6 +51,9 @@ struct Front {
     std::optional<Session> tape;
     watch::ui::View ridge;
     Prefs prefs;
+    GroundView ground;
+    std::string terrainLabel() const;
+    void cycleTerrain();
     SDL_Window* window=nullptr;
     int pendingMode=2,rebind=-1,lastGroup=-1;
     Uint64 deadline=0,groupAt=0,pulse=0;

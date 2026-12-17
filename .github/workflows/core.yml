@@ -15,6 +15,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Check landscape, DDS, atlas, animation and chunk eviction
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/landscape.cpp src/terrain_dds.cpp src/terrain_art.cpp tests/terrain_test.cpp -o terrain
+          ./terrain
       - name: Check T06 production, combat, replay and save recovery
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
@@ -224,7 +228,7 @@ jobs:
           }
           Copy-Item -LiteralPath docs/T06-play.txt -Destination trial/README.txt
           Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/T05.txt
-          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive') {
+          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-terrain','front-temperate','front-snow','front-desert') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
           }
           Copy-Item -LiteralPath docs/T04-play.txt -Destination trial/T04.txt
@@ -437,14 +441,20 @@ jobs:
           $game = Start-Process -FilePath $front -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $game.WaitForExit(60000)) { throw 'Staged front end timed out' }
           if ($game.ExitCode -ne 0) { throw "Front end returned $($game.ExitCode)" }
-          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive') {
+          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-terrain','front-temperate','front-snow','front-desert') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
           }
-          Write-Host 'T06 stage verified: seven clients, 79 images, two traces'
+          foreach ($viewName in 'terrain','temperate','snow','desert') {
+            $raw = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/front-$viewName.png").Path))
+            for ($i=0;$i -lt $raw.Length;$i+=2048) {
+              Write-Host ("LAND_IMAGE_$viewName " + $raw.Substring($i,[Math]::Min(2048,$raw.Length-$i)))
+            }
+          }
+          Write-Host 'T06.4A stage verified: seven clients, 83 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T06-Windows-x64
+          name: WI-T06.4A-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

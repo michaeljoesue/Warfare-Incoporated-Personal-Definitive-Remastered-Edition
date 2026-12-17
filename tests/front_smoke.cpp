@@ -35,6 +35,31 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     const auto root=std::filesystem::path("copper-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     {
+        Front view(root);
+        choose(view,0); choose(view,0);
+        frame(view,r,t,"front-terrain.png");
+        check(view.page==Page::setup && !view.ground.failed(),"preview");
+        choose(view,3);
+        check(Front(root).prefs.theme==land::Theme::snow,"saved theme");
+        choose(view,3); choose(view,3); choose(view,0);
+        const auto before=view.game;
+        for (auto file:{"front-temperate.png","front-snow.png","front-desert.png"}) {
+            frame(view,r,t,file);
+            check(view.game==before && !view.ground.failed() && view.ground.overrides()==0,"theme drift");
+            key(view,SDLK_ESCAPE); choose(view,3); choose(view,0); choose(view,5);
+            key(view,SDLK_ESCAPE); key(view,SDLK_ESCAPE); key(view,SDLK_ESCAPE);
+        }
+        check(view.prefs.theme==land::Theme::temperate,"three theme cycle");
+        const auto pack=root/"terrain"/"temperate";
+        std::filesystem::create_directories(pack);
+        std::ofstream(pack/"tiles.wi")<<"WI-TILES-1\nground 0 0 6 0 0 missing.dds\n";
+        view.ground.reset(); view.draw(r,t);
+        check(view.ground.failed() && !view.ground.overrides() && view.game==before,"fallback");
+        std::filesystem::remove(pack/"tiles.wi"); std::filesystem::remove(pack);
+        std::filesystem::remove(root/"terrain");
+        std::printf("TERRAIN UI preview=ok themes=3 prefs=ok corrupt=ok state=ok\n");
+    }
+    {
         std::ofstream old(root/"front.ini");
         old<<"WI-FRONT-1 1 0 1 1 0\n";
     }

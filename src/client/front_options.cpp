@@ -23,12 +23,17 @@ bool parse(std::istream& file,Prefs& p) {
         bool alternate=false;
         if (!(file>>alternate>>p.addKeys)) return false;
         if (alternate) { p.key[train]=SDLK_E; p.key[attack]=SDLK_Z; }
-    } else if (id=="WI-FRONT-2") {
+    } else if (id=="WI-FRONT-2" || id=="WI-FRONT-3") {
         if (!(file>>p.addKeys>>p.bigPointer>>p.video>>p.repeat) ||
             p.video<0 || p.video>6 || (p.repeat!=300 && p.repeat!=450 && p.repeat!=600)) return false;
         std::set<SDL_Keycode> used;
         for (auto& code:p.key) if (!(file>>code) || !allowed(code) || !used.insert(code).second) return false;
         for (auto& gain:p.gain) if (!(file>>gain) || gain<0 || gain>100 || gain%25) return false;
+        if (id=="WI-FRONT-3") {
+            int theme=0;
+            if (!(file>>theme) || theme<0 || theme>2) return false;
+            p.theme=land::Theme(theme);
+        }
     } else return false;
     file>>std::ws;
     return file.eof();
@@ -54,11 +59,11 @@ void Front::storePrefs() {
     try {
         const auto& p=prefs;
         std::ofstream file(folder/"front.new",std::ios::trunc);
-        file<<"WI-FRONT-2 "<<p.speed<<" "<<p.contrast<<" "<<p.bars<<" "<<p.addKeys<<" "
+        file<<"WI-FRONT-3 "<<p.speed<<" "<<p.contrast<<" "<<p.bars<<" "<<p.addKeys<<" "
             <<p.bigPointer<<" "<<p.video<<" "<<p.repeat;
         for (auto code:p.key) file<<" "<<code;
         for (auto gain:p.gain) file<<" "<<gain;
-        file<<"\n";
+        file<<" "<<int(p.theme)<<"\n";
         file.close();
         if (!file) { tell("SETTINGS NOT SAVED"); return; }
         std::filesystem::rename(folder/"front.new",folder/"front.ini");
@@ -92,6 +97,14 @@ void Front::bind(SDL_Keycode code) {
     storePrefs();
     tell(swapped?"KEYS SWAPPED":"KEY ASSIGNED");
 }
+std::string Front::terrainLabel() const {
+    constexpr const char* labels[]{"TEMPERATE","SNOW","DESERT"};
+    return std::string("TERRAIN   /   ")+labels[int(prefs.theme)];
+}
+void Front::cycleTerrain() {
+    prefs.theme=land::Theme((int(prefs.theme)+1)%3);
+    storePrefs();
+}
 void Front::settingsMenu(Menu& m) const {
     if (page==Page::options) {
         m.add("DISPLAY AND ACCESSIBILITY");
@@ -106,6 +119,7 @@ void Front::settingsMenu(Menu& m) const {
         m.add("HIGH CONTRAST   /   "+toggle(prefs.contrast));
         m.add("HEALTH BARS   /   "+toggle(prefs.bars));
         m.add("POINTER GUIDE   /   "+toggle(prefs.bigPointer));
+        m.add(terrainLabel());
     } else if (page==Page::confirm) {
         m.add("KEEP DISPLAY");
         m.add("RESTORE PREVIOUS");
@@ -138,6 +152,7 @@ void Front::settings(int i) {
         if (i==2) prefs.contrast=!prefs.contrast;
         if (i==3) prefs.bars=!prefs.bars;
         if (i==4) prefs.bigPointer=!prefs.bigPointer;
+        if (i==5) { cycleTerrain(); return; }
     } else if (page==Page::confirm) {
         if (i!=0 || SDL_GetTicks()>=deadline) { cancelPreview(); return; }
         prefs.video=pendingMode;

@@ -98,7 +98,7 @@ void panorama(Canvas& c) {
     c.box(0,0,648,900,ink);
     for (int i=0;i<225;++i) c.box(646,i*4.f,143.f-std::min(121,i)*.95f,4,ink);
 }
-void menuDraw(Canvas& c,const Front& f) {
+void menuDraw(Canvas& c,Front& f) {
     panorama(c);
     c.box(84,60,46,8,amber);
     c.label(145,56,"SINGLE PLAYER    /    T06",muted,2);
@@ -140,14 +140,20 @@ void menuDraw(Canvas& c,const Front& f) {
         const auto now=SDL_GetTicks();
         info("DISPLAY TEST","KEEP ONLY IF THE SCREEN IS CLEAR.",
              "RESTORING IN "+to_string(now<f.deadline?(f.deadline-now+999)/1000:0)+" SECONDS","ESC RESTORES PREVIOUS MODE.");
-    } else if (p==Page::video)
+    } else if (p==Page::video && f.focus!=5)
         info("DISPLAY AND ACCESSIBILITY","PICK A MODE THEN RUN THE TEST.","KEEP TO SAVE OR ESC TO RESTORE.","THE TEST TIMES OUT IN 12 SEC.");
     else if (p==Page::keys || p==Page::moreKeys)
         info("SKIRMISH CONTROLS","CHOOSE A ROW AND PRESS A KEY.","DUPLICATE KEYS ARE SWAPPED.","ESC CANCELS   /   0-9 FOR GROUPS");
     else if (p==Page::sound)
         info("AUDIO MIXER","CLICK TO CHANGE IN 25% STEPS.","MASTER CONTROLS ALL CHANNELS.","0% MUTES THE CHANNEL.");
-    else if (p==Page::setup)
-        info("MOVEMENT   /   MATCH RULE","4D AND 8D USE GRID MOVES.","CONTINUOUS ADDS TURN AND BRAKE.","SAVED GAMES KEEP THEIR RULES.");
+    else if (p==Page::setup || (p==Page::video && f.focus==5)) {
+        c.box(751,137,613,447,ink);
+        c.box(751,137,613,4,amber);
+        c.label(770,157,"COPPER FORD   /   PREVIEW",ivory,2);
+        f.ground.draw(c.r,f.folder,f.prefs.theme,0,770,193,23);
+        c.label(770,552,f.ground.status(),f.ground.failed()?red:muted,2);
+        info(f.terrainLabel(),"SAME ROUTES AND CROSSINGS.","CONTINUOUS ADDS TURN AND BRAKE.","TERRAIN IS A LOCAL DISPLAY OPTION.");
+    }
     else if (p==Page::options)
         info("LOCAL SETTINGS","SPEED APPLIES TO NEW MATCHES.","CHANGES ARE SAVED AUTOMATICALLY.","SAVED GAMES KEEP THEIR RULES.");
     else if (p==Page::help || p==Page::pause)
@@ -158,40 +164,12 @@ void menuDraw(Canvas& c,const Front& f) {
     c.label(84,856,SDL_GetTicks()<f.until?f.note:"UP / DOWN     ENTER SELECT     ESC BACK",muted,1);
 }
 
-void landscape(Canvas& c,const World& w) {
+void landscape(Canvas& c,Front& f) {
+    const auto& w=f.game.world;
     c.box(left-3,top-3,cols*tile+6,rows*tile+6,edge);
+    f.ground.draw(c.r,f.folder,f.prefs.theme,w.tick,left,top,tile);
     for (int j=0;j<rows;++j) for (int i=0;i<cols;++i) {
         const auto u=left+tile*i,v=top+tile*j;
-        int n=(i*197+j*113+i*j*11)%211;
-        const bool road=j==4 || j==10;
-        const bool bridge=i==12 && std::abs(j-7)>=2 && std::abs(j-7)<=4;
-        if (i==12 && !bridge) {
-            c.box(u,v,42,42,0x1e4959);
-            for (int k=0;k<4;++k) c.box(u+float((n+3*k)%23),v+8+9.f*k,12,2,0x407481);
-            c.box(u,v,3,42,0x78917c); c.box(u+39,v,3,42,0x77927d);
-        } else if (!terrain().open(i,j)) {
-            c.box(u,v,42,42,0x413633);
-            c.box(u+2,v+1,39,35,0x835340);
-            c.box(u+4,v+1,34,23,0xb97850);
-            c.box(u+6,v+3,26,5,0xde9c65);
-            c.box(u+14,v+17,21,5,0x985b3d);
-        } else {
-            constexpr Color colors[]{0x514635,0x564935,0x514738,0x524637};
-            c.box(u,v,tile,tile,bridge?0x766348:road?0x69563b:colors[n%4]);
-            if (road) for (float d:{6.f,31.f}) {
-                c.box(u,v+d,42,3,0x453f32); c.box(u,v+d+3,42,2,0x89714a);
-            }
-            if (bridge) for (int k=0;k<6;++k) c.box(u+7*k,v,2,42,0x413931);
-            else {
-                c.box(u+n%33,v+n%31,5,3,0x3b382e);
-                c.box(u+n%33,v+n%31,4,1,0x907457);
-                if (!road && !(n%11)) {
-                    c.box(u+6,v+17,20,7,0x39382d);
-                    c.box(u+9,v+9,10,10,0x707844);
-                    c.box(u+15,v+7,9,8,0x959352);
-                }
-            }
-        }
         if (!w.sees(0,{i,j})) {
             client::require(SDL_SetRenderDrawColor(c.r,7,20,29,109));
             SDL_FRect shade{u,v,tile,tile};
@@ -346,10 +324,11 @@ void board(Canvas& c,Front& f) {
     metric(883,"EAST HQ",to_string(w.base[1].hp)+"/440",red);
     metric(1080,"ELAPSED",clockText(w.tick),ivory);
     metric(1260,"SPEED",f.paused?"PAUSED":to_string(g.speed)+"X",f.paused?amber:aqua);
-    landscape(c,w);
+    landscape(c,f);
     vehicles(c,f);
     c.box(1110,121,296,268,slate);
     c.label(1129,142,"FIELD ORDERS",ivory,2);
+    if (f.ground.failed()) c.label(1129,163,"TERRAIN PACK ERROR",red);
     c.label(1129,180,"TAKE BOTH OIL WELLS",muted);
     c.label(1129,199,"DESTROY THE EAST HQ",muted);
     c.label(1129,235,"INCOME +"+to_string(2+5*std::count(w.owner.begin(),w.owner.end(),0))+"/SEC",amber,2);

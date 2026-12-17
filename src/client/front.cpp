@@ -23,7 +23,7 @@ Menu Front::menu() const {
         case Page::setup:
             m.add("START   /   COPPER CROSSING");
             m.add(rule==Rule::drive?"ROUTES   /   CONTINUOUS":rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
-            m.add("SEED   /   "+to_string(seed)); break;
+            m.add("SEED   /   "+to_string(seed)); m.add(terrainLabel()); break;
         case Page::options: case Page::sound: case Page::keys: case Page::moreKeys:
         case Page::video: case Page::confirm: settingsMenu(m); break;
         case Page::loading: case Page::saving:
@@ -106,7 +106,8 @@ void Front::choose(int i) {
         case Page::setup:
             if (!i) begin();
             else if (i==1) rule=rule==Rule::octile?Rule::drive:rule==Rule::drive?Rule::cardinal:Rule::octile;
-            else seed=seed%100+1;
+            else if (i==2) seed=seed%100+1;
+            else cycleTerrain();
             break;
         case Page::loading:
             if (i==3) { backup=!backup; preview(); }

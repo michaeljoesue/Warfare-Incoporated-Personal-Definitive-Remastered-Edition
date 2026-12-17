@@ -45,7 +45,10 @@ int run(bool test) {
             if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_MOUSE_BUTTON_UP ||
                 event.type==SDL_EVENT_MOUSE_MOTION)
                 require(SDL_ConvertEventToRenderCoordinates(r.get(),&event));
-            if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) infantry=client::infantryAtlas(r.get());
+            if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) {
+                front.ground.reset();
+                infantry=client::infantryAtlas(r.get());
+            }
             if (event.type==SDL_EVENT_AUDIO_DEVICE_REMOVED) audio.lost(event.adevice.which);
             if (event.type==SDL_EVENT_AUDIO_DEVICE_ADDED && audio.queued()<0) audio.start();
             auto orders=front.game.orders.size();
