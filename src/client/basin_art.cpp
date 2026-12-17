@@ -10,6 +10,7 @@ namespace {
 namespace fs=std::filesystem;
 constexpr const char* stems[]{"","","","","","tmac","ltank","troc","mtank","artillery","miner","mobilehq","HRC","proc","Reactor","HQ","Radar","Research","VTS","Warehouse","walls","","","mtower","rtower"};
 static_assert(std::size(stems)==count);
+constexpr int vacuum=count+3;
 constexpr int code(int k,int s) { return k*64+s; }
 std::string bytes(const fs::path& path,std::size_t max) {
     std::error_code error;
@@ -60,11 +61,11 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
         if (!fs::is_directory(icons) && dir.filename()=="classic" &&
             dir.parent_path().filename()=="hd" && dir.parent_path().parent_path().filename()=="tools")
             icons=dir.parent_path().parent_path().parent_path()/"m"/"GobImages";
-        for (int k=0;k<count+3;++k) {
+        for (int k=0;k<=vacuum;++k) {
             if (k==marksman || k==scout) continue;
             const auto start=loaded;
-            if (k<count && *stems[k]) {
-                const std::string stem=std::string(stems[k])+".anir";
+            if (k==vacuum || k<count) {
+                const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
                 std::istringstream in(bytes(dir/(stem+".txt"),65536));
                 std::string line,word;
                 for (int i=0;i<32 && std::getline(in,line);++i) {
@@ -96,6 +97,7 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
                     }
                 }
             }
+            if (k==vacuum) continue;
             if (loaded==start) {
                 const std::string name=k<count?spec[k].image:"Galaxite"+std::to_string(k-count+1)+"a";
                 Frame image;
@@ -134,19 +136,52 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,bool ea
 bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const {
     const int k=a.kind;
     const bool east=a.side!=0;
-    if (show(r,k,40,0,x+a.def().w*16.f,y+a.def().h*16.f,east,true)) return true;
+    const bool walking=a.next>=0 && a.progress>3;
+    const float stride=walking && k<eagle?float((a.progress/2)%2)*2:0;
+    if (show(r,k,40,0,x+a.def().w*16.f,y+a.def().h*16.f-stride,east,true)) return true;
     if (k==scout || k==marksman) return false;
-    const int dir=a.dir;
+    const int delta=(a.dir-a.oldDir+12)%8-4;
+    const int dir=(a.next>=0 && a.progress<4)?(a.oldDir+8+delta*a.progress/4)%8:a.dir;
     int gun=dir*2;
-    if (valid(a.aim)) {
+    if (valid(a.aim) && (a.delay || a.action==attack || a.action==barrage)) {
         const auto angle=std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos)));
         gun=(int(std::lround(angle*8.f/3.14159265f))+20)%16;
     }
+    auto barrel=[&](int strip,float u,float v){
+        if (a.delay) {
+            const auto it=strips.find(code(k,strip));
+            if (it!=strips.end()) {
+                const int time=a.def().period-a.delay;
+                int frame=1,t=0;
+                for (const auto& f:it->second) {
+                    if (&f==&it->second.front()) continue;
+                    t+=f.hold;
+                    if (time<t) return show(r,k,strip,frame,u,v,east);
+                    ++frame;
+                }
+            }
+        }
+        return show(r,k,strip,0,u,v,east);
+    };
     if (portable(k)) {
         x+=16; y+=16;
-        if (k==cyclops) return show(r,k,a.flash?((gun+1)/2)%8:8+dir,a.flash?1+(a.flash<2):0,x,y,east);
-        if (!show(r,k,dir,0,x,y,east)) return false;
-        if (k>=eagle && k<=liberator) show(r,k,8+gun,a.flash?1+(a.flash<2):0,x,y,east);
+        if (k<eagle) {
+            if (a.flash && barrel(8+((gun+1)/2)%8,x,y)) return true;
+            return show(r,k,dir,0,x,y,east,false,walking?a.progress:0);
+        }
+        if (k==cyclops) {
+            if (!walking && (a.delay || a.action==attack || a.action==barrage))
+                return barrel(((gun+1)/2)%8,x,y);
+            return show(r,k,8+dir,0,x,y,east,false,walking?a.progress:0);
+        }
+        int chassis=dir;
+        if (k==bullpup && a.timer && valid(a.goal)) {
+            const auto face=std::atan2(float(row(a.goal)-row(a.pos)),float(col(a.goal)-col(a.pos)));
+            chassis=(int(std::lround(face*4.f/3.14159265f))+10)%8;
+            show(r,vacuum,chassis,0,x,y,east,false,a.timer);
+        }
+        if (!show(r,k,chassis,0,x,y,east,false,walking?a.progress:0)) return false;
+        if (k>=eagle && k<=liberator) barrel(8+gun,x,y);
         return true;
     }
     const int damaged=int(a.hp*2<=a.def().hp);
@@ -160,15 +195,16 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
         return show(r,k,damaged,mask,x,y,east);
     }
     const bool upgrade=(k==hrc && (w.team[a.side].tech&1)) || (k==vts && (w.team[a.side].tech&2));
-    const int strip=damaged+(upgrade?3:0);
+    const int strip=(a.ready()?damaged:2)+(upgrade?3:0);
     const int clock=a.ready() && w.powered(a)?w.ticks:0;
     if (!show(r,k,strip,0,x,y,east,false,clock) && !show(r,k,0,0,x,y,east)) return false;
-    if (k==gatling || k==rocket) show(r,k,3+gun,a.flash?1+(a.flash<2):0,x+16,y+7,east);
+    if ((k==gatling || k==rocket) && a.ready()) barrel(3+gun,x+16,y+7);
     if (k==processor && a.ready()) {
-        for (const auto& miner:w.all) if (miner.alive() && miner.action==haul && miner.home==a.id && a.distance(miner.pos)<=1) {
-            show(r,k,3,0,x,y,east,false,clock);
-            show(r,k,5,0,x,y,east,false,clock);
-            break;
+        if (const auto* miner=w.get(w.docked(a.id));miner && miner->service) {
+            const int door=std::min({5,miner->service,12-miner->service});
+            show(r,k,4,int(miner->service>=6 && miner->cargo),x+48,y+80-door*7.f,east);
+            show(r,k,3,door,x,y,east);
+            if (miner->service==6 && miner->cargo) show(r,k,5,0,x,y,east,false,clock);
         }
     }
     return true;

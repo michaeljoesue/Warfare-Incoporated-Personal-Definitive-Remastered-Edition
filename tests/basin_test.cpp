@@ -230,6 +230,23 @@ void integrated() {
     resume(s,10);
     std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok win=west receipts="<<s.receipts<<"\n";
 }
+void liveLoad() {
+    for (int n:{500,1000}) {
+        World w;
+        for (int i=0;i<n;++i) {
+            int k=i%12,id=w.spawn(0,k,cell(1+i/60,2+i%60));
+            check(id && !w.direct(id,cell(49,31)),"large roster order");
+        }
+        for (int i=0;i<5;++i) {
+            run(w,legTicks);
+            check(w.safe() && w.legs,"large roster swept clearance");
+        }
+        auto raw=encode(w);
+        World next;
+        check(decode(raw,next) && next==w,"large roster save");
+        std::cout<<"FIELD load="<<n<<" ticks="<<w.ticks<<" legs="<<w.legs<<" follows="<<w.following<<" save=ok clearance=ok\n";
+    }
+}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -248,6 +265,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); duel(); integrated(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); duel(); integrated(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

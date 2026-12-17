@@ -13,6 +13,7 @@ class Mixer {
     Uint64 phase=0;
     unsigned epoch=0;
     Word prior=0;
+    int basinTick=-1,basinIncome=0,basinResult=0;
     std::array<int,2> wells{-1,-1};
     bool ready=false;
 public:

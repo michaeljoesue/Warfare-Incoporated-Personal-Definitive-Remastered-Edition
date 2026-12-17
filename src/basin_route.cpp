@@ -108,14 +108,28 @@ void World::route(const std::vector<atlas::Request>& intents) {
         atlas::Pullout{units[retreat.member]->id,std::move(retreat.path)};
     following+=fleet.metrics().follows;
     yields+=fleet.metrics().yields;
+    // Settled front ranks must stay in the formation while Atlas shifts
+    // vacancies through them. Turning them into idle walls can seal the
+    // last unclaimed bay. Release the order atomically per destination.
+    std::vector<bool> pending(2*tiles);
+    for (int i=0;i<int(units.size());++i)
+        if (batch[i].goal>=0 && !batch[i].reach && !fleet.parked(i))
+            pending[batch[i].team*tiles+batch[i].goal]=true;
     for (int i=0;i<int(units.size());++i) {
         auto& a=*units[i];
         const auto& b=fleet.units()[i];
         if (batch[i].goal<0) { a.credit=0; continue; }
         if (!b.moving()) {
             if (fleet.parked(i) && (a.action==travel || a.action==sweep)) {
-                a.goal=a.pos; a.wait=0;
-            } else a.wait+=legTicks;
+                a.wait=0;
+                if (!pending[a.side*tiles+a.goal]) {
+                    if (a.stops) {
+                        a.goal=a.route[0];
+                        for (int j=1;j<a.stops;++j) a.route[j-1]=a.route[j];
+                        a.route[--a.stops]=0;
+                    } else { a.action=idle; a.goal=-1; }
+                }
+            } else a.wait=std::min(10000000,a.wait+(fleet.travelling()?legTicks:1));
             a.credit=std::min(210,batch[i].budget);
             continue;
         }

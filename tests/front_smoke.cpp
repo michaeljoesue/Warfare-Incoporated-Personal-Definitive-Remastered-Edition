@@ -174,6 +174,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
         frame(f,r,t,path); check(w==before,"basin render");
     };
     image("front-basin.png");
+    check(w.ore[b::cell(8,3)] && w.ore[b::cell(55,60)] && w.rock[b::cell(15,5)],"map resources");
     check(w.grid(0).storage==8000 && w.grid(1).storage==8000 && w.first(0,b::replicator),"outposts");
     panelTab(1); item(1);
     check(!w.get(w.first(0,b::hrc))->n,"tech lock");
@@ -192,6 +193,8 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_F6); const auto later=w;
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
+    key(f,SDLK_F4); check(w.fog && !w.visible(0,b::cell(58,51)),"fog switch");
+    key(f,SDLK_F4); check(!w.fog,"reveal switch");
     key(f,SDLK_F2); check(v.side==1,"swap side");
     check(v.leftCol==32 && v.topRow==40,"east base camera");
     click(f,1082,449);

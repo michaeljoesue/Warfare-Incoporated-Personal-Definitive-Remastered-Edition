@@ -30,6 +30,27 @@ void Mixer::cue(int channel,float hz,int ms,float pan) {
     }
 }
 void Mixer::observe(const Front& f) {
+    if (f.page==Page::sandbox && f.field) {
+        const auto& view=*f.field;
+        const auto& world=view.world;
+        if (basinTick>=0 && basinTick<world.ticks) {
+            for (const auto& e:world.effects) {
+                if (e.start<=basinTick || !world.visible(view.side,e.origin)) continue;
+                float pan=(basin::col(e.origin)-view.leftCol-16)/16.f;
+                if (pan>=-1 && pan<=1 && basin::row(e.origin)>=view.topRow &&
+                    basin::row(e.origin)<view.topRow+basin::ui::downMap) {
+                    cue(2,e.damage?102.f+float(e.kind%4)*12:53.f,e.damage?90:245,pan);
+                    if (e.damage) ++shots;
+                }
+            }
+            if (world.team[view.side].delivered/500>basinIncome/500) cue(4,565,90);
+            if (world.result && !basinResult) cue(4,world.result==view.side+1?780.f:170.f,600);
+        }
+        basinTick=world.ticks; basinResult=world.result;
+        basinIncome=world.team[view.side].delivered;
+        return;
+    }
+    basinTick=-1;
     const auto& w=f.game.world;
     if (!ready || epoch!=f.audioEpoch || prior>w.tick) {
         epoch=f.audioEpoch; prior=w.tick; wells=w.owner;

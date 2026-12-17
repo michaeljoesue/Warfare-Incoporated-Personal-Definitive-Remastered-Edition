@@ -183,8 +183,43 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
             }
         }
     }
-    if (a.flash && a.aim>=0) c.line(mid,y+heightPx*.5f,v.px(a.aim)+16.f,v.py(a.aim)+16.f,gold);
-    if (!v.showArt || !v.art.draw(c.r,a,w,x,y)) fallback(c,a,x,y,color);
+    const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
+    if (!local) fallback(c,a,x,y,color);
+    if (a.next>=0 && a.progress>=4 && a.kind<eagle) {
+        const int leg=(a.progress/2)%2;
+        c.box(x+10,y+23+leg*2,5,4,ink); c.box(x+18,y+25-leg*2,5,4,ink);
+    }
+    if (a.kind==processor && a.ready() && !local) {
+        if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
+            const int door=std::min({5,truck->service,12-truck->service});
+            c.box(x+32,y+29,32,34,ink);
+            c.box(x+33,y+29,30,32-6.f*door,muted);
+            float slot=y+67-6.f*door;
+            c.box(x+36,slot,24,22,color); c.box(x+39,slot+2,18,16,slate);
+            c.box(x+39,slot+2,18.f*truck->cargo/100,16,light);
+            if (truck->service==6 && truck->cargo)
+                for (int j=0;j<4;++j) c.box(x+40.f+4*j,y+34.f-(w.ticks+j*5)%20,3,4,light);
+        }
+    }
+    if (a.kind==bullpup && a.timer && valid(a.goal)) {
+        const float v0=float(a.timer)/7;
+        c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
+    }
+    if (a.builder) {
+        const auto* builder=w.get(a.builder);
+        const int h=builder?int(heightPx)*builder->work/duration(a.kind):0;
+        for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
+        c.box(x,y+heightPx-h-2,widthPx,2,gold);
+        c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
+    } else if (factory(a.kind) && a.n && w.powered(a)) {
+        for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
+    }
+    if (a.ready() && a.hp*3<a.def().hp && !portable(a.kind)) {
+        for (int i=0;i<3;++i) {
+            float t=float((w.ticks+i*7)%21);
+            c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
+        }
+    }
     if (!portable(a.kind) && a.def().w>1) {
         std::string label=a.def().name;
         if (a.kind==radar) label="S.C.";
@@ -203,6 +238,37 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     if (!a.ready() || a.repair || !w.powered(a)) {
         const char* state=!a.ready()?"SITE":a.repair?"+":"OFF";
         button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+    }
+}
+void effects(Canvas& c,const View& v) {
+    for (const auto& e:v.world.effects) {
+        const int time=v.world.ticks;
+        const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
+        const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
+        if (time<e.due || (e.damage && e.start==time)) {
+            if (!v.world.visible(v.side,e.origin)) continue;
+            if (e.due==time) c.line(x,y,u,t,gold);
+            else {
+                const float f=(time-e.start+.5f)/(e.due-e.start);
+                const float h=e.kind==cyclops?100*f*(1-f):0;
+                c.line(x+(u-x)*(f-.12f),y+(t-y)*(f-.12f)-h,x+(u-x)*f,y+(t-y)*f-h,gold);
+                c.box(x+(u-x)*f-2,y+(t-y)*f-h-2,5,5,paper);
+                c.box(x+(u-x)*f,y+(t-y)*f+4,4,2,ink);
+            }
+            c.box(x-3,y-3,6,6,paper); continue;
+        }
+        if (!v.world.visible(v.side,e.dest)) continue;
+        const float age=float(time-e.due)/(e.end-e.due);
+        const float r=e.damage?7.f:portable(e.kind)?20.f:36.f;
+        const float cx=u+(e.damage?0:(spec[e.kind].w-1)*16),cy=t+(e.damage?0:(spec[e.kind].h-1)*16);
+        if (!e.damage && !portable(e.kind) && age<.65f && e.kind!=wall && v.showArt)
+            v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side!=0);
+        for (int j=0;j<12;++j) {
+            const float d=r*(age+.16f)*(j%2?.72f:1.18f);
+            const float size=2+(1-age)*r*.32f;
+            c.box(cx+std::cos(j*2.4f)*d,cy+std::sin(j*2.4f)*d-age*age*24,size,size,
+                age>.6f?0x615554:j%3==0?gold:j%3==1?0xe36a34:paper);
+        }
     }
 }
 void control(Canvas& c,View& v,Actor* a) {
@@ -341,7 +407,9 @@ void View::draw(SDL_Renderer* r) {
     atlas::ui::require(SDL_SetRenderClipRect(r,&clip));
     terrain(c,*this);
     for (int layer:{0,1}) for (const auto& b:world.all)
-        if (b.alive() && int(portable(b.kind))==layer && world.seen(side,b)) drawActor(c,*this,b);
+        if (b.alive() && int(portable(b.kind))==layer && world.seen(side,b) &&
+            !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) drawActor(c,*this,b);
+    effects(c,*this);
     if (drag) outline(c,startX,startY,x-startX,y-startY,blue);
     const int p=locate(x,y);
     const auto& v=*this;

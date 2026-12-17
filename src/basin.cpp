@@ -308,7 +308,7 @@ int World::docked(int id) const {
 }
 
 void World::gather(Actor& a) {
-    if (a.action==seek && a.cargo>90) a.action=haul;
+    if (a.cargo>90 && a.action==seek) a.action=haul;
     if (a.action==seek) {
         a.service=a.ticket=0;
         if (!valid(a.goal) || !ore[a.goal] || a.wait>=40) {
@@ -430,17 +430,7 @@ void World::act(Actor& a) {
         s.credits-=fee; s.spent+=fee; get(twin)->hp=a.hp;
         a.pos=out; a.cargo=0; stop(a); return;
     }
-    if (a.action==travel || a.action==sweep) {
-        if (a.pos==a.goal) {
-            if (!a.stops) stop(a);
-            else {
-                a.goal=a.route[0];
-                for (int j=1;j<a.stops;++j) a.route[j-1]=a.route[j];
-                a.route[--a.stops]=0;
-            }
-        }
-        if (a.action==travel) { move(a,a.goal,0); return; }
-    }
+    if (a.action==travel) { move(a,a.goal,0); return; }
     if (a.kind==raider && a.action==attack) {
         if (!b || !capturable(*b) || b->side==a.side) { stop(a); return; }
         if (b->distance(a.pos)>1) { move(a,b->pos,1,b->id); return; }
