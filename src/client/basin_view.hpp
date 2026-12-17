@@ -4,38 +4,52 @@
 #include <memory>
 #include <vector>
 #include <map>
+#include "hd_library.hpp"
 namespace wi::basin::ui {
 constexpr int ox=24,oy=92,tile=32,panel=1072;
 constexpr int across=32,downMap=22,miniX=1081,miniY=448,miniScale=2;
 inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
-enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol };
+enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,tracer };
 struct Art {
     struct Layer {
-        std::shared_ptr<SDL_Texture> image,opposing;
+        std::shared_ptr<SDL_Texture> image,opposing,site,shade;
         int x=0,y=0,w=0,h=0;
     };
     struct Frame {
-        std::shared_ptr<SDL_Texture> image,opposing;
+        std::shared_ptr<SDL_Texture> image,opposing,site,shade;
         int x=0,y=0,w=0,h=0,hold=1;
+        float zoom=1;
+        SDL_FPoint mount{};
         bool blank=false;
         std::vector<Layer> overlays;
     };
     std::map<int,std::vector<Frame>> strips;
     int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
-    std::filesystem::path audio;
+    std::filesystem::path audio,cues;
+    // Strip numbers by document and original strip name.
+    std::map<int,std::map<std::string,int>> named;
+    mutable HdLibrary hd;
+    bool sharp=true;
+    // Set per object while drawing. beat is the part of the current update.
+    mutable float beat=0;
+    mutable bool harmed=false,closing=false;
+    int length(int kind,int strip) const;
+    SDL_FPoint mount(int kind,int strip,int frame=0) const;
+    // Offset of the barrel from the middle of a unit's or tower's cell.
+    SDL_FPoint muzzle(int kind,float dx,float dy) const;
     bool has(int kind,int strip) const { return strips.contains(kind*64+strip); }
-    bool portrait(SDL_Renderer*,int kind,float x,float y,bool east) const;
-    bool once(SDL_Renderer*,int kind,int strip,float x,float y,bool east,int age,int duration) const;
+    bool portrait(SDL_Renderer*,int kind,float x,float y,int side) const;
+    bool once(SDL_Renderer*,int kind,int strip,float x,float y,int side,int age,bool keep=false) const;
     void sequences(SDL_Renderer*,const std::filesystem::path&);
     bool tried=false;
     void load(SDL_Renderer* r,const std::filesystem::path& folder);
     bool draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const;
-    bool show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,bool east,
+    bool show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int side,
               bool icon=false,int clock=-1) const;
 };
-enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap };
+enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap,unfold };
 struct Item { int k; std::string title,detail; };
 struct View {
     World world=World::start(1);
@@ -78,6 +92,13 @@ struct View {
     float x=-1,y=-1,startX=0,startY=0;
     std::string message;
     Uint64 until=0;
+    // Original sound names waiting for the mixer, and the last place that
+    // was attacked. Neither belongs to the simulation.
+    mutable std::vector<std::string> voices;
+    int trouble=-1,troubleTick=-100000;
+    void say(std::string name) { if (voices.size()<8) voices.push_back(std::move(name)); }
+    void respond(const Actor& a,const char* what);
+    void watch();
     explicit View(const std::filesystem::path& where):folder(where) {}
     Actor* focus();
     std::vector<Item> items();

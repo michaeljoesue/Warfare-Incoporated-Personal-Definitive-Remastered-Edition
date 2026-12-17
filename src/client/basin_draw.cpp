@@ -130,13 +130,22 @@ void terrain(Canvas& c,const View& v) {
         }
     }
 }
+void scars(Canvas& c,const View& v) {
+    for (const auto& m:v.world.scars) {
+        const int p=cell(m.x/32,m.y/32);
+        if (!v.world.known(v.side,p)) continue;
+        const float x=ox+float(m.x-v.leftCol*32),y=oy+float(m.y-v.topRow*32);
+        if (x<ox || x>ox+across*32 || y<oy || y>oy+downMap*32) continue;
+        if (!v.showArt || !v.art.show(c.r,symbol,3+m.kind,0,x,y,0))
+            for (int i=-1;i<2;++i) c.box(x-6-m.kind*3,y+i*(3+m.kind),12.f+m.kind*6,2.f+m.kind,0x3a322a);
+    }
+}
 void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) {
     const int k=a.kind;
     const float w=32.f*a.def().w,h=32.f*a.def().h;
     if (k<hrc) {
         if (k<eagle) {
-            const float aim=valid(a.aim) && a.delay?std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos))):
-                (a.dir-2)*.785398163f;
+            const float aim=(a.dir-2)*.785398163f;
             const float dx=std::cos(aim),dy=std::sin(aim);
             const float stride=a.next>=0?std::sin(clock*.93f)*4:0;
             const float bob=a.next>=0?std::abs(stride)*.45f:std::sin(clock*.14f);
@@ -163,8 +172,7 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
             if (k==bullpup || k==dominion) {
                 c.box(x+8,y+9,15,14,ink); c.label(x+12,y+12,k==bullpup?"B":"D",gold);
             } else {
-                float angle=(a.dir-2)*.785398163f;
-                if (valid(a.aim)) angle=std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos)));
+                const float angle=turreted(k)?(a.turret-4)*.392699082f:(a.dir-2)*.785398163f;
                 for (int j=0;j<3;++j) c.line(x+16,y+15+j,x+16+17*std::cos(angle),y+15+j+17*std::sin(angle),j==1?paper:ink);
                 c.box(x+10,y+10,12,12,ink); c.label(x+12,y+12,std::string(1,a.def().name[0]),color);
             }
@@ -270,29 +278,33 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
             }
         }
     }
+    v.art.beat=v.subTick;
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
     if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
-    if (local && a.next>=0 && a.kind<eagle && !v.art.has(a.kind,16)) {
-        const int leg=(w.ticks/2)%2;
-        c.box(x+10,y+23+leg*2,5,4,ink); c.box(x+18,y+25-leg*2,5,4,ink);
-    }
     if (a.kind==processor && a.ready() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
-            const int door=std::min({5,truck->service,12-truck->service});
+            const bool leaving=!truck->cargo && truck->service>=dockIn;
+            const float far=leaving?30.f+2*(truck->service-dockIn):80.f-2*truck->service;
+            const int door=std::clamp(int(70-far)/4,0,5);
             c.box(x+32,y+29,32,34,ink);
             c.box(x+33,y+29,30,32-6.f*door,muted);
-            float slot=y+67-6.f*door;
+            float slot=y+far-12;
             c.box(x+36,slot,24,22,color); c.box(x+39,slot+2,18,16,slate);
             c.box(x+39,slot+2,18.f*truck->cargo/100,16,light);
-            if (truck->service==6 && truck->cargo)
+            if (truck->service>=dockIn && truck->cargo)
                 for (int j=0;j<4;++j) c.box(x+40.f+4*j,y+34.f-(w.ticks+j*5)%20,3,4,light);
         }
     }
     if (a.kind==bullpup && a.timer && valid(a.goal)) {
-        const float v0=float(a.timer)/7;
+        const float v0=float(a.timer)/8;
         c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
     }
-    if (a.builder) {
+    if (a.builder && local) {
+        // The original shows the finished shape in site grey. Only the
+        // health bar rises with the work.
+        const auto* builder=w.get(a.builder);
+        if (builder) meter(c,x+3,y+heightPx-5,widthPx-6,builder->work,duration(a.kind),gold);
+    } else if (a.builder) {
         const auto* builder=w.get(a.builder);
         const int h=builder?int(heightPx)*builder->work/duration(a.kind):0;
         for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
@@ -301,8 +313,7 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     } else if (factory(a.kind) && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
-    if (a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall &&
-        (!v.showArt || !v.art.show(c.r,plume,(a.hp*3<a.def().hp?0:2)+a.id%2,0,mid,y+12,false,false,w.ticks+a.id))) {
+    if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
         for (int i=0;i<3;++i) {
             float t=float((w.ticks+i*7)%21);
             c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
@@ -336,13 +347,35 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
         }
     }
 }
-void effects(Canvas& c,const View& v) {
+// Smoke, remains and blasts run at the pace their strips were drawn for.
+void smoke(Canvas& c,const View& v,const Effect& e,float x,float y,int puffs) {
+    const auto& d=spec[e.kind];
+    unsigned roll=unsigned(e.origin)*2654435761u^unsigned(e.start)*40503u;
+    auto dice=[&](int n){ roll=roll*1664525u+1013904223u; return int((roll>>9)%unsigned(n)); };
+    const int rise=std::max(1,v.art.length(plume,0)),loop=std::max(1,v.art.length(plume,1));
+    for (;puffs>0;--puffs) {
+        const int late=dice(8),age=v.world.ticks-e.start-late,loops=4+dice(4);
+        const float u=x-16+dice(d.w*32),t=y-16+24+dice(std::max(1,d.h*32-16));
+        if (age<0) continue;
+        if (!v.showArt || !v.art.length(plume,0)) {
+            if (age<40) c.box(u+age*.2f,t-age*.8f,4+age*.2f,4+age*.2f,0x5c5450);
+        } else if (age<rise) v.art.show(c.r,plume,0,0,u,t,0,false,age);
+        else if (age<rise+loop*loops) v.art.show(c.r,plume,1,0,u,t,0,false,age-rise);
+    }
+}
+void effects(Canvas& c,const View& v,bool ground) {
+    const int time=v.world.ticks;
     for (const auto& e:v.world.effects) {
-        const int time=v.world.ticks;
+        if (e.start>time) continue;
         const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
         const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
+        if (e.damage==wounded) {
+            if (!ground && v.world.visible(v.side,e.origin))
+                smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(spec[e.kind].w==1?2:1)));
+            continue;
+        }
         if (e.damage>=built) {
-            if (!v.world.visible(v.side,e.dest)) continue;
+            if (ground || !v.world.visible(v.side,e.dest)) continue;
             const auto& d=spec[e.kind];
             const float pulse=float(time-e.start)+v.subTick;
             const float pad=2+pulse*.7f;
@@ -354,61 +387,83 @@ void effects(Canvas& c,const View& v) {
             c.label(x-12,y-31-pulse,label[e.damage-built],tint);
             continue;
         }
-        const int sprite=e.kind==rocket || e.kind==hydra?missile:e.kind==cyclops?shell:
-                         e.kind==liberator || e.kind==broadsword?slug:sparks;
-        if (time<e.due || (e.damage && e.start==time)) {
-            if (!v.world.visible(v.side,e.origin)) continue;
-            if (e.due==time) {
-                if (!v.showArt || !v.art.show(c.r,sprite,0,0,x+(u-x)*.65f,y+(t-y)*.65f,false))
-                    c.line(x,y,u,t,gold);
-            }
-            else {
-                const float f=(time-e.start+v.subTick)/(e.due-e.start);
-                const float h=e.kind==cyclops?100*f*(1-f):0;
-                const float xx=x+(u-x)*f,yy=y+(t-y)*f;
-                const int facing=(10+int(std::lround(std::atan2(t-y,u-x)*4/3.14159265f)))%8;
-                if (v.showArt && sprite==missile)
-                    for (int i=1;i<=3;++i) if (f>i*.08f)
-                        v.art.show(c.r,missile,2,i,xx-(u-x)*i*.08f,yy-(t-y)*i*.08f,false);
-                if (!v.showArt || !v.art.show(c.r,sprite,0,sprite==missile?facing:0,xx,yy-h,false,false,
-                                                sprite==missile?-1:time-e.start)) {
-                    c.line(x+(u-x)*(f-.12f),y+(t-y)*(f-.12f)-h,xx,yy-h,gold);
-                    c.box(xx-2,yy-h-2,5,5,paper);
+        const int age=time-e.due;
+        if (e.damage==destroyed) {
+            if (!v.world.visible(v.side,e.dest)) continue;
+            const bool person=e.kind<eagle,building=!portable(e.kind);
+            const float cx=u+(spec[e.kind].w-1)*16,cy=t+(spec[e.kind].h-1)*16;
+            if (ground) {
+                // Bodies and ruins lie under everything that still moves.
+                if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,e.side,age,true);
+                if (v.showArt && building && e.kind!=wall) {
+                    v.art.harmed=v.art.closing=false;
+                    v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
                 }
-                c.box(xx,yy+4,4,2,ink);
+                if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
+                    const float drop=std::min(1.f,age*.12f),pivot=cx+(e.side?-1:1)*drop*10;
+                    c.box(cx-6,cy+6,13,4,ink);
+                    for (int i=-3;i<=3;++i)
+                        c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:e.side?red:blue);
+                    c.box(pivot-3,cy-11+14*drop,7,6,muted);
+                }
+                continue;
             }
-            c.box(x-3,y-3,6,6,paper); continue;
-        }
-        if (!v.world.visible(v.side,e.dest)) continue;
-        const float age=float(time-e.due)/(e.end-e.due);
-        const float r=e.damage?7.f:portable(e.kind)?20.f:36.f;
-        const float cx=u+(e.damage?0:(spec[e.kind].w-1)*16),cy=t+(e.damage?0:(spec[e.kind].h-1)*16);
-        if (!e.damage && !portable(e.kind) && age<.65f && e.kind!=wall && v.showArt)
-            v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side!=0);
-        if (v.showArt) {
-            const int clip=e.damage?sprite:e.kind<eagle?e.kind:portable(e.kind)?burst:blast;
-            const int strip=e.damage?1:e.kind<eagle?24:0;
-            const int dt=time-e.due,span=e.end-e.due;
-            if (!e.damage && e.kind>=eagle)
-                v.art.show(c.r,symbol,portable(e.kind)?5:6,0,cx,cy,false);
-            if (e.damage && sprite==sparks && e.dest%3)
-                if (v.art.once(c.r,dust,e.dest%3,cx,cy,false,dt,span)) continue;
-            if (v.art.once(c.r,clip,strip,cx,cy,!e.damage && e.side!=0,dt,span)) continue;
-        }
-        if (!e.damage && e.kind<eagle) {
-            const float drop=std::min(1.f,age*1.8f);
-            const float pivot=cx+(e.side?-1:1)*drop*10;
-            c.box(cx-6,cy+6,13,4,ink);
-            for (int i=-3;i<=3;++i)
-                c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:e.side?red:blue);
-            c.box(pivot-3,cy-11+14*drop,7,6,muted);
+            if (building && e.kind!=wall) smoke(c,v,e,u,t,1+(e.origin+e.start)%3);
+            if (person) continue;
+            const int clip=building && e.kind!=wall?blast:burst;
+            if (v.showArt && v.art.length(clip,0)) {
+                v.art.once(c.r,clip,0,cx,building && e.kind!=wall?cy+8:cy,0,age);
+                continue;
+            }
+            const float f=age/(building?18.f:10.f),r=building?36.f:20.f;
+            if (f<1) for (int j=0;j<12;++j) {
+                const float d=r*(f+.16f)*(j%2?.72f:1.18f),size=2+(1-f)*r*.32f;
+                c.box(cx+std::cos(j*2.4f)*d,cy+std::sin(j*2.4f)*d-f*f*24,size,size,
+                    f>.6f?0x615554:j%3==0?gold:j%3==1?0xe36a34:paper);
+            }
             continue;
         }
-        for (int j=0;j<12;++j) {
-            const float d=r*(age+.16f)*(j%2?.72f:1.18f);
-            const float size=2+(1-age)*r*.32f;
-            c.box(cx+std::cos(j*2.4f)*d,cy+std::sin(j*2.4f)*d-age*age*24,size,size,
-                age>.6f?0x615554:j%3==0?gold:j%3==1?0xe36a34:paper);
+        if (ground) continue;
+        const int sprite=e.kind==rocket || e.kind==hydra || e.kind==trooper?missile:e.kind==cyclops?shell:
+                         e.kind==liberator || e.kind==broadsword?slug:e.kind==scout || e.kind==marksman?tracer:sparks;
+        const int facing=(10+int(std::lround(std::atan2(t-y,u-x)*4/3.14159265f)))%8;
+        if (age<0) {
+            if (!v.world.visible(v.side,e.origin)) continue;
+            const float f=std::min(1.f,(time-e.start+v.subTick)/std::max(1,e.due-e.start));
+            // Shots leave the muzzle, not the middle of the vehicle.
+            const float len=std::max(1.f,std::hypot(u-x,t-y)),muzzle=std::min(14.f,len*.4f);
+            const bool painted=v.showArt && v.art.has(e.kind,0);
+            const auto tip=v.art.muzzle(e.kind,u-x,t-y);
+            const float sx=x+(painted?tip.x:(u-x)*muzzle/len),sy=y+(painted?tip.y:(t-y)*muzzle/len-(turreted(e.kind)?6:2));
+            const float xx=sx+(u-sx)*f,yy=sy+(t-sy)*f;
+            if (v.showArt && sprite==missile) {
+                // One puff every other update, each staying where it was born.
+                const int flight=std::max(1,e.due-e.start);
+                for (int n=e.start;n<time;n+=2) {
+                    const float g=float(n-e.start)/flight;
+                    v.art.once(c.r,missile,2,sx+(u-sx)*g,sy+(t-sy)*g,0,time-n);
+                }
+            }
+            const bool turned=sprite==missile || sprite==tracer;
+            if (!v.showArt || !v.art.show(c.r,sprite,0,turned?facing:0,xx,yy,0,false,turned?-1:time-e.start)) {
+                c.line(xx-(u-sx)*.12f,yy-(t-sy)*.12f,xx,yy,gold);
+                c.box(xx-2,yy-2,5,5,paper);
+            }
+            continue;
+        }
+        if (!v.world.visible(v.side,e.dest)) continue;
+        // Aim wanders by up to a quarter tile, as it always has.
+        const unsigned roll=unsigned(e.from)*2654435761u^unsigned(e.start)*40503u;
+        const float cx=u+(int(roll>>9&7)-3)*2.f,cy=t+(int(roll>>13&7)-3)*2.f;
+        if (v.showArt && v.art.length(sprite,1)) {
+            if (sprite==sparks && v.art.length(dust,0)) v.art.once(c.r,dust,int(roll>>17)%3,cx,cy,0,age);
+            else v.art.once(c.r,sprite,1,cx,cy,0,age);
+            continue;
+        }
+        const float f=age/4.f;
+        if (f<1) for (int j=0;j<8;++j) {
+            const float d=7*(f+.16f)*(j%2?.72f:1.18f),size=2+(1-f)*2.2f;
+            c.box(cx+std::cos(j*2.4f)*d,cy+std::sin(j*2.4f)*d,size,size,f>.6f?0x615554:j%3?gold:paper);
         }
     }
 }
@@ -450,7 +505,7 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     if (v.tab==0) {
         c.label(1256,391,"BUILD NEAR BASE",muted);
-        c.label(1256,411,"5 TILE RADIUS",gold);
+        c.label(1256,411,"3 TILES   TOWER 4",gold);
     }
     if (v.tab==2) {
         c.label(1088,232,"RESEARCH",blue,2);
@@ -479,7 +534,7 @@ void control(Canvas& c,View& v,Actor* a) {
     if (v.tab==3) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
-    } else button(c,1220,540,194,38,w.fog?"F4   FOG ON":"F4   FULL VISION",edge,blue);
+    } else button(c,1220,540,194,38,w.fog==2?"F4  CLASSIC FOG":w.fog?"F4   MODERN FOG":"F4   FULL VISION",edge,blue);
     c.box(panel,594,344,131,slate);
     if (a) {
         const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
@@ -494,12 +549,13 @@ void control(Canvas& c,View& v,Actor* a) {
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
-            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL"};
+            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL","DEPLOYING"};
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
+            else if (factory(a->kind) && g.brownout()) state="LOW POWER   HALF SPEED";
             if (a->kind==processor && w.docked(a->id)) {
                 const auto* truck=w.get(w.docked(a->id));
-                state=truck->service<6?"DOCKING":!truck->cargo?"DEPARTING":g.storage-s.credits<10?"STORAGE FULL":"UNLOADING";
+                state=truck->service<dockIn?"DOCKING":!truck->cargo?"DEPARTING":g.storage<=s.credits?"STORAGE FULL":"UNLOADING";
                 state+="   LOAD "+to_string(truck->cargo)+"/100";
             }
             if (a->action==duplicate) if (const auto* gate=w.get(a->target)) {
@@ -511,7 +567,7 @@ void control(Canvas& c,View& v,Actor* a) {
             if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
             else if (a->kind==bullpup && a->action==haul && a->service && s.credits>=g.storage) state="STORAGE FULL";
             else if (a->ticket) state="QUEUED";
-            else if (a->service) state=a->service<6?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
+            else if (a->service) state=a->service<dockIn?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
             c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
             const auto& d=a->def();
             std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
@@ -592,10 +648,19 @@ void View::draw(SDL_Renderer* r) {
     const SDL_Rect clip{ox,oy,across*tile,downMap*tile};
     atlas::ui::require(SDL_SetRenderClipRect(r,&clip));
     terrain(c,*this);
-    for (int layer:{0,1}) for (const auto& b:world.all)
-        if (b.alive() && int(portable(b.kind))==layer && world.seen(side,b) &&
-            !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) drawActor(c,*this,b);
-    effects(c,*this);
+    scars(c,*this);
+    effects(c,*this,true);
+    // Whatever stands further south covers what is behind it.
+    std::vector<std::pair<float,const Actor*>> order;
+    for (const auto& b:world.all)
+        if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
+            const int lift=b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?29:b.kind==processor?32:b.kind==replicator?84:
+                           b.kind==wall || tower(b.kind)?14:30;
+            order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
+        }
+    std::stable_sort(order.begin(),order.end(),[](auto& l,auto& r){return l.first<r.first;});
+    for (const auto& [depth,b]:order) drawActor(c,*this,*b);
+    effects(c,*this,false);
     if (drag) outline(c,startX,startY,x-startX,y-startY,blue);
     const int p=locate(x,y);
     const auto& v=*this;
@@ -606,6 +671,9 @@ void View::draw(SDL_Renderer* r) {
             const auto color=ok?blue:red;
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
             if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
+        } else if (tool==unfold) {
+            const bool ok=a && world.canSettle(a->id,p);
+            outline(c,float(v.px(p)),float(v.py(p)),95,63,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
     atlas::ui::require(SDL_SetRenderClipRect(r,nullptr));
@@ -616,7 +684,7 @@ void View::draw(SDL_Renderer* r) {
     if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
-        tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+        tool==unfold?"HEADQUARTERS":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
     if (x>=panel && x<1416 && y>=144 && y<434) {
         const int hover=2*(int(y-144)/58)+int(x-panel)/172;
         const auto list=items();
@@ -631,7 +699,7 @@ void View::draw(SDL_Renderer* r) {
     if (SDL_GetTicks()<until) tip=message;
     if (tip.size()>63) tip.resize(63);
     c.label(24,816,tip,tool>=0?gold:paper,2);
-    const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";
+    const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
     c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   F2 TEAM   CTRL + 0-9 GROUP    ESC BACK",muted);
     button(c,884,850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);

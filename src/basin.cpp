@@ -405,7 +405,8 @@ int World::findOre(const Actor& a) const {
     std::vector<int> claims;
     std::vector<char> taken(tiles);
     for (const auto& b:all) if (b.alive()) {
-        for (int y=0;y<b.def().h;++y) for (int x=0;x<b.def().w;++x) taken[offset(b.pos,x,y)]=1;
+        for (int y=0;y<b.def().h;++y) for (int x=0;x<b.def().w;++x)
+            if (const int q=offset(b.pos,x,y);valid(q)) taken[q]=1;
         if (b.next>=0) taken[b.next]=1;
         if (b.id!=a.id && b.side==a.side && b.action==seek && valid(b.goal)) claims.push_back(b.goal);
     }
@@ -613,13 +614,34 @@ void World::impacts() {
     for (int i=0;i<limit;++i) if (damage[i] && all[i].alive()) {
         auto& a=all[i];
         const int left=damage.remaining(i,a.hp);
-        if (left) { a.hp=left; if (hostile[i]>0) alarm(a,hostile[i]); }
+        if (left) {
+            const bool sound=a.hp*2>=a.def().hp;
+            a.hp=left;
+            if (sound && left*2<a.def().hp && !portable(a.kind)) {
+                signal(a,wounded);
+                if (!effects.empty() && effects.back().damage==wounded) effects.back().end=ticks+wreck;
+            }
+            if (hostile[i]>0) alarm(a,hostile[i]);
+        }
         else {
             if (hostile[i]>0) alarm(a,hostile[i]);
             ++team[a.side].lost;
             if (hostile[i]) ++team[1-a.side].kills;
             effects.push_back({a.kind,a.side,a.location(),a.location(),ticks,ticks,
-                               ticks+(portable(a.kind)?10:18),0,0});
+                               ticks+(a.kind<eagle?corpse:portable(a.kind)?20:wreck),0,0});
+            if (!portable(a.kind)) {
+                // One to four marks, sized to fit the ground it stood on.
+                unsigned roll=unsigned(a.id)*2654435761u^unsigned(ticks)*40503u;
+                auto dice=[&](int n){ roll=roll*1664525u+1013904223u; return int((roll>>9)%unsigned(n)); };
+                constexpr int wide[]{11,21,43,64},tall[]{11,21,21,64};
+                for (int n=1+dice(4);n>0;--n) {
+                    int size;
+                    do size=dice(4); while (wide[size]>a.def().w*32 || tall[size]>a.def().h*32);
+                    if (int(scars.size())>=scarMax) scars.erase(scars.begin());
+                    scars.push_back({col(a.pos)*32+wide[size]/2+dice(a.def().w*32-wide[size]+1),
+                                     row(a.pos)*32+tall[size]/2+dice(a.def().h*32-tall[size]+1),size});
+                }
+            }
             retire(a);
         }
     }
@@ -637,6 +659,11 @@ void World::act(Actor& a) {
         // A turret leads the hull towards the destination.
         if (turreted(a.kind) && valid(a.goal)) aim(a,a.goal);
         return;
+    }
+    if (a.action==idle && a.def().period && portable(a.kind) && !a.delay && !fidget(a,ticks)) {
+        const unsigned roll=(unsigned(a.id)*2654435761u^unsigned(ticks)*2246822519u)>>13;
+        if (turreted(a.kind)) a.turret=(a.turret+(roll&1?1:15))%16;
+        else if (a.kind<eagle && (roll&3)<2) { a.dir=(a.dir+(roll&1?1:7))%8; a.oldDir=a.dir; }
     }
     if (a.action==seek || a.action==haul) { gather(a); return; }
     auto* b=get(a.target);

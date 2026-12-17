@@ -86,7 +86,7 @@ constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
 constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
 enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol,settling };
-enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded };
+enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded,wounded };
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
     int from=0;
@@ -119,6 +119,15 @@ struct Actor {
     int range(int p) const;
     bool operator==(const Actor&) const=default;
 };
+// Updates since a resting unit last shifted its weight. Every so often it
+// looks around, and half of the time turns an eighth.
+constexpr int restless=73;
+inline int fidget(const Actor& a,int ticks) { return (ticks+a.id*37)%restless; }
+struct Scar {
+    int x,y,kind;
+    bool operator==(const Scar&) const=default;
+};
+constexpr int scarMax=300,corpse=125,wreck=100;
 struct Faction {
     int credits=5000,tech=0,delivered=0,spent=0;
     int trained=0,builtCount=0,kills=0,lost=0,captured=0,copies=0;
@@ -139,6 +148,8 @@ struct World {
     int fog=0;
     int bases=0,result=0;
     std::vector<Effect> effects;
+    // Scorch marks, oldest first. Positions are 1/32 tile.
+    std::vector<Scar> scars;
     bool fireAt(int id,int dest);
     bool protect(int id,int p,bool patrolRoute=false,int ally=0);
     std::vector<int> sight=std::vector<int>(tiles);

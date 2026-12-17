@@ -36,10 +36,18 @@ int run(bool test,bool audit,bool review) {
         int sampled=0,bad=0;
         for (const auto& [id,seq]:art.strips) {
             for (int i=0;i<int(seq.size());++i) {
-                if (!art.show(r.get(),id/64,id%64,i,400,300,false)) ++bad;
-                else ++sampled;
+                for (bool sharp:{false,true}) {
+                    art.sharp=sharp;
+                    if (!art.show(r.get(),id/64,id%64,i,400,300,i%3)) ++bad;
+                    else ++sampled;
+                }
             }
         }
+        int hdShown=0;
+        art.hd.each([&](int code,int n) {
+            for (int i=0;i<n;++i) for (bool harmed:{false,true})
+                if (art.hd.draw(r.get(),code,float(i),n,float(i),400,300,i%3,harmed)) ++hdShown; else ++bad;
+        });
         Mixer mixer;
         v.reset(2);
         auto& w=v.world;
@@ -51,22 +59,22 @@ int run(bool test,bool audit,bool review) {
         w.direct(miner,b::cell(12,3)); w.direct(id,b::cell(6,10));
         w.spawn(0,b::replicator,b::cell(18,9));
         mixer.observe(front);
-        for (int i=0;i<75;++i) {
+        for (int i=0;i<150;++i) {
             v.step(); mixer.observe(front);
             front.draw(r.get(),infantry.get());
             require(SDL_RenderPresent(r.get()));
             float pcm[960];
             mixer.mix(front.prefs,pcm,480);
         }
-        std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d sounds=%u delivered=%d safe=%d\n",
+        std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d packs=%d hd=%d hdDrawn=%d hdBroken=%d sounds=%u names=%d decoded=%d delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
-            art.rejected,bad,mixer.filePlays,w.team[0].delivered,int(w.safe()));
+            art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),mixer.audit(),w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
         if (review) reviewField(r.get(),infantry.get(),art);
 #else
         (void)review;
 #endif
-        return art.types>=23 && art.documents>=15 && !bad && !art.rejected && !art.missing &&
+        return art.types==b::count && art.documents>=37 && !bad && !art.hd.broken && mixer.audit()==mixer.library() && !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }
     front.window=window.get();

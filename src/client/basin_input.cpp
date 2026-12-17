@@ -21,7 +21,7 @@ int View::pick(float u,float v) const {
     return building && !portable(building->kind)?building->id:0;
 }
 namespace {
-constexpr int saveVersion=4;
+constexpr int saveVersion=5;
 std::filesystem::path slot(const std::filesystem::path& folder,int version,bool backup) {
     return folder/("basin-v"+std::to_string(version)+(backup?".sav.bak":".sav"));
 }
@@ -62,10 +62,30 @@ void View::home() {
     if (auto* base=world.get(world.first(side,hq))) center(base->pos);
     else if (auto* a=focus()) center(a->pos);
 }
+// The crews' original voices, by unit.
+void View::respond(const Actor& a,const char* what) {
+    constexpr const char* crew[]{"Male03","Major02","Major01","Andy","Andy","Male01","Major02","Major01","Male06","Major01","Major01","Male01"};
+    if (portable(a.kind)) say(std::string(crew[a.kind])+what);
+    else if (std::string_view(what)=="Select") say("ReactorSelect");
+}
+void View::watch() {
+    for (const auto& e:world.effects) if (e.due==world.ticks && (e.damage==shot || e.damage==forced) && e.side!=side) {
+        const auto* hit=world.get(world.at(e.dest));
+        if (!hit || hit->side!=side) continue;
+        // One warning per incident. A quiet spell starts a new one.
+        const bool fresh=world.ticks-troubleTick>375 || trouble<0 || span(trouble,e.dest)>12;
+        trouble=e.dest; troubleTick=world.ticks;
+        if (!fresh) continue;
+        if (hit->kind==bullpup) { say("GalaxMinerUnderAttack"); tell("BULLPUP UNDER ATTACK   /   J TO LOOK"); }
+        else if (!portable(hit->kind)) { say("GameBaseUnderAttack"); tell("BASE UNDER ATTACK   /   J TO LOOK"); }
+        else tell("UNITS UNDER ATTACK   /   J TO LOOK");
+    }
+}
 void View::step() {
     subTick=0;
     const int prior=world.result;
     world.step();
+    watch();
     if (!prior && world.result) {
         paused=true; tell("BATTLE ENDED   /   SPACE TO KEEP PLAYING");
     }
@@ -76,7 +96,7 @@ Actor* View::focus() {
 }
 void View::tell(std::string msg) { message=std::move(msg); until=SDL_GetTicks()+2500; }
 void View::reset(int layout) {
-    leftCol=topRow=0; scrolling=false;
+    leftCol=topRow=0; scrolling=false; trouble=-1; troubleTick=-100000; voices.clear();
     preset=layout; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
     clearTool(); report=help=leave=false; paused=true;
@@ -137,14 +157,20 @@ void View::choose(int k) {
         tool=k; selected={id}; return;
     }
     if (const auto* error=world.order(id,k)) tell(error);
-    else { selected={id}; tell(k>=count?"RESEARCH STARTED":"ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
+    else { selected={id}; say(k>=count?"Nothing":k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell(k>=count?"RESEARCH STARTED":"ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
 }
 void View::apply(int p) {
     if (!valid(p) || tool<0) return;
+    if (tool==unfold) {
+        auto* a=focus();
+        const auto* error=world.settleAt(a?a->id:0,p);
+        if (error) { tell(error); return; }
+        respond(*a,"Move"); tool=-1; tell("DEPLOYING THERE"); return;
+    }
     if (!brush) {
         auto* a=focus();
         if (const auto* error=world.order(a?a->id:0,tool,p)) { tell(error); return; }
-        tool=-1; tell("SITE RESERVED   /   SPACE RUNS THE CLOCK"); return;
+        say("HeadquartersConstruct"); tool=-1; tell("SITE RESERVED   /   SPACE RUNS THE CLOCK"); return;
     }
     if (tool<count) {
         const int id=world.spawn(side,tool,p);
@@ -166,6 +192,8 @@ void View::target(int p,bool more) {
     auto* b=world.get(valid(mapCell(x,y))?world.at(p):pick(x,y));
     if (b && !world.seen(side,*b)) b=nullptr;
     if (b && portable(b->kind) && b->side!=side) p=b->pos;
+    // Right click on the selected Dominion itself starts a deployment.
+    if (b && b->kind==dominion && b==focus() && selected.size()==1 && !directive) { command(1); return; }
     const char* error=nullptr;
     int accepted=0;
     for (int id:selected) {
@@ -178,6 +206,12 @@ void View::target(int p,bool more) {
     if (!accepted && error) tell(error); else if (error) tell("PARTIAL ORDER   /   "+std::string(error));
     else if (factory(focus()->kind)) tell("RALLY POINT SET");
     else tell(assault?"ATTACK MOVE":"ORDER ACCEPTED");
+    if (accepted) if (const auto* lead=focus();lead && portable(lead->kind)) {
+        const bool hostile=b && b->side!=side && b->kind!=replicator;
+        if (lead->kind==bullpup && lead->action==haul) say("GalaxMinerDeliver");
+        else if (lead->kind==bullpup && lead->action==seek) say("GalaxMinerMine");
+        else respond(*lead,hostile?"Attack":"Move");
+    }
     directive=0; assault=false;
 }
 void View::command(int which) {
@@ -209,7 +243,7 @@ void View::command(int which) {
                 auto* u=world.get(id);
                 return u && portable(u->kind) && u->def().period;
             })) { assault=true; tell("RIGHT CLICK THE DESTINATION"); return; }
-        if (a->kind==dominion) tell(world.deploy(a->id)?"HQ DEPLOYED":"STOP ON CLEAR GROUND");
+        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE HQ GOES"); }
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
                 v->clearOrders(); v->action=v->cargo?haul:seek;
@@ -219,12 +253,13 @@ void View::command(int which) {
     }
     if (which==2) {
         if (portable(a->kind) || !a->ready() || a->kind==wall || a->kind==replicator || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
-        else { a->repair=!a->repair; tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
+        else { a->repair=!a->repair; say(a->repair?"ReactorRepair":"ReactorAbortRepair"); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
     }
     if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
+    if (which==4) say(a->kind==hq || a->builder?"HeadquartersAbortConstruction":"VehicleTransportStationAbortManufacture");
     if (which==4) tell(world.cancel(a->builder?a->builder:a->id)?"CANCELLED   /   PAID COST REFUNDED":"QUEUE EMPTY");
     if (which==5) {
-        if (a->kind==replicator) { a->enabled=!a->enabled; tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
+        if (a->kind==replicator) { a->enabled=!a->enabled; say(a->enabled?"ReplicatorOn":"ReplicatorOff"); tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
         if (a->kind==dominion) { command(1); return; }
         if (a->kind==bullpup) { command(1); return; }
         const bool hold=a->action!=guarding;
@@ -325,7 +360,11 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_PERIOD && paused && anchor) step();
         if (code==SDLK_HOME) home();
         if (code==SDLK_END && focus()) center(focus()->location());
-        if (code==SDLK_F4) { world.reveal(); world.fog=!world.fog; tell(world.fog?"FOG OF WAR":"FULL MAP"); }
+        if (code==SDLK_F4) {
+            world.reveal(); world.fog=(world.fog+2)%3;
+            tell(world.fog==2?"ORIGINAL FOG   /   EXPLORED GROUND STAYS VISIBLE":world.fog?"MODERN FOG   /   EXPLORED GROUND GOES DARK":"FULL MAP");
+        }
+        if (code==SDLK_J && valid(trouble)) center(trouble);
         if (code==SDLK_T && focus() && factory(focus()->kind)) {
             auto* a=focus();
             if (a->last<0) tell("QUEUE A UNIT FIRST");
@@ -340,7 +379,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (code==SDLK_F8) {
             tell("LOCAL "+std::to_string(art.types)+"   DOCS "+std::to_string(art.documents)+
-                 "   FRAMES "+std::to_string(art.frames)+"   BAD "+std::to_string(art.rejected+art.missing)); return;
+                 "   FRAMES "+std::to_string(art.frames)+"   HD "+std::to_string(art.hd.pictures)+"   BAD "+std::to_string(art.rejected+art.missing+art.hd.broken)); return;
         }
         if (code==SDLK_F7) { report=true; drag=scrolling=false; return; }
         if ((code==SDLK_G || code==SDLK_P) && focus()) {
@@ -350,7 +389,12 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
-        if (code==SDLK_F3) { showArt=!showArt; if (showArt) art=Art{}; }
+        if (code==SDLK_F3) {
+            // HD, classic, built-in.
+            if (showArt && art.sharp && !art.hd.empty()) art.sharp=false;
+            else if (showArt) showArt=false;
+            else { showArt=true; art=Art{}; }
+        }
         if (code==SDLK_F6 && anchor) command(6);
         if (code==SDLK_F9 && anchor) command(shift?10:7);
         if (code==SDLK_S) command(0);
@@ -403,7 +447,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             return;
         }
         if (inside(x,y,1220,540,196,38)) {
-            if (tab!=3) { world.reveal(); world.fog=!world.fog; return; }
+            if (tab!=3) { world.reveal(); world.fog=(world.fog+2)%3; return; }
             page=(page+(x<1318?2:1))%3; tool=-1; return;
         }
         if (inside(x,y,panel,736,344,144)) {
@@ -432,6 +476,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             else if (click && shift) selected.erase(it);
         }
         until=0;
+        if (const auto* a=focus()) respond(*a,"Select");
     }
 }
 }

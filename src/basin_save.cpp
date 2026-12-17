@@ -29,6 +29,13 @@ template<class W,class F> void fields(W& w,F visit,int version=5) {
             visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage);
             if (version>=5) visit(e.from);
         }
+        if (version>=5) {
+            int marks=int(w.scars.size());
+            visit(marks);
+            if (marks<0 || marks>scarMax) return;
+            if constexpr (!std::is_const_v<W>) w.scars.resize(marks);
+            for (auto& m:w.scars) visit(m.x,m.y,m.kind);
+        }
         for (auto& v:w.sight) visit(v);
         visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
         int n=int(w.escape.path.size());
@@ -69,6 +76,7 @@ bool sane(const World& w) {
     if (w.transit<0 || w.transit>128 || w.legs<0 || w.following<0 || w.yields<0 ||
         w.legs>1000000000 || w.following>1000000000 || w.yields>1000000000 ||
         w.nextTicket<1 || w.nextTicket>100000000 || w.receipts<0 || w.receipts>100000000) return false;
+    for (const auto& m:w.scars) if (m.x<0 || m.x>width*32 || m.y<0 || m.y>height*32 || m.kind<0 || m.kind>3) return false;
     for (int p:w.escape.path) if (!valid(p)) return false;
     if (!w.escape.path.empty()) {
         const auto* a=w.get(w.escape.member);
@@ -94,8 +102,8 @@ bool sane(const World& w) {
     for (const auto& e:w.effects)
         if (e.kind<0 || e.kind>=count || e.side<0 || e.side>1 || !valid(e.origin) ||
             !valid(e.dest) || e.start<0 || e.start>w.ticks+8 || e.due<e.start || e.due>e.start+32 ||
-            e.end<=w.ticks || e.end>e.due+18 || e.from<0 || e.from>=w.serial || e.target<0 || e.target>=w.serial ||
-            (e.damage<destroyed || e.damage>upgraded)) return false;
+            e.end<=w.ticks || e.end>e.due+corpse || e.from<0 || e.from>=w.serial || e.target<0 || e.target>=w.serial ||
+            (e.damage<destroyed || e.damage>wounded)) return false;
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {

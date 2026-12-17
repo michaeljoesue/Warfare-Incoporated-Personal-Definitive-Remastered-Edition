@@ -3,6 +3,7 @@
 #include <cmath>
 #include <fstream>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 namespace wi::copper::ui {
@@ -134,7 +135,8 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     check(layers.x==-7 && layers.hold==4 && layers.overlays.size()==1 && layers.overlays.front().x==9,"layers and timing");
     check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r) &&
           multi.show(r,b::guard,18,0,120,116,false,false,3),"composed image");
-    for (int sx:{115,131}) {
+    // Drawn four thirds up: 12 painted pixels cover 16 on the map.
+    for (int sx:{115,135}) {
         const SDL_Rect rect{sx,112,1,1};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> snap(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
         Uint8 red=0,g=0,b0=0,alpha=0;
@@ -148,14 +150,64 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
         check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&r0,&g,&b0,&alpha),"read team color");
         return int(r0)*65536+int(g)*256+b0;
     };
-    for (int x0:{113,129}) {
-        check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82e26,"team swatch");
-        check(color(x0+8,112)==0x7d7d7d && color(x0+8,146)==0x7d7d7d,"neutral paint");
-        check(color(x0+13,112)==0x070809 && color(x0+13,146)==0x070809,"transparent key");
+    for (int x0:{111,132}) {
+        check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82000,"team swatch");
+        check(color(x0+10,112)==0x7d7d7d && color(x0+10,146)==0x7d7d7d,"neutral paint");
+        check(color(x0+17,112)==0x070809 && color(x0+17,146)==0x070809,"transparent key");
     }
     fixture("../piece.png"); multi.sequences(r,docs);
     fixture("missing.png"); multi.sequences(r,docs);
     check(multi.documents==1 && multi.rejected==2 && multi.has(b::guard,18),"keep last complete sequence");
+    {
+        // One 2 x 2 picture, half of it team paint, drawn at two to one.
+        const auto hd=dir/"hd"; check(fs::create_directory(hd),"HD directory");
+        auto word=[](unsigned v,bool big){ std::string out;
+            for (int i=0;i<4;++i) out+=char(v>>(big?24-8*i:8*i)&255); return out; };
+        auto real=[&](float v){ unsigned n; std::memcpy(&n,&v,4); return word(n,false); };
+        auto qoi=[&](std::initializer_list<std::array<int,4>> pixels) {
+            std::string out="qoif"+word(2,true)+word(2,true)+std::string("\4\0",2);
+            for (const auto& q:pixels) { out+='\xff'; for (int v:q) out+=char(v); }
+            return out+std::string("\0\0\0\0\0\0\0\1",8);
+        };
+        const auto image=qoi({{0,116,232,255},{90,90,90,255},{0,116,232,255},{90,90,90,255}});
+        const auto mask=qoi({{255,255,255,255},{0,0,0,255},{255,255,255,255},{0,0,0,255}});
+        const auto pack="HDP1"+word(1,false)+"\4"+"a000"+real(0)+real(0)+real(.125f)+
+            word(unsigned(image.size()),false)+image+word(unsigned(mask.size()),false)+mask;
+        auto put=[&](const char* name,const std::string& data){ std::ofstream(hd/name,std::ios::binary)<<data; };
+        put("demo.hdp",pack);
+        put("manifest.txt","# note\nstrip\tsri.anir\tjog 2\tpics=demo/a\tn=1\nstrip\tsri.anir\tjog 3\tpics=demo/b\tn=1\nstrip\tsri.anir\tjog 4\tpics=../demo/a\tn=1\n");
+        auto number=[](const std::string& doc,const std::string& strip){
+            return doc=="sri.anir" && strip.starts_with("jog ")?16+strip.back()-'0':-1; };
+        multi.hd.load(hd,number);
+        check(multi.hd.packsRead==1 && multi.hd.pictures==1 && multi.hd.broken==2 && multi.hd.has(18) && !multi.hd.has(19),"HD manifest");
+        check(multi.show(r,b::guard,18,0,200,200,0,false,0) && color(203,207)==0x0074e8 && color(212,207)==0x5a5a5a,"HD west");
+        check(multi.show(r,b::guard,18,0,200,220,1,false,0) && color(203,227)==0xe82000 && color(212,227)==0x5a5a5a,"HD east");
+        multi.sharp=false;
+        check(multi.show(r,b::guard,18,0,200,240,0,false,0) && color(194,236)==0x0074e8 && color(202,236)==0x7d7d7d,"classic switch");
+        multi.sharp=true;
+        put("demo.hdp",pack.substr(0,pack.size()-9));
+        multi.hd.load(hd,number);
+        check(multi.hd.empty() && multi.show(r,b::guard,18,0,200,260,0,false,0),"truncated pack falls back");
+        fs::remove_all(hd);
+        std::printf("HD manifest=ok paint=ok mode=ok truncated=fallback\n");
+    }
+    {
+        constexpr unsigned char packed[]{205, 200, 87, 14, 131, 32, 0, 0, 208, 171, 208, 88, 5, 71, 36, 109, 52, 90, 193, 133, 35, 16, 21, 112, 212, 81, 189, 255, 57, 218, 99, 244, 235, 37, 143, 149, 179, 144, 96, 86, 111, 89, 3, 86, 202, 14, 224, 31, 255, 89, 0, 82, 99, 89, 29, 30, 133, 197, 81, 83, 182, 81, 252, 40, 64, 207, 39, 127, 233, 70, 200, 9, 17, 246, 44, 247, 231, 38, 39, 200, 95, 113, 123, 31, 184, 182, 101, 213, 238, 137, 99, 135, 138, 4, 100, 140, 92, 63, 187, 122, 177, 60, 118, 189, 249, 186, 110, 150, 208, 184, 28, 230, 26, 136, 0, 165, 110, 169, 99, 225, 22, 155, 54, 189, 134, 225, 19, 155, 23, 204, 204, 237, 196, 50, 79, 5, 84, 92, 163, 174, 96, 83, 96, 0, 175, 193, 200, 103, 104, 63, 60, 17, 5, 217, 90, 68, 84, 7, 22, 12, 199, 60, 169, 206, 47};
+        std::string text;
+        for (int i=0;i<9;++i) text+="BASIN SOUND BANK / ";
+        for (int i=0;i<160;++i) text+=char((i*i*7+i/3)%61+32);
+        const std::string raw(reinterpret_cast<const char*>(packed),sizeof packed);
+        check(inflate(raw,text.size())==text,"dynamic deflate");
+        int refused=0;
+        for (std::size_t n=0;n<raw.size();n+=7) {
+            auto cut=raw; cut.resize(n);
+            try { inflate(cut,text.size()); } catch (const std::exception&) { ++refused; }
+            cut=raw; cut[n]^=0x55;
+            try { if (inflate(cut,text.size())!=text) ++refused; } catch (const std::exception&) { ++refused; }
+        }
+        check(refused>=40,"damaged archive");
+        std::printf("SOUND deflate=ok damaged=refused\n");
+    }
     fs::remove(bitmap); fs::remove(parts); fs::remove(doc); fs::remove(docs);
     std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok teams=ok alpha=ok\n");
     fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
@@ -256,7 +308,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
         // Exercise filename precedence in the private test folder. The model
         // tests separately cover decoding actual V1, V2 and V3 data.
         namespace fs=std::filesystem;
-        const auto current=root/"basin-v4.sav",backup=root/"basin-v4.sav.bak";
+        const auto current=root/"basin-v5.sav",backup=root/"basin-v5.sav.bak";
         const auto first=root/"basin-v1.sav",second=root/"basin-v2.sav.bak",third=root/"basin-v3.sav";
         fs::rename(current,first);
         fs::rename(backup,second);
@@ -274,7 +326,8 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
         key(f,SDLK_F9); check(w==later && v.paused,"restore current slot");
         std::printf("SLOTS precedence=ok backup=ok damaged=preserved\n");
     }
-    key(f,SDLK_F4); check(w.fog && !w.visible(0,b::cell(58,51)),"fog switch");
+    key(f,SDLK_F4); check(w.fog==2 && !w.visible(0,b::cell(58,51)),"original fog");
+    key(f,SDLK_F4); check(w.fog==1 && !w.visible(0,b::cell(58,51)),"modern fog");
     key(f,SDLK_F4); check(!w.fog,"reveal switch");
     key(f,SDLK_F2); check(v.side==1,"swap side");
     check(v.leftCol==32 && v.topRow==40,"east base camera");
@@ -303,7 +356,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     for (int i=0;i<3200 && !w.receipts;++i) f.tick();
     key(f,SDLK_SPACE);
     const auto* miner=w.get(w.first(0,b::bullpup));
-    check(miner && miner->service==6 && w.docked(miner->home)==miner->id && w.receipts,"dock event");
+    check(miner && miner->service==b::dockIn && w.docked(miner->home)==miner->id && w.receipts,"dock event");
     image("front-unload.png");
     std::printf("FIELD dock=unloading cash=credited live=ok\n");
     key(f,SDLK_F1); image("front-basin-guide.png"); key(f,SDLK_F1);
@@ -411,9 +464,14 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     check(v.focus() && v.focus()->action==b::sweep,"minimap advance in match");
     advanceBy(125);
     click(f,1082+57*2,449+51*2);
+    // Advancing artillery leaves buildings alone until told otherwise.
+    for (int i=0;i<200 && !w.seen(0,*w.get(w.first(1,b::hq)));++i) advanceBy(25);
+    check(!w.result && w.seen(0,*w.get(w.first(1,b::hq))),"HQ sighted in match");
+    click(f,1082+59*2,449+52*2,true);
+    check(v.focus() && v.focus()->action==b::attack,"siege order in match");
     if (library) {
-        for (int i=0;i<4500 && !w.result && !w.get(w.first(0,b::cyclops))->delay;++i) advanceBy(1);
-        image("front-siege.png");
+        for (int i=0;i<900 && !w.get(w.first(0,b::cyclops))->delay;++i) advanceBy(1);
+        advanceBy(3); image("front-siege.png");
     }
     advanceBy(5000);
     check(w.result==1 && !w.first(1,b::hq) && w.team[0].trained==2 && w.team[0].builtCount==6 &&
@@ -431,13 +489,71 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
                 w.team[0].delivered,w.ticks);
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
-    for (auto name:{"basin-v4.sav","basin-v4.sav.bak"}) std::filesystem::remove(root/name);
+    for (auto name:{"basin-v5.sav","basin-v5.sav.bak"}) std::filesystem::remove(root/name);
     std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
+}
+// Set pieces with every unit, building and effect, in both picture sets.
+static void gallery(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root,const wi::basin::ui::Art& art) {
+    namespace b=wi::basin;
+    Front f(root);
+    choose(f,0); choose(f,2);
+    auto& v=*f.field; v.art=art; v.art.sharp=true;
+    auto& w=v.world;
+    auto shot=[&](const std::string& name,int left,int top) {
+        v.leftCol=left; v.topRow=top; v.until=0;
+        for (bool hd:{true,false}) {
+            v.art.sharp=hd;
+            frame(f,r,t,(root/(name+(hd?"-hd.png":"-classic.png"))).string().c_str());
+        }
+        v.art.sharp=true;
+    };
+    // A parade of everything, west in the upper half and east below.
+    w=b::World::start(2); w.fog=0;
+    for (int s=0;s<2;++s) {
+        const int top=1+s*12;
+        int x=1,y=top,tall=0;
+        for (int k=0;k<b::count;++k) {
+            if (b::portable(k)) continue;
+            if (x+b::spec[k].w>31) { x=1; y+=tall+1; tall=0; }
+            check(w.spawn(s,k,b::cell(x,y)),"gallery building");
+            x+=b::spec[k].w+1; tall=std::max<int>(tall,b::spec[k].h);
+        }
+        x=1;
+        for (int k=0;k<b::count;++k) if (b::portable(k)) {
+            check(w.spawn(s,k,b::cell(x,top+10)),"gallery unit"); x+=2;
+        }
+    }
+    shot("gallery-parade",0,0);
+    // A pitched battle of two mixed groups.
+    w=b::World::start(2); w.fog=0;
+    const int mixed[]{b::guard,b::trooper,b::raider,b::eagle,b::broadsword,b::hydra,b::liberator,b::cyclops};
+    for (int s=0;s<2;++s) for (int i=0;i<24;++i) {
+        const int id=w.spawn(s,mixed[i%8],b::cell(s?26-i/8*2:4+i/8*2,4+(i%8)*2));
+        if (id) w.direct(id,b::cell(s?4:26,4+(i%8)*2),false,true);
+    }
+    for (int n:{40,70,110}) {
+        while (w.ticks<n) w.step();
+        shot("gallery-battle-"+std::to_string(n),0,0);
+    }
+    // Docking, a site under way and a damaged base.
+    w=b::World::start(1); w.fog=2;
+    for (int n=0;n<700;++n) {
+        const auto* m=w.get(w.first(0,b::bullpup));
+        if (m && m->service==b::dockIn) break;
+        w.step();
+    }
+    shot("gallery-dock-in",0,0);
+    for (int n=0;n<30;++n) w.step();
+    if (auto* a=w.get(w.first(0,b::hrc))) a->hp=a->def().hp/4;
+    check(!w.order(w.first(0,b::hq),b::generator,b::cell(1,9)),"gallery site");
+    for (int n=0;n<40;++n) w.step();
+    shot("gallery-base",0,0);
 }
 void reviewField(SDL_Renderer* r,SDL_Texture* t,const wi::basin::ui::Art& art) {
     const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"new isolated review folder");
     sandboxCheck(r,t,root,&art);
+    gallery(r,t,root,art);
     std::printf("LIBRARY review=%s\n",root.string().c_str());
 }
 void smoke(SDL_Renderer* r,SDL_Texture* t) {
