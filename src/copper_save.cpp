@@ -7,7 +7,7 @@
 namespace wi::copper {
 namespace {
 using Bytes=std::string;
-constexpr Word version=2;
+constexpr Word version=3;
 constexpr std::size_t ceiling=512*1024;
 Word crc(const Bytes& bytes) {
     Word v=~Word{};
@@ -57,6 +57,7 @@ struct Reader {
 Bytes state(const World& w) {
     Writer p;
     p.put(Word(w.rule)); p.put(w.seed); p.put(w.tick); p.put(w.random);
+    if (profiled(w.rule)) p.put(w.config().revision);
     p.put(w.nextSerial); p.put(w.nextRaid); p.put(Word(w.result));
     for (int i=0;i<2;++i) {
         const auto& b=w.base[i];
@@ -68,7 +69,7 @@ Bytes state(const World& w) {
         p.put(a.serial); p.put(a.hp); p.put(a.delay); p.put(Word(a.job));
         p.cell(a.from); p.cell(a.at); p.cell(a.target); p.cell(a.aim);
         p.put(a.fired); p.put(a.hit);
-        if (w.rule==Rule::drive) {
+        if (motorized(w.rule)) {
             const auto& m=a.motor;
             p.cell(m.to); p.put(m.distance); p.put(m.speed); p.put(m.yaw);
             p.put(m.wait); p.put(m.yields); p.put(m.stoppedForFire);
@@ -88,7 +89,7 @@ std::string pack(const Session& s) {
     Writer file{"WICOPPER"};
     const auto extended=s.world.rule==Rule::drive || std::any_of(s.orders.begin(),s.orders.end(),
         [](const auto& cmd){return cmd.verb==Order::append;});
-    file.put(extended?version:1); file.put(mapCode());
+    file.put(profiled(s.world.rule)?version:extended?2:1); file.put(mapCode());
     file.block(state(s.world));
     Writer orders;
     orders.put(Word(s.orders.size()));
@@ -117,7 +118,12 @@ static std::string decode(const std::string& bytes,Session* output,Preview* info
         file.finish();
         const auto movement=Rule(snapshot.get());
         const Word seed=snapshot.get(),stop=snapshot.get();
-        if (!seed || stop>limit || (movement!=Rule::cardinal && movement!=Rule::octile && (format<2 || movement!=Rule::drive)))
+        if (!seed || stop>limit) return "INVALID SCENARIO";
+        if (format==3) {
+            if (!profiled(movement)) return "INVALID PROFILE";
+            snapshot.get(); // PRNG state
+            if (snapshot.get()!=rulesFor(movement).revision) return "UNSUPPORTED RULE REVISION";
+        } else if (movement!=Rule::cardinal && movement!=Rule::octile && (format<2 || movement!=Rule::drive))
             return "INVALID SCENARIO";
         Session input(movement,seed),fresh(movement,seed);
         input.world.tick=stop;
@@ -132,7 +138,7 @@ static std::string decode(const std::string& bytes,Session* output,Preview* info
         for (Word i=0;i<stop/100;++i) input.checks.push_back(trace.get());
         trace.finish();
         if (info) {
-            if (ui.data.size()!=(2+10*capacity)*4 || snapshot.data.size()<108+total*56)
+            if (ui.data.size()!=(2+10*capacity)*4 || snapshot.data.size()<std::size_t(108+total*(motorized(movement)?84:56)+(format==3?4:0)))
                 return "INCOMPLETE SLOT";
             *info={format,stop,seed,movement};
             return {};

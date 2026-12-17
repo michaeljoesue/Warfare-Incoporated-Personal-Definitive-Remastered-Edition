@@ -14,7 +14,24 @@ constexpr int price=40,buildTime=180,hull=100,fort=440;
 constexpr Word limit=60*60*30,maxOrders=8192;
 constexpr Cell hq[]{{2,7},{22,7}},pump[]{{12,4},{12,10}};
 constexpr Cell off{-1,-1};
-enum class Rule:Word { cardinal=1,octile=2,drive=3 };
+enum class Rule:Word { cardinal=1,octile=2,drive=3,classic=4,modern=5 };
+constexpr bool profiled(Rule r) { return r==Rule::classic || r==Rule::modern; }
+constexpr bool motorized(Rule r) { return r==Rule::drive || profiled(r); }
+// Immutable match contracts. Bump revision whenever a V3 simulation changes.
+struct Rules {
+    const char* name;
+    Word revision;
+    int unitHP,baseHP,cost,buildTicks,queueMax,start,stipend,well;
+    int range,vsUnit,vsBase,reload;
+    bool installments;
+    constexpr int paid(int work) const { return cost*work/buildTicks; }
+};
+constexpr Rules rulesFor(Rule r) {
+    // T-29 and HQ single-player values. Both sides share the match contract.
+    if (r==Rule::classic) return {"CLASSIC",0x65010001,125,500,450,960,4,900,10,15,3,9,15,90,true};
+    if (r==Rule::modern)  return {"MODERN", 0x65020001,125,500,450,960,8,900,10,15,3,9,15,90,true};
+    return {"T06",0,hull,fort,price,buildTime,4,100,2,5,4,20,16,2,false};
+}
 enum class Order:Word { hold,move,assault,train,cancel,automatic,append };
 enum class Result:Word { live,victory,defeat,draw };
 struct OrderLine {
@@ -65,6 +82,8 @@ struct World {
     std::array<int,2> owner{-1,-1};
     std::array<int,2> control{};
     explicit World(Rule rules=Rule::octile,Word start=1);
+    Rules config() const { return rulesFor(rule); }
+    int income(int team) const;
     Word live(int team=0) const;
     bool sees(int team,Cell c) const;
     bool issue(int team,Order order,Word mask=0,Cell c=off);
@@ -74,6 +93,7 @@ private:
     void produce(int team);
     void fight();
     void drive();
+    void classicStep();
     void think();
     void capture();
 };

@@ -31,6 +31,99 @@ void advance(Front& f,Word tick) {
     check(f.game.world.tick==tick,"unexpected end");
 }
 }
+// Synthetic pixels exercise the file contract without packaging personal art.
+static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
+    namespace fs=std::filesystem;
+    const auto dir=root/"art fixtures";
+    check(fs::create_directory(dir),"art directory");
+    const auto link=root/"classic-path.txt";
+    const auto path=fs::absolute(dir).u8string();
+    { std::ofstream out(link); out<<std::string(path.begin(),path.end())<<"\n"; }
+    std::vector<fs::path> files;
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> png(
+        SDL_CreateSurface(14,12,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+    check(bool(png),"fixture surface");
+    for (std::string name:{"ltank","HQ"}) {
+        const bool tank=name=="ltank";
+        const auto stem=name+".anir";
+        files.push_back(dir/(stem+".txt"));
+        std::ofstream out(files.back());
+        for (int strip=0;strip<(tank?24:3);++strip) {
+            const int n=tank?(strip<8?1:3):(strip<2?8:1);
+            out<<"strip "<<strip<<" 'test' frames "<<n<<" delay 0\n";
+            for (int i=0;i<n;++i) {
+                out<<"  frame "<<i<<" bounds -7 -6 7 6 hold "<<i<<" special 0 0\n";
+                files.push_back(dir/(stem+"_"+std::to_string(strip)+"_"+std::to_string(i)+".png"));
+                const auto file=files.back().u8string();
+                check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),Uint8(40+strip),Uint8(200-i),100))
+                      && SDL_SavePNG(png.get(),std::string(file.begin(),file.end()).c_str()),"fixture PNG");
+            }
+        }
+    }
+    Front app(root); choose(app,0); choose(app,0); app.draw(r,t);
+    check(app.art.active() && app.menu().labels[3].find("73 FRAMES")!=std::string::npos,"frame set");
+    choose(app,0); app.draw(r,t);
+    auto pixel=[&] {
+        const SDL_Rect area{int(x({4,4})),int(y({4,4})),1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        Uint8 red=0,green=0,blue=0,alpha=0;
+        check(sample && SDL_ReadSurfacePixel(sample.get(),0,0,&red,&green,&blue,&alpha),"read turret");
+        return int(red);
+    };
+    check(pixel()==52,"east turret orientation");
+    auto& w=app.game.world;
+    w.units[0].aim={4,3}; w.units[0].fired=w.tick=4;
+    w.base[0].hp=100; w.base[1].hp=0;
+    app.draw(r,t);
+    check(pixel()==48,"north turret orientation");
+    const auto before=app.game;
+    app.art.reset();
+    fs::remove(files.back());
+    app.draw(r,t);
+    check(!app.art.active() && std::string(app.art.status())=="CHECK FILES" && app.game==before,"missing last frame");
+    { std::ofstream out(files.back()); out<<"invalid"; }
+    app.art.reset(); app.draw(r,t);
+    check(!app.art.active() && app.game==before,"invalid PNG");
+    for (const auto& file:files) fs::remove(file);
+    fs::remove(dir); fs::remove(link);
+    std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");
+}
+static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
+    namespace fs=std::filesystem;
+    for (const auto rule:{Rule::classic,Rule::modern}) {
+        Front app(root);
+        choose(app,0); choose(app,0);
+        check(app.page==Page::setup && app.rule==Rule::classic,"default profile");
+        if (rule==Rule::modern) choose(app,1);
+        if (rule==Rule::classic) frame(app,r,t,"front-profiles.png");
+        choose(app,3); check(!app.art.enabled,"disable art"); choose(app,3);
+        choose(app,0);
+        check(app.game.world.rule==rule && app.paused,"profile selection");
+        key(app,SDLK_C);
+        click(app,x(pump[0]),y(pump[0]),true);
+        key(app,SDLK_SPACE);
+        advance(app,473);
+        frame(app,r,t,rule==Rule::classic?"front-classic.png":"front-modern.png");
+        app.writeSlot(2);
+        Front resume(root);
+        choose(resume,1);
+        check(resume.slots[2].find(rulesFor(rule).name)!=std::string::npos,"V3 profile preview");
+        choose(resume,2);
+        check(resume.rule==rule && resume.paused && resume.game==app.game,"profile load");
+        key(resume,SDLK_SPACE);
+        advance(resume,1080); advance(app,1080);
+        check(app.game==resume.game && resume.game.world.base[0].built==1,"profile resume");
+        const auto end=resume.game;
+        key(resume,SDLK_F5);
+        for (int i=0;i<1200 && resume.tape;++i) resume.tick();
+        check(!resume.tape && resume.note=="REPLAY VERIFIED" && resume.game==end,"profile tape");
+        key(resume,SDLK_ESCAPE); choose(resume,5); choose(resume,0);
+        check(resume.game.world.rule==rule && !resume.game.world.tick && resume.paused,"profile restart");
+        fs::remove(root/"crossing-3.sav");
+        std::printf("PROFILES UI %s saved=473 continued=1080 replay=ok restart=ok\n",rulesFor(rule).name);
+    }
+    classicArtTest(r,t,root);
+}
 void smoke(SDL_Renderer* r,SDL_Texture* t) {
     const auto root=std::filesystem::path("copper-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
@@ -124,7 +217,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(f.page==Page::ridge && f.ridge.sim.scenario()==watch::Mode::passes,"T05 route");
     key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
     check(f.page==Page::play && f.focus==1,"back");
-    choose(f,0); choose(f,0);
+    choose(f,0); choose(f,1); choose(f,1); choose(f,0);
     check(f.page==Page::combat && !f.rate(),"setup");
     frame(f,r,t,"front-deploy.png");
     key(f,SDLK_C);
@@ -185,7 +278,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     choose(resumed,2); choose(resumed,3); choose(resumed,0);
     check(!resumed.running,"quit");
     Front modern(root);
-    choose(modern,0); choose(modern,0); choose(modern,1); choose(modern,0);
+    choose(modern,0); choose(modern,0); choose(modern,1); choose(modern,1); choose(modern,1); choose(modern,0);
     check(modern.game.world.rule==Rule::drive,"continuous rule");
     key(modern,SDLK_C);
     click(modern,x({8,4}),y({8,4}),true);
@@ -242,7 +335,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(!save(damaged,live).empty() && std::filesystem::file_size(damaged)==10,"corrupt slot overwritten");
     std::filesystem::remove(damaged);
     Front full(root);
-    choose(full,0); choose(full,0); choose(full,1); choose(full,0);
+    choose(full,0); choose(full,0); choose(full,1); choose(full,1); choose(full,1); choose(full,0);
     key(full,SDLK_C);
     full.draw(r,t);
     for (int i:{0,2}) {
@@ -279,6 +372,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     std::printf("COPPER display mapping=ok damaged=preserved reloads=10 selection=ok\n");
     std::printf("COPPER devices remap=ok groups=ok video=ok rollback=ok mixer=ok pan=ok drive=ok\n");
     for (auto file:{"crossing-2.sav","front.ini","crossing-1.sav","crossing-1.sav.bak"}) std::filesystem::remove(root/file);
+    profilesUI(r,t,root);
     std::filesystem::remove(root);
     std::printf("COPPER UI play=ok prefs=ok groups=ok backup=ok reload=ok win=%u replay=ok loss=ok quit=ok\n",victory.world.tick);
 }

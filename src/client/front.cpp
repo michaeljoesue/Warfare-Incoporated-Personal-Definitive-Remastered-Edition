@@ -22,8 +22,10 @@ Menu Front::menu() const {
             m.add("03   TWIN PASSES"); m.add("04   BEACON RUN"); break;
         case Page::setup:
             m.add("START   /   COPPER CROSSING");
-            m.add(rule==Rule::drive?"ROUTES   /   CONTINUOUS":rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
-            m.add("SEED   /   "+to_string(seed)); break;
+            m.add(std::string("RULES   /   ")+(profiled(rule)?rulesFor(rule).name:
+                rule==Rule::drive?"T06 CONTINUOUS":rule==Rule::octile?"T06 8 DIRECTIONS":"T06 4 DIRECTIONS"));
+            m.add("SEED   /   "+to_string(seed));
+            m.add(std::string("CLASSIC ART   /   ")+art.status()); break;
         case Page::options: case Page::sound: case Page::keys: case Page::moreKeys:
         case Page::video: case Page::confirm: settingsMenu(m); break;
         case Page::loading: case Page::saving:
@@ -68,7 +70,7 @@ void Front::preview() {
     for (int i=0;i<3;++i) {
         Preview w;
         auto error=inspect(path(folder,i,backup),w);
-        slots[i]=error.empty()?("FORD V"+to_string(w.format)+"  "+to_string(w.tick/60)+"S  "+(w.rule==Rule::drive?"DRV":w.rule==Rule::octile?"8D":"4D")+
+        slots[i]=error.empty()?("FORD V"+to_string(w.format)+"  "+to_string(w.tick/60)+"S  "+(profiled(w.rule)?rulesFor(w.rule).name:w.rule==Rule::drive?"DRV":w.rule==Rule::octile?"8D":"4D")+
                  "  #"+to_string(w.seed)):error;
     }
 }
@@ -105,8 +107,16 @@ void Front::choose(int i) {
             visit(Page::ridge); break;
         case Page::setup:
             if (!i) begin();
-            else if (i==1) rule=rule==Rule::octile?Rule::drive:rule==Rule::drive?Rule::cardinal:Rule::octile;
-            else seed=seed%100+1;
+            else if (i==1) {
+                switch (rule) {
+                    case Rule::classic: rule=Rule::modern; break;
+                    case Rule::modern: rule=Rule::octile; break;
+                    case Rule::octile: rule=Rule::drive; break;
+                    case Rule::drive: rule=Rule::cardinal; break;
+                    case Rule::cardinal: rule=Rule::classic; break;
+                }
+            } else if (i==2) seed=seed%100+1;
+            else { art.enabled=!art.enabled; art.reset(); }
             break;
         case Page::loading:
             if (i==3) { backup=!backup; preview(); }
@@ -145,9 +155,10 @@ void Front::action(int which) {
         case 4: ok=game.send(Order::cancel); break;
         default: return;
     }
+    if (ok && which==4 && game.world.config().installments) { tell("LAST ORDER CANCELLED"); return; }
     if (ok) tell(which==0?"VEHICLE QUEUED":which==1?"FACTORY MODE CHANGED":
                  which==2?"ADVANCE ON EAST HQ":which==3?"HOLD GROUND":"ORDER REFUNDED");
-    else tell(which==0?"CHECK CREDITS AND QUEUE":which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
+    else tell(which==0?(game.world.config().installments?"QUEUE FULL":"CHECK CREDITS AND QUEUE"):which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
 }
 void Front::replay() {
     ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
@@ -160,7 +171,7 @@ void Front::replay() {
     }
     if (!game.world.tick) { tell("NO RECORDING YET"); return; }
     tape=std::move(game);
-    game=Session(rule,seed); game.speed=tape->speed;
+    game=Session(tape->world.rule,tape->world.seed); game.speed=tape->speed;
     page=Page::combat; paused=false; shown={}; drag=false; until=0;
 }
 void Front::tick() {

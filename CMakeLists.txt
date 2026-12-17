@@ -123,6 +123,9 @@ if(BUILD_TESTING)
   add_test(NAME atlas_traffic COMMAND wi_fleet_tests)
   set_tests_properties(atlas_traffic PROPERTIES TIMEOUT 120)
 
+  add_executable(wi_profiles_tests tests/profiles_test.cpp)
+  target_link_libraries(wi_profiles_tests PRIVATE wi_copper)
+  add_test(NAME t06_profiles COMMAND wi_profiles_tests)
   add_executable(wi_copper_tests tests/copper_test.cpp)
   target_link_libraries(wi_copper_tests PRIVATE wi_copper)
   add_test(NAME t06_match COMMAND wi_copper_tests)
@@ -180,7 +183,7 @@ option(WI_BUILD_CLIENT "Build the optional native T01 client" OFF)
 if(WI_BUILD_CLIENT)
   find_package(SDL3 3.4.22 EXACT CONFIG REQUIRED)
   add_executable(wi_front WIN32 src/client/front_main.cpp src/client/front.cpp src/client/front_draw.cpp
-      src/client/front_options.cpp src/client/front_audio.cpp
+      src/client/front_options.cpp src/client/front_audio.cpp src/client/classic_art.cpp
       src/client/watch_input.cpp src/client/watch_draw.cpp src/client/scout.cpp)
   target_include_directories(wi_front PRIVATE src/client)
   target_link_libraries(wi_front PRIVATE wi_copper wi_mission SDL3::SDL3)
