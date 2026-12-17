@@ -21,6 +21,8 @@ jobs:
           ./copper
           ./copper --write
           ./copper --read
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/copper.cpp src/copper_save.cpp tests/profiles_test.cpp -o profiles
+          ./profiles
       - name: Read the accepted T06.1 save writer
         uses: actions/checkout@v6
         with:
@@ -444,7 +446,7 @@ jobs:
           Write-Host 'T06 stage verified: seven clients, 79 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T06-Windows-x64
+          name: WI-T06.5-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14
