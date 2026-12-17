@@ -15,6 +15,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Sandbox gameplay and save integrity
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/basin.cpp src/basin_save.cpp tests/basin_test.cpp -o basin
+          ./basin
       - name: Check T06 production, combat, replay and save recovery
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
@@ -460,7 +464,7 @@ jobs:
           Write-Host 'T06.5 stage verified: seven clients, 82 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T06.5-Windows-x64
+          name: WI-T06.5-Sandbox-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

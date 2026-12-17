@@ -1,0 +1,117 @@
+#pragma once
+#include <array>
+#include <filesystem>
+#include <string>
+#include <cstdint>
+
+namespace wi::basin {
+constexpr int width=32,height=22,tiles=width*height,limit=192,queueMax=50;
+constexpr int cell(int x,int y) { return x>=0 && x<width && y>=0 && y<height?y*width+x:-1; }
+constexpr bool valid(int p) { return p>=0 && p<tiles; }
+constexpr int col(int p) { return p%width; }
+constexpr int row(int p) { return p/width; }
+constexpr int offset(int p,int x,int y) { return cell(col(p)+x,row(p)+y); }
+enum Kind { guard,trooper,raider,scout,marksman,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
+    hrc,processor,generator,hq,radar,lab,vts,warehouse,wall,command,replicator,gatling,rocket,count };
+struct Spec {
+    const char *name,*image;
+    int price,hp,speed,w,h,watts,duration,range,period,infantry,vehicle,building;
+};
+// Single-player values. Time units are 80 ms except the UI's 60 Hz clock.
+inline constexpr std::array<Spec,count> spec{{
+    {"GUARD","ShortRangeInfantry",150,39,18,1,1,0,200,2,10,9,3,3},
+    {"TROOPER","LongRangeInfantry",300,50,11,1,1,0,200,3,20,6,17,6},
+    {"RAIDER","TakeoverSpecialist",550,50,10,1,1,0,200,1,13,0,0,0},
+    {"SCOUT","",550,100,22,1,1,0,200,4,29,56,24,8},
+    {"MARKSMAN","",550,80,18,1,1,0,200,4,29,56,24,8},
+    {"EAGLE","MachineGunVehicle",300,75,24,1,1,0,200,3,13,8,4,4},
+    {"BROADSWORD","LightTank",450,125,16,1,1,0,200,3,19,6,9,15},
+    {"HYDRA","RocketVehicle",450,100,14,1,1,0,200,3,16,5,20,8},
+    {"LIBERATOR","MediumTank",600,150,15,1,1,0,200,3,13,16,6,4},
+    {"CYCLOPS","Artillery",500,50,10,1,1,0,200,4,38,7,24,48},
+    {"BULLPUP","GalaxMiner",600,200,14,1,1,0,200,0,0,0,0,0},
+    {"DOMINION","MobileHeadquarters",1200,200,12,1,1,0,200,0,0,0,0,0},
+    {"HRC","HumanResourceCenter",1000,250,0,3,2,-10,187,0,0,0,0,0},
+    {"PROCESSOR","Processor",1500,350,0,3,2,-10,187,0,0,0,0,0},
+    {"GENERATOR","Reactor",750,200,0,2,2,40,125,0,0,0,0,0},
+    {"HQ","Headquarters",750,500,0,3,2,0,187,0,0,0,0,0},
+    {"SURVEILLANCE","Radar",750,250,0,2,2,-15,187,0,0,0,0,0},
+    {"R&D","ResearchCenter",750,250,0,2,2,-15,187,0,0,0,0,0},
+    {"VTS","VehicleTransportStation",1250,300,0,3,2,-10,187,0,0,0,0,0},
+    {"WAREHOUSE","Warehouse",750,200,0,2,2,-7,187,0,0,0,0,0},
+    {"WALL","Wall00",100,300,0,1,1,0,12,0,0,0,0,0},
+    {"COMMAND POST","CommandCenter",750,250,0,2,2,0,187,0,0,0,0,0},
+    {"REPLICATOR","Replicator",1000,300,0,5,4,0,187,0,0,0,0,0},
+    {"GATLING","MachineGunTower",750,150,0,1,1,-10,125,3,17,16,5,6},
+    {"ROCKET TOWER","RocketTower",850,150,0,1,1,-10,125,3,19,6,18,6},
+}};
+constexpr bool portable(int k) { return k<hrc; }
+constexpr bool factory(int k) { return k==hrc || k==vts; }
+constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) || k==gatling || k==rocket; }
+constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
+constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
+constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
+enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding };
+struct Actor {
+    int id=0,side=0,kind=0,pos=0,hp=0;
+    int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
+    int next=-1,progress=0,dir=2,delay=0,aim=-1,flash=0;
+    int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
+    int wait=0,stops=0;
+    std::array<int,6> route{};
+    std::array<int,queueMax> queue{};
+    bool alive() const { return id>0 && hp>0; }
+    bool ready() const { return alive() && builder==0; }
+    const Spec& def() const { return spec[kind]; }
+    bool covers(int p) const;
+    int distance(int p) const;
+    bool operator==(const Actor&) const=default;
+};
+struct Faction {
+    int credits=5000,tech=0,delivered=0,spent=0;
+    bool operator==(const Faction&) const=default;
+};
+struct Grid { int power=0,load=0,storage=0,depots=0,mobiles=0,structures=0;
+    bool brownout() const { return power<load; }
+};
+struct World {
+    int ticks=0,serial=1,regrowth=0;
+    std::array<Faction,2> team{};
+    std::array<int,tiles> ore{},rock{},vein{};
+    std::array<Actor,limit> all{};
+    static World start(int preset=0);
+    int index(int id) const;
+    Actor* get(int id);
+    const Actor* get(int id) const;
+    int at(int p) const;
+    int first(int side,int kind) const;
+    int producer(int team,int kind,int preferred=0) const;
+    Grid grid(int side) const;
+    int research(int side) const;
+    bool powered(const Actor& a) const;
+    const char* requirement(int side,int kind) const;
+    bool fits(int kind,int pos,int ignore=0) const;
+    bool near(int side,int pos,int kind) const;
+    int spawn(int side,int kind,int pos);
+    const char* order(int id,int kind,int pos=-1);
+    const char* direct(int id,int dest,bool append=false,bool attackMove=false);
+    bool cancel(int id);
+    bool sell(int id);
+    bool deploy(int id);
+    bool erase(int id);
+    bool paint(int pos,int amount);
+    void step();
+    bool operator==(const World&) const=default;
+private:
+    void retire(Actor& a,bool take=false,int owner=0);
+    void produce(Actor& a);
+    void move(Actor& a,int to,int range,int object=0);
+    void gather(Actor& a);
+    void act(Actor& a);
+    int release(Actor& a,int kind);
+};
+std::string encode(const World& w);
+bool decode(const std::string& bytes,World& out);
+bool write(const std::filesystem::path& file,const World& w);
+bool read(const std::filesystem::path& file,World& w);
+}

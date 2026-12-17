@@ -1,0 +1,135 @@
+#include "wi/basin.hpp"
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <set>
+#include <locale>
+
+namespace wi::basin {
+namespace {
+constexpr int byteLimit=512*1024;
+std::uint32_t digest(const std::string& s) {
+    std::uint32_t v=2166136261u;
+    for (unsigned char c:s) v=(v^c)*16777619u;
+    return v;
+}
+template<class W,class F> void fields(W& w,F visit) {
+    visit(w.ticks,w.serial,w.regrowth);
+    for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
+    for (int i=0;i<tiles;++i) visit(w.ore[i],w.vein[i],w.rock[i]);
+    for (auto& a:w.all) {
+        visit(a.id);
+        if (!a.id) continue;
+        visit(a.side,a.kind,a.pos,a.hp,a.action,a.goal,a.target,a.cargo,a.timer,a.home,
+              a.next,a.progress,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,a.site,
+              a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops);
+        for (auto& v:a.route) visit(v);
+        for (auto& v:a.queue) visit(v);
+    }
+}
+bool sane(const World& w) {
+    if (w.ticks<0 || w.ticks>10000000 || w.serial<1 || w.serial>10000000 || w.regrowth<0 || w.regrowth>2) return false;
+    for (const auto& b:w.team)
+        if (b.credits<0 || b.credits>100000000 || b.tech<0 || b.tech>3 || b.delivered<0 || b.spent<0 ||
+            b.delivered>500000000 || b.spent>500000000) return false;
+    for (int p=0;p<tiles;++p) {
+        if (w.ore[p]<0 || w.ore[p]>w.vein[p] || w.vein[p]>50 || w.ore[p]%10 || w.vein[p]%10 ||
+            (w.rock[p]!=0 && w.rock[p]!=1) || (w.rock[p] && w.vein[p])) return false;
+    }
+    std::set<int> ids;
+    std::array<bool,tiles> used{};
+    for (const auto& a:w.all) if (a.id) {
+        if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
+            a.side<0 || a.side>1 || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
+            a.dir<0 || a.dir>7 || a.action<idle || a.action>guarding || a.n<0 || a.n>queueMax ||
+            a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 || a.cargo%2 ||
+            a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
+            a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=362 ||
+            a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
+            (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
+        for (int p:{a.next,a.goal,a.rally,a.aim}) if (p!=-1 && !valid(p)) return false;
+        for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
+        if ((a.action==travel || a.action==sweep) && !valid(a.goal)) return false;
+        if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding))) return false;
+        if ((a.action==seek || a.action==haul) && a.kind!=bullpup) return false;
+        if (a.action==attack && !a.def().range) return false;
+        for (int i=0;i<a.stops;++i) if (!valid(a.route[i])) return false;
+        for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
+            int p=offset(a.pos,x,y);
+            if (!valid(p) || used[p] || w.rock[p]) return false;
+            used[p]=true;
+        }
+        if (a.next>=0) {
+            if (used[a.next] || w.rock[a.next] || std::abs(row(a.next)-row(a.pos))>1 ||
+                std::abs(col(a.next)-col(a.pos))>1) return false;
+            used[a.next]=true;
+        }
+        if (a.n) {
+            if (a.builder || (a.n>1 && !factory(a.kind))) return false;
+            for (int i=0;i<a.n;++i) {
+                const int k=a.queue[i];
+                if (k<0 || k>count+1) return false;
+                if (!((a.kind==hq && constructible(k)) || (a.kind==hrc && k<=raider) ||
+                    (a.kind==vts && k>=eagle && k<=dominion) || (a.kind==lab && k>=count))) return false;
+            }
+            const int k=a.queue[0];
+            if (a.work<0 || a.work>duration(k) || a.paid!=(k>=count?std::min(cost(k),a.work*3):cost(k)*a.work/duration(k))) return false;
+            if ((a.kind==hq)!=(a.site>0)) return false;
+        } else if (a.work || a.paid || a.site) return false;
+    }
+    for (const auto& a:w.all) if (a.id) {
+        if (a.builder) {
+            const auto* b=w.get(a.builder);
+            if (!b || b->site!=a.id || b->side!=a.side) return false;
+        }
+        if (a.site) {
+            const auto* b=w.get(a.site);
+            if (!b || b->builder!=a.id || a.queue[0]!=b->kind) return false;
+        }
+    }
+    return true;
+}
+}
+std::string encode(const World& w) {
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    fields(w,[&](auto... x){ ((out<<x<<' '),...); });
+    const auto data=out.str();
+    return "BASIN-1 "+std::to_string(digest(data))+"\n"+data;
+}
+bool decode(const std::string& bytes,World& out) {
+    const auto pos=bytes.find('\n');
+    if (bytes.size()>byteLimit || pos>32) return false;
+    const auto data=bytes.substr(pos+1);
+    if (bytes.substr(0,pos)!="BASIN-1 "+std::to_string(digest(data))) return false;
+    World w;
+    std::istringstream in(data);
+    in.imbue(std::locale::classic());
+    fields(w,[&](auto&... x){ ((in>>x),...); });
+    if (!in || !sane(w) || encode(w)!=bytes) return false;
+    out=w; return true;
+}
+bool read(const std::filesystem::path& file,World& w) {
+    try {
+        const auto n=std::filesystem::file_size(file);
+        if (n>byteLimit) return false;
+        std::string data(std::size_t(n),'\0');
+        std::ifstream src(file,std::ios::binary);
+        return src.read(data.data(),std::streamsize(n)) && decode(data,w);
+    } catch (...) { return false; }
+}
+bool write(const std::filesystem::path& file,const World& w) {
+    namespace fs=std::filesystem;
+    try {
+        auto tmp=file,old=file;
+        tmp+=".new"; old+=".bak";
+        std::ofstream out(tmp,std::ios::binary|std::ios::trunc);
+        out<<encode(w); out.close();
+        World test;
+        if (!out || !read(tmp,test) || test!=w) return false;
+        if (fs::exists(file) && read(file,test)) fs::copy_file(file,old,fs::copy_options::overwrite_existing);
+        fs::rename(tmp,file);
+        return true;
+    } catch (...) { return false; }
+}
+}
