@@ -1,0 +1,319 @@
+#include "front.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <utility>
+
+namespace wi::copper::ui {
+namespace {
+using std::to_string;
+std::filesystem::path path(const std::filesystem::path& folder,int i,bool previous=false) {
+    return folder/("crossing-"+to_string(i+1)+(previous?".sav.bak":".sav"));
+}
+std::string on(bool flag) { return flag?"ON":"OFF"; }
+}
+Front::Front(std::filesystem::path where):folder(std::move(where)) {
+    std::filesystem::create_directories(folder);
+    std::ifstream file(folder/"front.ini");
+    std::string id;
+    Prefs p;
+    if ((file>>id>>p.speed>>p.contrast>>p.bars>>p.alternate>>p.addKeys) &&
+        id=="WI-FRONT-1" && (p.speed==1 || p.speed==2 || p.speed==4)) prefs=p;
+}
+void Front::storePrefs() {
+    try {
+        std::ofstream file(folder/"front.new",std::ios::trunc);
+        file<<"WI-FRONT-1 "<<prefs.speed<<" "<<prefs.contrast<<" "<<prefs.bars<<" "
+            <<prefs.alternate<<" "<<prefs.addKeys<<"\n";
+        file.close();
+        if (!file) { tell("SETTINGS NOT SAVED"); return; }
+        std::filesystem::rename(folder/"front.new",folder/"front.ini");
+    } catch (...) { tell("SETTINGS NOT SAVED"); }
+}
+void Front::tell(std::string s) { note=std::move(s); until=SDL_GetTicks()+2100; }
+Menu Front::menu() const {
+    Menu m;
+    switch (page) {
+        case Page::home: m.add("PLAY"); m.add("LOAD SAVED GAME"); m.add("OPTIONS"); m.add("EXIT"); break;
+        case Page::play: m.add("SKIRMISH"); m.add("STORY MISSION"); break;
+        case Page::story: m.add("STORY"); m.add("CUSTOM"); break;
+        case Page::missions: m.add("01   HOLD THE RELAY"); m.add("02   MANUAL SIGNAL");
+            m.add("03   TWIN PASSES"); m.add("04   BEACON RUN"); break;
+        case Page::setup:
+            m.add("START   /   COPPER CROSSING");
+            m.add(rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
+            m.add("SEED   /   "+to_string(seed)); break;
+        case Page::options:
+            m.add("DEFAULT SPEED   /   "+to_string(prefs.speed)+"X");
+            m.add("HIGH CONTRAST   /   "+on(prefs.contrast));
+            m.add("HEALTH BARS   /   "+on(prefs.bars));
+            m.add(prefs.alternate?"ATTACK + TRAIN   /   Z  E":"ATTACK + TRAIN   /   F  T");
+            m.add("ADD ON GROUP RECALL   /   "+on(prefs.addKeys)); break;
+        case Page::loading: case Page::saving:
+            for (int i=0;i<3;++i) m.add(to_string(i+1)+"   "+slots[i]);
+            if (page==Page::loading) m.add(backup?"SHOW CURRENT SAVES":"SHOW PREVIOUS SAVES");
+            break;
+        case Page::pause:
+            m.add("RESUME"); m.add("SAVE GAME"); m.add("LOAD SAVED GAME");
+            m.add("OPTIONS"); m.add("FIELD GUIDE"); m.add("RESTART"); m.add("MAIN MENU"); break;
+        case Page::finished:
+            m.add("RESTART"); m.add("REPLAY"); m.add("MAIN MENU"); m.add("EXIT"); break;
+        case Page::quit: m.add("EXIT GAME"); break;
+        case Page::abandon: m.add("LEAVE WITHOUT SAVING"); break;
+        case Page::restart: m.add("RESTART THIS MAP"); break;
+        default: break;
+    }
+    if (page!=Page::home && page!=Page::pause && page!=Page::finished &&
+        page!=Page::combat && page!=Page::ridge) m.add("BACK");
+    return m;
+}
+void Front::visit(Page dest) {
+    stack.emplace_back(page,focus);
+    page=dest; focus=0; drag=false; shown={}; until=0;
+    if (dest==Page::loading || dest==Page::saving) { backup=false; preview(); }
+}
+void Front::back() {
+    if (stack.empty()) return;
+    const auto old=stack.back();
+    stack.pop_back();
+    page=old.first; focus=old.second;
+    drag=false; shown={}; until=0;
+}
+void Front::begin() {
+    game=Session(rule,seed);
+    game.speed=prefs.speed;
+    slot=0;
+    page=Page::combat; stack.clear();
+    tape.reset(); shown={}; drag=false; paused=true; until=0;
+}
+void Front::preview() {
+    for (int i=0;i<3;++i) {
+        Session s;
+        auto error=load(path(folder,i,backup),s);
+        const auto& w=s.world;
+        slots[i]=error.empty()?("FORD V1  "+to_string(w.tick/60)+"S  "+(w.rule==Rule::octile?"8D":"4D")+
+                 "  #"+to_string(w.seed)):error;
+    }
+}
+void Front::writeSlot(int i) {
+    const auto err=save(path(folder,i),game);
+    if (err.empty()) {
+        slot=i;
+        if (page==Page::saving) back();
+        tell("SAVED   /   SLOT "+to_string(slot+1));
+    } else tell(err);
+}
+void Front::readSlot(int i) {
+    Session next;
+    const auto error=load(path(folder,i,page==Page::loading && backup),next);
+    if (!error.empty()) { tell(error); return; }
+    game=std::move(next); tape.reset();
+    seed=game.world.seed; rule=game.world.rule; slot=i;
+    page=game.world.result==Result::live?Page::combat:Page::finished;
+    focus=0; drag=false; shown={}; paused=true; stack.clear();
+    tell("LOADED   /   SPACE TO CONTINUE");
+}
+void Front::choose(int i) {
+    if (i<0 || i>=menu().size) return;
+    focus=i;
+    if (menu().labels[i]=="BACK") { back(); return; }
+    switch (page) {
+        case Page::home:
+            visit(i==0?Page::play:i==1?Page::loading:i==2?Page::options:Page::quit); break;
+        case Page::play: visit(i?Page::story:Page::setup); break;
+        case Page::story: visit(i?Page::custom:Page::missions); break;
+        case Page::missions:
+            ridge=watch::ui::View{};
+            ridge.reset(watch::Mode(i),seed);
+            visit(Page::ridge); break;
+        case Page::setup:
+            if (!i) begin();
+            else if (i==1) rule=rule==Rule::octile?Rule::cardinal:Rule::octile;
+            else seed=seed%100+1;
+            break;
+        case Page::loading:
+            if (i==3) { backup=!backup; preview(); }
+            else readSlot(i);
+            break;
+        case Page::saving: writeSlot(i); break;
+        case Page::options:
+            if (!i) prefs.speed=prefs.speed==4?1:prefs.speed*2;
+            if (i==1) prefs.contrast=!prefs.contrast;
+            if (i==2) prefs.bars=!prefs.bars;
+            if (i==3) prefs.alternate=!prefs.alternate;
+            if (i==4) prefs.addKeys=!prefs.addKeys;
+            storePrefs(); break;
+        case Page::pause:
+            if (!i) { back(); paused=false; }
+            else visit(i==1?Page::saving:i==2?Page::loading:i==3?Page::options:
+                       i==4?Page::help:i==5?Page::restart:Page::abandon);
+            break;
+        case Page::finished:
+            if (!i) begin();
+            if (i==1) replay();
+            if (i==2) { page=Page::home; stack.clear(); focus=0; }
+            if (i==3) visit(Page::quit);
+            break;
+        case Page::quit: running=false; break;
+        case Page::abandon: page=Page::home; stack.clear(); focus=0; tape.reset(); break;
+        case Page::restart: begin(); break;
+        default: break;
+    }
+}
+void Front::action(int which) {
+    if (tape) return;
+    const auto mask=game.selected;
+    bool ok=false;
+    switch (which) {
+        case 0: ok=game.send(Order::train); break;
+        case 1: ok=game.send(Order::automatic); break;
+        case 2: ok=game.send(Order::assault,mask); break;
+        case 3: ok=game.send(Order::hold,mask); break;
+        case 4: ok=game.send(Order::cancel); break;
+        default: return;
+    }
+    if (ok) tell(which==0?"VEHICLE QUEUED":which==1?"FACTORY MODE CHANGED":
+                 which==2?"ADVANCE ON EAST HQ":which==3?"HOLD GROUND":"ORDER REFUNDED");
+    else tell(which==0?"CHECK CREDITS AND QUEUE":which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
+}
+void Front::replay() {
+    if (tape) {
+        game=std::move(*tape);
+        tape.reset(); paused=true; shown={};
+        page=game.world.result==Result::live?Page::combat:Page::finished;
+        focus=0;
+        return;
+    }
+    if (!game.world.tick) { tell("NO RECORDING YET"); return; }
+    tape=std::move(game);
+    game=Session(rule,seed); game.speed=tape->speed;
+    page=Page::combat; paused=false; shown={}; drag=false; until=0;
+}
+void Front::tick() {
+    if (page==Page::ridge) { ridge.tick(); return; }
+    if (page!=Page::combat || paused) return;
+    if (tape) {
+        const bool valid=game.playbackFrame(*tape);
+        if (!valid || game.world.tick==tape->world.tick) {
+            const auto ok=valid && game.playbackFrame(*tape);
+            replay(); tell(ok?"REPLAY VERIFIED":"REPLAY MISMATCH");
+        }
+        return;
+    }
+    game.advance();
+    if (game.world.result!=Result::live) { paused=true; page=Page::finished; focus=0; drag=false; until=0; }
+}
+int Front::rate() const {
+    if (page==Page::ridge)
+        return !ridge.paused && ridge.sim.outcome()==watch::Outcome::active?ridge.speed:0;
+    return page==Page::combat && !paused?game.speed:0;
+}
+
+void Front::event(const SDL_Event& e) {
+    if (e.type==SDL_EVENT_QUIT) { running=false; return; }
+    if (page==Page::ridge) {
+        if (e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_ESCAPE) { back(); return; }
+        ridge.event(e);
+        return;
+    }
+    if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; drag=false; shown={}; return; }
+    if (e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        shown={}; drag=false;
+    }
+    const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
+    const bool down=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
+    const bool up=e.type==SDL_EVENT_MOUSE_BUTTON_UP;
+    const bool motion=e.type==SDL_EVENT_MOUSE_MOTION;
+    if (!key && !down && !up && !motion) return;
+    const SDL_Keycode k=key?e.key.key:0;
+    if (motion) mouse={e.motion.x,e.motion.y};
+    if (down || up) mouse={e.button.x,e.button.y};
+    if (page!=Page::combat) {
+        const auto n=menu().size;
+        if (k==SDLK_ESCAPE) {
+            if (page==Page::home) visit(Page::quit);
+            else if (page==Page::finished) choose(2);
+            else back();
+            return;
+        }
+        if (k==SDLK_F5 && page==Page::finished) { replay(); return; }
+        if (k==SDLK_UP) focus=(focus+n-1)%n;
+        if (k==SDLK_DOWN) focus=(focus+1)%n;
+        if (k==SDLK_RETURN) { choose(focus); return; }
+        if (mouse.x>=mx && mouse.x<mx+mw && (motion || down)) {
+            for (int i=0;i<n;++i) if (mouse.y>=my+i*pitch && mouse.y<my+i*pitch+mh) {
+                focus=i;
+                if (down && e.button.button==SDL_BUTTON_LEFT && e.button.clicks<=1) choose(i);
+                break;
+            }
+        }
+        return;
+    }
+    if (k==SDLK_ESCAPE) {
+        if (tape) replay();
+        else { paused=true; visit(Page::pause); }
+        return;
+    }
+    if (k==SDLK_SPACE) paused=!paused;
+    if (k==SDLK_TAB) game.speed=game.speed==4?1:game.speed*2;
+    if (k==SDLK_F5) { replay(); return; }
+    if (tape) return;
+    if (key) {
+        if (k==SDLK_F6) writeSlot(slot);
+        if (k==SDLK_F9) readSlot(slot);
+        if (k==SDLK_A) game.selected=game.world.live();
+        if (k==(prefs.alternate?SDLK_E:SDLK_T)) action(0);
+        if (k==SDLK_C) action(1);
+        if (k==(prefs.alternate?SDLK_Z:SDLK_F)) action(2);
+        if (k==SDLK_S) action(3);
+        if (k==SDLK_X) action(4);
+        if (k>=SDLK_0 && k<=SDLK_9) {
+            auto& g=game.teams[(k-SDLK_0+9)%10];
+            if (e.key.mod&SDL_KMOD_CTRL) {
+                g.assign(game.world,game.selected);
+                tell("GROUP "+std::to_string(k-SDLK_0)+" SAVED");
+            } else if (auto picked=g.members(game.world)) {
+                game.selected=((e.key.mod&SDL_KMOD_SHIFT) || prefs.addKeys)?game.selected|picked:picked;
+            } else tell("GROUP EMPTY");
+        }
+        return;
+    }
+    if (down) {
+        const Cell aim=at(mouse.x,mouse.y);
+        if (e.button.button==SDL_BUTTON_RIGHT) {
+            drag=false;
+            if (aim==off) return;
+            if (aim==hq[1]) { action(2); return; }
+            if (!game.send(Order::move,game.selected,aim))
+                tell(game.selected?"UNREACHABLE TILE":"SELECT VEHICLES FIRST");
+            else tell("MOVE ORDERED");
+            return;
+        }
+        if (e.button.button!=SDL_BUTTON_LEFT) return;
+        if (aim!=off) {
+            drag=true; press=mouse; append=(SDL_GetModState()&SDL_KMOD_SHIFT)!=0;
+        } else if (mouse.x>=panelX && mouse.x<1406) {
+            for (int i=0;i<5;++i) {
+                float b=actionY+i*56.f;
+                if (mouse.y>=b && mouse.y<b+48) { action(i); return; }
+            }
+            if (mouse.y>=700 && mouse.y<750) { paused=true; visit(Page::pause); }
+        }
+    }
+    if (up && drag && e.button.button==SDL_BUTTON_LEFT) {
+        drag=false;
+        Word mask=0;
+        const bool click=std::hypot(press.x-mouse.x,press.y-mouse.y)<5;
+        for (int i=0;i<capacity;++i) {
+            const auto& m=shown[i];
+            if (!m.serial || m.serial!=game.world.units[i].serial || !game.world.units[i].active()) continue;
+            if (click) {
+                if (std::hypot(m.p.x-press.x,m.p.y-press.y)<=21) mask=1u<<i;
+            } else if (m.p.x>=std::min(press.x,mouse.x) && m.p.x<=std::max(press.x,mouse.x) &&
+                       m.p.y>=std::min(press.y,mouse.y) && m.p.y<=std::max(press.y,mouse.y)) mask|=1u<<i;
+        }
+        if (click && mask && e.button.clicks==2) mask=game.world.live();
+        game.selected=append?(click?game.selected^mask:game.selected|mask):mask;
+    }
+}
+}

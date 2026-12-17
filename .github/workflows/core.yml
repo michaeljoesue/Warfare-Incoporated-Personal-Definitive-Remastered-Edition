@@ -199,17 +199,21 @@ jobs:
       - name: Configure native client
         run: cmake --preset win-x64 -DWI_BUILD_CLIENT=ON "-DSDL3_DIR=$env:SDL3_DIR" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build native client
-        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas wi_depot wi_watch
+        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas wi_depot wi_watch wi_front
       - name: Exercise SDL events and read back a frame
-        run: ctest --preset win-release -R "^(watch_window|depot_window|canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
+        run: ctest --preset win-release -R "^(front_window|watch_window|depot_window|canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
       - name: Collect the Windows trial
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path trial
-          foreach ($item in 'wi_watch.exe','wi_depot.exe','wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
+          foreach ($item in 'wi_front.exe','wi_watch.exe','wi_depot.exe','wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T06.1-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/T05.txt
+          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+          }
           Copy-Item -LiteralPath docs/T04-play.txt -Destination trial/T04.txt
           foreach ($tag in 'watch-wave','watch-contact','watch-victory','watch-fog','watch-radar','watch-beacon','watch-uplink','watch-timeout') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
@@ -415,10 +419,24 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "Watch mismatch for $tag" }
           }
-          Write-Host 'T05 stage verified: six clients, 71 images, two traces'
+          $front = (Resolve-Path 'trial/wi_front.exe').Path
+          $game = Start-Process -FilePath $front -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $game.WaitForExit(60000)) { throw 'Staged front end timed out' }
+          if ($game.ExitCode -ne 0) { throw "Front end returned $($game.ExitCode)" }
+          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
+                (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
+          }
+          foreach ($frameName in 'menu','crossing') {
+            $raw = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/front-$frameName.png").Path))
+            for ($i = 0; $i -lt $raw.Length; $i += 1536) {
+              Write-Host ("COPPER_PIXEL_$frameName " + $raw.Substring($i,[Math]::Min(1536,$raw.Length-$i)))
+            }
+          }
+          Write-Host 'T06.1 stage verified: seven clients, 76 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T05-Windows-x64
+          name: WI-T06.1-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

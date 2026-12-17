@@ -272,6 +272,7 @@ int run(bool test) {
 }
 }
 
+#ifndef WI_EMBED_WATCH
 int main(int argc,char** argv) {
     int result=1;
     try {
@@ -284,3 +285,4 @@ int main(int argc,char** argv) {
     SDL_Quit();
     return result;
 }
+#endif
