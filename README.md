@@ -4,9 +4,17 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## T03 移动与指令 · 验收候选 T03.30
+## T03.34 · Atlas 通用地面移动验收候选
 
-从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-28-movement-acceptance) 的最新成功运行下载 **WI-T03.30-Windows-x64**，完整解压。包内 README.txt 是本轮中文操作说明。以下三项可单独试玩。
+[Windows x64 试玩包入口](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-31-modern-navigation) · [新版标准与对照结果](docs/phase-a/T03-modern.md) · [中文按键](docs/T03.34-play.txt)
+
+在最新成功运行中下载 **WI-T03.34-Windows-x64**，完整解压后打开 **wi_atlas.exe**。按 F1 看单车路线，F3 看 500 人车，F4 看 1,000 人车。右键更换目的地。F5 按 G 开门，F6 看两车退让，F7 载入 atlas.map。其余三个程序与旧操作说明继续随包提供。
+
+![500 人车通过多道障碍](docs/phase-a/atlas-500.png)
+
+## T03.30 移动与指令基线
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-28-movement-acceptance) 的最新成功运行下载 **WI-T03.30-Windows-x64**，完整解压。新包内保留了这版的 T03.30.txt。以下三项可单独试玩。
 
 | 入口 | 操作 | 观察重点 |
 |---|---|---|
