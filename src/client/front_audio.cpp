@@ -8,6 +8,9 @@ void Mixer::close() {
     if (stream) SDL_DestroyAudioStream(stream);
     stream=nullptr;
 }
+void Mixer::lost(SDL_AudioDeviceID device) {
+    if (stream && SDL_GetAudioStreamDevice(stream)==device) close();
+}
 bool Mixer::start() {
     close();
     if (!(SDL_WasInit(SDL_INIT_AUDIO)&SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;

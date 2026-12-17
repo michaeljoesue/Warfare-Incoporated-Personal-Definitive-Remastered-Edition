@@ -221,6 +221,38 @@ void landscape(Canvas& c,const World& w) {
         bar(c,a-31,b-34,62,std::abs(w.control[k]),90,w.control[k]<0?red:aqua);
     }
 }
+// Render poses and picking share this interpolation. No samples feed back
+// into the command tape, occupancy, or the world fingerprint.
+SDL_FPoint center(const Vehicle& a,Word tick) {
+    if (a.motor.moving()) {
+        float t=float(a.motor.distance)/a.leg();
+        return {x(a.at)+(x(a.motor.to)-x(a.at))*t,y(a.at)+(y(a.motor.to)-y(a.at))*t};
+    }
+    float t=tick?float(1+(tick-1)%beat)/beat:1.f;
+    return {x(a.from)+(x(a.at)-x(a.from))*t,y(a.from)+(y(a.at)-y(a.from))*t};
+}
+void chassis(Canvas& c,float u,float v,float radians,bool friendly,Color stripe) {
+    const float co=std::cos(radians),si=std::sin(radians);
+    auto patch=[&](float a,float b,float width,float height,Color shade) {
+        const SDL_FColor color{float(shade>>16)/255.f,float((shade>>8)&255)/255.f,float(shade&255)/255.f,1.f};
+        auto vertex=[&](float i,float j) {
+            return SDL_Vertex{{u+co*i-si*j,v+si*i+co*j},color,{0,0}};
+        };
+        const SDL_Vertex quad[]{vertex(a,b),vertex(a+width,b),vertex(a+width,b+height),vertex(a,b+height)};
+        const int order[]{0,1,2,0,2,3};
+        client::require(SDL_RenderGeometry(c.r,nullptr,quad,4,order,6));
+    };
+    patch(-13,-10,30,23,0x272725);
+    for (float d:{-12.f,7.f}) {
+        patch(-15,d,30,6,ink);
+        for (int n=0;n<6;++n) patch(-14+n*5.f,d+1,3,4,0x566166);
+    }
+    patch(-14,-7,28,15,ink);
+    patch(-13,-7,26,12,friendly?0x397c73:0xa34e40);
+    patch(-11,-7,22,3,stripe);
+    patch(10,-5,3,3,ivory);
+    patch(10,3,3,3,ivory);
+}
 void vehicles(Canvas& c,Front& f) {
     const auto& g=f.game;
     const auto& w=g.world;
@@ -229,14 +261,18 @@ void vehicles(Canvas& c,Front& f) {
         const auto& a=w.units[i];
         const bool friendly=i<capacity;
         if (!a.active() || (!friendly && !w.sees(0,a.location()))) continue;
-        auto blend=w.tick?float(1+(w.tick-1)%beat)/beat:1.f;
-        if (!friendly && !w.sees(0,a.from)) blend=1;
-        float u=x(a.from)+(x(a.at)-x(a.from))*blend,v=y(a.from)+(y(a.at)-y(a.from))*blend;
-        if (a.motor.moving()) {
-            const float phase=float(a.motor.distance)/a.leg();
-            u=x(a.at)+(x(a.motor.to)-x(a.at))*phase;
-            v=y(a.at)+(y(a.motor.to)-y(a.at))*phase;
+        const auto cur=center(a,w.tick);
+        float u=cur.x,v=cur.y;
+        float yaw=float(a.motor.yaw);
+        if (f.previousTick+1==w.tick && f.fraction<1 && !f.paused &&
+            f.previous[i].serial==a.serial && (friendly || w.sees(0,f.previous[i].location()))) {
+            const auto& old=f.previous[i];
+            const auto p=center(old,f.previousTick);
+            const float amount=1-f.fraction;
+            u+=(p.x-u)*amount; v+=(p.y-v)*amount;
+            yaw-=float((a.motor.yaw-old.motor.yaw+5400)%3600-1800)*amount;
         }
+        if (!friendly && !w.sees(0,at(u,v))) continue;
         const bool selected=friendly && (g.selected&(1u<<i));
         const Color color=friendly?(f.prefs.contrast?0x64ddff:aqua):(f.prefs.contrast?0xffad47:red);
         if (friendly) f.shown[i]={{u,v},a.serial};
@@ -260,18 +296,11 @@ void vehicles(Canvas& c,Front& f) {
             c.line(u,v,x(a.aim),y(a.aim),amber);
             c.box(x(a.aim)-4,y(a.aim)-4,8,8,amber);
         }
-        c.box(u-13,v-9,32,24,0x272725);
-        for (float d:{-12.f,7.f}) {
-            c.box(u-15,v+d,30,6,ink);
-            for (int n=0;n<6;++n) c.box(u-14+n*5.f,v+d+1,3,4,0x566166);
-        }
-        c.box(u-14,v-7,28,15,ink);
-        c.box(u-13,v-7,26,12,friendly?0x397c73:0xa34e40);
-        c.box(u-11,v-7,22,3,color);
+        chassis(c,u,v,yaw*0.00174532925f,friendly,color);
         const Cell aim=a.fired && w.tick-a.fired<30?a.aim:a.target;
         float dx=float(aim.x-a.at.x),dy=float(aim.y-a.at.y);
         if (w.rule==Rule::drive && !shot) {
-            const float r=a.motor.yaw*0.00174532925f;
+            const float r=yaw*0.00174532925f;
             dx=std::cos(r); dy=std::sin(r);
         }
         if (!dx && !dy) dx=friendly?1.f:-1.f;
@@ -284,7 +313,12 @@ void vehicles(Canvas& c,Front& f) {
         if (shot) c.box(u+dx-2,v+dy-2,5,5,ivory);
         if (f.prefs.bars || selected) bar(c,u-15,v-22,30,a.hp,hull,color);
     }
-    if (f.prefs.bigPointer && at(f.mouse.x,f.mouse.y)!=off) {
+    const auto cursor=at(f.mouse.x,f.mouse.y);
+    if (!f.tape && !f.drag && g.selected && cursor!=off) {
+        const bool legal=terrain().open(cursor.x,cursor.y) && cursor!=hq[0];
+        c.mark(x(cursor),y(cursor),19,!legal?red:cursor==hq[1]?amber:ivory);
+    }
+    if (f.prefs.bigPointer && cursor!=off) {
         c.mark(f.mouse.x,f.mouse.y,16,ivory);
         c.mark(f.mouse.x,f.mouse.y,17,ink);
     }

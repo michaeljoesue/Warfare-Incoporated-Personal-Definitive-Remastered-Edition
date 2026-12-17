@@ -46,27 +46,95 @@ void checkSave(Session& s) {
     require(!unpack(buf.substr(0,buf.size()-3),other).empty() && other==s,"truncation");
     require(!unpack(buf+"!",other).empty() && other==s,"trailing bytes");
 }
-void endurance() {
+// Keep diagnostics independent from the save codec, so a missing field is visible.
+std::string difference(const World& a,const World& b) {
+    const auto describe=[](const std::string& entity,const auto& x,const auto& y) {
+        std::string out;
+        auto field=[&](const char* name,auto v,auto w) {
+            if (out.empty() && v!=w) out=entity+"."+name+" expected="+std::to_string(static_cast<long long>(v))+
+                                         " actual="+std::to_string(static_cast<long long>(w));
+        };
+        [[maybe_unused]] auto cell=[&](const char* name,Cell u,Cell v) {
+            if (out.empty() && u!=v) out=entity+"."+name+" expected="+std::to_string(u.x)+","+std::to_string(u.y)+
+                                         " actual="+std::to_string(v.x)+","+std::to_string(v.y);
+        };
+        if constexpr (requires { x.motor; }) {
+            field("serial",x.serial,y.serial);
+            field("hp",x.hp,y.hp);
+            field("delay",x.delay,y.delay);
+            field("job",x.job,y.job);
+            field("fired",x.fired,y.fired);
+            field("hit",x.hit,y.hit);
+            field("pending",x.pending,y.pending);
+            field("motor.distance",x.motor.distance,y.motor.distance);
+            field("motor.speed",x.motor.speed,y.motor.speed);
+            field("motor.yaw",x.motor.yaw,y.motor.yaw);
+            field("motor.wait",x.motor.wait,y.motor.wait);
+            field("motor.yields",x.motor.yields,y.motor.yields);
+            field("motor.stoppedForFire",x.motor.stoppedForFire,y.motor.stoppedForFire);
+            cell("at",x.at,y.at);
+            cell("from",x.from,y.from);
+            cell("target",x.target,y.target);
+            cell("aim",x.aim,y.aim);
+            cell("motor.to",x.motor.to,y.motor.to);
+            for (int i=0;i<6;++i) cell(("route"+std::to_string(i)).c_str(),x.route[i],y.route[i]);
+        } else if constexpr (requires { x.queue; }) {
+            field("hp",x.hp,y.hp);
+            field("credits",x.credits,y.credits);
+            field("queue",x.queue,y.queue);
+            field("work",x.work,y.work);
+            field("earned",x.earned,y.earned);
+            field("spent",x.spent,y.spent);
+            field("built",x.built,y.built);
+            field("automatic",x.automatic,y.automatic);
+        } else {
+            field("rule",x.rule,y.rule);
+            field("tick",x.tick,y.tick);
+            field("result",x.result,y.result);
+            field("seed",x.seed,y.seed);
+            field("random",x.random,y.random);
+            field("nextSerial",x.nextSerial,y.nextSerial);
+            field("nextRaid",x.nextRaid,y.nextRaid);
+            field("owner[0]",x.owner[0],y.owner[0]);
+            field("owner[1]",x.owner[1],y.owner[1]);
+            field("control[0]",x.control[0],y.control[0]);
+            field("control[1]",x.control[1],y.control[1]);
+        }
+        return out;
+    };
+    if (auto d=describe("world",a,b); !d.empty()) return d;
+    for (int i=0;i<2;++i) if (a.base[i]!=b.base[i])
+        return describe("base."+std::to_string(i),a.base[i],b.base[i]);
+    for (int i=0;i<total;++i) if (a.units[i]!=b.units[i])
+        return describe("vehicle."+std::to_string(i),a.units[i],b.units[i]);
+    return "session metadata or command history";
+}
+void endurance(Rule rule) {
     // P4: keep the vehicles on guard around the crossings, with no final HQ rush.
-    Session a(Rule::octile,1);
+    Session a(rule,1);
     opening(a);
-    Session b=a;
+    Session b=a,again(rule,1);
+    auto sample=a.world;
+    ++sample.units[1].motor.speed;
+    require(difference(a.world,sample).starts_with("vehicle.1.motor.speed "),"P4 diagnostics");
     for (Word t=1;t<=10000;++t) {
         a.advance(); b.advance();
         if (t==5013) {
             Session restart;
-            require(unpack(pack(b),restart).empty() && b==restart,"P4 restore");
+            const auto error=unpack(pack(b),restart);
+            if (!error.empty() || b!=restart)
+                throw std::runtime_error("P4 restore "+error+" "+difference(b.world,restart.world));
             b=std::move(restart);
         }
-        if (t%100==0 && (a!=b || a.world.tick!=t)) {
+        const bool matched=again.playbackFrame(a);
+        if (!matched || (t%100==0 && (a!=b || a.world.tick!=t || a.world!=again.world))) {
             std::cerr<<"COPPER P4 stopped at "<<t<<" world="<<a.world.tick<<"\n";
-            throw std::runtime_error("P4 interval");
+            throw std::runtime_error("P4 interval "+difference(a.world,a!=b?b.world:again.world));
         }
     }
-    Session again(a.world.rule,a.world.seed);
-    while (again.world.tick<10000) require(again.playbackFrame(a),"P4 replay");
     require(again.playbackFrame(a) && a.checks.size()==100,"P4 final");
-    std::cout<<"COPPER P4 tick="<<a.world.tick<<" restored=5013 checks="<<a.checks.size()
+    if (rule==Rule::octile) require(signature(a.world)==1038412137u,"T06.1 baseline drift");
+    std::cout<<"COPPER P4 rule="<<int(rule)<<" tick="<<a.world.tick<<" restored=5013 checks="<<a.checks.size()
              <<" hash="<<signature(a.world)<<"\n";
 }
 void driving() {
@@ -94,10 +162,22 @@ void driving() {
         const auto& m=a.world.units[1].motor;
         require(m.yaw>=0 && m.yaw<3600 && m.speed>=0 && m.speed<=68,"drive limits");
         peak=std::max(peak,m.speed);
-        if (m.speed && m.speed<prior) slowed=true;
+        if (m.speed && m.speed<prior && !slowed) {
+            checkSave(a);
+            slowed=true;
+        }
         prior=m.speed;
     }
     require(slowed && peak>40 && !prior && a.world.units[1].at==Cell{5,6},"braking ramp");
+    Session route(Rule::drive,2);
+    require(route.send(Order::move,1,{8,4}),"initial command");
+    for (int i=0;i<6;++i) require(route.send(Order::append,1,{10+i,4}),"queued waypoint");
+    const auto full=route;
+    require(!route.send(Order::append,7,{19,4}) && route==full,"partial waypoint commit");
+    for (int i=0;i<10;++i) route.advance();
+    require(route.send(Order::hold,1) && !route.world.units[0].pending,"stop queue");
+    for (int i=0;i<50;++i) route.advance();
+    require(!route.world.units[0].motor.moving() && !route.world.units[0].motor.speed,"settle after stop");
     std::cout<<"COPPER motor peak="<<peak<<" brake=ok wait=ok released=ok waypoints=ok\n";
 }
 void playtests() {
@@ -146,12 +226,13 @@ void playtests() {
         for (int i=0;i<capacity;++i) s.world.units[i].serial+=1000;
         require(!s.teams[0].members(s.world),"reused slot");
     }
-    endurance();
+    for (auto rule:{Rule::cardinal,Rule::octile,Rule::drive}) endurance(rule);
     std::cout<<"COPPER repeated=24 memory_slots=30 corrupt=ok replay=ok groups=ok\n";
 }
-void disk(bool write) {
+void disk(bool write,bool legacy=false) {
     int n=0;
     for (auto rule:{Rule::cardinal,Rule::octile,Rule::drive}) {
+        if (legacy && rule==Rule::drive) break;
         Session s(rule,7);
         opening(s);
         for (Word tick:{1,179,180,181,719,720,721,1020}) {
@@ -178,13 +259,14 @@ void disk(bool write) {
             }
         }
     }
-    if (!write) std::cout<<"COPPER cross_process="<<n<<" backup=ok continuation=ok\n";
+    if (legacy) std::cout<<"UPGRADE original=T06.1 slots="<<n<<" backups="<<n<<" all=ok\n";
+    else if (!write) std::cout<<"COPPER cross_process="<<n<<" backup=ok continuation=ok\n";
 }
 }
 int main(int argc,char** argv) {
     try {
         if (argc==1) playtests();
-        else disk(std::string(argv[1])=="--write");
+        else disk(std::string(argv[1])=="--write",std::string(argv[1])=="--legacy");
     } catch (const std::exception& e) {
         std::cerr<<"COPPER failure "<<e.what()<<"\n";
         return 1;

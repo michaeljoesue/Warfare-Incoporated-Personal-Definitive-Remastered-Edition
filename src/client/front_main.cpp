@@ -46,8 +46,8 @@ int run(bool test) {
                 event.type==SDL_EVENT_MOUSE_MOTION)
                 require(SDL_ConvertEventToRenderCoordinates(r.get(),&event));
             if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) infantry=client::infantryAtlas(r.get());
-            if (event.type==SDL_EVENT_AUDIO_DEVICE_REMOVED || event.type==SDL_EVENT_AUDIO_DEVICE_ADDED)
-                audio.start();
+            if (event.type==SDL_EVENT_AUDIO_DEVICE_REMOVED) audio.lost(event.adevice.which);
+            if (event.type==SDL_EVENT_AUDIO_DEVICE_ADDED && audio.queued()<0) audio.start();
             auto orders=front.game.orders.size();
             front.event(event);
             if (front.game.orders.size()>orders && front.page==Page::combat) audio.cue(3,420,90);
@@ -65,6 +65,7 @@ int run(bool test) {
         }
         audio.observe(front);
         audio.pump(front.prefs);
+        front.fraction=std::min(1.f,float(debt)/1000000000.f);
         front.draw(r.get(),infantry.get());
         require(SDL_RenderPresent(r.get()));
         if (!synced) SDL_DelayNS(4000000);

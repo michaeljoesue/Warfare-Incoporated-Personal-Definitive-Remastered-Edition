@@ -23,6 +23,7 @@ public:
     ~Mixer();
     bool start();
     void close();
+    void lost(SDL_AudioDeviceID device);
     void cue(int channel,float hz,int ms,float pan=0);
     void observe(const Front& f);
     void mix(const Prefs& p,float* out,int frames);

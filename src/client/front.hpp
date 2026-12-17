@@ -66,6 +66,9 @@ struct Front {
     bool running=true,paused=true,backup=false,drag=false,append=false;
     SDL_FPoint mouse{-1,-1},press{};
     std::array<Pick,capacity> shown{};
+    std::array<Vehicle,total> previous{};
+    Word pressSerial=0,previousTick=limit+1;
+    float fraction=1;
     std::array<std::string,3> slots{};
     std::string note;
     Uint64 until=0;

@@ -172,12 +172,39 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     key(modern,SDLK_SPACE);
     advance(modern,27);
     frame(modern,r,t,"front-drive.png");
+    const auto simBefore=modern.game;
+    for (float fpart:{0.f,.25f,.5f,.75f,1.f}) {
+        modern.fraction=fpart;
+        modern.draw(r,t);
+        check(modern.game==simBefore && modern.shown[0].serial==modern.game.world.units[0].serial,
+              "interpolation changed simulation or identity");
+    }
     key(modern,SDLK_ESCAPE); choose(modern,1); choose(modern,1);
     key(modern,SDLK_ESCAPE);
     check(modern.slot==1 && modern.game.world.tick==27,"second slot");
     Front next(root);
     choose(next,1); choose(next,1);
     check(next.game==modern.game && next.paused,"continuous UI load");
+    key(next,SDLK_SPACE);
+    advance(next,43);
+    next.draw(r,t);
+    const auto initial=next.shown[0];
+    SDL_Event press{};
+    press.type=SDL_EVENT_MOUSE_BUTTON_DOWN; press.button.button=SDL_BUTTON_LEFT;
+    press.button.x=initial.p.x; press.button.y=initial.p.y;
+    next.event(press);
+    advance(next,67);
+    next.draw(r,t);
+    press.type=SDL_EVENT_MOUSE_BUTTON_UP;
+    next.event(press);
+    check(next.game.selected==1,"moving press identity");
+    SDL_Event blur{}; blur.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+    next.event(blur);
+    check(next.paused && !next.shown[0].serial,"focus loss");
+    for (int i=0;i<10;++i) {
+        key(next,SDLK_F9);
+        check(next.game==modern.game && next.paused,"repeated reload");
+    }
     key(next,SDLK_ESCAPE); choose(next,2);
     const auto live=next.game;
     choose(next,2);

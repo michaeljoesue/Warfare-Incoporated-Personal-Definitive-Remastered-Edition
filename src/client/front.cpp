@@ -58,7 +58,7 @@ void Front::back() {
 }
 void Front::begin() {
     game=Session(rule,seed);
-    ++audioEpoch; pulse=0; lastGroup=-1;
+    ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
     game.speed=prefs.speed;
     slot=0;
     page=Page::combat; stack.clear();
@@ -84,11 +84,11 @@ void Front::readSlot(int i) {
     Session next;
     const auto error=load(path(folder,i,page==Page::loading && backup),next);
     if (!error.empty()) { tell(error); return; }
-    game=std::move(next); tape.reset(); ++audioEpoch; pulse=0; lastGroup=-1;
+    game=std::move(next); tape.reset(); ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
     seed=game.world.seed; rule=game.world.rule; slot=i;
     page=game.world.result==Result::live?Page::combat:Page::finished;
     focus=0; drag=false; shown={}; paused=true; stack.clear();
-    tell("LOADED   /   SPACE TO CONTINUE");
+    tell("LOADED   /   "+hot(pause)+" TO CONTINUE");
 }
 void Front::choose(int i) {
     if (i<0 || i>=menu().size) return;
@@ -149,7 +149,7 @@ void Front::action(int which) {
     else tell(which==0?"CHECK CREDITS AND QUEUE":which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
 }
 void Front::replay() {
-    ++audioEpoch; pulse=0; lastGroup=-1;
+    ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
     if (tape) {
         game=std::move(*tape);
         tape.reset(); paused=true; shown={};
@@ -165,6 +165,8 @@ void Front::replay() {
 void Front::tick() {
     if (page==Page::ridge) { ridge.tick(); return; }
     if (page!=Page::combat || paused) return;
+    previousTick=game.world.tick;
+    previous=game.world.units;
     if (tape) {
         const bool valid=game.playbackFrame(*tape);
         if (!valid || game.world.tick==tape->world.tick) {
@@ -279,6 +281,9 @@ void Front::event(const SDL_Event& e) {
         }
         if (e.button.button!=SDL_BUTTON_LEFT) return;
         if (aim!=off) {
+            pressSerial=0;
+            for (const auto& m:shown)
+                if (m.serial && std::hypot(m.p.x-mouse.x,m.p.y-mouse.y)<=21) pressSerial=m.serial;
             drag=true; press=mouse; append=(SDL_GetModState()&SDL_KMOD_SHIFT)!=0;
         } else if (mouse.x>=panelX && mouse.x<1406) {
             for (int i=0;i<5;++i) {
@@ -296,7 +301,7 @@ void Front::event(const SDL_Event& e) {
             const auto& m=shown[i];
             if (!m.serial || m.serial!=game.world.units[i].serial || !game.world.units[i].active()) continue;
             if (click) {
-                if (std::hypot(m.p.x-press.x,m.p.y-press.y)<=21) mask=1u<<i;
+                if (pressSerial==m.serial) mask=1u<<i;
             } else if (m.p.x>=std::min(press.x,mouse.x) && m.p.x<=std::max(press.x,mouse.x) &&
                        m.p.y>=std::min(press.y,mouse.y) && m.p.y<=std::max(press.y,mouse.y)) mask|=1u<<i;
         }

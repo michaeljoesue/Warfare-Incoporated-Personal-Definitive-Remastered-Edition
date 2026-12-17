@@ -21,6 +21,19 @@ jobs:
           ./copper
           ./copper --write
           ./copper --read
+      - name: Read the accepted T06.1 save writer
+        uses: actions/checkout@v6
+        with:
+          ref: b693deac330120e81ccde9a94d580eb301a79167
+          path: accepted-copper
+          persist-credentials: false
+      - name: Import slots written by the actual T06.1 executable
+        run: |
+          g++ -std=c++20 -O2 -Iaccepted-copper/include accepted-copper/src/atlas.cpp accepted-copper/src/copper.cpp accepted-copper/src/copper_save.cpp accepted-copper/tests/copper_test.cpp -o previous_copper
+          mkdir -p compatibility
+          cd compatibility
+          ../previous_copper --write
+          ../copper --legacy
       - name: Exercise D03, combat, gait and checkpoint replay with sanitizers
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test
