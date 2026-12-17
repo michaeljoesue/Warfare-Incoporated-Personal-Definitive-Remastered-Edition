@@ -33,6 +33,7 @@ struct View {
     int px(int p) const { return ox+tile*(col(p)-leftCol); }
     int py(int p) const { return oy+tile*(row(p)-topRow); }
     int locate(float u,float v) const;
+    int pick(float u,float v) const;
     void center(int p);
     void home();
     void step();

@@ -2,22 +2,31 @@
 #include <algorithm>
 #include <cmath>
 namespace wi::basin::ui {
-namespace {
-int visibleUnit(const View& view,float x,float y) {
-    if (!valid(view.locate(x,y))) return 0;
-    const auto& w=view.world;
-    for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
-        const auto here=view.point(a);
-        if (std::abs(here.x-x)<16 && std::abs(here.y-y)<16) return a.id;
+int View::pick(float u,float v) const {
+    if (!valid(locate(u,v))) return 0;
+    const auto& w=world;
+    int hit=0;
+    float nearest=512;
+    for (const auto& a:w.all) if (a.alive() && portable(a.kind) && w.seen(side,a)) {
+        const auto here=point(a);
+        const float dx=std::abs(here.x-u),dy=std::abs(here.y-v);
+        if (dx<16 && dy<16 && dx*dx+dy*dy<nearest) {
+            nearest=dx*dx+dy*dy; hit=a.id;
+        }
     }
-    return w.at(view.locate(x,y));
+    if (hit) return hit;
+    // A reservation still owns its departure cell. It is not a second
+    // clickable copy of the vehicle after its sprite has left.
+    const auto* building=w.get(w.at(locate(u,v)));
+    return building && !portable(building->kind)?building->id:0;
 }
+namespace {
 bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
 }
 void View::present(float fraction) {
     if (!rate()) return;
     auto& display=playback?*playback:*this;
-    display.subTick=std::clamp((phase+5.f*fraction)/24.f,0.f,1.f);
+    display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
     SDL_FPoint p{px(a.pos)+16.f,py(a.pos)+16.f};
@@ -137,7 +146,7 @@ void View::apply(int p) {
 void View::target(int p,bool more) {
     if (tool>=0) { tool=-1; brush=false; until=0; return; }
     if (!focus() || !valid(p)) { tell("SELECT A UNIT OR FACTORY"); return; }
-    auto* b=world.get(valid(mapCell(x,y))?world.at(p):visibleUnit(*this,x,y));
+    auto* b=world.get(valid(mapCell(x,y))?world.at(p):pick(x,y));
     if (b && !world.seen(side,*b)) b=nullptr;
     if (b && portable(b->kind) && b->side!=side) p=b->pos;
     const char* error=nullptr;
@@ -376,7 +385,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (!valid(p)) return;
         if (tool>=0) { apply(p); return; }
         if (assault) { target(p,shift); return; }
-        drag=true; startX=x; startY=y; pressed=visibleUnit(*this,x,y);
+        drag=true; startX=x; startY=y; pressed=pick(x,y);
     }
     if (up && drag && e.button.button==SDL_BUTTON_LEFT) {
         drag=false;

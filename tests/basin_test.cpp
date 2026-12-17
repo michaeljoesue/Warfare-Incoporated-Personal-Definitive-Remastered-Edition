@@ -306,6 +306,46 @@ void cruise() {
     }
     std::cout<<"CRUISE straight="<<cases<<" samples="<<steps<<" stalls=0 jumps=0\n";
 }
+void independentClocks() {
+    wi::atlas::Body across{{0,32},{64,32},wi::atlas::Kind::infantry,0};
+    wi::atlas::Body down{{32,0},{32,32},wi::atlas::Kind::infantry,1};
+    across.motion=down.motion={32,0,0,0};
+    check(safePair(across,down),"synchronized clearance");
+    down.motion.duration=16;
+    check(!safePair(across,down) && !safePair(down,across),"unequal clocks cross");
+    across.motion.elapsed=24;
+    check(safePair(across,down) && safePair(down,across),"cross after leader");
+    // The centre lines cross halfway through an update, not at a sample.
+    across.motion={5,0,0,0};
+    down.end={32,64}; down.motion={5,0,1,1};
+    check(!safePair(across,down),"sub-tick crossing");
+
+    World w;
+    const int slow=w.spawn(0,raider,cell(4,8)),fast=w.spawn(0,eagle,cell(4,14));
+    const int miner=w.spawn(0,bullpup,cell(4,20));
+    check(slow && fast && miner && !w.direct(slow,cell(30,8)),"first driver");
+    run(w,7);
+    check(!w.direct(fast,cell(10,14)) && !w.direct(fast,cell(30,14),true) &&
+          !w.direct(miner,cell(30,20)),"delayed dispatch");
+    w.step();
+    const auto& a=*w.get(slow);
+    const auto& b=*w.get(fast);
+    const auto& c=*w.get(miner);
+    check(a.motion.elapsed==7 && b.next>=0 && c.next>=0,"must not wait for another driver");
+    resume(w,30);
+    for (int i=0;i<140;++i) {
+        const double x=axis(a),y=axis(b),z=axis(c);
+        w.step();
+        check(axis(a)>x && axis(b)>y && axis(c)>z && w.safe(),"independent lanes");
+        if (b.pos==cell(10,14)) check(!b.motion.entry && !b.stops,"waypoint continuity");
+    }
+    check(!b.stops && b.goal==cell(30,14) && axis(b)>axis(a),"waypoint consumed");
+    const int reserved=b.next;
+    check(!w.direct(fast,cell(15,25)) && b.next==reserved,"retarget keeps reservation");
+    run(w,b.motion.remaining());
+    check(b.pos==reserved && b.next>=0 && b.goal==cell(15,25) && w.safe(),"retarget at seam");
+    std::cout<<"CRUISE independent=3 waypoint=ok retarget=ok timed_crossing=ok\n";
+}
 void pace() {
     World slow;
     const int id=slow.spawn(0,raider,cell(4,20));
@@ -348,6 +388,27 @@ void legacyField() {
     run(old,50); check(old.get(1)->pos==cell(8,4),"legacy waypoint");
     std::cout<<"FIELD legacy=32x22 segment=ok waypoint=ok\n";
 }
+void legacyTransit() {
+    // V2, update 8 of the old shared 16-update leg, eastbound from
+    // (7,3) to (8,3). The old ease curve had not reached its midpoint.
+    std::string raw="8 2 0 5000 0 0 0 5000 0 0 0 0 0 0 0 ";
+    for (int i=0;i<tiles;++i) raw+="0 ";
+    raw+="8 1 0 0 1 0 -1 0 ";
+    for (int i=0;i<tiles;++i) raw+="0 0 0 ";
+    raw+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
+    raw+="0 0 0 0 0 -1 0 0 0 0 1 0 2 0 0 0 -1 0 -1 ";
+    for (int i=0;i<6+queueMax+limit-1;++i) raw+="0 ";
+    std::uint32_t hash=2166136261u;
+    for (unsigned char ch:raw) hash=(hash^ch)*16777619u;
+    World old;
+    check(decode("BASIN-2 "+std::to_string(hash)+"\n"+raw,old),"import basin 2");
+    const auto* a=old.get(1);
+    check(a && a->next==cell(8,3) && a->motion.elapsed==5 && old.safe(),"restore old progress");
+    resume(old,24);
+    run(old,240);
+    check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
+    std::cout<<"CRUISE legacy=V2 moving=ok resave=V3 continuation=ok\n";
+}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -366,6 +427,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); cruise(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); legacyTransit(); cruise(); independentClocks(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

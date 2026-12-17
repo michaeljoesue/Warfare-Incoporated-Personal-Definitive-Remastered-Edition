@@ -233,6 +233,51 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_F1); image("front-basin-guide.png"); key(f,SDLK_F1);
     item(9); key(f,SDLK_RETURN);
     check(!w.first(0,b::hq) && !w.grid(1).mobiles,"empty reset");
+    panelTab(3); item(6); point(4,8); point(4,8,true); point(27,8,true);
+    const int runner=w.first(0,b::broadsword);
+    check(runner && w.get(runner)->goal==b::cell(27,8),"straight drive");
+    key(f,SDLK_SPACE);
+    float previous=0;
+    int samples=0,pixels=0;
+    for (int frameNo=1;frameNo<=215;++frameNo) {
+        f.tick();
+        if (!w.ticks) continue;
+        f.fraction=.5f;
+        const auto* unit=w.get(runner);
+        if (!(frameNo%12)) f.draw(r,t); else v.present(f.fraction);
+        const auto pos=v.point(*unit);
+        if (previous) {
+            check(pos.x>previous && pos.x-previous<.46f,"frame stall or jump");
+            ++samples;
+        }
+        previous=pos.x;
+        if (!(frameNo%12)) {
+            // The left edge of the actual health bar follows the sprite.
+            const SDL_Rect rect{int(pos.x)-14,int(pos.y)-18,2,1};
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> strip(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+            auto teal=[&](int i) {
+                Uint8 red=0,green=0,blue=0,alpha=0;
+                check(strip && SDL_ReadSurfacePixel(strip.get(),i,0,&red,&green,&blue,&alpha),"health pixels");
+                return red==0x63 && green==0xe4 && blue==0xc6;
+            };
+            check(!teal(0) && teal(1),"rendered vehicle position");
+            ++pixels;
+        }
+    }
+    check(samples==210 && pixels==17,"frame sample coverage");
+    key(f,SDLK_SPACE);
+    const auto* car=w.get(runner);
+    const auto here=v.point(*car);
+    const int oldX=b::col(car->pos);
+    f.fraction=.99f; f.draw(r,t);
+    check(v.point(*car).x==here.x && here.x>40+oldX*32+16,"paused between cells");
+    point(oldX,8); check(!v.focus(),"ghost at reserved cell");
+    click(f,here.x,here.y); check(v.focus()==car,"moving pick");
+    point(24,10,true); check(car->goal==b::cell(24,10),"retarget picked car");
+    key(f,SDLK_F5);
+    for (int i=0;i<300 && v.playback;++i) f.tick();
+    check(!v.playback && v.replayOk,"sub-tick pick in replay");
+    std::printf("CRUISE UI frames=%d pixels=%d pause=ok pick=ok replay=ok\n",samples,pixels);
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
     for (auto name:{"basin-v3.sav","basin-v3.sav.bak"}) std::filesystem::remove(root/name);

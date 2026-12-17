@@ -499,7 +499,7 @@ void View::draw(SDL_Renderer* r) {
     if (world.result) button(c,ox+345,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
-    if (auto* hover=world.get(world.at(p));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
+    if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";

@@ -470,8 +470,11 @@ void Fleet::begin() {
         std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
         bool any=false;
         const bool pulling=yielding>=0 && cars[yielding].moving();
-        if (!pulling && !escape.empty()) any=passing();
-        else {
+        const bool escaping=!pulling && !escape.empty();
+        if (escaping) any=passing();
+        // A continued pullout must not cost a free driver elsewhere
+        // a tick at the boundary between two reservations.
+        if (!escaping || !live.empty()) {
             // Do not wait for the whole map to stall before freeing the
             // front row. Slide disjoint chains in parallel. A shared
             // interior car or claimed vacancy belongs to the first chain.
@@ -484,7 +487,7 @@ void Fleet::begin() {
                     any=shift(g,i) || any;
             }
             for (int i:priority) if (!cars[i].moving() && i!=yielding && advance(i)) any=true;
-            if (!pulling && yielding>=0 && !live.empty() && any) {
+            if (!pulling && !escaping && yielding>=0 && !live.empty() && any) {
                 // Once the oncoming column has cleared the recess a remote
                 // convoy should not force the yielding driver to wait.
                 bool near=false;

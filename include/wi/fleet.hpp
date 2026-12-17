@@ -91,7 +91,7 @@ public:
     // Shift a stopped formation one short leg, preserving relative offsets.
     bool translate(int dx,int dy,int group=0);
     bool travelling() const { return duration!=0; }
-    // Schedule one synchronized leg on a fresh roster. Use the same
+    // Keep in-flight legs and schedule ready drivers. Use the same
     // waves, turn order, reservations, passing and settling as tick().
     void dispatch(const std::vector<Request>& batch,Pullout& pullout);
     bool parked(int i) const;
