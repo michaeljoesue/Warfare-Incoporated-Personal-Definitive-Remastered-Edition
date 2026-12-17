@@ -7,9 +7,66 @@ permissions:
   contents: read
 
 jobs:
+
+  traffic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check mixed traffic with sanitizers
+        run: |
+          g++ -std=c++20 -O2 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp tests/fleet_test.cpp -o traffic
+          ./traffic
+  geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: OpenD2K/opend2k
+          ref: b2c0208c63bb4ca3ebdc7d461674f93601dad513
+          path: upstream
+          persist-credentials: false
+      - name: Build isolated upstream core and collect original vehicle plans
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = b2c0208c63bb4ca3ebdc7d461674f93601dad513
+          cmake -S tools/modern -B bench -DCMAKE_BUILD_TYPE=Release -G Ninja
+          cmake --build bench --parallel 4
+          mkdir results
+          python3 tools/modern/corpus.py > results/maps.txt
+          bench/reference < results/maps.txt > results/modern.txt 2>results/modern.csv
+          echo 'd4cbd7561fc6d1e9961a5ac3c4b6e75cee3daa47fa7ac13175f4ec6970cd094b  results/maps.txt' | sha256sum -c
+          echo '2740f78ae58d47f2f768658a63a2c5b0be8a412c43097de7a797105dfc0679ea  results/modern.txt' | sha256sum -c
+          wc -l results/*.txt
+          sha256sum results/*.txt
+          test "$(wc -l < results/modern.txt)" = 400
+      - name: Compute WI plans and independently verify both sets
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O3 -Wall -Wextra -pedantic -Iinclude src/atlas.cpp tests/atlas_routes.cpp -o bench/atlas
+          bench/atlas < results/maps.txt > results/atlas.txt 2>results/atlas.csv
+          python3 tools/modern/score.py
+          python3 tools/modern/diversions.py generate > results/changed-maps.txt
+          bench/reference < results/changed-maps.txt > results/modern-changes.txt 2>results/modern-changes.csv
+          bench/atlas < results/changed-maps.txt > results/atlas-changes.txt 2>results/atlas-changes.csv
+          python3 tools/modern/diversions.py check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: WI-Modern-routes
+          path: results/
+          retention-days: 14
+          if-no-files-found: error
+
   movement:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -22,6 +79,84 @@ jobs:
         run: cmake --build --preset win-release --parallel
       - name: Test movement, viewport, clock, traffic, convoys and command replay
         run: ctest --preset win-release --verbose
+
+      - name: Check paired P3 replays and closure traces
+        shell: pwsh
+        run: |
+          foreach ($pair in 'split/splitReplay','block1/rerun','f12/f12Replay','f9/f9Replay','f9-stops/f9Replay-stops','f9-pace/f9Replay-pace','base-f9/base-f9Replay','base-f9-pace/base-f9Replay-pace') {
+            $files = $pair.Split('/')
+            $a = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[0]).csv"
+            $b = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[1]).csv"
+            if ($a.Hash -ne $b.Hash) { throw "P3 trace mismatch for $pair" }
+          }
+          $block = Import-Csv -LiteralPath build/win-x64/p3-block15.csv
+          if ($block[179].blocks -ne '0' -or $block[180].blocks -ne '15' -or
+              $block[659].blocks -ne '15' -or $block[660].blocks -ne '0' -or
+              [int]$block[-1].first_after_clear -lt 1) { throw 'Missing full-stop recovery' }
+          $actual = Import-Csv -LiteralPath build/win-x64/p3-f12.csv
+          $reference = Import-Csv -LiteralPath build/win-x64/p3-f12Open.csv
+          $transitions = @(180,300,420,540,660,780,900,1080,1200,1320,1500,1620)
+          $masks = @(0,5,10,0,9,6,0,15,5,10,15,10,0)
+          $phase = 0
+          foreach ($row in $actual) {
+            if ($phase -lt $transitions.Count -and [int]$row.tick -gt $transitions[$phase]) { $phase++ }
+            if ([int]$row.phase -ne $phase -or [int]$row.blocks -ne $masks[$phase]) {
+              throw "Incorrect F12 schedule on step $($row.tick)"
+            }
+            if ([int]$row.tick -le 360 -and ($row.west_ticks_waiting -ne '0' -or $row.west_in -ne '0')) {
+              throw 'West queue started before release'
+            }
+          }
+          if ($phase -ne 12 -or $actual[-1].east_arrived -ne '350' -or
+              $actual[-1].west_arrived -ne '150' -or $actual[179].digest -ne $reference[179].digest -or
+              $reference[-1].phase -ne '0' -or $reference[-1].west_arrived -ne '150') {
+            throw 'F12 start or end mismatch'
+          }
+          foreach ($case in 'f9','f10','f11','f12') {
+            $old = Import-Csv -LiteralPath "build/win-x64/p3-old-$case-stops.csv"
+            $new = Import-Csv -LiteralPath "build/win-x64/p3-$case-stops.csv"
+            if ($old.Count -ne 500 -or $new.Count -ne 500) { throw "Missing stops for $case" }
+            for ($i=0; $i -lt 500; $i++) {
+              if ([int]$new[$i].unit -ne $i+1 -or $new[$i].unit -ne $old[$i].unit -or
+                  $new[$i].direction -ne $old[$i].direction) { throw "Unmatched vehicle in $case" }
+            }
+            $before = $old | ForEach-Object { [int]$_.longest_ticks } | Measure-Object -Maximum
+            $after = $new | ForEach-Object { [int]$_.longest_ticks } | Measure-Object -Maximum
+            $pace = Import-Csv -LiteralPath "build/win-x64/p3-$case-pace.csv"
+            $base = Import-Csv -LiteralPath "build/win-x64/p3-base-$case-pace.csv"
+            if ($pace.Count -ne 500 -or $base.Count -ne 500) { throw "Missing pace for $case" }
+            for ($i=0; $i -lt 500; $i++) {
+              if ($pace[$i].unit -ne $new[$i].unit -or $pace[$i].direction -ne $new[$i].direction -or
+                  $pace[$i].unit -ne $base[$i].unit -or $pace[$i].direction -ne $base[$i].direction) {
+                throw "Unmatched pace sample in $case"
+              }
+            }
+            if ($after.Maximum -ge $before.Maximum) { throw "Maximum stop did not improve for $case" }
+          }
+          $checkpoints = @(Import-Csv -LiteralPath 'build/win-x64/t03-checkpoints.csv')
+          if ($checkpoints.Count -ne 100 -or $checkpoints[-1].restores -ne '120') { throw 'Incomplete T03 restore trace' }
+          for ($i=0; $i -lt 100; $i++) {
+            if ([int]$checkpoints[$i].tick -ne (100*($i+1)) -or !$checkpoints[$i].digest) { throw 'Invalid checkpoint' }
+          }
+          $drives = @(Import-Csv -LiteralPath 'build/win-x64/t03-drive.csv' | Group-Object profile,closures)
+          if ($drives.Count -ne 4) { throw 'Missing drive case' }
+          foreach ($drive in $drives) {
+            $finish = $drive.Group[-1]
+            if ($finish.parked -ne '24' -or [int]$finish.tick -ne $drive.Count) { throw 'Invalid drive trace' }
+          }
+          Write-Host 'T03 checked 100 checkpoints and four complete drive traces'
+          Write-Host 'P3 replays, closure schedule and four per-car pace comparisons passed'
+      - name: Preserve per-step P2 and P3 traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WI-P2-P3-traces
+          path: |
+            build/win-x64/p2-*.csv
+            build/win-x64/p3-*.csv
+            build/win-x64/t03-*.csv
+          if-no-files-found: error
+          retention-days: 14
 
   canyon:
     runs-on: windows-latest
@@ -44,23 +179,82 @@ jobs:
       - name: Configure native client
         run: cmake --preset win-x64 -DWI_BUILD_CLIENT=ON "-DSDL3_DIR=$env:SDL3_DIR" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build native client
-        run: cmake --build --preset win-release --parallel --target wi_client
+        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas
       - name: Exercise SDL events and read back a frame
-        run: ctest --preset win-release -R "^canyon_window$" --verbose
+        run: ctest --preset win-release -R "^(canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path trial
-          foreach ($item in 'wi_client.exe','SDL3.dll','T01.map','UX01.map') {
+          foreach ($item in 'wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.2-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.34-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.30-play.txt -Destination trial/T03.30.txt
+          foreach ($tag in 'atlas-route','atlas-gate','atlas-500','atlas-1000') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+            Write-Host "ATLAS $tag frame blob $(git hash-object trial/$tag.png)"
+          }
+          Write-Host "ATLAS executable $(git hash-object trial/wi_atlas.exe)"
+          Copy-Item -LiteralPath docs/T03.27-play.txt -Destination trial/T03.27.txt
+          Copy-Item -LiteralPath docs/T03.26-play.txt -Destination trial/T03.26.txt
+          Copy-Item -LiteralPath docs/T03.25-play.txt -Destination trial/T03.25.txt
+          Copy-Item -LiteralPath docs/T03.24-play.txt -Destination trial/T03.24.txt
+          Copy-Item -LiteralPath docs/T03.23-play.txt -Destination trial/T03.23.txt
+          Copy-Item -LiteralPath docs/T03.22-play.txt -Destination trial/T03.22.txt
+          Copy-Item -LiteralPath docs/T03.21-play.txt -Destination trial/T03.21.txt
+          Copy-Item -LiteralPath docs/T03.20-play.txt -Destination trial/T03.20.txt
+          Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/T03.19.txt
+          foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish','queue-old','queue-new','queue-peak','pace-before','pace-after','pace-totals','track-live','track-base','track-map','groups-demo','groups-box','groups-union','transit-mid','transit-live','transit-end','rally-plan','rally-run','rally-end','aim','aim-full','drive','drive-end') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+            Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
+          }
+          Copy-Item -LiteralPath docs/T03.18-play.txt -Destination trial/T03.18.txt
+          Copy-Item -LiteralPath build/win-x64/crossing.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/crossing-detail.png -Destination trial
+          Write-Host "P3 crossing frame blob $(git hash-object trial/crossing.png)"
+          Write-Host "P3 detail frame blob $(git hash-object trial/crossing-detail.png)"
+          Copy-Item -LiteralPath docs/T03.7-play.txt -Destination trial/T03.7.txt
+          Copy-Item -LiteralPath build/win-x64/passage.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/passage-detail.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/rally.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/selection.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/groups.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/response.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/diversion.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/handoff.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/queues.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/parking.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/repeat.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/search.png -Destination trial
+          Write-Host "P2 search frame blob $(git hash-object trial/search.png)"
+          foreach ($tag in 'barrier','barrier-route') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+            Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
+          }
+          Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/resume.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/split.png -Destination trial
+          Copy-Item -LiteralPath build/win-x64/planning.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/convoy.png -Destination trial
           Copy-Item -LiteralPath docs/T02.3-play.txt -Destination trial/UX01.txt
           Copy-Item -LiteralPath build/win-x64/traffic.png -Destination trial
           Copy-Item -LiteralPath docs/T02.2-play.txt -Destination trial/T01.txt
           Copy-Item -LiteralPath build/win-x64/relay.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/canyon.png -Destination trial
+          New-Item -ItemType Directory -Path trial/samples
+          foreach ($sample in 'p2-idle','p2-rolling','p2-redirect','p3-idle','p3-rolling','p3-aim') {
+            $file = "build/win-x64/$sample.csv"
+            $rows = @(Import-Csv -LiteralPath $file)
+            if ($rows.Count -ne 48 -or $rows[-1].frame -ne '48') { throw "Missing frames for $sample" }
+            $inputs = @($rows | Where-Object { [long]$_.input_to_present_ns -gt 0 })
+            if (($sample -eq 'p3-aim' -and $inputs.Count -ne 48) -or
+                ($sample -eq 'p2-redirect' -and $inputs.Count -ne 4)) { throw "Input markers for $sample" }
+            Copy-Item -LiteralPath $file -Destination trial/samples
+          }
+          Write-Host 'T03 checked 288 software frames including 52 input samples'
           $license = Get-ChildItem -Path "$env:RUNNER_TEMP/sdl3" -Recurse -Filter LICENSE.txt | Select-Object -First 1
           if (-not $license) { throw 'SDL license missing' }
           Copy-Item -LiteralPath $license.FullName -Destination trial/SDL-LICENSE.txt
@@ -89,14 +283,97 @@ jobs:
           if ((Get-FileHash -LiteralPath $convoy).Hash -ne (Get-FileHash -LiteralPath 'trial/convoy.png').Hash) {
             throw 'Staged convoy frame differs from the build output'
           }
+          $planning = Join-Path $outside.FullName 'planning.png'
+          if ((Get-FileHash -LiteralPath $planning).Hash -ne (Get-FileHash -LiteralPath 'trial/planning.png').Hash) {
+            throw 'Staged planning frame differs from the build output'
+          }
+          $split = Join-Path $outside.FullName 'split.png'
+          if ((Get-FileHash -LiteralPath $split).Hash -ne (Get-FileHash -LiteralPath 'trial/split.png').Hash) {
+            throw 'Staged split frame differs from the build output'
+          }
+          $before = Join-Path $outside.FullName 'before-save.png'
+          $after = Join-Path $outside.FullName 'after-load.png'
+          if ((Get-FileHash -LiteralPath $before).Hash -ne (Get-FileHash -LiteralPath $after).Hash) {
+            throw 'Save/restore changed the playing frame'
+          }
+          $log = Join-Path $outside.FullName 'restart-errors.txt'
+          $restart = Start-Process -RedirectStandardError $log -FilePath $app -ArgumentList '--resume-smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $restart.WaitForExit(25000)) { throw 'Restart timed out' }
+          if ($restart.ExitCode -ne 0) { Get-Content -LiteralPath $log; throw "Restart returned $($restart.ExitCode)" }
+          foreach ($name in 'barrier.png','barrier-restore.png','barrier-restart.png','barrier-route.png','detour-restart.png') {
+            $ref = if ($name -in 'barrier-route.png','detour-restart.png') { 'barrier-route.png' } else { 'barrier.png' }
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $name)).Hash -ne (Get-FileHash -LiteralPath "trial/$ref").Hash) {
+              throw "Barrier restart mismatch for $name"
+            }
+          }
+          foreach ($name in 'resume.png','restart.png') {
+            $image = Join-Path $outside.FullName $name
+            if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/resume.png').Hash) {
+              throw "Restored frame mismatch for $name"
+            }
+          }
+          foreach ($name in 'infantry.png','infantry-restore.png','infantry-restart.png') {
+            $image = Join-Path $outside.FullName $name
+            if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/infantry.png').Hash) {
+              throw "Infantry frame mismatch for $name"
+            }
+          }
+          $sheet = Join-Path $outside.FullName 'infantry-keys.png'
+          if ((Get-FileHash -LiteralPath $sheet).Hash -ne (Get-FileHash -LiteralPath 'trial/infantry-keys.png').Hash) {
+            throw 'Staged infantry sheet mismatch'
+          }
+          Write-Host 'T03.6 infantry walking, reload and restart frame hashes match'
+          foreach ($name in 'column.png','column-restore.png','column-restart.png') {
+            $image = Join-Path $outside.FullName $name
+            if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/column.png').Hash) {
+              throw "Column frame mismatch for $name"
+            }
+          }
+          Write-Host 'T03.7 column crossing, reload and restart frame hashes match'
+          $arrival = Get-Content -LiteralPath (Join-Path $outside.FullName 'arrival.txt')
+          Write-Host "T03.5 fresh process resumed tick 25, matched through 105, arrived at tick $arrival"
           $csv = @(Get-ChildItem -LiteralPath $outside.FullName -Filter 'frames-*.csv')
-          if ($csv.Count -ne 1) { throw 'Expected one F3 capture' }
-          $rows = @(Import-Csv -LiteralPath $csv[0].FullName)
-          if ($rows.Count -ne 3 -or $rows[2].frame -ne '2') { throw 'Missing frame timing data' }
-          Write-Host 'Staged app, T01, UX01, traffic and convoy frame comparisons and three-frame F3 capture passed'
+          if ($csv.Count -ne 2) { throw 'Expected two F3 captures' }
+          $captures = 0
+          foreach ($capture in $csv) {
+            $rows = @(Import-Csv -LiteralPath $capture.FullName)
+            if ($rows.Count -ne 3 -or $rows[2].frame -ne '2') { throw 'Missing frame timing data' }
+            if ($rows[0].plan_budget -eq '256' -and $rows[0].planning -eq '1' -and
+                [int]$rows[0].request_nodes -ge 256 -and [int]$rows[0].plan_slices -ge 1 -and
+                $rows[0].local_plan -eq '1' -and $rows[0].affected_mask -eq '3584') {
+              if ($rows[0].units -ne '12' -or $null -eq $rows[0].max_wait) { throw 'Invalid fleet telemetry' }
+              $captures++
+            }
+          }
+          if ($captures -ne 1) { throw 'Missing pending planner data in F3 recording' }
+          $bench = (Resolve-Path 'trial/wi_p2.exe').Path
+          $test = Start-Process -FilePath $bench -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $test.WaitForExit(30000)) { throw 'Staged P2 test timed out' }
+          if ($test.ExitCode -ne 0) { throw "Staged P2 returned $($test.ExitCode)" }
+          foreach ($name in 'passage.png','passage-detail.png','rally.png','selection.png','groups.png','response.png','diversion.png','handoff.png','queues.png','parking.png','repeat.png','search.png') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $name)).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path 'trial' $name)).Hash) { throw "P2 mismatch for $name" }
+          }
+          $twoWay = (Resolve-Path 'trial/wi_p3.exe').Path
+          $probe = Start-Process -FilePath $twoWay -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $probe.WaitForExit(45000)) { throw 'Staged P3 test timed out' }
+          if ($probe.ExitCode -ne 0) { throw "Staged P3 returned $($probe.ExitCode)" }
+          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png','departure.png','rolling.png','rolling-finish.png','queue-old.png','queue-new.png','queue-peak.png','pace-before.png','pace-after.png','pace-totals.png','track-live.png','track-base.png','track-map.png','groups-demo.png','groups-box.png','groups-union.png','transit-mid.png','transit-live.png','transit-end.png','rally-plan.png','rally-run.png','rally-end.png','aim.png','aim-full.png','drive.png','drive-end.png') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
+          }
+          $four = (Resolve-Path 'trial/wi_atlas.exe').Path
+          $atlas = Start-Process -FilePath $four -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $atlas.WaitForExit(60000)) { throw 'Staged Atlas test timed out' }
+          if ($atlas.ExitCode -ne 0) { throw "Staged Atlas returned $($atlas.ExitCode)" }
+          foreach ($tag in 'atlas-route','atlas-gate','atlas-500','atlas-1000') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
+                (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "Atlas mismatch for $tag" }
+          }
+          Write-Host 'T03.34 stage verified: four clients, 59 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.2-Windows-x64
+          name: WI-T03.34-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

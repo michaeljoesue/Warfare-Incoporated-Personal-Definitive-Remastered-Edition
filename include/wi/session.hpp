@@ -24,11 +24,13 @@ public:
     void pause(bool value, Nanoseconds now);
     void focus(bool value, Nanoseconds now);
     bool suspended() const { return paused_ || !focused_; }
+    bool fast() const { return fast_; }
     bool paused() const { return paused_; }
     void clear(Nanoseconds now);
     void doubleSpeed(bool on, Nanoseconds now);
 
 private:
+    friend struct QuickSave;
     std::optional<Nanoseconds> last_;
     Nanoseconds balance_ = 0;
     bool paused_ = false, focused_ = true, fast_ = false;
@@ -50,6 +52,7 @@ public:
     StepClock clock;
 
 private:
+    friend struct QuickSave;
     World world_;
     Cell previous_;
     Cell direction_{1,0};
