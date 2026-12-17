@@ -7,9 +7,66 @@ permissions:
   contents: read
 
 jobs:
+
+  traffic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check mixed traffic with sanitizers
+        run: |
+          g++ -std=c++20 -O2 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp tests/fleet_test.cpp -o traffic
+          ./traffic
+  geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: OpenD2K/opend2k
+          ref: b2c0208c63bb4ca3ebdc7d461674f93601dad513
+          path: upstream
+          persist-credentials: false
+      - name: Build isolated upstream core and collect original vehicle plans
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = b2c0208c63bb4ca3ebdc7d461674f93601dad513
+          cmake -S tools/modern -B bench -DCMAKE_BUILD_TYPE=Release -G Ninja
+          cmake --build bench --parallel 4
+          mkdir results
+          python3 tools/modern/corpus.py > results/maps.txt
+          bench/reference < results/maps.txt > results/modern.txt 2>results/modern.csv
+          echo 'd4cbd7561fc6d1e9961a5ac3c4b6e75cee3daa47fa7ac13175f4ec6970cd094b  results/maps.txt' | sha256sum -c
+          echo '2740f78ae58d47f2f768658a63a2c5b0be8a412c43097de7a797105dfc0679ea  results/modern.txt' | sha256sum -c
+          wc -l results/*.txt
+          sha256sum results/*.txt
+          test "$(wc -l < results/modern.txt)" = 400
+      - name: Compute WI plans and independently verify both sets
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O3 -Wall -Wextra -pedantic -Iinclude src/atlas.cpp tests/atlas_routes.cpp -o bench/atlas
+          bench/atlas < results/maps.txt > results/atlas.txt 2>results/atlas.csv
+          python3 tools/modern/score.py
+          python3 tools/modern/diversions.py generate > results/changed-maps.txt
+          bench/reference < results/changed-maps.txt > results/modern-changes.txt 2>results/modern-changes.csv
+          bench/atlas < results/changed-maps.txt > results/atlas-changes.txt 2>results/atlas-changes.csv
+          python3 tools/modern/diversions.py check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: WI-Modern-routes
+          path: results/
+          retention-days: 14
+          if-no-files-found: error
+
   movement:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -122,17 +179,23 @@ jobs:
       - name: Configure native client
         run: cmake --preset win-x64 -DWI_BUILD_CLIENT=ON "-DSDL3_DIR=$env:SDL3_DIR" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build native client
-        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3
+        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas
       - name: Exercise SDL events and read back a frame
-        run: ctest --preset win-release -R "^(canyon_window|passage_window|crossing_window)$" --verbose
+        run: ctest --preset win-release -R "^(canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
       - name: Collect the private Windows trial
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path trial
-          foreach ($item in 'wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
+          foreach ($item in 'wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.30-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.34-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.30-play.txt -Destination trial/T03.30.txt
+          foreach ($tag in 'atlas-route','atlas-gate','atlas-500','atlas-1000') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+            Write-Host "ATLAS $tag frame blob $(git hash-object trial/$tag.png)"
+          }
+          Write-Host "ATLAS executable $(git hash-object trial/wi_atlas.exe)"
           Copy-Item -LiteralPath docs/T03.27-play.txt -Destination trial/T03.27.txt
           Copy-Item -LiteralPath docs/T03.26-play.txt -Destination trial/T03.26.txt
           Copy-Item -LiteralPath docs/T03.25-play.txt -Destination trial/T03.25.txt
@@ -299,10 +362,18 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
           }
-          Write-Host 'T03.30 staged P3, P2 and Relay Pass controls, 55 images and two traces passed'
+          $four = (Resolve-Path 'trial/wi_atlas.exe').Path
+          $atlas = Start-Process -FilePath $four -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $atlas.WaitForExit(60000)) { throw 'Staged Atlas test timed out' }
+          if ($atlas.ExitCode -ne 0) { throw "Staged Atlas returned $($atlas.ExitCode)" }
+          foreach ($tag in 'atlas-route','atlas-gate','atlas-500','atlas-1000') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
+                (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "Atlas mismatch for $tag" }
+          }
+          Write-Host 'T03.34 stage verified: four clients, 59 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.30-Windows-x64
+          name: WI-T03.34-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14
