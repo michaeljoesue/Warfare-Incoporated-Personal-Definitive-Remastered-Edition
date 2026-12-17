@@ -4,6 +4,96 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## T03 已验收 · Atlas 通用地面移动
+
+2026-12-17，作者确认以 T03.34 结束本阶段。[开发日志](docs/phase-a/T03-devlog.md)记录验收基线和 8 项后续课题，涵盖慢查询、车队等待、连续驾驶与集成复验。
+
+[Windows x64 试玩包入口](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-31-modern-navigation) · [验收标准与对照结果](docs/phase-a/T03-modern.md) · [中文按键](docs/T03.34-play.txt)
+
+在最新成功运行中下载 **WI-T03.34-Windows-x64**，完整解压后打开 **wi_atlas.exe**。按 F1 看单车路线，F3 看 500 人车，F4 看 1,000 人车。右键更换目的地。F5 按 G 开门，F6 看两车退让，F7 载入 atlas.map。其余三个程序与旧操作说明继续随包提供。
+
+![500 人车通过多道障碍](docs/phase-a/atlas-500.png)
+
+## T03.30 移动与指令基线
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-28-movement-acceptance) 的最新成功运行下载 **WI-T03.30-Windows-x64**，完整解压。新包内保留了这版的 T03.30.txt。以下三项可单独试玩。
+
+| 入口 | 操作 | 观察重点 |
+|---|---|---|
+| **wi_p3.exe** | **Y** 预览 68 辆车的车位，**Enter** 确认，**空格**继续。也可右键主地图或小地图 | 空框表示候选位置。紫旗出现后指令生效。车位不足时保留原令 |
+| **wi_client.exe** | **Z** 试验断路，按住 **Ctrl** 右键移除右边的路障 | 车队绕开剩余障碍，沿原目标前进。可用 F6 保存、F9 读取 |
+| **wi_p3.exe** | **E** 进入 24 车驾驶试验，**T** 切换参数，**G** 控制放行，再按 **E** 返回 | 加速、过弯、停车和跟车距离。两套参数同时运行，原 500 车试场暂时冻结 |
+
+| 预览集合点 | 清障后绕行 | 驾驶试验 |
+|---|---|---|
+| ![第 1 组的车位预览](docs/phase-a/T03.28.png) | ![四辆车绕过剩下的一处路障](docs/phase-a/T03.29-route.png) | ![两队交替通过单车道](docs/phase-a/T03.30.png) |
+
+[整阶段验收记录与范围](docs/phase-a/T03-acceptance.md) · [按键说明](docs/T03.30-play.txt) · [实现与约束](docs/phase-a/A04.md) · [原有 500 车单向试场](docs/T03.18-play.txt)
+
+## 试玩 T03.27 · 指挥编队到集合点停车
+
+在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-27-rally-orders) 中打开最新成功运行，下载 **WI-T03.27-Windows-x64**。完整解压后运行 **wi_p3.exe**。
+
+按 **D** 载入暂停的示例。第 1 组的 68 辆东行车接到指令，目标在右上方紫旗附近。按**空格**看它们依次穿过山口，驶向预留车位。**Shift + D** 会重开这个示例并直接显示最终结果。
+
+| D · 下令后 | Shift + D · 到齐后 |
+|---|---|
+| ![紫旗周围的预留车位](docs/phase-a/T03.27.png) | ![第 1 组在新集合点停车](docs/phase-a/T03.27-end.png) |
+
+- 自己下令时，按 **M** 进入编队练习，点击底部的 **1** 或 **2** 号格。在主地图或小地图上**右键点空地**。东行选右上方，西行选左下方。
+- **SENT** 是接令车数，**SKIPPED** 是跳过的车数。已进山口的车辆保留原目标。空地不够时会显示 **NO ROOM**，整次改令取消。
+- **I** 清空选择，车辆继续行驶。**R** 重开并清除指令。**Tab** 调速。
+
+[中文试玩说明](docs/T03.27-play.txt) · [途中画面](docs/phase-a/T03.27-run.png) · [逐车核对](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
+## 试玩 T03.26 · 同一组车什么时候到齐
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-26-group-transit) 的最新成功运行下载 **WI-T03.26-Windows-x64**。完整解压后运行 **wi_p3.exe**。
+
+按 **P** 暂停在第 144.00 游戏秒。两行显示同一批 105 辆车的平均等待、最长停车、通过山口和停到车位的进度。箭头指向地图正在展示的一行。按 **T** 交换地图上的通行规则，表格顺序保持不变。
+
+| P · 途中 | Shift + P · 完赛 |
+|---|---|
+| ![同刻对照两套规则下的通行进度](docs/phase-a/T03.26.png) | ![核对同一编队最后过山口和到齐的时刻](docs/phase-a/T03.26-end.png) |
+
+- 点底部的 **1、2、3 号格**，分别看 68 辆东行车、37 辆西行车或全部 105 辆。也可以重新框选，表格会按新车号计算两行。
+- **Shift + P** 重开同一示例并跑到结束。**ALL OUT** 是该组最后一辆车驶出山口的时刻，**ALL IN** 是全部停到目标车位的时刻。未发生的事件显示横线。
+- **U** 显示或隐藏统计。**F9 至 F12** 选车后按 **T** 可做同刻对照。空格继续播放后，表格只保留当前进度。按 **T** 可重新对照。
+
+[按键与读表](docs/T03.26-play.txt) · [实时画面](docs/phase-a/T03.26-live.png) · [逐车核对](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
+## 试玩 T03.25 · 在 500 辆车中框选和召回编队
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-25-control-groups) 的最新成功运行下载 **WI-T03.25-Windows-x64**。完整解压，运行 **wi_p3.exe**。
+
+按 **M** 暂停在山口两侧都有车辆的时刻。点击底部的 **2** 号格，再按住 **Shift** 点击 **1** 号格，把 68 辆东行车与 37 辆西行车合成一组。确认面板显示 **SELECTED 105**，按 **Ctrl + 3** 保存，按 **I** 清空当前选择，再双击 **3** 号格找回刚才那批车。
+
+| 左键反向拖框 | 两组合并后保存到 3 号格 |
+|---|---|
+| ![松手前的选框及命中数量](docs/phase-a/T03.25-box.png) | ![组合后的车数、行驶方向和当前观察车](docs/phase-a/T03.25-union.png) |
+
+- **左键拖框**选取框内车辆。**Shift + 单击**逐辆增减，**Shift + 拖框**追加，**A** 选中全场 500 辆。
+- **Ctrl + 数字**保存，**Alt + 数字**召回，**Shift + 数字**合并。按住 Alt 快速连按两次数字可定位。单按 **1 至 4** 和 **0** 仍控制路障。
+- **N** 切换白框车，**C** 跟随，**L** 查看轨迹。在 F9 至 F12 选车后按 **T** 切换规则，保留车号、编队和观察时刻。重开会清空编队。选择操作不会改变车队行驶计划。
+
+[操作说明](docs/T03.25-play.txt) · [M 预设画面](docs/phase-a/T03.25.png) · [测试记录](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
+## 试玩 T03.24 · 跟着一辆车过山口
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-24-unit-tracking) 的最新成功运行下载 **WI-T03.24-Windows-x64**，完整解压后运行 **wi_p3.exe**。
+
+先按 **H** 看 209 号车，再按 **T** 切换通行规则。两边都停在第 229.12 游戏秒。车号相同，走过的路和停过的位置可以不同。再按一次 **T** 回到原画面。
+
+| T03.23 起步规则 · H | T03.22 起步规则 · H 后按 T |
+|---|---|
+| ![选中 209 号车，显示 T03.23 行驶轨迹和停车点](docs/phase-a/T03.24.png) | ![同一时刻 209 号车在 T03.22 的位置和行驶轨迹](docs/phase-a/T03.24-before.png) |
+
+- **左键**点车，**双击**放大并跟随。**空格**暂停或继续，**C** 开关跟随，**F** 回到全景。
+- **L** 显示或隐藏已走过的路线。橙红色方块标出停车点，金色方框标出最长一次停车的位置。按 **I** 或点空地取消选中。
+- 在 **F9 至 F12** 中任选一辆车，按 **T** 保留车号和观察时刻，重放手动封路、切换山口和调整批量的操作。未选车时 **T** 仍从头切换。选中车辆不会给它下达指令。
+
+[操作说明](docs/T03.24-play.txt) · [全景与停车点](docs/phase-a/T03.24-map.png) · [回放测试](docs/phase-a/A02.md) · [试玩清单](docs/phase-a/A05.md)
+
 ## 试玩 T03.23 · 车队能少停几次
 
 从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-23-stop-and-go) 的最新成功运行下载 **WI-T03.23-Windows-x64**，完整解压后运行 **wi_p3.exe**。
@@ -232,7 +322,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与下一步](docs/phase-a/README.md)　新旧两版单独构建，依靠固定场景验证行为。当前实现包含 T01 移动模拟、T02.1 视口变换、T02.2 单车试玩、T02.3 四车操作、T03.1 窄门通行、T03.2 十二车试验、T03.3 分步寻路、T03.4 行进中局部改令、T03.5 快速存读档、T03.6 八方向步兵、T03.7 的 24 人会车、T03.8 的 500 人单向通行、T03.9 的八方向跟车与过弯、T03.10 的整队改令、T03.11 的分组选择与改令、T03.12 的起步计时、T03.13 的行进中改令、T03.14 的首次分队路线交接、T03.15 的混合分队排队对照和 T03.16 的停车区调度。
+[开发总表与阶段记录](docs/phase-a/README.md)　新旧两版单独构建。T03.34 完成当前试场验收，T04 计划接入采集、交货、建造与生产。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|
@@ -240,9 +330,11 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 | A02 | [Windows 编译与运行](docs/phase-a/A02.md) | [旧版隔离验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)及[T02.1 Windows #9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49229166534)通过。新版在 GitHub Actions 编译，T02.2 至 T03.1 已验收 |
 | A03 | [OpenD2K 0.0.6 代码对照](docs/phase-a/A03.md) | 已分析两套更新顺序、寻路、经济、AI、画面、音频和存档 |
 | A04 | [独立引擎技术设计书 v1.2](docs/phase-a/A04.md) | 已形成设计基线和逐批验收条件。已接入 SDL3 窗口与事件。T03.16 加入就近让行和预约时刻对照 |
-| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.16 增加停车区场景及同程序对照，待试玩 |
+| A05 | [游戏流畅度与 PC 操作体验](docs/phase-a/A05.md) | 12 项任务已排入 T02–T08。T03.16 增加停车区场景及同程序对照 |
 
 ## 当前进度
+
+- **T03 已收尾**　[Atlas 单车规划](src/atlas.cpp)和[混合车队调度](src/fleet.cpp)已纳入 T03.34。后续复验按[开发日志](docs/phase-a/T03-devlog.md)跟踪。下方保留早期模块记录。
 
 - **T01 峡谷通行**　[原生程序](src/scenario.cpp)读取[自制地图](scenarios/T01.map)和逐行命令。到达 A 点 (24,5) 需要 30 步。改令至封闭的 B 点 (23,11) 会保留原路径。
 - **T02.1 视口**　[接口](include/wi/viewport.hpp)和[实现](src/viewport.cpp)负责窗口与世界坐标双向转换、小地图定位和以鼠标为锚点的缩放。模块只依赖通用坐标类型和 C++20 标准库，既不读取也不推进模拟。

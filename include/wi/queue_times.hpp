@@ -11,7 +11,7 @@ struct QueueTimes {
     unsigned yielding=0,yieldWait=0;
     bool atRest=false,givingWay=false;
 
-    void sample(const flow::Member& u,Cell entry) {
+    void sample(const flow::Member& u,Cell inlet) {
         const auto& m=u.motion;
         const bool still=m.from==m.to;
         if (atRest && !u.arrived) givingWay=true;
@@ -21,9 +21,9 @@ struct QueueTimes {
             if (still && !u.arrived) ++yieldWait;
             if (u.arrived) givingWay=false;
         }
-        if (m.from==entry || m.to==entry) ++contact;
+        if (m.from==inlet || m.to==inlet) ++contact;
         if (!still || u.arrived) return;
-        if (m.to==entry) ++gate;
+        if (m.to==inlet) ++gate;
         else if (!u.passed) ++west;
         else if (u.bay<0) ++unbooked;
         else ++launch;
