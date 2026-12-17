@@ -61,6 +61,9 @@ public:
     bool order(int x,int y,int group=0);
     bool toggle(int x,int y);
     void stop(int group);
+    // Shift a stopped formation one short leg, preserving relative offsets.
+    bool translate(int dx,int dy,int group=0);
+    bool travelling() const { return duration!=0; }
     void tick();
     Pose pose(int index) const;
     const Terrain& terrain() const { return field; }

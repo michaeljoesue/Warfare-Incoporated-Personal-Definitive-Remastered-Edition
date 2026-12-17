@@ -63,6 +63,39 @@ void Fleet::stop(int g) {
     if (g<0 || g>1) return;
     orders[g].goal=-1; dirty=true; idle=false;
 }
+bool Fleet::translate(int x,int y,int g) {
+    if (duration || g<0 || g>1 || orders[0].goal>=0 || orders[1].goal>=0 ||
+        x<-3 || x>3 || y<-3 || y>3 || (!x && !y) || x*x+y*y>9) return false;
+    std::fill(taken.begin(),taken.end(),0);
+    priority.clear();
+    for (int i=0;i<int(cars.size());++i) if (cars[i].group==g) {
+        Point p=cars[i].start;
+        if (!field.open(p.x/32+x,p.y/32+y)) return false;
+        priority.push_back(i);
+    }
+    if (priority.empty()) return false;
+    auto along=[&](int i) { return cars[i].start.x*x+cars[i].start.y*y; };
+    std::sort(priority.begin(),priority.end(),[&](int a,int b) {
+        return std::pair{along(a),a}>std::pair{along(b),b};
+    });
+    const int before=stats.follows;
+    for (int i:priority) {
+        Point p=cars[i].start;
+        if (!reserve(i,id(p)+x+y*w)) {
+            for (auto& a:cars) a.end=a.start;
+            stats.follows=before;
+            return false;
+        }
+    }
+    for (int i:priority)
+        cars[i].turn=std::remainder(std::atan2(double(y),double(x))-cars[i].facing,tau);
+    duration=24; dirty=false; idle=false;
+    ++stats.cycles;
+    stats.moving=int(priority.size()); stats.arrived=stats.ordered=stats.unreachable=0;
+    escape.clear(); single.clear(); yielding=-1;
+    return true;
+}
+
 Point Fleet::target(int g) const {
     return g<0 || g>1 || orders[g].goal<0 ? Point{-1,-1}:pos(orders[g].goal);
 }
