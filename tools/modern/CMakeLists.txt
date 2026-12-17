@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.21)
+project(RouteReference LANGUAGES CXX C)
+set(CMAKE_CXX_STANDARD 20)
+# Read just the upstream core's source list. No front end, assets or network targets.
+set(root "${CMAKE_CURRENT_SOURCE_DIR}/../../upstream")
+file(READ "${root}/CMakeLists.txt" upstream)
+# Parentheses in comments would truncate the source list.
+string(REGEX REPLACE "#[^\n]*" "" upstream "${upstream}")
+string(REGEX MATCH "add_library\\(d2k_core STATIC[^)]*" section "${upstream}")
+string(REGEX MATCHALL "src/[A-Za-z0-9_./]+\\.cpp" files "${section}")
+if(NOT "src/game/modern_move.cpp" IN_LIST files OR NOT "src/game/your_house.cpp" IN_LIST files)
+  message(FATAL_ERROR "Unexpected d2k_core list")
+endif()
+list(TRANSFORM files PREPEND "${root}/")
+add_library(reference_core STATIC ${files} "${root}/third_party/lzma/LzmaDec.c" "${root}/third_party/blast/blast.c")
+target_include_directories(reference_core PUBLIC "${root}/src" PRIVATE "${root}/third_party/lzma" "${root}/third_party/blast")
+add_executable(reference reference.cpp)
+target_link_libraries(reference PRIVATE reference_core)

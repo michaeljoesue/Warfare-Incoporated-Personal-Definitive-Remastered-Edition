@@ -1,4 +1,5 @@
 #include "wi/p2.hpp"
+#include "wi/response.hpp"
 #include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
@@ -55,8 +56,9 @@ struct Trial {
     unsigned oblique=0,late=0,priorPlan=0,advance=0,nodes=0;
     std::uint64_t hash=14695981039346656037ULL;
 
-    Trial(const Grid& map,const std::string& name,flow::Handoff policy=flow::Handoff::carry):
-        group(p2::approach(map,flow::Merge::pairs,policy)),
+    Trial(const Grid& map,const std::string& name,flow::Handoff policy=flow::Handoff::carry,
+          flow::Repeat repeat=flow::Repeat::compact):
+        group(p2::approach(map,flow::Merge::pairs,policy,flow::Parking::nearby,repeat)),
         bucket(map.width()*map.height()),link(p2::count),
         crossed(p2::count),parked(p2::count),trace("p2-change-"+name+".csv") {
         group.order(p2::entry,p2::rally,flow::Routes::octile);
@@ -180,6 +182,150 @@ struct Trial {
     }
 };
 
+// Replay a second order against a copy that received only the first.
+// Count a delay as a trajectory change even if the eventual bay matches.
+std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
+                          unsigned stride=2,unsigned firstAt=1977,unsigned budget=p2::sliced,
+                          flow::Repeat repeat=flow::Repeat::compact) {
+    using namespace wi::p2;
+    Trial t(grid,"repeat-"+name,flow::Handoff::carry,repeat);
+    auto& run=t.group;
+    const auto& s=run.stats();
+    std::vector<unsigned> first,second;
+    for (unsigned i=0;i<count;++i) {
+        if (i%2==0) first.push_back(i);
+        if (i%stride==0) second.push_back(i);
+    }
+    while (s.ticks<firstAt && !run.complete()) t.tick(sliced);
+    t.select(first,north);
+    for (unsigned j=0;j<gap;++j) t.tick(sliced);
+    check(!run.complete(),"Missing active order");
+    auto control=run;
+    const auto initialNodes=s.expanded,initialSearches=s.searches;
+    Response starts;
+    starts.begin(run,second,south);
+    t.select(second,south);
+    struct Record {
+        unsigned wait=0,peak=0,streak=0;
+        bool booked=false,early=false,changed=false,extraStop=false;
+    };
+    std::vector<Record> log(count);
+    for (unsigned i=0;i<count;++i) {
+        const auto& u=control.members()[i];
+        log[i].booked=!starts.delay[i] && !u.arrived && u.bay>=0;
+    }
+    unsigned peak=0;
+    for (unsigned j=1;j<=timeout && !(run.complete() && control.complete());++j) {
+        if (!run.complete()) {
+            t.tick(budget);
+            starts.sample(run);
+            peak=std::max(peak,s.nodes);
+        }
+        if (!control.complete()) control.tick(budget);
+        const auto motion=[&](const Passage& g,unsigned i) {
+            const auto& m=g.members()[i].motion;
+            return g.stats().ticks<starts.issued+j?Motion{m.to,m.to,1,1}:m;
+        };
+        for (unsigned i=0;i<count;++i) {
+            auto& r=log[i];
+            const auto a=motion(run,i),b=motion(control,i);
+            const bool waiting=a.from==a.to && !run.members()[i].arrived;
+            r.streak=waiting?r.streak+1:0;
+            r.peak=std::max(r.peak,r.streak);
+            r.wait+=waiting;
+            if (starts.delay[i]) continue;
+            r.early|=j<=48 && a!=b;
+            r.changed|=a!=b;
+            r.extraStop|=waiting && b.from!=b.to;
+        }
+    }
+    check(run.complete() && control.complete() && starts.started==second.size(),"Repeat stranded");
+    std::ofstream out("p2-repeat-"+name+".csv");
+    out<<"id,selected,start,wait,peak,booked,early,changed,extra_stop,radius_squared,goal_x,goal_y,park_x,park_y\n";
+    unsigned early=0,changed=0,extraStop=0,booked=0,lost=0,longest=0,radius=0,wait=0;
+    for (unsigned i=0;i<count;++i) {
+        const auto& r=log[i];
+        const auto& u=run.members()[i];
+        const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
+        const unsigned rr=unsigned(dx*dx+dy*dy);
+        radius=std::max(radius,rr);
+        longest=std::max(longest,r.peak);
+        early+=r.early; changed+=r.changed; extraStop+=r.extraStop;
+        booked+=r.booked; lost+=r.booked && r.changed; wait+=r.wait;
+        out<<i<<','<<(starts.delay[i]!=0)<<','<<starts.delay[i]<<','<<r.wait<<','<<r.peak
+           <<','<<r.booked<<','<<r.early<<','<<r.changed<<','<<r.extraStop<<','<<rr<<','
+           <<u.goal.x<<','<<u.goal.y<<','<<u.motion.to.x<<','<<u.motion.to.y<<'\n';
+    }
+    const auto elapsed=s.ticks-starts.issued;
+    check(radius<=25*25 && s.arrived==count && s.passed==count,"Bad repeat arrival");
+    for (const auto& u:run.members())
+        check(!u.diverting && u.exit.empty(),"Stale booking after repeat");
+    if (run.builds()==control.builds())
+        check(run.stats().retained==booked && !lost,"Retained itinerary changed");
+    if (name=="quarter" || name=="slow" || name=="sixth")
+        check(booked && !changed && !extraStop,"Another column was interrupted");
+    if (name=="quarter")
+        check(booked==141 && starts.last<=497 && elapsed<=747 && s.expanded-initialNodes<60000 &&
+              radius<=22*22 && s.retries<320 && s.retryNodes<30000,
+              "Partial repeat regression");
+    if (name=="reverse")
+        check(extraStop<24 && starts.last<489 && elapsed<666 && s.expanded-initialNodes<310888,
+              "Mass turn regression");
+    if (name=="overlap")
+        check(extraStop<159 && starts.last<612 && elapsed<866 && s.expanded-initialNodes<382721,
+              "Overlapping repeat regression");
+    if (name=="mix")
+        check(booked==118 && !lost && elapsed<=770 && s.expanded-initialNodes<170000 &&
+              radius<=18*18 && s.retries<199 && s.retryNodes<40000,
+              "Gate repeat regression");
+    if (name=="pending")
+        check(booked==76 && !lost && elapsed<=979 && s.expanded-initialNodes<300000 &&
+              s.retries<250 && s.retryNodes<60000,"Short interval repeat regression");
+    if (name=="slow")
+        check(peak<=512 && s.expanded-initialNodes<70000 && radius<=22*22 &&
+              elapsed<=808,"Low-budget repeat regression");
+    out.close(); check(bool(out),"Repeat summary");
+    t.trace.close(); check(bool(t.trace),"Repeat trace");
+    check(s.retryNodes<=s.expanded-initialNodes && peak<=budget,"Bad retry accounting");
+    std::cout<<"P2 effort_"<<name<<" retry="<<s.retries<<" waste="<<s.retryNodes
+             <<" searches="<<s.searches-initialSearches<<" rerouted="<<s.diverted<<std::endl;
+    std::cout<<"P2 repeat_"<<name<<" n="<<second.size()<<" at="<<starts.issued
+             <<" half="<<starts.half<<" last="<<starts.last<<" early="<<early
+             <<" changed="<<changed<<" extra="<<extraStop<<" booked="<<booked<<" lost="<<lost
+             <<" longest="<<longest<<" wait="<<wait<<" maxR2="<<radius
+             <<" builds="<<run.builds()-control.builds()<<" done="<<s.ticks-starts.issued
+             <<" nodes="<<s.expanded-initialNodes
+             <<" peak="<<peak<<" hash="<<t.hash<<std::endl;
+    return t.hash;
+}
+
+// Replace the same pending order twice. One tick cannot finish a
+// long route at this budget. Neither old searches nor a second departure
+// request may survive the last command.
+void supersedeBatch(const Grid& grid) {
+    using namespace wi::p2;
+    Trial t(grid,"supersede-batch");
+    auto& run=t.group;
+    std::vector<unsigned> first,second;
+    for (unsigned i=0;i<count;i+=2) {
+        first.push_back(i);
+        if (i%4==0) second.push_back(i);
+    }
+    while (!run.complete() && run.stats().ticks<timeout) t.tick(sliced);
+    t.select(first,north);
+    for (unsigned i=0;i<90;++i) t.tick(sliced);
+    const auto builds=run.builds();
+    t.select(second,south);
+    t.tick(16);
+    t.select(second,north);
+    t.select(second,{112,46});
+    check(run.builds()==builds,"Unexpected rebuild on repeated pending order");
+    for (unsigned i=0;i<timeout && !run.complete();++i) t.tick(sliced);
+    check(run.complete() && !run.routing(),"Pending order did not settle");
+    for (const auto& u:run.members())
+        check(!u.diverting && u.exit.empty(),"Stale diversion");
+}
+
 struct Command { unsigned step; Cell target; };
 std::uint64_t run(const Grid& map,std::string name,std::initializer_list<Command> orders,
                   unsigned budget=p2::sliced,bool close=false) {
@@ -222,7 +368,9 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
     if (tag=="replace") {
         t.tick(budget); t.change(p2::south);
     }
-    while (!t.group.complete() && s.ticks<at) t.tick(budget,tag!="hold" || s.ticks>=240);
+    const auto approachBudget=tag=="parkedSliced"?p2::sliced:budget;
+    while (!t.group.complete() && s.ticks<at) t.tick(approachBudget,tag!="hold" || s.ticks>=240);
+    if (tag=="parkedSliced") check(t.group.complete(),"Low-budget departure needs a settled lot");
     const auto before=s.passed,done=s.arrived;
     if (tag=="firstWest") {
         first.clear();
@@ -237,7 +385,11 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(first.size()==1,"Center missing");
     }
     std::cout<<"P2 start_"<<tag<<" at="<<s.ticks<<" selected="<<first.size()<<std::endl;
-    t.select(first,tag=="overlap"?Cell{105,64}:(tag=="south" || tag=="firstWest")?p2::south:p2::north);
+    Cell goal=p2::north;
+    if (tag=="overlap") goal={105,64};
+    if (tag=="mix1230") goal={112,46};
+    if (tag=="south" || tag=="firstWest" || tag=="mix1050" || tag=="quarter") goal=p2::south;
+    t.select(first,goal);
     if (tag=="burst" || tag=="cross" || tag=="join") {
         for (int i=0;i<(tag=="burst"?1:180);++i) t.tick(budget);
         t.select(second,p2::south);
@@ -270,6 +422,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
              <<" finish="<<s.ticks<<" passed="<<s.passed<<" arrived="<<s.arrived
              <<" maxR2="<<radius2<<" longest="<<s.longest<<" nodes="<<s.expanded
              <<" peak="<<s.peak<<" hash="<<t.hash<<std::endl;
+    check(s.gateChanges<=s.gateTrials && s.gateTrials<=p2::count,"Invalid gate alternatives");
     check(t.group.complete() && selected==first.size() && t.passed==p2::count,"Group stranded");
     check(radius2<32*32,"Group missed rally");
     if (tag=="boxed") {
@@ -278,6 +431,8 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(std::abs(p.x-p2::north.x)+std::abs(p.y-p2::north.y)<=3,"Single-unit accuracy");
     }
     if (tag=="parked") check(s.longest<1000,"Dense departure stalled");
+    if (tag=="parked" || tag=="south") check(radius2<=22*22,"Overly dispersed parking");
+    if (tag=="cross") check(s.ticks<=2769 && s.longest<=535,"Early multi-order queue regressed");
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;
 }
@@ -366,12 +521,52 @@ int main(int argc,char** argv) {
     std::ifstream source(argv[1]);
     const wi::Grid map(source);
     using namespace wi::p2;
+    if (argc==3 && std::string(argv[2])=="--repeat") {
+        repeatOrder(map,"opening",12);
+        repeatOrder(map,"reverse",90);
+        repeatOrder(map,"middle",180);
+        repeatOrder(map,"late",360);
+        const auto q=repeatOrder(map,"quarter",90,4);
+        check(q==repeatOrder(map,"again",90,4),"Repeat order replay changed");
+        repeatOrder(map,"refQuarter",90,4,1977,sliced,flow::Repeat::legacy);
+        repeatOrder(map,"refReverse",90,2,1977,sliced,flow::Repeat::legacy);
+        repeatOrder(map,"refOverlap",90,3,1977,sliced,flow::Repeat::legacy);
+        repeatOrder(map,"overlap",90,3);
+        repeatOrder(map,"mix",90,4,1400);
+        repeatOrder(map,"smallBudget",90,2,1977,512);
+        repeatOrder(map,"pending",12,4);
+        repeatOrder(map,"sixth",135,6);
+        repeatOrder(map,"slow",90,4,1977,512);
+        repeatOrder(map,"earlyMix",48,4,900);
+        repeatOrder(map,"oldQuarter",90,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldMix",90,4,1400,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldPending",12,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldSlow",90,4,1977,512,flow::Repeat::adaptive);
+        repeatOrder(map,"oldEarlyMix",48,4,900,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldSixth",135,6,1977,sliced,flow::Repeat::adaptive);
+        // Additional timings not used in selecting the search and bay rules.
+        repeatOrder(map,"short",30,4);
+        repeatOrder(map,"oldShort",30,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"midGate",72,4,1200);
+        repeatOrder(map,"oldMidGate",72,4,1200,sliced,flow::Repeat::adaptive);
+        supersedeBatch(map);
+        return 0;
+    }
     if (argc==3) {
         const auto a=groups(map,"live",640,5);
         check(a==groups(map,"replay",640,5),"Group replay changed");
         groups(map,"early",1,2);
         groups(map,"first900",900,5);
-        groups(map,"first1400",1400,5);
+        const auto later=groups(map,"first1400",1400,5);
+        check(later==groups(map,"repeat1400",1400,5),"Gate alternative replay changed");
+        groups(map,"mix760",760,5);
+        groups(map,"mix1050",1050,5);
+        groups(map,"mix1230",1230,5);
+        groups(map,"mix1520",1520,5);
+        groups(map,"tight1400",1400,5,256);
+        groups(map,"quarter",1280,4);
+        groups(map,"third",1977,3);
+        groups(map,"parkedSliced",1977,2,512);
         groups(map,"firstWest",640,5);
         groups(map,"cross",640,3);
         groups(map,"replace",700,4);
