@@ -11,7 +11,7 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/drive.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/drive.cpp src/atlas.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
@@ -89,6 +89,9 @@ if(BUILD_TESTING)
   target_link_libraries(wi_rally_tests PRIVATE wi_session)
   add_test(NAME crossing_rally COMMAND wi_rally_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
   set_tests_properties(crossing_rally PROPERTIES TIMEOUT 45)
+
+  add_executable(wi_atlas_routes tests/atlas_routes.cpp)
+  target_link_libraries(wi_atlas_routes PRIVATE wi_session)
 
   add_executable(wi_t03_tests tests/t03_acceptance.cpp)
   target_link_libraries(wi_t03_tests PRIVATE wi_session)

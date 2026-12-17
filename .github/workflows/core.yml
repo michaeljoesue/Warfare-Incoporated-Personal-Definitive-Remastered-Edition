@@ -33,6 +33,19 @@ jobs:
           wc -l results/*.txt
           sha256sum results/*.txt
           test "$(wc -l < results/modern.txt)" = 400
+      - name: Compute WI plans and independently verify both sets
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O3 -Wall -Wextra -pedantic -Iinclude src/atlas.cpp tests/atlas_routes.cpp -o bench/atlas
+          bench/atlas < results/maps.txt > results/atlas.txt
+          python3 tools/modern/score.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: WI-Modern-routes
+          path: results/
+          retention-days: 14
+          if-no-files-found: error
 
   movement:
     runs-on: windows-latest
