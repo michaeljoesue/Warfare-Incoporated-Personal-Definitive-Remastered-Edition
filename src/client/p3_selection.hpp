@@ -4,12 +4,11 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
-#include <bitset>
 
 namespace wi::client::cross {
 // Slots store roster indices, never positions or references into a replay.
 // A fresh trial clears every slot, even if it uses the same roster size.
-using Members=std::bitset<p3::count>;
+using Members=p3::Roster;
 struct Group {
     Members ids;
     unsigned primary=p3::count;

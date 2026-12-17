@@ -1,12 +1,14 @@
 #pragma once
 #include "art.hpp"
 #include "p3_tracking.hpp"
+#include "p3_drive.hpp"
 #include "p3_selection.hpp"
 #include "wi/road_trial.hpp"
 #include "wi/flow_pose.hpp"
 #include "wi/session.hpp"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace wi::client::cross {
 constexpr SDL_FRect field{0,60,960,600},radar{1025,77,190,190};
@@ -19,6 +21,7 @@ constexpr unsigned batches[]{1,8,16,32,64};
 struct View {
     const Grid& grid;
     p3::Crossing traffic;
+    DriveTrial driveLab;
     p3::Trial trial=p3::Trial::none;
     p3::RoadPlan plan;
     bool reference=false,priorRules=false,baseline=false,pacePanel=false;
@@ -31,7 +34,23 @@ struct View {
     Selection selection;
     bool shiftDown=false,ctrlDown=false;
     Trails trails;
+    enum class Panel { automatic,transit,standard };
+    Panel reportMode=Panel::automatic;
+    TransitLog otherTransit;
+    bool paired=false;
     std::vector<Change> changes;
+    std::vector<RallyOrder> orders;
+    p3::RallyResult notice{p3::RallyStatus::empty};
+    unsigned requested=0,replaySkipped=0;
+    Nanoseconds noticeLeft=0;
+    struct Hint {
+        Cell cell;
+        Members selection;
+        unsigned admitted;
+        p3::RallyPreview plan;
+    };
+    float aimX=-1,aimY=-1;
+    mutable std::optional<Hint> hint;
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
@@ -47,8 +66,12 @@ struct View {
         clock.clear(0);
     }
     bool comparison() const { return trial!=p3::Trial::none; }
+    bool transitVisible() const {
+        return reportMode==Panel::transit ||
+               (reportMode==Panel::automatic && comparison() && selection.ids.count()>1);
+    }
     SDL_FRect area() const {
-        return comparison()?SDL_FRect{field.x,field.y,field.w,field.h-100}:field;
+        return comparison() || transitVisible()?SDL_FRect{field.x,field.y,field.w,field.h-100}:field;
     }
     float midY() const { return field.y+area().h/2; }
     void focus(float x,float y) {
@@ -72,6 +95,7 @@ struct View {
         focus(float(p.x),float(p.y));
     }
     void clearSelection() {
+        noticeLeft=0;
         selection.box.pressed=false;
         watched=selection.replace({});
         following=false;
@@ -157,6 +181,7 @@ struct View {
             if (drag) hits|=selection.ids;
             else hits^=selection.ids;
         }
+        noticeLeft=0;
         watched=selection.replace(hits,b.add?watched:p3::count);
         const bool zoom=!drag && b.twice && selected();
         if (zoom) scale=std::max(scale,22.f);
@@ -187,6 +212,7 @@ struct View {
             return;
         }
         if (g.ids.none()) return;
+        noticeLeft=0;
         const bool locate=twice || (stamp && selection.lastRecall==int(slot) &&
             stamp>=selection.recalledAt && stamp-selection.recalledAt<=450'000'000);
         watched=selection.replace(add?selection.ids|g.ids:g.ids,add && selected()?watched:g.primary);
@@ -215,6 +241,76 @@ struct View {
         selection.box={};
         groupKey(0,false,false);
     }
+    // Freeze the roster from the M exercise before either replay advances.
+    // The two runs may disperse these cars onto different roads.
+    void transitDemo(bool finish) {
+        groupDemo();
+        groupKey(1,false,true);
+        groupKey(2,true,false);
+        while (!traffic.complete() && (finish || traffic.stats().ticks<1800)) step();
+        reportMode=Panel::transit;
+        match();
+        // The focus car may already be parked far beyond the gate.
+        // Reserve room for both its number tag and the pass in each demo.
+        if (finish) { overview(); return; }
+        const auto p=point(watched);
+        const float dx=std::abs(float(p.x)-64.5f),dy=std::abs(float(p.y)-64.5f);
+        scale=std::clamp(std::min((field.w-120)/(dx+1),(area().h-110)/(dy+1)),7.5f,13.f);
+        focus((float(p.x)+64.5f)*.5f,(float(p.y)+64.5f)*.5f);
+    }
+    std::optional<Cell> rallyCell(float px,float py) const {
+        const auto chart=traffic.options().split?smallMap:radar;
+        if (inside(px,py,chart))
+            return Cell{int((px-chart.x)*128/chart.w),int((py-chart.y)*128/chart.h)};
+        if (!inside(px,py,area()) || underPanel(px,py)) return {};
+        return Cell{int(std::floor(cx+(px-centerX)/scale)),
+                    int(std::floor(cy+(py-midY())/scale))};
+    }
+    void dismissHint() {
+        hint.reset();
+        aimX=aimY=-1;
+    }
+    // Pointer motion can arrive much faster than drawing. Resolve the
+    // most recent pointer once per displayed cell, including camera pans.
+    const Hint* preview() const {
+        if (!selected() || dragging || selection.box.pressed || aimX<0) return nullptr;
+        const auto p=rallyCell(aimX,aimY);
+        if (!p) return nullptr;
+        const auto& sides=traffic.stats().side;
+        const auto n=sides[0].admitted+sides[1].admitted;
+        if (!hint || hint->cell!=*p || hint->selection!=selection.ids || hint->admitted!=n)
+            hint=Hint{*p,selection.ids,n,traffic.preview(selection.ids,*p)};
+        return &*hint;
+    }
+    void order(Cell target) {
+        dismissHint();
+        requested=unsigned(selection.ids.count());
+        notice=traffic.rally(selection.ids,target);
+        noticeLeft=3'000'000'000;
+        if (notice.accepted.none()) return;
+        paired=false;
+        if (comparison()) {
+            // Freeze the actual recipients. The current selection may be
+            // completely different when T reconstructs the other trial.
+            changes.push_back({observed(),Control::rally,unsigned(orders.size())});
+            orders.push_back({notice.accepted,target});
+        }
+    }
+    void rallyDemo(bool finish,bool previewOnly=false) {
+        groupDemo();
+        scale=10.5f; focus(74.5f,47.5f);
+        rate=3;
+        if (previewOnly) {
+            aimX=screenX(82.5); aimY=screenY(31.5);
+            return;
+        }
+        order({82,31});
+        if (finish) {
+            while (!traffic.complete()) step();
+            step();
+            noticeLeft=0;
+        }
+    }
     void apply(Control type,unsigned value) {
         switch (type) {
         case Control::roads:
@@ -224,9 +320,16 @@ struct View {
             break;
         case Control::gate: open=value!=0; break;
         case Control::batch: traffic.batch(value); break;
+        case Control::rally: {
+            const auto& cmd=orders.at(value);
+            const auto sent=traffic.rally(cmd.ids,cmd.target);
+            replaySkipped+=unsigned(cmd.ids.count()-sent.accepted.count());
+            break;
+        }
         }
     }
     void change(Control type,unsigned value) {
+        paired=false;
         if (comparison()) changes.push_back({observed(),type,value});
         apply(type,value);
     }
@@ -239,6 +342,7 @@ struct View {
 
     void step() {
         if (!traffic.complete()) {
+            paired=false;
             traffic.tick(open);
             trails.capture(traffic);
             plan.apply(traffic);
@@ -263,6 +367,7 @@ struct View {
     // Select one unit once. The highlighted car stays the same even if
     // another queue sets a higher record while the camera is moving.
     void inspect(unsigned i) {
+        noticeLeft=0;
         watched=selection.replace(Members{}.set(i)); following=false;
         scale=18;
         centerSelection();
@@ -282,6 +387,10 @@ struct View {
     void match() {
         if (!comparison() || !selected()) return;
         selection.box.pressed=false;
+        // Cache all IDs, not just a roll-up. A different group can be
+        // recalled at the same observation tick without another simulation.
+        otherTransit=trails.transit;
+        paired=false;
         const unsigned target=observed();
         const bool settled=rest;
         clock.pause(true,time);
@@ -297,6 +406,8 @@ struct View {
         releaseAt=parkedAt=0;
         poses.reset(traffic.members());
         trails.reset(traffic);
+        dismissHint();
+        noticeLeft=replaySkipped=0;
         auto input=changes.begin();
         for (;;) {
             const auto now=traffic.stats().ticks;
@@ -318,6 +429,8 @@ struct View {
                 if (input->control!=Control::roads) apply(input->control,input->value);
         }
         if (traffic.complete() && (settled || end<target)) step();
+        paired=true;
+        if (selection.ids.count()>1) reportMode=Panel::transit;
         centerSelection();
     }
 
@@ -349,9 +462,14 @@ struct View {
         opts.split=key==SDLK_F6 || key==SDLK_F7 || key==SDLK_F8 ||
                    (key==SDLK_R && traffic.options().split);
         releaseAt=0;
+        paired=false;
+        reportMode=Panel::automatic;
         selection={};
         clearSelection();
         showTrail=true; parkedAt=0; changes.clear();
+        dismissHint();
+        orders.clear(); noticeLeft=requested=replaySkipped=0;
+        notice={p3::RallyStatus::empty};
         legacyPair=priorRules;
         if (comparison()) {
             opts=p3::roster(trial);
@@ -407,6 +525,8 @@ struct View {
     }
 
     void update(Nanoseconds delta) {
+        if (driveLab.visible) { driveLab.update(delta); return; }
+        noticeLeft-=std::min(delta,noticeLeft);
         time+=std::min<Nanoseconds>(delta,250'000'000)*rates[rate];
         const auto f=clock.sample(time);
         for (unsigned i=0;i<f.steps;++i) step();
@@ -415,9 +535,26 @@ struct View {
     }
 
     void event(const SDL_Event& e) {
+        if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) driveLab.focused=false;
+        if (e.type==SDL_EVENT_WINDOW_FOCUS_GAINED) driveLab.focused=true;
+        if (e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key==SDLK_E) {
+            dismissHint();
+            selection.box={}; selection.lastRecall=-1;
+            dragging=shiftDown=ctrlDown=false;
+            driveLab.visible=!driveLab.visible;
+            return;
+        }
+        if (driveLab.visible && e.type!=SDL_EVENT_WINDOW_FOCUS_LOST &&
+            e.type!=SDL_EVENT_WINDOW_FOCUS_GAINED && e.type!=SDL_EVENT_QUIT) {
+            if (e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_ESCAPE) driveLab.visible=false;
+            else driveLab.input(e);
+            return;
+        }
         switch (e.type) {
         case SDL_EVENT_QUIT: running=false; break;
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE: dismissHint(); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+            dismissHint();
             selection.box={}; selection.lastRecall=-1;
             dragging=shiftDown=ctrlDown=false; clock.focus(false,time); break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED: clock.focus(true,time); break;
@@ -432,6 +569,7 @@ struct View {
             const auto k=e.key.key;
             if (k==SDLK_LSHIFT || k==SDLK_RSHIFT || k==SDLK_LCTRL ||
                 k==SDLK_RCTRL || k==SDLK_LALT || k==SDLK_RALT) break;
+            if (k==SDLK_RETURN && (selection.box.pressed || dragging)) break;
             selection.box.pressed=false;
             if (k>=SDLK_0 && k<=SDLK_9 && (ctrlDown || shiftDown || (e.key.mod&SDL_KMOD_ALT))) {
                 const unsigned slot=(unsigned(k-SDLK_0)+9)%groupCount;
@@ -441,9 +579,20 @@ struct View {
             selection.lastRecall=-1;
             switch (k) {
             case SDLK_A:
+                noticeLeft=0;
                 watched=selection.replace(Members{}.set(),watched); following=false; break;
             case SDLK_N: cycle(shiftDown); break;
             case SDLK_M: groupDemo(); break;
+            case SDLK_P: transitDemo(shiftDown); break;
+            case SDLK_D: rallyDemo(shiftDown); break;
+            case SDLK_Y: rallyDemo(false,true); break;
+            case SDLK_RETURN:
+                if (const auto* shown=preview()) order(shown->cell);
+                break;
+            case SDLK_U:
+                reportMode=transitVisible()?Panel::standard:Panel::transit;
+                if (following) centerSelection(); else focus(cx,cy);
+                break;
             case SDLK_ESCAPE: running=false; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
             case SDLK_TAB: rate=(rate+1)%std::size(rates); break;
@@ -464,7 +613,12 @@ struct View {
             case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4:
                 toggleRoad(unsigned(e.key.key-SDLK_1)); break;
             case SDLK_I: inspectLongest(); break;
-            case SDLK_K: if (comparison()) pacePanel=!pacePanel; break;
+            case SDLK_K:
+                if (comparison()) {
+                    if (!transitVisible()) pacePanel=!pacePanel;
+                    reportMode=Panel::standard;
+                }
+                break;
             case SDLK_H: case SDLK_T:
             case SDLK_Q: case SDLK_F9: case SDLK_F10: case SDLK_F11: case SDLK_F12:
             case SDLK_F6: case SDLK_F7: case SDLK_F8: case SDLK_F1:
@@ -478,6 +632,7 @@ struct View {
         case SDL_EVENT_MOUSE_WHEEL: {
             selection.box.pressed=false;
             const auto& w=e.wheel;
+            aimX=w.mouse_x; aimY=w.mouse_y;
             if (!inside(w.mouse_x,w.mouse_y,area())) break;
             const float delta=w.direction==SDL_MOUSEWHEEL_FLIPPED?-w.y:w.y;
             const float prior=scale;
@@ -489,7 +644,12 @@ struct View {
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
+            dismissHint();
             const auto chart=traffic.options().split?smallMap:radar;
+            if (b.button==SDL_BUTTON_RIGHT && !dragging && !selection.box.pressed) {
+                if (auto p=rallyCell(b.x,b.y)) order(*p);
+                break;
+            }
             if (b.button==SDL_BUTTON_LEFT && !dragging) {
                 selection.box.pressed=false;
                 selection.lastRecall=-1;
@@ -527,6 +687,8 @@ struct View {
             else if (dragging) {
                 focus(cx+(lastX-e.motion.x)/scale,cy+(lastY-e.motion.y)/scale);
                 lastX=e.motion.x; lastY=e.motion.y;
+            } else {
+                aimX=e.motion.x; aimY=e.motion.y;
             }
             break;
         default: break;

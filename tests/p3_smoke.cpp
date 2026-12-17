@@ -1,4 +1,5 @@
 #include "p3_view.hpp"
+#include "pass_sample.hpp"
 #include <cstdio>
 #include <stdexcept>
 
@@ -390,8 +391,10 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     };
     manual(true);
     const auto alternate=v.traffic;
+    const auto manual22=v.trails.transit;
     manual(false);
     const auto original=v.traffic;
+    const auto manual23=v.trails.transit;
     check(s.ticks==800 && v.changes.size()==8 && s.blocks==8 && s.held==36,"Missing player input");
     choose(418,2);
     const auto identical=[&](const p3::Crossing& expected) {
@@ -407,11 +410,18 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
         }
     };
     key(SDLK_T); identical(alternate);
+    check(v.paired && v.trails.transit.cars==manual22.cars && v.otherTransit.cars==manual23.cars,
+          "Manual actions changed group history");
     key(SDLK_T); identical(original);
+    check(v.paired && v.trails.transit.cars==manual23.cars && v.otherTransit.cars==manual22.cars,
+          "Manual actions did not round trip");
     key(SDLK_R);
     check(v.changes.empty() && !v.following && !v.selected() && !s.ticks &&
           v.trails.paths[418].size()==1,"Stale trip after reset");
-    key(SDLK_Q,SDL_KMOD_CTRL); key(SDLK_T);
+    key(SDLK_Q,SDL_KMOD_CTRL);
+    const auto legacyTrips=v.trails.transit;
+    key(SDLK_T);
+    check(v.legacyPair && v.paired && v.otherTransit.cars==legacyTrips.cars,"Lost T03.21 report");
     check(v.traffic.options().adaptive && s.ticks==p3::probeTick,"Cannot compare T03.21");
     key(SDLK_T);
     check(v.priorRules && v.traffic.members()[p3::probeUnit].wait==1836,"Lost T03.21");
@@ -420,6 +430,9 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     choose(0); key(SDLK_T);
     check(s.ticks==3896 && v.observed()==3901 && v.watched==0 && v.rest &&
           v.clock.paused() && v.changes.size()==1,"Earlier finish changed observation time");
+    const auto allCars=Members{}.set();
+    check(v.paired && v.trails.transit.sum(allCars).parked.completeAt(500)==3896 &&
+          v.otherTransit.sum(allCars).parked.completeAt(500)==3901,"Observation overwrote finish");
     key(SDLK_T);
     check(s.ticks==3901 && v.observed()==3901 && v.baseline,"Lost later finish");
     std::printf("P3 tracking: 1000 picks, 500 full trails, same-tick comparison, controls and unequal finishes passed\n");
@@ -589,6 +602,344 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(v.traffic.complete() && pickSet.ids==moved,"Lost selection after parking");
     std::printf("P3 selection: drag, toggle, ten groups, focus, playback, reset and parked IDs passed\n");
 
+    // The transit log is independent of selection and available for a
+    // late pick, in classic scenes as well as the paired trials.
+    const Members everyone=Members{}.set();
+    const auto verifyDirections=[&] {
+        for (unsigned d=0;d<2;++d) {
+            Members side;
+            for (unsigned i=0;i<p3::count;++i) if (v.traffic.side(i)==d) side.set(i);
+            const auto summary=v.trails.transit.sum(side);
+            const auto& expected=s.side[d];
+            check(summary.size==expected.total && summary.wait==expected.waitTicks &&
+                  summary.peak==expected.longest && summary.passed.count==expected.passed &&
+                  summary.passed.first==expected.firstPass && summary.passed.last==expected.lastPass &&
+                  summary.parked.count==expected.arrived &&
+                  summary.parked.completeAt(summary.size)==expected.finish,"Direction totals disagree");
+        }
+    };
+    verifyDirections();
+    key(SDLK_U);
+    check(v.transitVisible() && v.area().h==500 && !v.paired,"Live group display");
+    key(SDLK_U); check(!v.transitVisible() && v.area().h==600,"Classic view not restored");
+    key(SDLK_F12);
+    Members delayed;
+    for (unsigned i=350;i<p3::count;++i) delayed.set(i);
+    const auto notStarted=v.trails.transit.sum(delayed);
+    check(notStarted.size==150 && !notStarted.wait && !notStarted.passed.count &&
+          !notStarted.parked.first && !notStarted.meanCs(),"Delayed release counted as waiting");
+    key(SDLK_A); key(SDLK_T);
+    check(v.paired && v.otherTransit.sum(delayed)==notStarted &&
+          v.trails.transit.sum(delayed)==notStarted,"Late column changed in replay");
+    verifyDirections();
+    key(SDLK_G); check(!v.paired,"Control edit kept stale comparison");
+    key(SDLK_P);
+    check(s.ticks==1800 && v.paired && v.baseline && v.transitVisible() && v.clock.paused() &&
+          pickSet.active==2 && pickSet.ids==both && both.count()==105 && v.changes.empty(),
+          "Transit sample not matched to the M groups");
+    const auto framed=[&] {
+        const auto p=v.point(v.watched);
+        const float px=v.screenX(p.x),py=v.screenY(p.y);
+        return View::inside(px,py,v.area()) && py>v.area().y+40 &&
+               !v.underPanel(px,py) && View::inside(v.screenX(64.5),v.screenY(64.5),v.area());
+    };
+    check(framed(),"Offscreen primary in transit demo");
+    const auto partial22=v.trails.transit,partial23=v.otherTransit;
+    const auto logTotals=[&](const char* sample,const TransitLog& log,const Members& team) {
+        const auto t=log.sum(team);
+        std::printf("P3 transit %s n=%u wait=%llu mean_cs=%llu peak=%u pass=%u first=%u out=%u parked=%u first_in=%u finish=%u\n",
+                    sample,t.size,static_cast<unsigned long long>(t.wait),
+                    static_cast<unsigned long long>(t.meanCs()),t.peak,t.passed.count,
+                    t.passed.first,t.passed.completeAt(t.size),t.parked.count,
+                    t.parked.first,t.parked.completeAt(t.size));
+    };
+    logTotals("mid22",partial22,both); logTotals("mid23",partial23,both);
+    verifyDirections();
+    show("transit-mid.png");
+    key(SDLK_1,SDL_KMOD_ALT); release(SDLK_LALT);
+    check(v.paired && pickSet.ids==firstTeam.ids && v.trails.transit.cars==partial22.cars &&
+          v.otherTransit.cars==partial23.cars && s.ticks==1800,"Recall reused a group total");
+    const auto sideA=partial22.sum(firstTeam.ids),sideB=partial22.sum(secondTeam.ids);
+    const auto combined=partial22.sum(both);
+    check(sideA.wait+sideB.wait==combined.wait && sideA.passed.count+sideB.passed.count==
+          combined.passed.count && sideA.parked.count+sideB.parked.count==combined.parked.count &&
+          combined.peak==std::max(sideA.peak,sideB.peak) &&
+          combined.meanCs()==(combined.wait*8+52)/105,"Mixed convoy aggregate");
+    key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    key(SDLK_T);
+    check(!v.baseline && v.paired && pickSet.ids==both && s.ticks==1800 &&
+          v.trails.transit.cars==partial23.cars && v.otherTransit.cars==partial22.cars,
+          "Rule switch changed event times");
+    key(SDLK_K); check(!v.transitVisible() && v.paired,"Road plan lost data");
+    key(SDLK_U); check(v.transitVisible() && v.paired,"Transit panel lost data");
+    key(SDLK_SPACE); advance(1);
+    check(s.ticks==1801 && !v.paired && v.transitVisible(),"Stale second row after play");
+    show("transit-live.png");
+    key(SDLK_P,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(v.traffic.complete() && v.paired && s.ticks==3395 && v.baseline &&
+          pickSet.ids==both && v.clock.paused(),"Finish sample lost group");
+    check(framed(),"Offscreen primary at finish");
+    show("transit-end.png");
+    key(SDLK_T); key(SDLK_F);
+    const auto final23=v.trails.transit,final22=v.otherTransit;
+    logTotals("end22",final22,both); logTotals("end23",final23,both);
+    logTotals("east22",final22,firstTeam.ids); logTotals("east23",final23,firstTeam.ids);
+    logTotals("west22",final22,secondTeam.ids); logTotals("west23",final23,secondTeam.ids);
+    check(v.paired && !v.baseline && final23.sum(everyone).wait==815962 &&
+          final22.sum(everyone).wait==814972 && final23.sum(both).parked.count==105 &&
+          final22.sum(both).parked.count==105,"Whole trial wait or arrival mismatch");
+    verifyDirections();
+
+    // Reconstruct events from completed edges and stationary frames without
+    // consulting the window history, stop counters or saved pass timestamps.
+    const auto verifyEvents=[&](bool adaptive,const TransitLog& mid,const TransitLog& end) {
+        auto options=p3::roster(p3::Trial::east);
+        options.adaptive=adaptive;
+        p3::Crossing replay(v.grid,options);
+        p3::RoadPlan schedule(Mode::scheduled);
+        std::array<Journey,p3::count> expected{};
+        std::array<unsigned,p3::count> streak{};
+        for (unsigned tick=1;tick<=3395;++tick) {
+            replay.tick(true); schedule.apply(replay);
+            for (unsigned i=0;i<p3::count;++i) {
+                auto& item=expected[i];
+                if (item.parked) continue;
+                const auto& car=replay.members()[i];
+                const auto& m=car.motion;
+                if (m.from==m.to) {
+                    ++item.wait; item.peak=std::max(item.peak,++streak[i]);
+                    continue;
+                }
+                streak[i]=0;
+                if (m.part!=m.duration) continue;
+                if (!item.passed && m.to==p3::exitCell(replay.side(i))) item.passed=tick;
+                if (item.passed && m.to==car.goal) item.parked=tick;
+            }
+            if (tick==1800) check(expected==mid.cars,"Midpoint per-car transit mismatch");
+        }
+        check(replay.complete() && expected==end.cars,"Final per-car transit mismatch");
+    };
+    verifyEvents(false,partial22,final22);
+    verifyEvents(true,partial23,final23);
+    key(SDLK_R);
+    const auto emptyReport=v.trails.transit.sum(everyone);
+    check(!v.paired && !v.transitVisible() && !emptyReport.wait && !emptyReport.parked.count &&
+          !emptyReport.passed.first && !v.trails.transit.sum({}).meanCs(),"Stale transit record");
+    for (const auto scenario:{SDLK_F10,SDLK_F11}) {
+        key(scenario,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+        advance(940);
+        const auto openLog=v.trails.transit;
+        verifyDirections();
+        key(SDLK_A); key(SDLK_T);
+        check(v.reference && v.baseline && v.paired && v.observed()==940 &&
+              v.otherTransit.cars==openLog.cars && !s.blocks,"Open group comparison");
+        verifyDirections();
+    }
+    key(SDLK_F1); key(SDLK_U);
+    check(v.transitVisible() && !v.selected() && !v.paired && v.area().h==500,
+          "Unselected classic report");
+    key(SDLK_A); click(320,610);
+    check(pickSet.ids.all() && !v.comparison(),"Classic report click picked a car");
+    key(SDLK_U); check(v.area().h==600 && pickSet.ids.all(),"Classic report changed selection");
+    std::printf("P3 transit: 2000 vehicle records verified, live, regroup, controls and unequal finishes passed\n");
+    const auto rightClick=[&](float x,float y) {
+        SDL_Event ev{};
+        ev.type=SDL_EVENT_MOUSE_BUTTON_DOWN; ev.button.button=SDL_BUTTON_RIGHT;
+        ev.button.x=x; ev.button.y=y;
+        v.event(ev);
+        ev.type=SDL_EVENT_MOUSE_BUTTON_UP;
+        v.event(ev);
+    };
+    const auto onMap=[&](SDL_FRect chart,Cell p) {
+        rightClick(chart.x+(p.x+.5f)*chart.w/128,chart.y+(p.y+.5f)*chart.h/128);
+    };
+    using Status=p3::RallyStatus;
+    key(SDLK_F1);
+    onMap(radar,{82,31});
+    check(v.notice.status==Status::empty && v.traffic.rallies().empty(),"No selection");
+    key(SDLK_A); onMap(radar,{44,109});
+    check(v.notice.accepted.count()==250 && v.orders.empty(),"Classic radar order");
+    key(SDLK_D);
+    check(v.clock.paused() && s.ticks==460 && v.orders.size()==1 &&
+          v.orders.front().ids==firstTeam.ids && v.notice.accepted==firstTeam.ids &&
+          v.traffic.rallies().front().reserved.size()==68,"Rally demo");
+    show("rally-plan.png");
+    rightClick(v.panelLeft()+20,130); rightClick(448,610); rightClick(1040,roadList+6);
+    check(v.changes.size()==1 && !s.blocks,"HUD forwarded an order");
+    onMap(smallMap,{44,109});
+    check(v.notice.status==Status::wrongSide,"Wrong bank");
+    onMap(smallMap,{127,31});
+    check(v.notice.status==Status::invalid && v.orders.size()==1,"Cliff changed order");
+    const auto initialBays=v.traffic.rallies()[0].reserved;
+    onMap(smallMap,{116,50});
+    check(v.orders.size()==2 && v.orders.back().target==Cell{116,50} &&
+          v.traffic.rallies().size()==1,"Small map replacement");
+    rightClick(v.screenX(82.5),v.screenY(31.5));
+    check(v.orders.size()==3 && v.orders.back().target==Cell{82,31} &&
+          v.traffic.rallies()[0].reserved==initialBays && pickSet.ids==firstTeam.ids &&
+          s.ticks==460 && v.clock.paused(),"Field replacement");
+    key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(!v.noticeLeft,"New selection shows the previous command result");
+    onMap(smallMap,{44,109});
+    check(v.notice.accepted==secondTeam.ids && v.requested==105 && v.orders.size()==4,
+          "Mixed selection redirected the wrong cars");
+    key(SDLK_G); key(SDLK_1); key(SDLK_B);
+    key(SDLK_2,SDL_KMOD_ALT); release(SDLK_LALT);
+    key(SDLK_SPACE); advance(40); key(SDLK_G); advance(320); key(SDLK_SPACE);
+    const auto commanded=v.trails.transit;
+    key(SDLK_T); key(SDLK_T);
+    check(s.ticks==820 && v.paired && !v.baseline && v.orders.size()==4 &&
+          v.changes.size()==8 && v.traffic.rallies().size()==2 &&
+          v.traffic.rallies()[0].members==firstTeam.ids &&
+          v.traffic.rallies()[1].members==secondTeam.ids && pickSet.ids==secondTeam.ids &&
+          v.trails.transit.cars==commanded.cars && !v.replaySkipped && v.open && s.blocks==1,
+          "Replay with controls or a different selection");
+    key(SDLK_D); key(SDLK_SPACE); advance(740); key(SDLK_SPACE);
+    const auto underway=v.trails.transit.sum(firstTeam.ids);
+    check(s.ticks==1200 && underway.parked.count && underway.parked.count<68,"Rally in progress");
+    show("rally-run.png");
+    key(SDLK_D,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    check(v.traffic.complete() && v.clock.paused() && v.traffic.rallies()[0].reserved.empty(),
+          "Unfinished rally");
+    const auto gathered=v.trails.transit.sum(firstTeam.ids);
+    for (unsigned i=0;i<p3::count;++i) {
+        const auto& trip=v.trails.transit.cars[i];
+        const auto& referenceTrip=final23.cars[i];
+        check(trip.passed==referenceTrip.passed && trip.wait==referenceTrip.wait,"Gate or wait drift");
+        if (!firstTeam.ids[i]) check(trip==referenceTrip,"Unselected arrival changed");
+        else {
+            const auto& car=v.traffic.members()[i];
+            const auto dx=car.goal.x-82,dy=car.goal.y-31;
+            check(car.motion.to==car.goal && dx*dx+dy*dy<=p3::rallyRadius*p3::rallyRadius,
+                  "Parked outside rally area");
+        }
+    }
+    show("rally-end.png");
+    onMap(smallMap,{116,50});
+    check(v.notice.status==Status::committed && v.orders.size()==1,"Parked order");
+    key(SDLK_T);
+    check(v.paired && v.baseline && v.replaySkipped>0,"Replay hid committed vehicles");
+    key(SDLK_T);
+    check(!v.replaySkipped && v.trails.transit.sum(firstTeam.ids)==gathered,"Rally replay drift");
+    std::printf("P3 rally: demo=%u at1200=%u passed=%u parked=%u original=%u finish=%u others=432\n",
+                gathered.size,underway.parked.count,gathered.passed.last,gathered.parked.last,
+                final23.sum(firstTeam.ids).parked.last,s.ticks);
+    key(SDLK_R);
+    check(v.changes.empty() && v.orders.empty() && !v.noticeLeft && !v.replaySkipped &&
+          v.traffic.rallies().empty() && !v.selected(),"Reset left rally state");
+    // Aiming is read-only, including when a replacement cannot fit.
+    const auto hover=[&](float x,float y) {
+        SDL_Event ev{};
+        ev.type=SDL_EVENT_MOUSE_MOTION;
+        ev.motion.x=x; ev.motion.y=y;
+        v.event(ev);
+        return v.preview();
+    };
+    key(SDLK_Y);
+    check(v.preview() && v.preview()->plan.status==Status::accepted &&
+          v.preview()->plan.eligible==firstTeam.ids && v.preview()->cell==Cell{82,31} &&
+          v.orders.empty() && v.traffic.rallies().empty() && s.ticks==460,"Aim only");
+    const auto suggested=v.preview()->plan;
+    show("aim.png");
+    check(!hover(v.panelLeft()+10,90) && !hover(224,610),"Aim through panels");
+    key(SDLK_RETURN);
+    check(v.orders.empty(),"Confirm behind panel");
+    v.focus(81,42);
+    const auto* tight=hover(smallMap.x+98.5f*smallMap.w/128,smallMap.y+44.5f*smallMap.h/128);
+    check(tight && tight->plan.status==Status::noRoom && tight->plan.eligible==firstTeam.ids &&
+          tight->plan.capacity<68 && tight->plan.slots.size()==tight->plan.capacity,
+          "Not enough room forecast");
+    const auto available=tight->plan.capacity;
+    show("aim-full.png");
+    key(SDLK_RETURN);
+    check(v.notice.status==Status::noRoom && v.orders.empty() && !v.preview(),"Rejected aim");
+    const auto* opposite=hover(smallMap.x+12.5f*smallMap.w/128,smallMap.y+90.5f*smallMap.h/128);
+    check(opposite && opposite->plan.status==Status::wrongSide,"Opposite approach");
+    v.focus(74.5f,47.5f);
+    const auto* again=hover(v.screenX(82.5),v.screenY(31.5));
+    check(again && again->plan.slots==suggested.slots,"Mouse aim changed slots");
+    key(SDLK_RETURN);
+    check(v.notice.accepted==suggested.eligible && v.orders.size()==1 &&
+          v.traffic.rallies()[0].reserved==suggested.slots && !v.preview(),"Confirm differs");
+    key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    const float rx=smallMap.x+116.5f*smallMap.w/128,ry=smallMap.y+50.5f*smallMap.h/128;
+    const auto* mixedAim=hover(rx,ry);
+    check(mixedAim && mixedAim->plan.eligible==firstTeam.ids && v.requested==68 &&
+          v.traffic.rallies()[0].reserved==suggested.slots,"Replacement changed old order");
+    const auto replacement=mixedAim->plan.slots;
+    rightClick(rx,ry);
+    check(v.requested==105 && v.notice.accepted==firstTeam.ids &&
+          v.traffic.rallies()[0].reserved==replacement,"Minimap prediction mismatch");
+    hover(rx,ry);
+    SDL_Event leave{};
+    leave.type=SDL_EVENT_WINDOW_MOUSE_LEAVE; v.event(leave);
+    check(!v.preview(),"Stale aim on leave");
+    key(SDLK_Y); key(SDLK_SPACE); advance(740); key(SDLK_SPACE);
+    const auto* later=v.preview();
+    check(later && later->plan.eligible.any() && later->plan.eligible.count()<68 &&
+          v.orders.empty() && s.ticks==1200,"Stale eligibility after entry");
+    const auto leftToSend=later->plan.eligible;
+    key(SDLK_RETURN);
+    check(v.notice.accepted==leftToSend,"Admission changed preview");
+    key(SDLK_Y); key(SDLK_R);
+    check(!v.preview() && v.changes.empty(),"Stale hint after reset");
+    std::printf("P3 preview: ready=%zu free=%u tight=%u later=%zu staged=0\n",
+                suggested.eligible.count(),suggested.capacity,available,leftToSend.count());
+    key(SDLK_D);
+    const auto beforeLab=v.trails.transit;
+    key(SDLK_E);
+    auto& lab=v.driveLab;
+    const auto labSteps=[&](unsigned count) {
+        while (count--) v.update(StepClock::period/DriveTrial::speeds[lab.rate]);
+    };
+    labSteps(65);
+    key(SDLK_SPACE);
+    check(lab.visible && lab.paused && lab.run().tick==65 && s.ticks==460 &&
+          v.orders.size()==1 && v.clock.paused(),"Drive trial advanced the crossing");
+    show("drive.png");
+    const auto carPoint=lab.pose(6);
+    click(float(carPoint.x),float(carPoint.y));
+    check(lab.watched==6,"Pick a moving drive car");
+    key(SDLK_G); key(SDLK_T); key(SDLK_TAB);
+    key(SDLK_F6);
+    const auto savedPair=lab.live;
+    key(SDLK_SPACE); labSteps(80);
+    const auto heldPair=lab.live;
+    check(heldPair.runs[0].released==savedPair.runs[0].released &&
+          heldPair.runs[1].released==savedPair.runs[1].released,"Drive gate still admitting");
+    key(SDLK_R); key(SDLK_T); key(SDLK_N); key(SDLK_F9);
+    check(lab.paused && lab.shown==1 && lab.watched==6 && !lab.live.open &&
+          lab.live.runs==savedPair.runs && lab.live.previous==savedPair.previous,"Drive bookmark");
+    key(SDLK_SPACE); labSteps(80);
+    check(lab.live.runs==heldPair.runs,"Drive replay changed");
+    key(SDLK_G); labSteps(4600);
+    check(lab.live.done(),"Drive restart stalled");
+    key(SDLK_R); labSteps(4600);
+    check(lab.live.done() && lab.live.runs[0].tick!=lab.live.runs[1].tick,"Drive comparison");
+    show("drive-end.png");
+    std::printf("T03 drive: SDL brisk=%u steady=%u controls, bookmark and replay passed\n",
+                lab.live.runs[0].tick,lab.live.runs[1].tick);
+    key(SDLK_E);
+    check(!lab.visible && s.ticks==460 && v.clock.paused() && v.orders.size()==1 &&
+          v.trails.transit.cars==beforeLab.cars && pickSet.ids==firstTeam.ids,
+          "Experiment changed group or simulation");
+    const auto paintSample=[&](bool present) {
+        if (present) require(SDL_RenderPresent(r));
+        else drawPass(r,art,v);
+    };
+    const auto quiet=[](unsigned) { return false; };
+    key(SDLK_Y);
+    const auto holdStep=s.ticks;
+    samplePass(v,"p3","idle",paintSample,quiet);
+    check(s.ticks==holdStep && v.orders.empty(),"Idle sample changed traffic");
+    samplePass(v,"p3","aim",paintSample,[&](unsigned i) {
+        hover(v.screenX(77.5+i%9),v.screenY(30.5+i%4));
+        return true;
+    });
+    check(s.ticks==holdStep && v.orders.empty(),"Preview profiling emitted commands");
+    key(SDLK_RETURN); key(SDLK_SPACE);
+    samplePass(v,"p3","rolling",paintSample,quiet);
+    check(s.ticks>holdStep && v.orders.size()==1,"Rolling sample did not execute order");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);
