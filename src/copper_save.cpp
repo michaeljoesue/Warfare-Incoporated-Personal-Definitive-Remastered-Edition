@@ -7,7 +7,7 @@
 namespace wi::copper {
 namespace {
 using Bytes=std::string;
-constexpr Word version=1;
+constexpr Word version=2;
 constexpr std::size_t ceiling=512*1024;
 Word crc(const Bytes& bytes) {
     Word v=~Word{};
@@ -68,14 +68,27 @@ Bytes state(const World& w) {
         p.put(a.serial); p.put(a.hp); p.put(a.delay); p.put(Word(a.job));
         p.cell(a.from); p.cell(a.at); p.cell(a.target); p.cell(a.aim);
         p.put(a.fired); p.put(a.hit);
+        if (w.rule==Rule::drive) {
+            const auto& m=a.motor;
+            p.cell(m.to); p.put(m.distance); p.put(m.speed); p.put(m.yaw);
+            p.put(m.wait); p.put(m.yields); p.put(m.stoppedForFire);
+        }
     }
+    // Empty queues preserve the original 4D / 8D state digest byte for byte.
+    if (std::any_of(w.units.begin(),w.units.end(),[](const auto& a){return a.pending>0;}))
+        for (const auto& a:w.units) {
+            p.put(a.pending);
+            for (int j=0;j<a.pending;++j) p.cell(a.route[j]);
+        }
     return p.bytes;
 }
 }
 Word signature(const World& w) { return crc(state(w)); }
 std::string pack(const Session& s) {
     Writer file{"WICOPPER"};
-    file.put(version); file.put(mapCode());
+    const auto extended=s.world.rule==Rule::drive || std::any_of(s.orders.begin(),s.orders.end(),
+        [](const auto& cmd){return cmd.verb==Order::append;});
+    file.put(extended?version:1); file.put(mapCode());
     file.block(state(s.world));
     Writer orders;
     orders.put(Word(s.orders.size()));
@@ -93,17 +106,18 @@ std::string pack(const Session& s) {
     return file.bytes;
 }
 
-std::string unpack(const std::string& bytes,Session& output) {
+static std::string decode(const std::string& bytes,Session* output,Preview* info) {
     try {
         if (bytes.size()>ceiling || !bytes.starts_with("WICOPPER")) return "NOT A COPPER SAVE";
         Reader file{bytes,8};
-        if (file.get()!=version) return "UNSUPPORTED VERSION";
+        const auto format=file.get();
+        if (!format || format>version) return "UNSUPPORTED VERSION";
         if (file.get()!=mapCode()) return "MAP NOT INSTALLED";
         auto snapshot=file.block(),log=file.block(),trace=file.block(),ui=file.block();
         file.finish();
         const auto movement=Rule(snapshot.get());
         const Word seed=snapshot.get(),stop=snapshot.get();
-        if (!seed || stop>limit || (movement!=Rule::cardinal && movement!=Rule::octile))
+        if (!seed || stop>limit || (movement!=Rule::cardinal && movement!=Rule::octile && (format<2 || movement!=Rule::drive)))
             return "INVALID SCENARIO";
         Session input(movement,seed),fresh(movement,seed);
         input.world.tick=stop;
@@ -111,12 +125,18 @@ std::string unpack(const std::string& bytes,Session& output) {
         if (size>maxOrders) return "ORDER LIMIT";
         for (Word i=0;i<size;++i) {
             OrderLine cmd{log.get(),Order(log.get()),log.get(),log.cell()};
-            if (cmd.tick>stop || cmd.verb>Order::automatic) return "INVALID ORDER";
+            if (cmd.tick>stop || cmd.verb>(format==1?Order::automatic:Order::append)) return "INVALID ORDER";
             input.orders.push_back(cmd);
         }
         log.finish();
         for (Word i=0;i<stop/100;++i) input.checks.push_back(trace.get());
         trace.finish();
+        if (info) {
+            if (ui.data.size()!=(2+10*capacity)*4 || snapshot.data.size()<108+total*56)
+                return "INCOMPLETE SLOT";
+            *info={format,stop,seed,movement};
+            return {};
+        }
         // Only a validated command stream can rebuild a playable world.
         // Compare to the entire canonical snapshot, including in-flight moves.
         while (fresh.world.tick<stop)
@@ -136,11 +156,14 @@ std::string unpack(const std::string& bytes,Session& output) {
             if (tag>=fresh.world.nextSerial) return "INVALID TEAM";
         }
         ui.finish();
-        output=std::move(fresh);
+        *output=std::move(fresh);
         return {};
     } catch (const std::exception& e) { return e.what(); }
 }
-std::string load(const std::filesystem::path& path,Session& out) {
+std::string unpack(const std::string& bytes,Session& output) {
+    return decode(bytes,&output,nullptr);
+}
+static std::string readSlot(const std::filesystem::path& path,Session* out,Preview* info) {
     try {
         if (!std::filesystem::exists(path)) return "EMPTY SLOT";
         const auto size=std::filesystem::file_size(path);
@@ -148,8 +171,14 @@ std::string load(const std::filesystem::path& path,Session& out) {
         std::ifstream input(path,std::ios::binary);
         Bytes bytes(std::size_t(size),'\0');
         if (!input.read(bytes.data(),std::streamsize(size))) return "READ ERROR";
-        return unpack(bytes,out);
+        return decode(bytes,out,info);
     } catch (...) { return "CANNOT READ SLOT"; }
+}
+std::string load(const std::filesystem::path& path,Session& out) {
+    return readSlot(path,&out,nullptr);
+}
+std::string inspect(const std::filesystem::path& path,Preview& out) {
+    return readSlot(path,nullptr,&out);
 }
 std::string save(const std::filesystem::path& path,const Session& s) {
     try {
@@ -163,7 +192,12 @@ std::string save(const std::filesystem::path& path,const Session& s) {
         Session verified;
         if (!load(tmp,verified).empty() || verified!=s) return "VERIFY ERROR";
         Session previous;
-        if (load(path,previous).empty()) {
+        const auto priorError=load(path,previous);
+        if (!priorError.empty() && priorError!="EMPTY SLOT") {
+            std::filesystem::remove(tmp);
+            return "SLOT UNREADABLE - PICK ANOTHER";
+        }
+        if (priorError.empty()) {
             std::filesystem::copy_file(path,prior,std::filesystem::copy_options::overwrite_existing);
             std::filesystem::rename(prior,backup);
         }

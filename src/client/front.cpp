@@ -41,7 +41,7 @@ Menu Front::menu() const {
             m.add("03   TWIN PASSES"); m.add("04   BEACON RUN"); break;
         case Page::setup:
             m.add("START   /   COPPER CROSSING");
-            m.add(rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
+            m.add(rule==Rule::drive?"ROUTES   /   CONTINUOUS":rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
             m.add("SEED   /   "+to_string(seed)); break;
         case Page::options:
             m.add("DEFAULT SPEED   /   "+to_string(prefs.speed)+"X");
@@ -88,10 +88,9 @@ void Front::begin() {
 }
 void Front::preview() {
     for (int i=0;i<3;++i) {
-        Session s;
-        auto error=load(path(folder,i,backup),s);
-        const auto& w=s.world;
-        slots[i]=error.empty()?("FORD V1  "+to_string(w.tick/60)+"S  "+(w.rule==Rule::octile?"8D":"4D")+
+        Preview w;
+        auto error=inspect(path(folder,i,backup),w);
+        slots[i]=error.empty()?("FORD V"+to_string(w.format)+"  "+to_string(w.tick/60)+"S  "+(w.rule==Rule::drive?"DRV":w.rule==Rule::octile?"8D":"4D")+
                  "  #"+to_string(w.seed)):error;
     }
 }
@@ -128,7 +127,7 @@ void Front::choose(int i) {
             visit(Page::ridge); break;
         case Page::setup:
             if (!i) begin();
-            else if (i==1) rule=rule==Rule::octile?Rule::cardinal:Rule::octile;
+            else if (i==1) rule=rule==Rule::octile?Rule::drive:rule==Rule::drive?Rule::cardinal:Rule::octile;
             else seed=seed%100+1;
             break;
         case Page::loading:
@@ -284,9 +283,10 @@ void Front::event(const SDL_Event& e) {
             drag=false;
             if (aim==off) return;
             if (aim==hq[1]) { action(2); return; }
-            if (!game.send(Order::move,game.selected,aim))
+            const bool more=(SDL_GetModState()&SDL_KMOD_SHIFT)!=0;
+            if (!game.send(more?Order::append:Order::move,game.selected,aim))
                 tell(game.selected?"UNREACHABLE TILE":"SELECT VEHICLES FIRST");
-            else tell("MOVE ORDERED");
+            else tell(more?"WAYPOINT ADDED":"MOVE ORDERED");
             return;
         }
         if (e.button.button!=SDL_BUTTON_LEFT) return;

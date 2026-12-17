@@ -14,8 +14,8 @@ constexpr int price=40,buildTime=180,hull=100,fort=440;
 constexpr Word limit=60*60*30,maxOrders=8192;
 constexpr Cell hq[]{{2,7},{22,7}},pump[]{{12,4},{12,10}};
 constexpr Cell off{-1,-1};
-enum class Rule:Word { cardinal=1,octile=2 };
-enum class Order:Word { hold,move,assault,train,cancel,automatic };
+enum class Rule:Word { cardinal=1,octile=2,drive=3 };
+enum class Order:Word { hold,move,assault,train,cancel,automatic,append };
 enum class Result:Word { live,victory,defeat,draw };
 struct OrderLine {
     Word tick;
@@ -24,12 +24,27 @@ struct OrderLine {
     Cell position;
     bool operator==(const OrderLine&) const=default;
 };
+// Fixed-point motion uses 1024 units per cell and tenths of a degree.
+// Both ends are reserved until the committed leg completes.
+struct Motor {
+    Cell to=off;
+    int distance=0,speed=0,yaw=0;
+    Word wait=0,yields=0;
+    bool stoppedForFire=false;
+    bool moving() const { return to!=off; }
+    bool operator==(const Motor&) const=default;
+};
 struct Vehicle {
+    Motor motor;
+    std::array<Cell,6> route{};
+    int pending=0;
     Word serial=0;
     int hp=0,delay=0;
     Cell from{},at{},target{},aim{};
     Order job=Order::hold;
     Word fired=0,hit=0;
+    int leg() const { return motor.to.x!=at.x && motor.to.y!=at.y?1448:1024; }
+    Cell location() const { return motor.moving() && motor.distance*2>=leg()?motor.to:at; }
     bool active() const { return hp>0; }
     bool operator==(const Vehicle&) const=default;
 };
@@ -58,6 +73,7 @@ struct World {
 private:
     void produce(int team);
     void fight();
+    void drive();
     void think();
     void capture();
 };
@@ -80,6 +96,8 @@ struct Session {
     bool playbackFrame(const Session& original);
     bool operator==(const Session&) const=default;
 };
+struct Preview { Word format=0,tick=0,seed=0; Rule rule=Rule::octile; };
+std::string inspect(const std::filesystem::path&,Preview&);
 Word signature(const World& w);
 std::string pack(const Session& s);
 std::string unpack(const std::string& bytes,Session& output);

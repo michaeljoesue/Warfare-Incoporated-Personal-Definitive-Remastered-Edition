@@ -69,8 +69,40 @@ void endurance() {
     std::cout<<"COPPER P4 tick="<<a.world.tick<<" restored=5013 checks="<<a.checks.size()
              <<" hash="<<signature(a.world)<<"\n";
 }
+void driving() {
+    Session s(Rule::drive,17);
+    require(s.send(Order::move,1,{4,7}),"route to queue");
+    while (s.world.tick<125) s.advance();
+    const auto& motor=s.world.units[0].motor;
+    require(motor.wait>0 && motor.yields && !motor.speed,"waiting behind parked vehicle");
+    checkSave(s);
+    require(s.send(Order::move,2,{7,5}),"clear queue");
+    while (s.world.tick<230) s.advance();
+    require(s.world.units[0].at==Cell{4,7} && !motor.wait,"blocked after release");
+    require(s.send(Order::move,1,{5,4}) && s.send(Order::append,1,{9,4}) &&
+            s.send(Order::append,1,{12,4}),"waypoints");
+    while (s.world.tick<241) s.advance();
+    checkSave(s);
+    require(s.world.units[0].pending==2,"queue lost");
+    while (s.world.tick<490) s.advance();
+    require(s.world.units[0].pending==0,"waypoints stalled");
+    Session a(Rule::drive,13);
+    require(a.send(Order::move,2,{5,6}),"braking");
+    int peak=0,prior=0; bool slowed=false;
+    for (int k=0;k<70;++k) {
+        a.advance();
+        const auto& m=a.world.units[1].motor;
+        require(m.yaw>=0 && m.yaw<3600 && m.speed>=0 && m.speed<=68,"drive limits");
+        peak=std::max(peak,m.speed);
+        if (m.speed && m.speed<prior) slowed=true;
+        prior=m.speed;
+    }
+    require(slowed && peak>40 && !prior && a.world.units[1].at==Cell{5,6},"braking ramp");
+    std::cout<<"COPPER motor peak="<<peak<<" brake=ok wait=ok released=ok waypoints=ok\n";
+}
 void playtests() {
-    for (auto rule:{Rule::cardinal,Rule::octile}) {
+    driving();
+    for (auto rule:{Rule::cardinal,Rule::octile,Rule::drive}) {
         Session idle(rule,1);
         play(idle,10000);
         std::cout<<"COPPER idle rule="<<int(rule)<<" result="<<int(idle.world.result)<<" end="<<idle.world.tick<<"\n";
@@ -104,7 +136,8 @@ void playtests() {
         require(s.send(Order::cancel) && s.send(Order::cancel) && !s.send(Order::cancel),"refund");
         opening(s);
         for (Word t:{0,1,17,18,99,100,101,180,721,900}) {
-            while (s.world.tick<t) s.advance();
+            while (s.world.tick<t && s.world.result==Result::live) s.advance();
+            require(s.world.tick==t,"save boundary");
             checkSave(s);
         }
         require(s.world.base[0].built>=2 && s.world.base[0].earned>30,"economy");
@@ -114,15 +147,16 @@ void playtests() {
         require(!s.teams[0].members(s.world),"reused slot");
     }
     endurance();
-    std::cout<<"COPPER repeated=16 memory_slots=20 corrupt=ok replay=ok groups=ok\n";
+    std::cout<<"COPPER repeated=24 memory_slots=30 corrupt=ok replay=ok groups=ok\n";
 }
 void disk(bool write) {
     int n=0;
-    for (auto rule:{Rule::cardinal,Rule::octile}) {
+    for (auto rule:{Rule::cardinal,Rule::octile,Rule::drive}) {
         Session s(rule,7);
         opening(s);
         for (Word tick:{1,179,180,181,719,720,721,1020}) {
-            while (s.world.tick<tick) s.advance();
+            while (s.world.tick<tick && s.world.result==Result::live) s.advance();
+            require(s.world.tick==tick,"disk boundary");
             const auto f="copper-"+std::to_string(++n)+".sav";
             if (write) {
                 require(save(f,s).empty(),"save");
@@ -131,6 +165,9 @@ void disk(bool write) {
                 require(save(f,next).empty(),"replace");
             } else {
                 Session restored,changed;
+                Preview info;
+                require(inspect(f,info).empty() && info.tick==tick && info.rule==rule &&
+                        info.format==(rule==Rule::drive?2u:1u),"slot metadata");
                 require(load(f+".bak",restored).empty() && restored==s,"previous slot");
                 auto next=s;
                 next.send(Order::hold,next.world.live());

@@ -129,7 +129,7 @@ void menuDraw(Canvas& c,const Front& f) {
         info(w.result==Result::victory?"VICTORY":w.result==Result::draw?"DRAW":"DEFEAT",
              "WEST   "+score(w.base[0]),"EAST   "+score(w.base[1]),"TIME  "+clockText(w.tick)+"    TICK  "+to_string(w.tick));
     } else if (p==Page::loading || p==Page::saving)
-        info(f.backup?"PREVIOUS COPIES":"COPPER CROSSING   /   V1","3 SLOTS   /   ONE BACKUP EACH",
+        info(f.backup?"PREVIOUS COPIES":"COPPER CROSSING   /   SAVES","3 SLOTS   /   ONE BACKUP EACH",
              "GAME SECONDS   /   RULE   /   SEED",p==Page::saving?"SAVE REPLACES CURRENT SLOT":"LOAD RESUMES PAUSED");
     else if (p==Page::custom)
         info("NO CUSTOM MISSIONS","NO MAPS ARE INSTALLED.","BUILT-IN MISSIONS ARE IN STORY.","CUSTOM IMPORT PLANNED FOR T07");
@@ -213,10 +213,15 @@ void vehicles(Canvas& c,Front& f) {
     for (int i=0;i<total;++i) {
         const auto& a=w.units[i];
         const bool friendly=i<capacity;
-        if (!a.active() || (!friendly && !w.sees(0,a.at))) continue;
+        if (!a.active() || (!friendly && !w.sees(0,a.location()))) continue;
         auto blend=w.tick?float(1+(w.tick-1)%beat)/beat:1.f;
         if (!friendly && !w.sees(0,a.from)) blend=1;
-        const float u=x(a.from)+(x(a.at)-x(a.from))*blend,v=y(a.from)+(y(a.at)-y(a.from))*blend;
+        float u=x(a.from)+(x(a.at)-x(a.from))*blend,v=y(a.from)+(y(a.at)-y(a.from))*blend;
+        if (a.motor.moving()) {
+            const float phase=float(a.motor.distance)/a.leg();
+            u=x(a.at)+(x(a.motor.to)-x(a.at))*phase;
+            v=y(a.at)+(y(a.motor.to)-y(a.at))*phase;
+        }
         const bool selected=friendly && (g.selected&(1u<<i));
         const Color color=friendly?(f.prefs.contrast?0x64ddff:aqua):(f.prefs.contrast?0xffad47:red);
         if (friendly) f.shown[i]={{u,v},a.serial};
@@ -226,6 +231,11 @@ void vehicles(Canvas& c,Front& f) {
                 for (int n=1;n<18;++n)
                     c.box(u+(x(a.target)-u)*n/18,v+(y(a.target)-v)*n/18,2,2,ivory);
                 c.mark(x(a.target),y(a.target),13,aqua);
+                for (int k=0;k<a.pending;++k) {
+                    auto start=k?a.route[k-1]:a.target;
+                    c.line(x(start),y(start),x(a.route[k]),y(a.route[k]),amber);
+                    c.mark(x(a.route[k]),y(a.route[k]),10,amber);
+                }
             }
         }
         const bool shot=a.fired && w.tick-a.fired<8 && w.sees(0,a.aim);
@@ -243,6 +253,10 @@ void vehicles(Canvas& c,Front& f) {
         c.box(u-11,v-7,22,3,color);
         const Cell aim=a.fired && w.tick-a.fired<30?a.aim:a.target;
         float dx=float(aim.x-a.at.x),dy=float(aim.y-a.at.y);
+        if (w.rule==Rule::drive && !shot) {
+            const float r=a.motor.yaw*0.00174532925f;
+            dx=std::cos(r); dy=std::sin(r);
+        }
         if (!dx && !dy) dx=friendly?1.f:-1.f;
         const float len=std::hypot(dx,dy);
         dx*=19/len; dy*=19/len;
