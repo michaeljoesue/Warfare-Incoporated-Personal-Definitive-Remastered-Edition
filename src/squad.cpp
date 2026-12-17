@@ -58,6 +58,7 @@ void Squad::reset(const Grid& map) {
     infantry_=secondHalf_=false;
     cancelSplit();
     frameNodes_=0;
+    eastStart_=crossed_=longestWait_=0;
     ++epoch_;
     selected_ = all;
     groups_.fill(0);
@@ -69,13 +70,23 @@ void Squad::reset(const Grid& map) {
     reveal();
 }
 bool Squad::mode(const Grid& map,bool enabled,bool crossing,bool large,bool infantry) {
+    if (!enabled) { reset(map); return true; }
+    return deploy(map,large?traffic::convoy:traffic::size,crossing,infantry);
+}
+
+bool Squad::deploy(const Grid& map,unsigned number,bool crossing,bool infantry) {
+    if (number!=traffic::size && number!=traffic::convoy && number!=traffic::column)
+        throw std::invalid_argument("Unsupported trial size");
     reset(map);
-    if (!enabled) return true;
     static_assert(count==traffic::size);
     traffic::Cells starts{};
     for (unsigned i=0;i<slots();++i) starts[i]=rovers_[i].at;
-    if (large) {
-        rovers_.resize(traffic::convoy);
+    if (number==traffic::column) {
+        rovers_.resize(number);
+        dispatch_=std::make_unique<traffic::Dispatch>(map,crossing?relay::massSides:relay::massWest);
+        if (crossing) eastStart_=activeMask() & ~((1u<<(number/2))-1u);
+    } else if (number==traffic::convoy) {
+        rovers_.resize(number);
         dispatch_=std::make_unique<traffic::Dispatch>(map,crossing?relay::sides:relay::west);
     } else {
         dispatch_=std::make_unique<traffic::Dispatch>(map,crossing?relay::fourSides:starts);
@@ -123,6 +134,25 @@ void Squad::interpolateFleet(double fraction) {
     else alpha_=fraction;
 }
 
+unsigned Squad::crossed() const { return std::popcount(crossed_); }
+unsigned Squad::queued() const {
+    unsigned result=0;
+    if (fleet()) for (unsigned i=0;i<slots();++i) result+=fleet()->lane(i).wait!=0;
+    return result;
+}
+
+void Squad::observePass() {
+    // Count a completed exit into the opposite half only once per ID.
+    // Entering the bottleneck, reversing or an interrupted plan is not a pass.
+    for (unsigned i=0;i<slots();++i) {
+        const auto& lane=fleet()->lane(i);
+        longestWait_=std::max(longestWait_,lane.wait);
+        const auto& m=lane.current;
+        if (m.part!=m.duration || m.to.x==traffic::gate.x) continue;
+        if ((m.to.x>traffic::gate.x)!=bool(eastStart_ & bit(i))) crossed_|=bit(i);
+    }
+}
+
 void Squad::syncFleet() {
     for (unsigned i=0;i<slots();++i) {
         const auto& track=fleet()->lane(i);
@@ -139,6 +169,23 @@ void Squad::syncFleet() {
 
 bool Squad::gate() {
     if (!dispatch_ || !dispatch_->toggleGate()) return false;
+    cancelSplit();
+    syncFleet();
+    return true;
+}
+
+traffic::Edit Squad::barrier(Cell cell) {
+    if (!dispatch_ || light(cell)==Light::unknown) return traffic::Edit::invalid;
+    const auto result=dispatch_->toggleBarrier(cell);
+    if (result==traffic::Edit::placed || result==traffic::Edit::removed) {
+        cancelSplit();
+        syncFleet();
+    }
+    return result;
+}
+
+bool Squad::clearBarriers() {
+    if (!dispatch_ || !dispatch_->clearBarriers()) return false;
     cancelSplit();
     syncFleet();
     return true;
@@ -170,7 +217,10 @@ void Squad::advance(FrameStep frame) {
             }
             dispatch_->tick(budget());
             frameNodes_+=dispatch_->lastSlice();
-            if (!dispatch_->waiting()) syncFleet();
+            if (!dispatch_->waiting()) {
+                syncFleet();
+                if (slots()==traffic::column) observePass();
+            }
             if (infantry_) {
                 updateGait(true);
                 // A stationary team can accept a new order on the very next
@@ -182,7 +232,7 @@ void Squad::advance(FrameStep frame) {
                 preview_=false;
                 // Trigger on movement ticks, independent of display cadence.
                 if (splitIn_ && !dispatch_->failed() && --splitIn_==0) {
-                    selected_=bit(9)|bit(10)|bit(11);
+                    selected_=7u<<(slots()-3);
                     preview_=dispatch_->order(selected_,{23,11})==Result::accepted;
                 }
             }

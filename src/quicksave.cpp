@@ -12,7 +12,8 @@ namespace {
 using namespace traffic;
 using Path=std::filesystem::path;
 constexpr std::string_view magic="WITRIAL";
-constexpr unsigned format=2, rules=0x03060001;
+constexpr unsigned format=3, rules=0x03070001;
+constexpr unsigned barrierFormat=4, barrierRules=0x03290001;
 constexpr std::size_t maxBytes=1024*1024;
 constexpr unsigned maxOrders=4096;
 
@@ -103,7 +104,7 @@ struct In {
         check(m.duration==(dx && dy?4:dx || dy?3:1) && m.part>=1 && m.part<=m.duration);
         return m;
     }
-    Lanes lanes(const Grid& g,unsigned count,bool closed) {
+    Lanes lanes(const Grid& g,const Grid& ground,unsigned count,bool closed) {
         Lanes result(count);
         for (auto& line:result) {
             line.current=motion(g,closed);
@@ -118,7 +119,9 @@ struct In {
                 prev=m;
             }
             check(prev.part==prev.duration);
-            for (auto n=num(maxOrders);n;--n) line.orders.push_back(point(g));
+            // A temporarily barricaded goal is valid. Only motion and
+            // reservations must already be clear on the edited map.
+            for (auto n=num(maxOrders);n;--n) line.orders.push_back(point(ground));
         }
         return result;
     }
@@ -153,6 +156,9 @@ std::string QuickSave::encode(const Session& sim,const ux::Squad& team,TrialView
     data.wide(sim.world().tick()); data.wide(sim.clock.balance_);
     data.byte(sim.clock.paused()); data.byte(sim.clock.fast());
     data.byte(team.slots());
+    if (team.slots()==traffic::column) {
+        data.num(team.eastStart_); data.num(team.crossed_); data.num(team.longestWait_);
+    }
     data.byte(team.infantry_); data.byte(team.secondHalf_);
     if (team.infantry_) for (unsigned i=0;i<team.slots();++i) {
         const auto& gait=team.gait_[i];
@@ -184,7 +190,16 @@ std::string QuickSave::encode(const Session& sim,const ux::Squad& team,TrialView
     ui.real(view.origin.x); ui.real(view.origin.y); ui.real(view.zoom);
     Out file;
     file.data=magic;
-    file.num(format); file.num(rules); file.num(terrain(sim.world().map()));
+    const bool edited=!f.barriers_.empty();
+    file.num(edited?barrierFormat:format);
+    file.num(edited?barrierRules:rules);
+    file.num(terrain(sim.world().map()));
+    if (edited) {
+        Out edits;
+        edits.num(static_cast<unsigned>(f.barriers_.size()));
+        for (Cell p:f.barriers_) edits.point(p);
+        file.section(edits);
+    }
     file.section(data); file.section(ui);
     check(file.data.size()<=maxBytes);
     return file.data;
@@ -196,8 +211,26 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         const auto& g=sim.world().map();
         check(bytes.size()<=maxBytes);
         In file{bytes};
-        check(file.take(magic.size())==magic && file.num()==format &&
-              file.num()==rules && file.num()==terrain(g),SaveResult::incompatible);
+        check(file.take(magic.size())==magic,SaveResult::incompatible);
+        const auto layout=file.num(),rule=file.num();
+        const bool edited=layout==barrierFormat && rule==barrierRules;
+        check((edited || (layout==format && rule==rules)) &&
+              file.num()==terrain(g),SaveResult::incompatible);
+        std::vector<Cell> barriers;
+        if (edited) {
+            auto edits=file.section();
+            const auto n=edits.num(unsigned(g.width()*g.height()));
+            check(n!=0);
+            int last=-1;
+            for (unsigned j=0;j<n;++j) {
+                const auto p=edits.point(g);
+                const int key=p.y*g.width()+p.x;
+                check(p!=traffic::gate && key>last);
+                barriers.push_back(p);
+                last=key;
+            }
+            check(edits.data.empty());
+        }
         auto data=file.section();
         auto ui=file.section();
         check(file.data.empty());
@@ -210,10 +243,16 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         restored.clock.rebase(now);
         restored.alpha_=std::min(1.0,double(restored.clock.balance_)/StepClock::period);
         const auto count=data.byte();
-        check(count==traffic::size || count==traffic::convoy);
+        check(count==traffic::size || count==traffic::convoy || count==traffic::column);
         ux::Squad next(g);
-        const auto infantry=data.flag();
-        next.mode(g,true,false,count==traffic::convoy,infantry);
+        if (count==traffic::column) {
+            const auto mask=(1u<<count)-1;
+            const auto east=data.num(mask),passed=data.num(mask),longest=data.num();
+            check(east==0 || east==(mask & ~((1u<<(count/2))-1u)));
+            next.deploy(g,count,false,data.flag());
+            next.eastStart_=east; next.crossed_=passed; next.longestWait_=longest;
+        } else next.deploy(g,count,false,data.flag());
+        const bool infantry=next.infantry_;
         next.secondHalf_=data.flag();
         check(infantry || !next.secondHalf_);
         if (infantry) for (unsigned i=0;i<count;++i) {
@@ -229,10 +268,14 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         auto& f=d.live_;
         f.closed_=data.flag(); f.adjusted_=data.flag(); f.limited_=data.flag();
         f.expanded_=data.num(traffic::searchBudget);
-        f.lanes_=data.lanes(g,count,f.closed_);
+        if (edited) {
+            f.map_=g.withBarriers(barriers);
+            f.barriers_=std::move(barriers);
+        }
+        f.lanes_=data.lanes(f.map_,g,count,f.closed_);
         validateSchedule(f.lanes_);
         if (data.flag()) {
-            d.intent_=data.lanes(g,count,f.closed_);
+            d.intent_=data.lanes(f.map_,g,count,f.closed_);
             for (unsigned i=0;i<count;++i) {
                 const auto& a=f.lane(i);
                 const auto& b=d.intent_[i];
@@ -249,13 +292,13 @@ SaveResult QuickSave::decode(std::string_view bytes,Session& sim,ux::Squad& team
         d.retries_=data.num(traffic::searchBudget);
         d.rolling_=data.flag(); d.ready_=data.flag();
         check(d.last_<=d.expanded_ && (!d.pending() || (d.affected_ && !d.failed_)));
-        check(!d.rolling_ || (d.pending() && d.affected_!=next.activeMask()));
+        check(!d.rolling_ || (d.pending() && (d.affected_!=next.activeMask() || count==traffic::column)));
         const auto spent=data.num(d.expanded_);
         std::vector<unsigned> history(data.num(d.slices_));
         for (auto& budget:history) budget=data.num(traffic::searchBudget);
         next.slowPlan=data.flag(); next.preview_=data.flag();
         next.splitIn_=data.byte();
-        check(next.splitIn_<=18 && (!next.splitIn_ || count==traffic::convoy));
+        check(next.splitIn_<=18 && (!next.splitIn_ || count>=traffic::convoy));
         next.syncFleet();
         for (auto& tile:next.fog_) {
             const auto n=data.byte();
