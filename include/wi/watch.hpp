@@ -60,7 +60,7 @@ struct Intel {
     Sight sight;
     std::array<Pawn,maximum> units{};
     std::array<Record,6> feed{};
-    int contacts=0,lines=0;
+    int contacts=0,lines=0,repelled=0;
     bool operator==(const Intel&) const=default;
 };
 struct Commander {

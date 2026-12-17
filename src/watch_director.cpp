@@ -94,6 +94,13 @@ Intel Match::intel() const {
         }
         if (a.flashed && !out.sight.visible(a.aim)) { a.aim={}; a.flashed=0; }
     }
+    // Announce only fully defeated groups, including when waves overlap.
+    int start=guards;
+    for (int j=0;j<waves;++j) {
+        bool alive=false;
+        for (int k=0;k<rules().groups[j];++k) alive|=pawns[start++].alive();
+        if (!alive) ++out.repelled;
+    }
     out.lines=int(std::min(out.feed.size(),feed.size()));
     std::copy(feed.end()-out.lines,feed.end(),out.feed.begin());
     return out;

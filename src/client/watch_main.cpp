@@ -12,11 +12,14 @@
 
 namespace wi::watch::ui {
 namespace {
-bool checkpoint(Match& match,bool writing) {
+bool checkpoint(Match& match,bool writing,const std::string& testDirectory) {
     try {
-        std::unique_ptr<char,decltype(&SDL_free)> dir(SDL_GetPrefPath("WI","Ridgewatch"),SDL_free);
-        if (!dir) return false;
-        const std::string path(dir.get());
+        std::string path=testDirectory;
+        if (path.empty()) {
+            std::unique_ptr<char,decltype(&SDL_free)> dir(SDL_GetPrefPath("WI","Ridgewatch"),SDL_free);
+            if (!dir) return false;
+            path=dir.get();
+        }
         const auto root=std::filesystem::path(std::u8string(path.begin(),path.end()));
         const auto file=root/"ridge.sav",tmp=root/"ridge.tmp";
         if (writing) {
@@ -50,6 +53,11 @@ void View::tell(const std::string& s) {
     expires=SDL_GetTicks()+1800;
 }
 void View::reset(Mode m,unsigned seed) {
+    original.reset();
+    cursor=0;
+    reviewFailed=false;
+    showLog=false;
+    teams={1,2,4};
     sim=Match(m,seed);
     paused=true;
     speed=1;
@@ -58,8 +66,44 @@ void View::reset(Mode m,unsigned seed) {
     expires=0;
     dragging=false;
 }
+void View::pump() {
+    if (!original) return;
+    const auto& tape=original->commands();
+    while (cursor<tape.size() && tape[cursor].tick==sim.clock())
+        if (!sim.send(tape[cursor++].command)) { reviewFailed=true; break; }
+    if (reviewFailed || sim.clock()>=original->clock() || sim.outcome()!=Outcome::active) {
+        reviewFailed=reviewFailed || sim!=*original;
+        sim=std::move(*original);
+        original.reset();
+        selected=sim.living();
+        shown={};
+        tell(reviewFailed?"REPLAY MISMATCH":"REPLAY VERIFIED   /   BACK TO LIVE");
+        paused=true;
+    }
+}
+void View::replay() {
+    if (original) {
+        sim=std::move(*original);
+        original.reset();
+        paused=true;
+        tell("BACK TO LIVE");
+    } else {
+        if (!sim.clock()) { tell("START THE MISSION FIRST"); return; }
+        original=std::move(sim);
+        sim=Match(original->scenario(),original->seed());
+        cursor=0;
+        reviewFailed=false;
+        paused=false;
+        tell("REPLAY   /   F5 TO RETURN");
+        pump();
+    }
+    dragging=false;
+    shown={};
+    selected=sim.living();
+}
 void View::tick() {
     sim.tick();
+    pump();
     selected&=sim.living();
 }
 void View::select(int i,bool add) {
@@ -67,7 +111,8 @@ void View::select(int i,bool add) {
     selected=add?selected^(1u<<i):1u<<i;
 }
 void View::action(int i) {
-    if (sim.outcome()!=Outcome::active) return;
+    if (i==3 && sim.scenario()==Mode::passes) { showLog=!showLog; return; }
+    if (original || sim.outcome()!=Outcome::active) return;
     if (i==0) {
         selected=sim.living();
         tell(sim.send({Verb::move,selected,line})?"SQUAD TO DEFENSE LINE":"NO GUARDS LEFT");
@@ -75,6 +120,14 @@ void View::action(int i) {
         if (sim.send({i==1?Verb::hold:Verb::retreat,selected}))
             tell(i==1?"HOLD AFTER CURRENT STEP":"FALL BACK TO START");
         else tell("SELECT A GUARD FIRST");
+    } else if (i==3 && sim.rules().hold) {
+        if (sim.connected()) { tell("BEACON ALREADY LINKED"); return; }
+        const unsigned living=sim.living();
+        const unsigned scout=(living&2u)?2u:living&(~living+1u);
+        if (sim.send({Verb::move,scout,outpost})) {
+            selected=scout;
+            tell("SCOUT TO BEACON   /   HOLD FOR 3 SECONDS");
+        } else tell("NO GUARDS LEFT");
     } else if (i==3) {
         if (sim.scenario()!=Mode::manual) tell("F2 ENABLES MANUAL SWITCH");
         else if (sim.send({Verb::toggle})) tell(paused?"SWITCH QUEUED   /   SPACE TO RUN":"SWITCH QUEUED");
@@ -83,31 +136,48 @@ void View::action(int i) {
 }
 Command View::context(float u,float v) const {
     const int id=shown.pick(u,v);
-    if (id>=guards) return {Verb::attack,selected,{},id};
+    if (id>=guards && sim.spotted(Side::west,id)) return {Verb::attack,selected,{},id};
     return {Verb::move,selected,tileAt(u,v)};
 }
 
 void View::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) running=false;
+    if (e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        shown={}; dragging=false;
+    }
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; dragging=false; }
     if (e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         const auto k=e.key.key;
         if (k==SDLK_ESCAPE) running=false;
         if (k==SDLK_F1 || k==SDLK_F2) reset(k==SDLK_F1?Mode::delivery:Mode::manual,sim.seed());
+        if (k==SDLK_F3 || k==SDLK_F4) reset(k==SDLK_F3?Mode::passes:Mode::beacon,sim.seed());
+        if (k==SDLK_F5) { replay(); return; }
         if (k==SDLK_R) reset(sim.scenario(),sim.seed());
         if (k==SDLK_N) reset(sim.scenario(),sim.seed()%100+1);
         if (k==SDLK_SPACE && sim.outcome()==Outcome::active) paused=!paused;
         if (k==SDLK_TAB) speed=speed==4?1:speed*2;
+        if (k==SDLK_M) showLog=!showLog;
         if (k==SDLK_A) selected=sim.living();
-        if (k>=SDLK_1 && k<=SDLK_3) select(int(k-SDLK_1),(e.key.mod&SDL_KMOD_SHIFT)!=0);
+        if (k>=SDLK_1 && k<=SDLK_3) {
+            const auto n=k-SDLK_1;
+            if (e.key.mod&SDL_KMOD_CTRL) {
+                teams[n]=selected;
+                tell("GROUP "+std::to_string(n+1)+" SET");
+            } else {
+                const unsigned group=teams[n]&sim.living();
+                selected=(e.key.mod&SDL_KMOD_SHIFT)?selected^group:group;
+            }
+        }
+        if (original) return;
+        if (k==SDLK_B && sim.rules().hold) action(3);
         if (k==SDLK_D) action(0);
         if (k==SDLK_S) action(1);
         if (k==SDLK_X) action(2);
-        if (k==SDLK_G) action(3);
-        if (k==SDLK_F6) tell(checkpoint(sim,true)?"CHECKPOINT SAVED":"SAVE FAILED OR LIMIT REACHED");
+        if (k==SDLK_G && sim.scenario()==Mode::manual) action(3);
+        if (k==SDLK_F6) tell(checkpoint(sim,true,testDirectory)?"CHECKPOINT SAVED":"SAVE FAILED OR LIMIT REACHED");
         if (k==SDLK_F9) {
-            if (checkpoint(sim,false)) {
-                shown={}; selected=sim.living(); paused=true; dragging=false;
+            if (checkpoint(sim,false,testDirectory)) {
+                shown={}; teams={1,2,4}; selected=sim.living(); paused=true; dragging=false;
                 tell("CHECKPOINT LOADED   /   SPACE TO RESUME");
             } else tell("NO VALID CHECKPOINT");
         }
@@ -119,7 +189,9 @@ void View::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_MOUSE_BUTTON_DOWN) {
         if (e.button.button==SDL_BUTTON_RIGHT) {
             dragging=false;
-            if (!field(u,v) || sim.outcome()!=Outcome::active) return;
+            if (original || !field(u,v) || sim.outcome()!=Outcome::active) return;
+            const int old=shown.pick(u,v);
+            if (old>=guards && !sim.spotted(Side::west,old)) { tell("CONTACT LOST"); return; }
             const auto cmd=context(u,v);
             if (!sim.send(cmd)) tell(!selected?"SELECT A GUARD FIRST":"INVALID DESTINATION OR TARGET");
             else tell(cmd.verb==Verb::attack?"FOCUS FIRE":"MOVE ORDERED");
@@ -155,7 +227,7 @@ int run(bool test) {
     using client::require;
     using Window=std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)>;
     using Renderer=std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)>;
-    Window win(SDL_CreateWindow("WI / Ridgewatch - T05.1",test?screenW:1280,test?screenH:800,
+    Window win(SDL_CreateWindow("WI / Ridgewatch - T05",test?screenW:1280,test?screenH:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(win));
     Renderer r(SDL_CreateRenderer(win.get(),test?"software":nullptr),SDL_DestroyRenderer);
@@ -185,7 +257,7 @@ int run(bool test) {
         if (v.paused || paused || v.sim.outcome()!=Outcome::active) debt=0;
         else debt+=std::min<Uint64>(now-then,250000000)*60*v.speed;
         then=now;
-        while (debt>=1000000000 && v.sim.outcome()==Outcome::active) {
+        while (!v.paused && debt>=1000000000 && v.sim.outcome()==Outcome::active) {
             v.tick(); debt-=1000000000;
         }
         const auto next=draw(r.get(),people.get(),v);

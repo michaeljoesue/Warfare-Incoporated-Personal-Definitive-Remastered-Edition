@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <array>
 #include <string>
+#include <optional>
 
 namespace wi::watch::ui {
 constexpr int screenW=1440,screenH=900;
@@ -24,7 +25,14 @@ struct Frame {
     int pick(float u,float v) const;
 };
 struct View {
-    Match sim;
+    Match sim{Mode::passes};
+    std::optional<Match> original;
+    std::size_t cursor=0;
+    bool reviewFailed=false,showLog=false;
+    std::string testDirectory;
+    void replay();
+    void pump();
+    std::array<unsigned,3> teams{1,2,4};
     Frame shown{};
     unsigned selected=squad;
     bool running=true,paused=true,dragging=false;

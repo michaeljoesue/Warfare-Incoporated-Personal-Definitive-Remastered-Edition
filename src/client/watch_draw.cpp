@@ -29,7 +29,7 @@ void boulder(Canvas& c,float u,float v,int seed) {
     c.box(u+3+z,v+24,6,7,0x774835);
     c.line(u+23,v+22,u+17,v+28,0x663528);
 }
-void arena(Canvas& c) {
+void arena(Canvas& c,const Match& m,const Intel& info) {
     c.box(left-2,top-2,right-left+4,bottom-top+4,edge);
     for (int j=0;j<height;++j) for (int i=0;i<width;++i) {
         const auto u=left+tile*i,v=top+tile*j;
@@ -57,12 +57,38 @@ void arena(Canvas& c) {
         c.box(u+5+r%25,v+10+r%27,2,2,0x736247);
         if (!(i%2) && !(j%2)) { c.box(u,v,4,1,0x8b795a); c.box(u,v,1,4,0x8b795a); }
     }
+    if (m.rules().industrial) {
+        for (int j=0;j<height;++j) for (int i=0;i<width;++i) {
+            const Cell at{i,j};
+            if (info.sight.visible(at)) continue;
+            const auto u=left+i*tile,v=top+j*tile;
+            const bool known=info.sight.explored(at);
+            c.box(u,v,tile,tile,known?0x27363b:0x132329);
+            c.box(u+1,v+1,tile-2,tile-2,known?0x2c3c40:0x17282f);
+            if ((i+j)%3==0) c.box(u+20,v+20,2,2,known?0x486063:0x26404a);
+            for (auto d:{Cell{1,0},Cell{-1,0},Cell{0,1},Cell{0,-1}}) {
+                if (!info.sight.visible({i+d.x,j+d.y})) continue;
+                c.box(u+(d.x<0?38:0),v+(d.y<0?38:0),d.y?42.f:4.f,d.y?4.f:42.f,0x425450);
+            }
+        }
+        if (m.rules().hold) {
+            const auto u=x(outpost),v=y(outpost);
+            const auto color=m.connected()?mint:gold;
+            c.mark(u,v,25,color);
+            c.mark(u,v,22,color);
+            c.box(u-2,v-18,4,20,color);
+            c.box(u+2,v-18,13,8,color);
+            c.box(u-44,v+24,88,23,night);
+            c.label(u-29,v+28,m.connected()?"UPLINK":"BEACON",color);
+            meter(c,u-38,v+39,76,4,int(m.progress()),int(m.rules().hold),color);
+        }
+    }
     for (int i=0;i<21;++i) {
         c.box(x(line),top+8+i*25.f,2,12,0x88af93);
-        c.box(x({23,0}),top+8+i*25.f,2,12,0xcc7654);
+        if (!m.rules().industrial) c.box(x({23,0}),top+8+i*25.f,2,12,0xcc7654);
     }
     for (int j:{4,6,8}) c.mark(x(line),y({9,j}),17,0xb6e4c3);
-    for (int j:{2,6,10}) {
+    if (!m.rules().industrial) for (int j:{2,6,10}) {
         const float u=x({23,j}),v=y({23,j});
         for (int k=0;k<2;++k) {
             c.line(u+9+k*8,v-6,u+3+k*8,v,coral);
@@ -75,7 +101,8 @@ void arena(Canvas& c) {
     };
     tag(left+9,"WEST  /  01",white);
     tag(x(line)-46,"HOLD LINE",mint);
-    tag(right-117,"EAST ENTRY",coral);
+    if (m.rules().industrial) tag(right-117,"FOG  /  ON",blue);
+    else tag(right-117,"EAST ENTRY",coral);
 }
 void beacon(Canvas& c,const Match& m) {
     const float u=x(relay),v=y(relay);
@@ -101,10 +128,10 @@ void beacon(Canvas& c,const Match& m) {
     meter(c,u-30,v+38,60,4,m.baseHP(),towerHP,tone);
 }
 
-Frame positions(const Match& m) {
+Frame positions(const Match& m,const Intel& info) {
     Frame f;
-    for (int i=0;i<m.size();++i) {
-        const auto& a=m.unit(i);
+    for (int i=0;i<maximum;++i) {
+        const auto& a=info.units[i];
         if (!a.alive()) continue;
         const float part=float(m.clock()%beat)/beat;
         f.marks[f.size++]={x(a.at)+(x(a.next)-x(a.at))*part,y(a.at)+(y(a.next)-y(a.at))*part,i};
@@ -114,16 +141,16 @@ Frame positions(const Match& m) {
     });
     return f;
 }
-void troops(Canvas& c,SDL_Texture* texture,const View& v,const Frame& f) {
+void troops(Canvas& c,SDL_Texture* texture,const View& v,const Frame& f,const Intel& info) {
     const auto& m=v.sim;
-    if (v.selected && field(v.mouse.x,v.mouse.y)) {
+    if (!v.original && v.selected && field(v.mouse.x,v.mouse.y)) {
         const auto cmd=v.context(v.mouse.x,v.mouse.y);
         if (cmd.verb==Verb::move)
             c.mark(x(cmd.cell),y(cmd.cell),19,m.accepts(cmd)?white:coral);
     }
     for (int j=0;j<f.size;++j) {
         const auto [u,b,i]=f.marks[j];
-        const auto& a=m.unit(i);
+        const auto& a=info.units[i];
         const bool ally=i<guards;
         const bool selected=ally && (v.selected&(1u<<i));
         const auto tone=ally?stripe[i]:coral;
@@ -156,8 +183,9 @@ void troops(Canvas& c,SDL_Texture* texture,const View& v,const Frame& f) {
         } else {
             c.line(u-5,b+5,u,b+10,coral); c.line(u,b+10,u+5,b+5,coral);
         }
+        if (a.armored) c.box(u+17,b-48,5,6,gold);
         c.box(u-16,b-48,32,6,night);
-        meter(c,u-15,b-47,30,4,a.hp,ally?guardHP:raiderHP,a.hit && m.clock()-a.hit<8?white:tone);
+        meter(c,u-15,b-47,30,4,a.hp,ally?guardHP:raiderHP+(a.armored?10:0),a.hit && m.clock()-a.hit<8?white:tone);
     }
     if (v.dragging) {
         const auto a=v.press,b=v.mouse;
@@ -168,6 +196,7 @@ void troops(Canvas& c,SDL_Texture* texture,const View& v,const Frame& f) {
 
 std::string actionLabel(const Pawn& a) {
     if (!a.alive()) return "DOWN";
+    if (a.waiting) return "BLOCKED";
     if (a.order==Verb::retreat) return "RETREAT";
     if (a.order==Verb::move) return "MOVING";
     if (a.order==Verb::attack) return "FOCUS";
@@ -184,17 +213,44 @@ std::string eventLabel(const Record& e) {
             return e.actor<guards?"GUARD "+to_string(e.actor+1)+" FIRED":"GUARD "+to_string(e.value+1)+" HIT";
         case Event::down: return e.actor<guards?"GUARD DOWN":"RAIDER DOWN";
         case Event::won: return "RELAY SECURE";
-        case Event::lost: return "RELAY LOST";
+        case Event::lost: return "MISSION LOST";
+        case Event::linked: return "UPLINK ONLINE";
+        case Event::report: return e.actor==3?"RADAR EXTENDED":"PATROL ACTIVE";
+        case Event::group: return "GROUP SENT";
+        case Event::delayed: return "SCRIPT DELAY";
+        case Event::blocked: return "PATH BLOCKED";
+        case Event::timeout: return "SIGNAL LOST";
     }
     return {};
 }
-void side(Canvas& c,const View& v) {
+void radar(Canvas& c,const Match& m,const Intel& info) {
+    constexpr float rx=1130,ry=513;
+    c.label(1126,489,"RADAR   /   M FOR SIGNAL LOG",muted);
+    c.box(rx-4,ry-4,258,138,night);
+    for (int j=0;j<height;++j) for (int i=0;i<width;++i) {
+        const Cell at{i,j};
+        const bool live=info.sight.visible(at);
+        Color tone=live?0x405451:info.sight.explored(at)?0x293d42:0x182b32;
+        if (live && !ground().open(i,j)) tone=0x996345;
+        c.box(rx+i*10.f,ry+j*10.f,9,9,tone);
+    }
+    auto dot=[&](Cell p,Color color) { c.box(rx+p.x*10.f+1,ry+p.y*10.f+1,7,7,color); };
+    dot(relay,white);
+    if (m.rules().hold) dot(outpost,gold);
+    for (int i=0;i<maximum;++i) if (info.units[i].alive()) dot(info.units[i].at,i<guards?mint:coral);
+    if (info.lines) {
+        const auto& e=info.feed[info.lines-1];
+        c.label(1129,668,to_string(e.tick),muted);
+        c.label(1212,668,eventLabel(e),gold);
+    } else c.label(1129,668,"SCANNING BOTH PASSES",muted);
+}
+void side(Canvas& c,const View& v,const Intel& info) {
     const auto& m=v.sim;
     c.box(1106,116,298,584,card);
     c.label(1124,136,"SQUAD  /  01",white,2);
     c.label(1124,163,"LMB SELECT    SHIFT ADD    A ALL",muted);
     for (int i=0;i<guards;++i) {
-        const auto& a=m.unit(i);
+        const auto& a=info.units[i];
         const float b=183+68.f*i;
         const bool active=v.selected&(1u<<i);
         c.box(1114,b,282,64,active?0x233f45:0x192e34);
@@ -204,17 +260,27 @@ void side(Canvas& c,const View& v) {
         c.label(1350,b+16,to_string(a.hp),muted);
         meter(c,1132,b+43,245,6,a.hp,guardHP,stripe[i]);
     }
-    c.label(1125,412,"START ATTACK",muted);
-    c.label(1125,434,m.switching()?"QUEUED":m.enabled()?"ONLINE":"OFFLINE",m.enabled()?mint:gold,2);
-    c.label(1272,439,m.scenario()==Mode::manual?"G / MANUAL":"AUTO / 102",muted);
+    if (m.rules().hold) {
+        c.label(1125,412,"BEACON    /    HOLD 3 SEC",muted);
+        const auto remain=m.clock()<m.rules().deadline?m.rules().deadline-m.clock():0;
+        c.label(1125,434,m.connected()?"LINKED":m.timedOut()?"EXPIRED":to_string((remain+59)/60)+" SEC",m.connected()?mint:gold,2);
+        meter(c,1260,439,120,7,int(m.progress()),int(m.rules().hold),mint);
+    } else if (m.rules().industrial) {
+        c.label(1125,412,"DEFENSE   /   TWIN PASSES",muted);
+        c.label(1125,434,info.contacts?"CONTACT":"WATCHING",info.contacts?coral:mint,2);
+        c.label(1280,439,"3 WAVES",muted);
+    } else {
+        c.label(1125,412,"START ATTACK",muted);
+        c.label(1125,434,m.switching()?"QUEUED":m.enabled()?"ONLINE":"OFFLINE",m.enabled()?mint:gold,2);
+        c.label(1272,439,m.scenario()==Mode::manual?"G / MANUAL":"AUTO / 102",muted);
+    }
     c.box(1124,470,260,1,edge);
+    if (m.rules().industrial && !v.showLog) { radar(c,m,info); return; }
     c.label(1125,490,"TICK        EVENT",muted);
-    const auto& log=m.log();
-    if (log.empty()) c.label(1125,529,"NO CONTACT",muted);
-    int row=0;
-    for (auto j=log.size()>6?log.size()-6:0;j<log.size();++j) {
-        const auto& e=log[j];
-        const float b=518+row++*29.f;
+    if (!info.lines) c.label(1125,529,"NO CONTACT",muted);
+    for (int j=0;j<info.lines;++j) {
+        const auto& e=info.feed[j];
+        const float b=518+j*29.f;
         c.label(1125,b,to_string(e.tick),muted);
         c.label(1221,b,eventLabel(e),e.event==Event::shot?white:gold);
     }
@@ -223,35 +289,41 @@ void side(Canvas& c,const View& v) {
 
 Frame draw(SDL_Renderer* r,SDL_Texture* infantry,const View& v) {
     const auto& m=v.sim;
+    const auto info=m.intel();
+    const bool fog=m.rules().industrial,beaconMode=m.rules().hold!=0;
     Canvas c(r);
     c.color(night); client::require(SDL_RenderClear(r));
     c.box(0,0,screenW,94,card);
     c.box(36,21,6,50,gold);
     c.label(56,22,"RIDGEWATCH",white,3);
-    c.label(57,60,"T05.1   /   SIGNAL CORPS",muted);
+    c.label(57,60,v.original?"T05  /  REPLAY":"T05  /  SIGNAL CORPS",v.original?gold:muted);
     auto badge=[&](float u,const char* name,std::string value,Color color) {
         c.label(u,23,name,muted);
         c.label(u,48,value,color,2);
     };
     badge(373,"RELAY",to_string(m.baseHP())+"%",m.baseHP()>35?mint:coral);
     badge(532,"CREDITS / GOAL",to_string(m.credits())+" / 108",gold);
-    badge(752,"WAVE",to_string(m.wave())+" / 2",white);
-    badge(899,"RAIDERS",to_string(m.enemies()),m.enemies()?coral:muted);
+    if (fog) badge(752,"REPELLED",to_string(info.repelled)+" / 3",white);
+    else badge(752,"WAVE",to_string(m.wave())+" / 2",white);
+    badge(899,fog?"IN SIGHT":"RAIDERS",to_string(info.contacts),info.contacts?coral:muted);
     badge(1031,"SEED",to_string(m.seed()),white);
     badge(1147,"TICK",to_string(m.clock()),white);
     badge(1302,"SPEED",v.paused?"PAUSE":to_string(v.speed)+"X",v.paused?gold:mint);
-    c.label(left,116,m.scenario()==Mode::delivery?"01  /  HOLD THE RELAY":"02  /  MANUAL SIGNAL",white,2);
-    c.label(598,121,"DEFEND THE RELAY   /   REPULSE TWO WAVES   /   REACH 108",muted);
-    arena(c);
+    const char* titles[]{"01  /  HOLD THE RELAY","02  /  MANUAL SIGNAL","03  /  TWIN PASSES","04  /  BEACON RUN"};
+    c.label(left,116,titles[int(m.scenario())],white,2);
+    c.label(598,121,beaconMode?"LINK BEACON IN 18 SEC   /   GUARD RELAY   /   3 WAVES":
+                   fog?"DEFEND THE RELAY   /   REPULSE THREE WAVES   /   REACH 108":
+                       "DEFEND THE RELAY   /   REPULSE TWO WAVES   /   REACH 108",muted);
+    arena(c,m,info);
     beacon(c,m);
-    const auto frame=positions(m);
-    troops(c,infantry,v,frame);
-    side(c,v);
-    const char* keys[]{"D","S","X","G"};
-    const char* orders[]{"DEFEND","HOLD","RETREAT","SIGNAL"};
+    const auto frame=positions(m,info);
+    troops(c,infantry,v,frame,info);
+    side(c,v,info);
+    const char* keys[]{"D","S","X",beaconMode?"B":fog?"M":"G"};
+    const char* orders[]{"DEFEND","HOLD","RETREAT",beaconMode?"BEACON":fog?(v.showLog?"RADAR":"EVENTS"):"SIGNAL"};
     for (int j=0;j<4;++j) {
         const float u=36+262.f*j;
-        const bool off=j==3 && m.scenario()!=Mode::manual;
+        const bool off=j==3 && (m.scenario()==Mode::delivery || (beaconMode && m.connected()));
         const auto tone=off?muted:j==0?mint:white;
         c.box(u,728,251,56,j==0?0x214540:card);
         c.box(u+13,741,30,30,night);
@@ -262,20 +334,22 @@ Frame draw(SDL_Renderer* r,SDL_Texture* infantry,const View& v) {
     c.box(1106,728,298,56,ended?gold:v.paused?mint:muted);
     c.label(1136,748,ended?"R   RESTART":v.paused?(m.clock()?"SPACE   RESUME":"SPACE   START"):"SPACE   PAUSE",night,2);
     std::string hint="Right-click ground to move or a raider to focus fire. Drag to select.";
-    if (!m.wave() && m.scenario()==Mode::manual && !m.enabled()) hint="G toggles the signal. While offline no new wave can be planned.";
+    if (m.scenario()==Mode::manual && !m.wave() && !m.enabled()) hint="G toggles the signal. While offline no new wave can be planned.";
     if (v.paused) hint=m.commands().empty()?"D positions the squad at the line. Press SPACE to start.":"Orders set. Press SPACE to run.";
+    if (beaconMode && !m.connected()) hint="D sets the line. B sends Guard 2 to link the beacon. SPACE runs.";
+    if (v.original) hint="Replay in progress. F5 returns to your current mission.";
     if (SDL_GetTicks()<v.expires) hint=v.status;
     if (ended) {
         const bool win=m.outcome()==Outcome::won;
         const auto tone=win?mint:coral;
         c.box(339,365,444,112,night);
         c.box(339,365,444,4,tone);
-        c.label(374,391,win?"RELAY SECURE":"RELAY LOST",tone,3);
+        c.label(374,391,win?"RELAY SECURE":m.timedOut()?"LINK FAILED":"RELAY LOST",tone,3);
         c.label(375,444,"TICK "+to_string(m.clock())+"    /    R TO RESTART",white);
-        hint=win?"Both waves repelled. Relay intact. The convoy reached its target.":"The relay fell. Press R and move your squad forward with D.";
+        hint=win?"All waves repelled. F5 replays the mission. R starts over.":m.timedOut()?"Time ran out. Press R, then D and B before starting.":"The relay fell. Press R and move your squad forward with D.";
     }
     c.label(37,811,hint,white,2);
-    c.label(38,866,"F1 CONVOY    F2 MANUAL    1-3 SELECT    A ALL    TAB SPEED    R RESET    N SEED    F6 SAVE    F9 LOAD    ESC EXIT",muted);
+    c.label(38,866,"F1 CONVOY   F2 MANUAL   F3 PASSES   F4 BEACON   F5 REPLAY   F6 SAVE   F9 LOAD   CTRL+1-3 GROUP   M RADAR   TAB SPEED   R RESET   N SEED   ESC EXIT",muted);
     return frame;
 }
 }

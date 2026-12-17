@@ -1,6 +1,8 @@
 #include "watch_view.hpp"
 #include "art.hpp"
 #include <stdexcept>
+#include <filesystem>
+#include <cstdio>
 
 namespace wi::watch::ui {
 namespace {
@@ -41,6 +43,8 @@ void advance(View& v,Step tick) {
 
 void smoke(SDL_Renderer* r,SDL_Texture* t) {
     View v;
+    expect(v.sim.scenario()==Mode::passes,"default operation");
+    press(v,SDLK_F1);
     frame(r,t,v);
     expect(v.paused && v.shown.size==3 && v.selected==squad,"startup");
     click(v,SDL_BUTTON_LEFT,x({1,2}),y({1,2})-13);
@@ -86,5 +90,90 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     frame(r,t,v);
     press(v,SDLK_N);
     expect(v.sim.seed()==2 && v.paused && v.sim.log().empty() && !v.shown.size,"reset");
+
+    // Use an isolated directory rather than a personal save slot even when
+    // a developer invokes the executable's --smoke mode outside the build.
+    v.testDirectory="watch-smoke-"+std::to_string(SDL_GetPerformanceCounter());
+    expect(std::filesystem::create_directory(v.testDirectory),"isolated save folder");
+    v.reset(Mode::delivery,1);
+    press(v,SDLK_F3);
+    press(v,SDLK_D);
+    press(v,SDLK_SPACE);
+    advance(v,730);
+    frame(r,t,v,"watch-fog.png");
+    const auto hidden=v.sim.unit(guards).at;
+    expect(v.sim.enemies()==3 && !v.sim.intel().contacts && v.shown.size==3 &&
+           v.shown.pick(x(hidden),y(hidden))==-1 && v.context(x(hidden),y(hidden)).verb==Verb::move,
+           "hidden pick or radar contact");
+    const auto before=v.sim.commands().size();
+    click(v,SDL_BUTTON_RIGHT,1180,604);
+    expect(v.sim.commands().size()==before,"radar click passed through");
+    press(v,SDLK_M);
+    expect(v.showLog,"log toggle");
+    press(v,SDLK_M);
+    press(v,SDLK_F6);
+    expect(v.status=="CHECKPOINT SAVED","F6");
+    while (!v.sim.intel().contacts && v.sim.clock()<1100) v.tick();
+    frame(r,t,v,"watch-radar.png");
+    expect(v.shown.size>guards,"missing enemy");
+    for (int j=0;j<v.shown.size;++j) {
+        const auto& mark=v.shown.marks[j];
+        if (mark.id<guards) continue;
+        click(v,SDL_BUTTON_RIGHT,mark.x,mark.y-13);
+        expect(v.sim.unit(0).target==mark.id,"visible focus");
+        break;
+    }
+    press(v,SDLK_F9);
+    expect(v.paused && v.sim.clock()==730 && !v.shown.size && v.status=="CHECKPOINT LOADED   /   SPACE TO RESUME","F9");
+    press(v,SDLK_SPACE);
+    advance(v,1440);
+    press(v,SDLK_F6);
+    expect(v.status=="CHECKPOINT SAVED","replace save");
+    press(v,SDLK_F4);
+    press(v,SDLK_D);
+    press(v,SDLK_B);
+    press(v,SDLK_SPACE);
+    advance(v,255);
+    frame(r,t,v,"watch-beacon.png");
+    expect(!v.sim.connected() && v.sim.progress()>0,"uplink pending");
+    press(v,SDLK_F5);
+    advance(v,55);
+    press(v,SDLK_X);
+    expect(v.original && v.sim.commands().size()==2,"replay accepted order");
+    press(v,SDLK_F5);
+    expect(!v.original && v.paused && v.sim.clock()==255,"early exit replay");
+    press(v,SDLK_SPACE);
+    advance(v,360);
+    expect(v.sim.connected(),"capture");
+    advance(v,880);
+    frame(r,t,v,"watch-uplink.png");
+    while (v.sim.clock()<4200 && v.sim.outcome()==Outcome::active) v.tick();
+    expect(v.sim.outcome()==Outcome::won,"beacon win");
+    const auto won=v.sim;
+    press(v,SDLK_F5);
+    while (v.original && v.sim.clock()<4200) v.tick();
+    expect(!v.original && v.paused && !v.reviewFailed && v.sim==won,"replay failed");
+    press(v,SDLK_F9);
+    expect(v.paused && v.sim.scenario()==Mode::passes && v.sim.clock()==1440,"reload other mission");
+    press(v,SDLK_F4);
+    press(v,SDLK_D);
+    press(v,SDLK_SPACE);
+    advance(v,1080);
+    expect(v.sim.timedOut() && v.sim.outcome()==Outcome::lost,"beacon timeout");
+    frame(r,t,v,"watch-timeout.png");
+    press(v,SDLK_R);
+    press(v,SDLK_A);
+    SDL_Event bind{};
+    bind.type=SDL_EVENT_KEY_DOWN;
+    bind.key.key=SDLK_2;
+    bind.key.mod=SDL_KMOD_CTRL;
+    v.event(bind);
+    press(v,SDLK_1);
+    expect(v.selected==1,"single soldier");
+    press(v,SDLK_2);
+    expect(v.selected==squad,"team binding");
+    std::filesystem::remove(std::filesystem::path(v.testDirectory)/"ridge.sav");
+    std::filesystem::remove(v.testDirectory);
+    std::printf("FRONT UI fog=ok radar=ok select=ok save=ok playback=ok timeout=ok teams=ok\n");
 }
 }
