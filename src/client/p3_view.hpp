@@ -1,6 +1,7 @@
 #pragma once
 #include "art.hpp"
 #include "p3_tracking.hpp"
+#include "p3_drive.hpp"
 #include "p3_selection.hpp"
 #include "wi/road_trial.hpp"
 #include "wi/flow_pose.hpp"
@@ -20,6 +21,7 @@ constexpr unsigned batches[]{1,8,16,32,64};
 struct View {
     const Grid& grid;
     p3::Crossing traffic;
+    DriveTrial driveLab;
     p3::Trial trial=p3::Trial::none;
     p3::RoadPlan plan;
     bool reference=false,priorRules=false,baseline=false,pacePanel=false;
@@ -523,6 +525,7 @@ struct View {
     }
 
     void update(Nanoseconds delta) {
+        if (driveLab.visible) { driveLab.update(delta); return; }
         noticeLeft-=std::min(delta,noticeLeft);
         time+=std::min<Nanoseconds>(delta,250'000'000)*rates[rate];
         const auto f=clock.sample(time);
@@ -532,6 +535,21 @@ struct View {
     }
 
     void event(const SDL_Event& e) {
+        if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) driveLab.focused=false;
+        if (e.type==SDL_EVENT_WINDOW_FOCUS_GAINED) driveLab.focused=true;
+        if (e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key==SDLK_E) {
+            dismissHint();
+            selection.box={}; selection.lastRecall=-1;
+            dragging=shiftDown=ctrlDown=false;
+            driveLab.visible=!driveLab.visible;
+            return;
+        }
+        if (driveLab.visible && e.type!=SDL_EVENT_WINDOW_FOCUS_LOST &&
+            e.type!=SDL_EVENT_WINDOW_FOCUS_GAINED && e.type!=SDL_EVENT_QUIT) {
+            if (e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_ESCAPE) driveLab.visible=false;
+            else driveLab.input(e);
+            return;
+        }
         switch (e.type) {
         case SDL_EVENT_QUIT: running=false; break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE: dismissHint(); break;

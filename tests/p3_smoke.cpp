@@ -843,7 +843,7 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(!hover(v.panelLeft()+10,90) && !hover(224,610),"Aim through panels");
     key(SDLK_RETURN);
     check(v.orders.empty(),"Confirm behind panel");
-    v.focus(90,51);
+    v.focus(81,42);
     const auto* tight=hover(smallMap.x+98.5f*smallMap.w/128,smallMap.y+44.5f*smallMap.h/128);
     check(tight && tight->plan.status==Status::noRoom && tight->plan.eligible==firstTeam.ids &&
           tight->plan.capacity<68 && tight->plan.slots.size()==tight->plan.capacity,
@@ -884,6 +884,44 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(!v.preview() && v.changes.empty(),"Stale hint after reset");
     std::printf("P3 preview: ready=%zu free=%u tight=%u later=%zu staged=0\n",
                 suggested.eligible.count(),suggested.capacity,available,leftToSend.count());
+    key(SDLK_D);
+    const auto beforeLab=v.trails.transit;
+    key(SDLK_E);
+    auto& lab=v.driveLab;
+    const auto labSteps=[&](unsigned count) {
+        while (count--) v.update(StepClock::period/DriveTrial::speeds[lab.rate]);
+    };
+    labSteps(65);
+    key(SDLK_SPACE);
+    check(lab.visible && lab.paused && lab.run().tick==65 && s.ticks==460 &&
+          v.orders.size()==1 && v.clock.paused(),"Drive trial advanced the crossing");
+    show("drive.png");
+    const auto carPoint=lab.pose(6);
+    click(float(carPoint.x),float(carPoint.y));
+    check(lab.watched==6,"Pick a moving drive car");
+    key(SDLK_G); key(SDLK_T); key(SDLK_TAB);
+    key(SDLK_F6);
+    const auto savedPair=lab.live;
+    key(SDLK_SPACE); labSteps(80);
+    const auto heldPair=lab.live;
+    check(heldPair.runs[0].released==savedPair.runs[0].released &&
+          heldPair.runs[1].released==savedPair.runs[1].released,"Drive gate still admitting");
+    key(SDLK_R); key(SDLK_T); key(SDLK_N); key(SDLK_F9);
+    check(lab.paused && lab.shown==1 && lab.watched==6 && !lab.live.open &&
+          lab.live.runs==savedPair.runs && lab.live.previous==savedPair.previous,"Drive bookmark");
+    key(SDLK_SPACE); labSteps(80);
+    check(lab.live.runs==heldPair.runs,"Drive replay changed");
+    key(SDLK_G); labSteps(4600);
+    check(lab.live.done(),"Drive restart stalled");
+    key(SDLK_R); labSteps(4600);
+    check(lab.live.done() && lab.live.runs[0].tick!=lab.live.runs[1].tick,"Drive comparison");
+    show("drive-end.png");
+    std::printf("T03 drive: SDL brisk=%u steady=%u controls, bookmark and replay passed\n",
+                lab.live.runs[0].tick,lab.live.runs[1].tick);
+    key(SDLK_E);
+    check(!lab.visible && s.ticks==460 && v.clock.paused() && v.orders.size()==1 &&
+          v.trails.transit.cars==beforeLab.cars && pickSet.ids==firstTeam.ids,
+          "Experiment changed group or simulation");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

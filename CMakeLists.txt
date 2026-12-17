@@ -11,7 +11,7 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/drive.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
@@ -95,6 +95,11 @@ if(BUILD_TESTING)
   add_test(NAME t03_acceptance COMMAND wi_t03_tests "${CMAKE_CURRENT_BINARY_DIR}/T01.map"
     "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
   set_tests_properties(t03_acceptance PROPERTIES TIMEOUT 60)
+
+  add_executable(wi_drive_tests tests/drive_test.cpp)
+  target_link_libraries(wi_drive_tests PRIVATE wi_session)
+  add_test(NAME t03_drive COMMAND wi_drive_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
+  set_tests_properties(t03_drive PROPERTIES TIMEOUT 30)
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)

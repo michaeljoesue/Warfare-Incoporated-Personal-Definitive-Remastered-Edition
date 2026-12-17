@@ -130,7 +130,7 @@ jobs:
           Copy-Item -LiteralPath docs/T03.21-play.txt -Destination trial/T03.21.txt
           Copy-Item -LiteralPath docs/T03.20-play.txt -Destination trial/T03.20.txt
           Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/T03.19.txt
-          foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish','queue-old','queue-new','queue-peak','pace-before','pace-after','pace-totals','track-live','track-base','track-map','groups-demo','groups-box','groups-union','transit-mid','transit-live','transit-end','rally-plan','rally-run','rally-end','aim','aim-full') {
+          foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish','queue-old','queue-new','queue-peak','pace-before','pace-after','pace-totals','track-live','track-base','track-map','groups-demo','groups-box','groups-union','transit-mid','transit-live','transit-end','rally-plan','rally-run','rally-end','aim','aim-full','drive','drive-end') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
             Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
           }
@@ -169,7 +169,7 @@ jobs:
           Copy-Item -LiteralPath docs/T02.2-play.txt -Destination trial/T01.txt
           Copy-Item -LiteralPath build/win-x64/relay.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/canyon.png -Destination trial
-          foreach ($tag in 'aim','aim-full','barrier','barrier-route') {
+          foreach ($tag in 'aim-full','drive','drive-end') {
             $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
             for ($i=0; $i -lt $frame.Length; $i+=4096) {
               Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
@@ -278,11 +278,11 @@ jobs:
           $probe = Start-Process -FilePath $twoWay -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $probe.WaitForExit(45000)) { throw 'Staged P3 test timed out' }
           if ($probe.ExitCode -ne 0) { throw "Staged P3 returned $($probe.ExitCode)" }
-          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png','departure.png','rolling.png','rolling-finish.png','queue-old.png','queue-new.png','queue-peak.png','pace-before.png','pace-after.png','pace-totals.png','track-live.png','track-base.png','track-map.png','groups-demo.png','groups-box.png','groups-union.png','transit-mid.png','transit-live.png','transit-end.png','rally-plan.png','rally-run.png','rally-end.png','aim.png','aim-full.png') {
+          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png','departure.png','rolling.png','rolling-finish.png','queue-old.png','queue-new.png','queue-peak.png','pace-before.png','pace-after.png','pace-totals.png','track-live.png','track-base.png','track-map.png','groups-demo.png','groups-box.png','groups-union.png','transit-mid.png','transit-live.png','transit-end.png','rally-plan.png','rally-run.png','rally-end.png','aim.png','aim-full.png','drive.png','drive-end.png') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
           }
-          Write-Host 'T03.30 staged P3, P2 and T03.7 controls, 53 images and two traces passed'
+          Write-Host 'T03.30 staged P3, P2 and Relay Pass controls, 55 images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WI-T03.30-Windows-x64
