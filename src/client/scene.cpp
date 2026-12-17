@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "wi/quicksave.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -56,13 +57,35 @@ void Scene::home() {
     dragging = false;
 }
 
-void Scene::trial(bool enabled,bool crossing,Nanoseconds now) {
+void Scene::columnTrial(Nanoseconds now) {
+    if (!squad) return;
+    roster=traffic::column;
+    trial(true,true,now);
+}
+
+void Scene::march(Nanoseconds now) {
     if (!squad) return;
     cancelInput();
     home();
     sim.reset(now);
+    notice.clear();
     rejected.reset();
-    const bool ok=squad->mode(sim.world().map(),enabled,crossing,largeFleet);
+    roster=traffic::size;
+    view.pixelsPerCell=36*scale*2.125;
+    view.origin={0,2.3};
+    status=squad->march(sim.world().map())?"PLANNING":"NO PLAN";
+}
+
+void Scene::trial(bool enabled,bool crossing,Nanoseconds now,std::optional<bool> foot) {
+    if (!squad) return;
+    cancelInput();
+    home();
+    sim.reset(now);
+    notice.clear();
+    rejected.reset();
+    const auto& map=sim.world().map();
+    const bool ok=enabled?squad->deploy(map,roster,crossing,foot.value_or(squad->infantry()))
+                         :squad->mode(map,false);
     status=ok?(crossing?"PLANNING":"READY"):"NO PLAN";
 }
 
@@ -92,7 +115,48 @@ void Scene::stop() {
     completedMoves = 0;
     status = "STOPPED";
 }
+void Scene::checkpoint(bool save,bool previous,Nanoseconds now) {
+    TrialView camera{view.origin,view.pixelsPerCell/(36*scale),smooth};
+    auto result=save?QuickSave::write(saveDirectory,sim,*squad,camera)
+                    :QuickSave::read(saveDirectory,sim,*squad,camera,now,previous);
+    // Read a previous trial when no new slot exists. Never rotate its files.
+    if (!save && result==SaveResult::missing && saveDirectory.filename()=="T03.30")
+        result=QuickSave::read(saveDirectory.parent_path()/"T03.7",sim,*squad,camera,now,previous);
+    noticeUntil=now+2'500'000'000ULL;
+    noticeError=result!=SaveResult::ok;
+    if (noticeError) {
+        switch (result) {
+        case SaveResult::missing: notice=previous?"NO BACKUP":"NO SAVE"; break;
+        case SaveResult::damaged: notice="DAMAGED SAVE"; break;
+        case SaveResult::incompatible: notice="INCOMPATIBLE SAVE"; break;
+        default: notice=save?"SAVE FAILED":"LOAD FAILED"; break;
+        }
+        return;
+    }
+    if (!save) {
+        cancelInput();
+        cursor={-1,-1};
+        fast=sim.clock.fast();
+        roster=squad->slots();
+        smooth=camera.smooth;
+        view.origin=camera.origin;
+        view.pixelsPerCell=camera.zoom*36*scale;
+        if (auto adjusted=viewport::constrain(view)) view=*adjusted;
+        else home();
+        completedMoves=0;
+        rejected.reset();
+        const auto* plan=squad->dispatch();
+        if (plan->pending()) status="PLANNING";
+        else if (plan->failed()) { status="NO PLAN"; rejected=plan->target(); }
+        else if (fleet()->state()==traffic::State::held) status="HOLD";
+        else status=(fleet()->state()==traffic::State::moving || squad->finishingStride())?"EN ROUTE":"READY";
+    }
+    notice=save?"SAVED":previous?"BACKUP LOADED":"LOADED";
+    notice+="   TICK "+std::to_string(sim.world().tick());
+}
+
 FrameStep Scene::update(Nanoseconds now) {
+    if (now>=noticeUntil) notice.clear();
     const auto n = sim.world().remaining();
     const auto frame = sim.update(now);
     if (squad) {
@@ -108,7 +172,8 @@ FrameStep Scene::update(Nanoseconds now) {
             }
             else if (state==traffic::State::held) status="HOLD";
             else if (state==traffic::State::limit) status="NO PLAN";
-            else if (state==traffic::State::ready && (status=="EN ROUTE" || status=="PLANNING"))
+            else if (state==traffic::State::ready && !squad->finishingStride() &&
+                     (status=="EN ROUTE" || status=="PLANNING"))
                 status="ARRIVED";
             else if (state==traffic::State::moving && (status=="HOLD" || status=="PLANNING"))
                 status="EN ROUTE";
@@ -129,26 +194,63 @@ FrameStep Scene::update(Nanoseconds now) {
     return frame;
 }
 
+void Scene::editBarrier(std::optional<Cell> tile,Nanoseconds now) {
+    if (!fleet()) return;
+    noticeUntil=now+1'800'000'000;
+    noticeError=true;
+    if (tile) {
+        if (*tile==traffic::gate) { notice="G   TOGGLE PASS"; return; }
+        switch (squad->barrier(*tile)) {
+        case traffic::Edit::busy: notice="OCCUPIED OR CROSSING"; return;
+        case traffic::Edit::invalid: notice="USE EXPLORED OPEN GROUND"; return;
+        case traffic::Edit::removed: notice="BARRIER REMOVED"; break;
+        case traffic::Edit::placed: notice="BARRIER SET"; break;
+        }
+    } else {
+        if (!squad->clearBarriers()) { notice="NO BARRIERS"; return; }
+        notice="BARRIERS CLEARED";
+    }
+    noticeError=false;
+    rejected.reset();
+    if (squad->dispatch()->pending()) status="PLANNING";
+    else if (fleet()->state()==traffic::State::ready) status="READY";
+}
+
 void Scene::key(SDL_Keycode k, Nanoseconds now) {
     switch (k) {
     case SDLK_F2: switching = true; running = false; break;
     case SDLK_F4: trial(!fleet(),false,now); break;
     case SDLK_F5:
         if (fleet()) {
-            largeFleet=!largeFleet;
+            roster=roster==traffic::size?traffic::convoy:traffic::size;
             trial(true,false,now);
         }
         break;
+    case SDLK_X: if (fleet()) columnTrial(now); break;
+    case SDLK_BACKSPACE: editBarrier({},now); break;
+    case SDLK_Z:
+        if (fleet()) {
+            roster=traffic::size;
+            trial(true,false,now,false);
+            sim.clock.pause(false,now);
+            order(beaconA);
+            editBarrier(Cell{11,8},now);
+            editBarrier(Cell{13,8},now);
+            notice.clear();
+        }
+        break;
+    case SDLK_W: if (fleet()) march(now); break;
+    case SDLK_F7: if (fleet()) trial(true,false,now,!squad->infantry()); break;
     case SDLK_C:
         if (fleet()) {
-            largeFleet=true;
+            if (roster<traffic::convoy) roster=traffic::convoy;
             trial(true,true,now);
             squad->armSplit();
         }
         break;
     case SDLK_D: if (squad) trial(true,true,now); break;
     case SDLK_P: if (fleet()) squad->toggleBudget(); break;
-    case SDLK_V: if (fleet()) squad->curves=!squad->curves; break;
+    case SDLK_V: if (fleet() && !squad->infantry()) squad->curves=!squad->curves; break;
     case SDLK_G:
         if (fleet()) {
             if (!squad->gate()) status="GATE BUSY";

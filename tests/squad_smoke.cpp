@@ -2,6 +2,7 @@
 #include "wi/relay.hpp"
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 
 namespace wi::client {
 namespace {
@@ -305,6 +306,87 @@ int squadSmoke(SDL_Renderer* r, Scene& s, const Art& art) {
     command(SDLK_SPACE,64'000*ms);
     check(team.dispatch()->rolling() && s.sim.clock.paused(),"F3 split fixture");
     std::puts("T03.4 SDL split, nine independent lanes, badges, moving hit and override passed");
+    command(SDLK_EQUALS,64'000*ms);
+    s.event(keypress(SDLK_7),64'000*ms,SDL_KMOD_CTRL);
+    const auto sample=[&](const char* path) {
+        draw(r,art,s);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> frame(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(frame && SDL_SavePNG(frame.get(),path));
+        require(SDL_RenderPresent(r));
+        s.presentedNow();
+    };
+    s.cursor={-1,-1};
+    sample("before-save.png");
+    command(SDLK_F6,64'000*ms);
+    check(s.notice=="SAVED   TICK 25","F6 failed");
+    command(SDLK_F5,64'000*ms);
+    command(SDLK_F6,64'000*ms);
+    check(team.slots()==4 && s.notice=="SAVED   TICK 0","Four-car save");
+    s.event(keypress(SDLK_F9),64'000*ms,SDL_KMOD_SHIFT);
+    check(s.notice=="BACKUP LOADED   TICK 25" && team.slots()==12 && team.group(7)==3584,
+          "Previous slot did not restore the convoy");
+    command(SDLK_F6,64'000*ms);
+    command(SDLK_F5,64'000*ms);
+    command(SDLK_F9,64'000*ms);
+    check(s.notice=="LOADED   TICK 25" && team.dispatch()->rolling() && s.roster==traffic::convoy &&
+          s.sim.clock.paused() && s.view.pixelsPerCell==45 && s.presented.images.empty(),
+          "F9 session, camera or stale input");
+    s.update(64'000*ms);
+    draw(r,art,s);
+    {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> shot(
+            SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        require(shot && SDL_SavePNG(shot.get(),"resume.png"));
+    }
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+    check(!s.presented.images.empty() && s.presented.epoch==team.epoch(),"Restored frame missing");
+    s.notice.clear();
+    sample("after-load.png");
+    std::puts("T03.5 SDL save, slot rotation, F9, pause, camera and selection passed");
+    return 0;
+}
+
+// Separate process, no access to the original Scene or its planner.
+int resumeSmoke(SDL_Renderer* r,Scene& s,const Art& art) {
+    s.resize(1280,720,1280,720,0);
+    s.trial(true,false,0);
+    s.event(keypress(SDLK_F9),0,SDL_KMOD_NONE);
+    s.update(0);
+    auto& team=*s.squad;
+    check(s.notice=="LOADED   TICK 25" && s.sim.clock.paused() && team.selection()==3584 &&
+          team.group(7)==3584 && team.dispatch()->rolling() && team.dispatch()->expanded()==1070,
+          "Fresh process missed the stored projection");
+    draw(r,art,s);
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> frame(
+        SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+    require(frame && SDL_SavePNG(frame.get(),"restart.png"));
+    require(SDL_RenderPresent(r));
+    s.presentedNow();
+    ux::Squad control(s.sim.world().map());
+    check(control.mode(s.sim.world().map(),true,true,true),"Control setup");
+    control.armSplit();
+    for (int tick=1;tick<=25;++tick) control.advance({1,0,0});
+    unsigned arrival=0;
+    s.event(keypress(SDLK_SPACE),10'000*ms,SDL_KMOD_NONE);
+    for (unsigned n=1;n<=80;++n) {
+        s.update((10'000+80*n)*ms);
+        check(s.sim.world().tick()==25+n,"Clock caught up offline time");
+        control.advance({1,0,0});
+        for (unsigned i=0;i<team.slots();++i)
+            check(s.fleet()->lane(i)==control.fleet()->lane(i),"Restart changed a reserved lane");
+        check(control.dispatch()->pending()==team.dispatch()->pending() &&
+              control.dispatch()->expanded()==team.dispatch()->expanded() &&
+              control.dispatch()->slices()==team.dispatch()->slices(),"Restart changed search progress");
+        if (!arrival && s.status=="ARRIVED") arrival=25+n;
+        check((arrival!=0)==(control.fleet()->state()==traffic::State::ready &&
+               !control.dispatch()->pending()),"Arrival differs from uninterrupted split");
+    }
+    check(s.status=="ARRIVED" && !team.dispatch()->failed() && s.fleet()->lane(9).current.to==beaconB &&
+          team.budget()==traffic::Dispatch::normalBudget && arrival==86,"Restart arrival or budget changed");
+    std::ofstream("arrival.txt")<<arrival<<'\n';
+    std::puts("T03.5 process restart matched uninterrupted split through tick 105");
     return 0;
 }
 } // namespace wi::client

@@ -10,8 +10,10 @@ inline void require(bool ok) {
 }
 using Texture = std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>;
 struct Art {
-    Texture terrain, rover, font;
+    Texture terrain, rover, font, scout;
     Art(SDL_Renderer* renderer, const Grid& map);
 };
+Texture infantryAtlas(SDL_Renderer*);
+SDL_FRect infantryClip(ux::FootPose);
 void draw(SDL_Renderer* renderer, const Art& art, Scene& scene);
 } // namespace wi::client

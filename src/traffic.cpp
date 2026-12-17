@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <queue>
 #include <stdexcept>
@@ -11,7 +12,7 @@
 
 namespace wi::traffic {
 namespace {
-constexpr int horizon=240, cellCount=30*17;
+constexpr int cellCount=30*17;
 constexpr int id(Cell c) { return c.y*30+c.x; }
 constexpr Cell at(int i) { return {i%30,i/30}; }
 Tick still(Cell c) { return {c,c,1,1}; }
@@ -27,7 +28,7 @@ Cell endOf(const Lane& line) {
 
 // A dynamic barrier can disconnect otherwise legal destinations. Test that
 // separately so a closed gate never turns an order into a fallback goal.
-bool connected(const Grid& map,Cell start,Cell goal) {
+bool connected(const Grid& map,Cell start,Cell goal,bool closed) {
     std::array<bool,cellCount> seen{};
     std::vector<Cell> todo{start};
     seen[id(start)]=true;
@@ -36,7 +37,7 @@ bool connected(const Grid& map,Cell start,Cell goal) {
         if (p==goal) return true;
         for (Cell d : {Cell{1,0},Cell{-1,0},Cell{0,-1},Cell{0,1}}) {
             const Cell q{p.x+d.x,p.y+d.y};
-            if (!legal(map,p,q,true) || seen[id(q)]) continue;
+            if (!legal(map,p,q,closed) || seen[id(q)]) continue;
             seen[id(q)]=true;
             todo.push_back(q);
         }
@@ -115,7 +116,7 @@ bool compatible(const Lanes& lines,unsigned changes) {
 // exact swept test for every remaining candidate.
 struct Reservations {
     unsigned columns[30]{},rows[17]{};
-    std::array<Tick,convoy> moves{};
+    std::array<Tick,column> moves{};
     void add(unsigned unit,Tick move) {
         moves[unit]=move;
         const auto [x,y]=move.from;
@@ -134,6 +135,15 @@ struct Reservations {
 };
 
 struct Cost { int stamp=0, g=0, parent=-1; };
+// For larger groups, a cell reached earlier can be held for free in
+// search-space terms up to the next conflicting reservation. Different
+// safe intervals of that cell must remain distinct.
+struct Windows {
+    static_assert(horizon<255);
+    int stamp=0;
+    std::array<std::uint8_t,horizon+1> until{},earliest{};
+};
+
 struct Search {
     const Grid& map;
     bool closed;
@@ -142,25 +152,78 @@ struct Search {
     int stamp=0;
 
     std::vector<Reservations> slots = std::vector<Reservations>(horizon);
+    // In a dense column many legs query the same stationary cells.
+    // A cell outside a move's bounding box is at least one cell away.
+    // Cache the exact brake test inside the box, including diagonal sides.
+    std::vector<std::array<unsigned,horizon>> blocked;
+    void book(unsigned i,int time,const Tick& step) {
+        slots[time].add(i,step);
+        if (blocked.empty()) return;
+        for (int y=std::min(step.from.y,step.to.y);y<=std::max(step.from.y,step.to.y);++y)
+            for (int x=std::min(step.from.x,step.to.x);x<=std::max(step.from.x,step.to.x);++x)
+                if (!canBrake(still({x,y}),step)) blocked[id({x,y})][time]|=1u<<i;
+    }
     void reserve(unsigned i,const Lane& line,bool park) {
         int k=0;
-        for (const auto& step:line.future) slots[k++].add(i,step);
+        for (const auto& step:line.future) book(i,k++,step);
         if (park) {
             const Tick final=still(endOf(line));
-            for (;k<horizon;++k) slots[k].add(i,final);
+            for (;k<horizon;++k) book(i,k,final);
         }
     }
     void start(const Lanes& lanes,unsigned fixed) {
         std::fill(slots.begin(),slots.end(),Reservations{});
+        if (lanes.size()>convoy) blocked.assign(cellCount,{});
         for (unsigned i=0;i<lanes.size();++i) reserve(i,lanes[i],fixed & (1u<<i));
     }
 
     using Entry=std::tuple<int,int,int,int>; // f, h, cell, time
     std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> open;
-    std::vector<int> distance;
+    // A priority retry changes reservations, not terrain. Retain the
+    // reverse fields within this request only. A gate change discards them.
+    std::vector<std::vector<int>> fields;
+    std::span<const int> distance;
     int first=0, weight=1;
     unsigned limit=0;
     bool searching=false;
+
+    std::vector<Windows> windows;
+    Windows& intervals(Cell p,unsigned unit) {
+        auto& cell=windows[id(p)];
+        if (cell.stamp!=stamp) {
+            cell.stamp=stamp;
+            cell.earliest.fill(horizon+1);
+            cell.until[horizon]=horizon;
+            const auto& conflicts=blocked[id(p)];
+            for (int t=horizon-1;t>=0;--t)
+                cell.until[t]=(conflicts[t] & ~(1u<<unit))?std::uint8_t(t):cell.until[t+1];
+        }
+        return cell;
+    }
+
+    // Find the first feasible entry into each reachable safe interval.
+    // A failed move only rules out this departure time. Never jump across
+    // an unsafe wait or infer that an edge is clear from its endpoints.
+    void visit(unsigned unit,Cell here,Cell dest,int state,int t,int span) {
+        const int last=std::min<int>(windows[id(here)].until[t],horizon-span);
+        auto& target=intervals(dest,unit);
+        for (int depart=t;depart<=last;) {
+            const int arrival=depart+span;
+            const int end=target.until[arrival];
+            if (target.earliest[end]>arrival) {
+                bool clear=true;
+                for (int k=1;k<=span && clear;++k)
+                    clear=slots[depart+k-1].clear(unit,{here,dest,k,span});
+                if (!clear) { ++depart; continue; }
+                target.earliest[end]=std::uint8_t(arrival);
+                const int price=arrival*3;
+                nodes[arrival*cellCount+id(dest)]={stamp,price,state};
+                const int lower=distance[id(dest)];
+                open.emplace(price+weight*lower,lower,id(dest),arrival);
+            }
+            depart=end+1-span;
+        }
+    }
 
     // A null result suspends a leg without rebuilding the frontier or
     // counting the same state twice on the next simulation tick.
@@ -171,11 +234,20 @@ struct Search {
             const Cell from=endOf(line);
             // Reverse terrain distances include walls and detours. They never
             // overestimate the remaining cost of a collision-free path.
-            distance=travelCosts(map,goal,closed);
+            const bool dense=lanes.size()>convoy;
+            if (fields.empty()) fields.resize(dense?cellCount:1);
+            auto& field=fields[dense?id(goal):0];
+            if (!dense || field.empty()) field=travelCosts(map,goal,closed);
+            distance=field;
             if (distance[id(from)]==std::numeric_limits<int>::max()) return false;
             first=startTime*cellCount+id(from);
             // One stamp per search lets all agents and priority retries reuse the same arena.
             nodes[first]={++stamp,0,-1};
+            if (lanes.size()>convoy) {
+                if (windows.empty()) windows.resize(cellCount);
+                auto& start=intervals(from,unit);
+                start.earliest[start.until[startTime]]=std::uint8_t(startTime);
+            }
             open={};
             // Dense trials trade optimality for input responsiveness. Weight
             // the terrain estimate, but still validate every occupied interval.
@@ -190,6 +262,8 @@ struct Search {
             auto [f,h,index,t]=open.top(); open.pop();
             const int state=t*cellCount+index;
             if (f-weight*h!=nodes[state].g) continue;
+            if (!windows.empty() && windows[index].earliest[windows[index].until[t]]!=t)
+                continue;
             ++expanded;
             const Cell here=at(index);
             if (here==goal) {
@@ -201,9 +275,11 @@ struct Search {
                     std::vector<Tick> reverse;
                     for (int s=state;s!=first;) {
                         const int parent=nodes[s].parent;
-                        const int d=s/cellCount-parent/cellCount;
-                        for (int j=d;j>0;--j)
-                            reverse.push_back({at(parent%cellCount),at(s%cellCount),j,d});
+                        const Cell a=at(parent%cellCount),b=at(s%cellCount);
+                        const int elapsed=s/cellCount-parent/cellCount;
+                        const int d=a==b?1:(a.x!=b.x && a.y!=b.y?4:3);
+                        for (int j=d;j>0;--j) reverse.push_back({a,b,j,d});
+                        for (int j=elapsed;j>d;--j) reverse.push_back(still(a));
                         s=parent;
                     }
                     line.future.insert(line.future.end(),reverse.rbegin(),reverse.rend());
@@ -216,6 +292,10 @@ struct Search {
                 const bool wait=!dx && !dy;
                 const int span=wait?1:(dx && dy?4:3);
                 if (t+span>horizon || !legal(map,here,dest,closed)) continue;
+                if (!windows.empty()) {
+                    if (!wait) visit(unit,here,dest,state,t,span);
+                    continue;
+                }
                 // Waiting costs less than marching in a loop to burn time.
                 const int price=f-weight*h+(wait?3:(dx && dy?14:10));
                 auto& next=nodes[(t+span)*cellCount+id(dest)];
@@ -235,8 +315,8 @@ struct Search {
 };
 } // namespace
 
-Fleet::Fleet(const Grid& map,std::span<const Cell> starts):map_(map) {
-    if (starts.empty() || starts.size()>convoy) throw std::invalid_argument("Invalid fleet size");
+Fleet::Fleet(const Grid& map,std::span<const Cell> starts):ground_(map),map_(map) {
+    if (starts.empty() || starts.size()>column) throw std::invalid_argument("Invalid fleet size");
     lanes_.resize(starts.size());
     if (map.width()!=30 || map.height()!=17) throw std::invalid_argument("Traffic fixture must be 30x17");
     for (unsigned i=0;i<count();++i) {
@@ -252,12 +332,37 @@ struct PlanJob {
     Lanes initial,trial;
     unsigned expanded=0,fixed=0,promoted=0;
     std::vector<unsigned> priority;
+    std::array<std::size_t,column> retained{};
+
+    // Preserve an approved schedule when it already covers a prefix of
+    // the new queue. In particular, appending B on the way to A must not
+    // erase the convoy's existing reservations at a crowded entrance.
+    static std::size_t covered(const Lane& lane) {
+        if (lane.orders.size()<2 || lane.future.empty()) return 0;
+        std::size_t n=0;
+        for (const auto& step:lane.future) {
+            if (step.part==step.duration && step.to==lane.orders[n]) {
+                if (++n==lane.orders.size()) return 0;
+            }
+        }
+        return n && endOf(lane)==lane.orders[n-1]?n:0;
+    }
     std::size_t car=0,waypoint=0;
     Search search;
+    // Only the live attempt needs a replay log. Failed predictions have
+    // already consumed their cost and have no remaining search state.
+    unsigned startCost;
+    std::vector<unsigned> budgets;
+    std::optional<bool> step(unsigned budget) {
+        budgets.push_back(std::min(budget,searchBudget));
+        // Bound the work both by expanded nodes and by started legs.
+        // Permit a full column's worth of short legs in one slice.
+        return resume(budget,initial.size()>convoy?column:convoy);
+    }
 
-    PlanJob(const Grid& map,bool closed,const Lanes& request,unsigned pinned=0,
+    PlanJob(const Fleet& fleet,const Lanes& request,unsigned pinned=0,
             unsigned ahead=0,unsigned spent=0)
-        :initial(request),expanded(spent),fixed(pinned),search{map,closed,expanded} {
+        :initial(request),expanded(spent),fixed(pinned),search{fleet.navigation(),fleet.closed(),expanded},startCost(spent) {
         // The projected state is only a scratch copy. Never pop a live
         // waypoint or advance an actor merely to estimate a handover.
         for (unsigned t=0;t<ahead;++t) advanceRequest(initial,~pinned);
@@ -266,13 +371,18 @@ struct PlanJob {
             // Pinned actors retain their complete time-indexed reservations.
             if (pinned & (1u<<i)) continue;
             auto& r=next[i];
-            keepCommitted(r);
             Cell start=r.current.to;
             while (!r.orders.empty() && r.orders.front()==start) r.orders.pop_front();
+            if (next.size()>convoy) retained[i]=covered(r);
+            if (!retained[i]) keepCommitted(r);
             if (r.orders.empty()) fixed|=1u<<i;
-            // Do not search time layers for a route disconnected by the gate.
-            for (Cell goal:r.orders) {
-                if (closed && !connected(map,start,goal)) { fixed|=1u<<i; break; }
+            // A temporary cut is a hold, never a fallback or a discarded
+            // destination. Do not spend the time-search budget on it.
+            if (fleet.closed() || !fleet.barriers().empty()) for (Cell goal:r.orders) {
+                if (!connected(fleet.navigation(),start,goal,fleet.closed())) {
+                    fixed|=1u<<i;
+                    break;
+                }
                 start=goal;
             }
         }
@@ -307,6 +417,7 @@ struct PlanJob {
         while (expanded<until) {
             const unsigned i=priority[car];
             const auto& q=trial[i].orders;
+            if (!waypoint) waypoint=retained[i];
             if (!search.searching) {
                 if (!maxLegs) return std::nullopt;
                 --maxLegs;
@@ -332,7 +443,7 @@ struct PlanJob {
 };
 
 bool Fleet::rebuild(Lanes& next) {
-    PlanJob job(map_,closed_,next);
+    PlanJob job(*this,next);
     const bool ok=job.resume(searchBudget,searchBudget).value_or(false);
     expanded_=job.expanded;
     if (ok) next.swap(job.trial);
@@ -343,7 +454,9 @@ Result Fleet::prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& ch
     if (!map_.contains(target)) return Result::outside;
     if (!map_.passable(target) || (closed_ && target==gate)) return Result::blocked;
     if (!(mask & ((1u<<count())-1))) return Result::unreachable;
-    std::vector<Cell> taken;
+    // Resolve on static terrain so that a temporarily isolated bank
+    // remains the destination. Never assign a new slot on a barrier.
+    std::vector<Cell> taken=barriers_;
     for (unsigned i=0;i<count();++i) if (!(mask & (1u<<i)))
         taken.push_back(next[i].orders.empty()?next[i].current.to:next[i].orders.back());
     bool moved=false, first=true;
@@ -353,7 +466,7 @@ Result Fleet::prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& ch
         auto& orders=line.orders;
         if (!append) orders.clear();
         const Cell from=orders.empty()?line.current.to:orders.back();
-        const auto dest=resolve(map_,from,target,taken);
+        const auto dest=resolve(ground_,from,target,taken);
         if (!dest) return Result::unreachable;
         if (first) { changed=*dest!=target; first=false; }
         if (*dest!=from) orders.push_back(*dest);
@@ -495,9 +608,31 @@ Result Dispatch::order(unsigned mask,Cell target,bool append) {
         for (unsigned i=0;i<live_.count();++i)
             if ((mask & (1u<<i)) && next[i].orders.empty() && !next[i].future.empty())
                 next[i].orders.push_back(next[i].current.to);
+        const bool extend=append && live_.count()>convoy && !pending() &&
+            live_.state()==State::moving;
         submit(std::move(next),adjusted,target,mask|affected());
+        // Even when the entire column appends, the approved prefix
+        // remains playable until a replacement schedule can take over.
+        if (extend) rolling_=true;
     }
     return result;
+}
+
+// Submit relative waypoints for a complete formation in one request.
+// The regular planner still owns every path and reservation.
+bool Dispatch::formationRoute(std::span<const Cell> offsets) {
+    if (offsets.empty() || pending() || live_.state()!=State::ready) return false;
+    auto next=live_.lanes_;
+    for (auto& line:next) {
+        Cell dest=line.current.to;
+        for (const auto delta:offsets) {
+            dest={dest.x+delta.x,dest.y+delta.y};
+            if (!live_.map_.passable(dest) || (live_.closed_ && dest==gate)) return false;
+            line.orders.push_back(dest);
+        }
+    }
+    submit(std::move(next),false,{},(1u<<live_.count())-1);
+    return true;
 }
 
 bool Dispatch::crossing() {
@@ -556,6 +691,42 @@ bool Dispatch::toggleGate() {
     return true;
 }
 
+// Invalidate a search before it can publish a route for the old map.
+// A safe edit away from every reservation need not stop a moving queue.
+bool Dispatch::replaceBarriers(std::vector<Cell> next) {
+    auto map=live_.ground_.withBarriers(next);
+    bool rebuild=pending() || live_.limited_;
+    const auto safe=[&](const Tick& m) { return legal(map,m.from,m.to,live_.closed_); };
+    for (const auto& lane:live_.lanes_) {
+        if (!safe(lane.current)) return false;
+        if (!lane.orders.empty() && (lane.future.empty() || endOf(lane)!=lane.orders.back()))
+            rebuild=true;
+        if (!std::all_of(lane.future.begin(),lane.future.end(),safe)) rebuild=true;
+    }
+    live_.map_=std::move(map);
+    live_.barriers_=std::move(next);
+    ++version_;
+    if (rebuild) interrupt(0);
+    return true;
+}
+
+Edit Dispatch::toggleBarrier(Cell cell) {
+    if (cell==gate || !live_.ground_.passable(cell)) return Edit::invalid;
+    auto next=live_.barriers_;
+    const auto at=std::lower_bound(next.begin(),next.end(),cell,[](Cell a,Cell b){
+        return id(a)<id(b);
+    });
+    const bool remove=at!=next.end() && *at==cell;
+    if (remove) next.erase(at);
+    else next.insert(at,cell);
+    if (!replaceBarriers(std::move(next))) return Edit::busy;
+    return remove?Edit::removed:Edit::placed;
+}
+
+bool Dispatch::clearBarriers() {
+    return !live_.barriers_.empty() && replaceBarriers({});
+}
+
 void Dispatch::beginJob() {
     const unsigned full=(1u<<live_.count())-1;
     if (rolling_) {
@@ -565,10 +736,23 @@ void Dispatch::beginJob() {
         for (const auto& lane:live_.lanes_)
             longest=std::max(longest,static_cast<unsigned>(lane.future.size()));
         lead_=std::min(longest,slices_*2);
+        // Anchor the extension to the first scheduled arrival, not the
+        // frame at which Shift was pressed. Keep the old reservations
+        // during a short staging interval at the waypoint. The leaders
+        // can wait there while the tail continues through the pass.
+        if (affected_==full && live_.count()>convoy) {
+            unsigned common=longest;
+            for (const auto& lane:intent_) {
+                if (!PlanJob::covered(lane)) { common=0; break; }
+                common=std::min(common,static_cast<unsigned>(lane.future.size()));
+            }
+            constexpr unsigned stagingSteps=20; // Tuned on UX01, in movement intervals.
+            if (common) lead_=std::max(lead_,std::min(longest,common+stagingSteps));
+        }
         if (!longest) rolling_=false;
     }
     const auto pinned=rolling_?full & ~affected_:0u;
-    job_=std::make_unique<PlanJob>(live_.map_,live_.closed_,intent_,pinned,lead_,expanded_);
+    job_=std::make_unique<PlanJob>(live_,intent_,pinned,lead_,expanded_);
 }
 
 void Dispatch::proceed() {
@@ -581,13 +765,36 @@ void Dispatch::proceed() {
     waiting_=false;
 }
 
+unsigned Dispatch::startCost() const { return job_?job_->startCost:expanded_; }
+std::span<const unsigned> Dispatch::budgets() const {
+    if (job_) return job_->budgets;
+    return {};
+}
+
+bool Dispatch::rebuildJob(unsigned spent,std::span<const unsigned> history) {
+    if (history.empty()) return !ready_ && !lead_ && spent==expanded_;
+    if (!pending() || spent>expanded_ || history.size()>slices_ ||
+        (rolling_ && waiting_) || (!rolling_ && (lead_ || ready_ || !waiting_))) return false;
+    // The live draft has already consumed the elapsed prefix. Project only
+    // the remaining lead to recreate exactly the original handover state.
+    const auto pinned=rolling_?((1u<<live_.count())-1)&~affected_:0u;
+    job_=std::make_unique<PlanJob>(live_,intent_,pinned,lead_,spent);
+    std::optional<bool> result;
+    for (const auto budget:history) {
+        if (result || !budget || budget>searchBudget) return false;
+        result=job_->step(budget);
+    }
+    return job_->expanded==expanded_ && (result?(*result && ready_):!ready_);
+}
+
 void Dispatch::tick(unsigned budget) {
     last_=0;
     if (pending()) {
         if (!budget) throw std::invalid_argument("Empty path budget");
+        if (live_.count()>convoy) budget=std::min(budget,columnBudget);
         if (!job_) beginJob();
         if (!ready_) {
-            const auto done=job_->resume(budget,convoy);
+            const auto done=job_->step(budget);
             last_=job_->expanded-expanded_;
             expanded_=job_->expanded;
             ++slices_;

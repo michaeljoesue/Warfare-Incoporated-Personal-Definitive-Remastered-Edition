@@ -47,7 +47,7 @@ bool compare(const Grid& map,unsigned changes,unsigned moves,unsigned budget) {
     auto ref=d.fleet();
     check(d.order(changes,{23,11})==Result::accepted,"Local order rejected");
     check(d.rolling() && d.affected()==changes,"Local mask");
-    unsigned waits=0,tick=moves,moved=0,last=0;
+    unsigned waits=0,tick=moves,moved=0,last=0,arrived=0;
     for (;tick<320 && (d.pending() || ref.state()==State::moving ||
                          d.fleet().state()==State::moving);) {
         ++tick;
@@ -56,6 +56,7 @@ bool compare(const Grid& map,unsigned changes,unsigned moves,unsigned budget) {
         check(d.lastSlice()<=budget && d.expanded()<=searchBudget,"Budget overflow");
         safe(d.fleet(),map);
         identical(d.fleet(),ref,changes);
+        if (!arrived && !d.pending() && d.fleet().state()==State::ready) arrived=tick;
         bool motion=false;
         for (unsigned i=0;i<convoy;++i) if (!(changes & (1u<<i))) {
             const auto& c=ref.lane(i).current;
@@ -72,10 +73,10 @@ bool compare(const Grid& map,unsigned changes,unsigned moves,unsigned budget) {
                   d.fleet().lane(first).current.to==Cell{23,11};
     std::cout<<"T03.4 exchange mask="<<changes<<" after="<<moves<<" budget="<<budget
              <<" waits="<<waits<<" moving="<<moved<<" retries="<<d.retries()
-             <<" total="<<d.expanded()<<" last_other="<<last<<" end="<<tick<<" success="<<ok<<'\n';
-    check(ok,"Diversion did not reach assigned target");
+             <<" total="<<d.expanded()<<" last_other="<<last<<" end="<<tick<<" arrival="<<arrived<<" success="<<ok<<'\n';
+    check(ok && arrived,"Diversion did not reach assigned target");
     if (changes==0xe00u && moves==18)
-        check(waits==12 && moved==waits && last==85 && tick==104,"Split timing regression");
+        check(waits==12 && moved==waits && last==85 && arrived==85 && tick==104,"Split timing regression");
     return waits && moved;
 }
 void replaceDuringProjection(const Grid& map) {
