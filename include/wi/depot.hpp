@@ -51,6 +51,23 @@ struct Account {
     bool operator==(const Account&) const=default;
 };
 
+// Shared service primitives for the fixed yard and arbitrary live depots.
+// A ticket of zero means the vehicle has left or cancelled its request.
+struct DockQueue {
+    int first=-1;
+    Step oldest=0;
+    void offer(int id,Step ticket) {
+        if (ticket && (!oldest || ticket<oldest)) { first=id; oldest=ticket; }
+    }
+};
+inline int transfer(Account& funds,int& cargo,int quantum,int rate=1) {
+    int amount=cargo<quantum?cargo:quantum;
+    if (funds.room()<amount*rate) amount=funds.room()/rate;
+    if (amount<=0) return 0;
+    cargo-=amount;
+    funds.balance+=amount*rate;
+    return amount*rate;
+}
 // One simulation thread. Commands are applied in input order between ticks.
 // A cancelled leg keeps just its swept space until the next cell centre.
 class Depot {

@@ -26,9 +26,11 @@ std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
 void terrain(Canvas& c,const View& v) {
-    c.box(ox-2,oy-2,width*tile+4,height*tile+4,edge);
-    for (int p=0;p<tiles;++p) {
-        const float x=float(px(p)),y=float(py(p));
+    c.box(ox-2,oy-2,across*tile+4,downMap*tile+4,edge);
+    for (int j0=0;j0<downMap;++j0) for (int i0=0;i0<across;++i0) {
+        const int p=cell(v.leftCol+i0,v.topRow+j0);
+        const float x=float(v.px(p)),y=float(v.py(p));
+        if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
         const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
         constexpr Color earth[]{0x584937,0x554936,0x594c39,0x574935,0x584938};
         c.box(x,y,32,32,earth[n%5]);
@@ -36,7 +38,8 @@ void terrain(Canvas& c,const View& v) {
             const int f=(n+j*47)%157;
             c.box(x+f%27,y+(f*7)%30,2.f+f%3,2,j%2?0x66533b:0x4a4033);
         }
-        if (row(p)==10 || row(p)==11) {
+        if (row(p)==10 || row(p)==11 || row(p)==52 || row(p)==53 ||
+            (row(p)>10 && row(p)<53 && std::abs(col(p)-row(p))<=1)) {
             c.box(x,y,32,32,0x66533c);
             for (int h:{6,22}) { c.box(x,y+h,32,3,0x57432e); c.box(x,y+h+3,32,2,0x806647); }
         }
@@ -44,6 +47,10 @@ void terrain(Canvas& c,const View& v) {
             c.box(x,y,32,32,0x332c2a); c.box(x+1,y+1,30,25,0x875543);
             c.box(x+3,y+2,26,15,0xb47450); c.box(x+3,y+2,26,4,0xe39a65);
             c.box(x+7+n%9,y+13,11,6,0x844836); c.box(x+9,y+24,12,4,0x543832);
+        }
+        if (!v.world.visible(v.side,p)) {
+            c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
+            continue;
         }
         if (const auto amount=v.world.ore[p]) {
             const int tier=amount>=40?2:amount>=20?1:0;
@@ -149,11 +156,12 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color) {
     }
 }
 void drawActor(Canvas& c,const View& v,const Actor& a) {
-    float x=float(px(a.pos)),y=float(py(a.pos));
+    float x=float(v.px(a.pos)),y=float(v.py(a.pos));
     if (a.next>=0) {
         const float t=float(fraction(a.progress));
-        x+=(px(a.next)-x)*t; y+=(py(a.next)-y)*t;
+        x+=(v.px(a.next)-x)*t; y+=(v.py(a.next)-y)*t;
     }
+    if (x<ox-225 || x>=ox+across*32+64 || y<oy-195 || y>=oy+downMap*32+64) return;
     const auto& w=v.world;
     const bool chosen=std::find(v.selected.begin(),v.selected.end(),a.id)!=v.selected.end();
     const Color color=a.side?red:blue;
@@ -169,13 +177,13 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
             float u=mid,q=y+heightPx*.5f;
             for (int j=0;j<=a.stops;++j) {
                 if (j) p=a.route[j-1];
-                const float endX=px(p)+16.f,endY=py(p)+16.f;
+                const float endX=v.px(p)+16.f,endY=v.py(p)+16.f;
                 for (int i=0;i<24;++i) c.box(u+(endX-u)*i/24,q+(endY-q)*i/24,2,2,j?gold:paper);
                 outline(c,endX-5,endY-5,10,10,gold); u=endX; q=endY;
             }
         }
     }
-    if (a.flash && a.aim>=0) c.line(mid,y+heightPx*.5f,px(a.aim)+16.f,py(a.aim)+16.f,gold);
+    if (a.flash && a.aim>=0) c.line(mid,y+heightPx*.5f,v.px(a.aim)+16.f,v.py(a.aim)+16.f,gold);
     if (!v.showArt || !v.art.draw(c.r,a,w,x,y)) fallback(c,a,x,y,color);
     if (!portable(a.kind) && a.def().w>1) {
         std::string label=a.def().name;
@@ -221,28 +229,44 @@ void control(Canvas& c,View& v,Actor* a) {
     c.box(panel,144,344,437,slate);
     int n=0;
     for (const auto& entry:v.items()) {
-        const float y=144.f+n*39;
-        const bool active=entry.k==v.tool,hot=v.x>=panel && v.x<1416 && v.y>=y && v.y<y+39;
+        const float x=float(panel+n%2*172),y=144.f+(n/2)*58;
+        const bool active=entry.k==v.tool,hot=v.x>=x && v.x<x+168 && v.y>=y && v.y<y+54;
         const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
-        c.box(panel,y,344,37,active?gold:hot?0x32535a:slate);
-        c.box(panel,y,4,37,active?paper:lock?edge:v.tab>=3?gold:blue);
-        const auto scale=entry.title.size()<=13?2:1;
-        c.label(panel+13,y+(scale==1?14:11),entry.title,active?ink:lock?muted:paper,scale);
-        c.label(1405.f-8*float(entry.detail.size()),y+14,entry.detail,active?ink:lock?muted:gold);
+        c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
+        c.box(x,y,3,54,active?paper:lock?muted:v.tab>=3?gold:blue);
+        const int scale=entry.title.size()<=9?2:1;
+        c.label(x+11,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);
+        c.label(x+11,y+34,entry.detail,active?ink:lock?muted:gold);
         ++n;
     }
+    if (v.tab==2) {
+        c.label(1088,232,"RESEARCH",blue,2);
+        c.label(1088,273,"HRC    TROOPER AND RAIDER",paper);
+        c.label(1088,298,"VTS    HYDRA AND LIBERATOR",paper);
+        c.label(1088,317,"       CYCLOPS AND DOMINION",paper);
+        c.label(1088,352,"UPGRADING PAUSES THE FACTORY LINE.",muted);
+        c.label(1088,384,"MINED  +"+to_string(s.delivered),gold,2);
+    }
+    for (int p=0;p<tiles;++p) {
+        const int x=miniX+2*col(p), y=miniY+2*row(p);
+        const auto tone=!w.known(v.side,p)?ink:w.rock[p]?0x9e6852:!w.visible(v.side,p)?0x393b37:
+            w.ore[p]?light:0x60533f;
+        c.box(float(x),float(y),2,2,tone);
+    }
+    for (const auto& b:w.all) if (b.alive() && w.seen(v.side,b)) {
+        const int p=b.location();
+        c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
+              b.kind==replicator?gold:b.side?red:blue);
+    }
+    outline(c,float(miniX+2*v.leftCol),float(miniY+2*v.topRow),2*across-1,2*downMap-1,paper);
+    c.label(1223,454,"BASIN   64 X 64",gold);
+    c.label(1223,476,"CLICK MAP TO PAN",paper);
+    c.label(1223,496,"HOME BASE    END UNIT",muted);
+    c.label(1223,516,"C REPEAT   T REORDER",muted);
     if (v.tab==3) {
-        button(c,panel,540,169,42,"<  PREV",edge,paper);
-        button(c,panel+174,540,170,42,"NEXT  >   "+to_string(v.page+1)+"/3",edge,paper);
-    } else if (v.tab==2) {
-        c.label(1090,252,"RESEARCH PROGRAM",blue,2);
-        c.label(1090,299,"HRC   /   TROOPER AND RAIDER",paper);
-        c.label(1090,330,"VTS   /   HYDRA AND LIBERATOR",paper);
-        c.label(1090,350,"          CYCLOPS AND DOMINION",paper);
-        c.label(1090,397,"RESEARCH PAUSES THAT FACTORY TYPE.",muted);
-        c.label(1090,418,"RESTORE POWER TO CONTINUE.",muted);
-        c.label(1090,482,"MINED  +"+to_string(s.delivered),gold,2);
-    } else c.label(1086,553,v.tab==4?"RESET REQUIRES CONFIRMATION":v.tab?"RIGHT CLICK GROUND FOR RALLY POINT":"BUILD WITHIN 5 TILES OF YOUR BASE",muted);
+        button(c,1220,540,94,38,"< PREV",edge,paper);
+        button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
+    } else button(c,1220,540,194,38,w.fog?"F4   FOG ON":"F4   FULL VISION",edge,blue);
     c.box(panel,594,344,131,slate);
     if (a) {
         const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
@@ -254,14 +278,16 @@ void control(Canvas& c,View& v,Actor* a) {
             const int k=owner->queue[0];
             std::string label=!w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
                 s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
-            c.label(1086,663,label+"   Q "+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
+            c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
             constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE"};
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
             if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
-            else if (a->kind==bullpup && a->action==haul && s.credits>=g.storage) state="STORAGE FULL";
+            else if (a->kind==bullpup && a->action==haul && a->service && s.credits>=g.storage) state="STORAGE FULL";
+            else if (a->ticket) state="QUEUED";
+            else if (a->service) state=a->service<6?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
             c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
             const auto& d=a->def();
             std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
@@ -293,8 +319,9 @@ void overlay(Canvas& c,const View& v) {
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
             "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
             "F6 SAVE    F9 LOAD    SHIFT+F9 BACKUP    F3 ART",
-            "ESC CANCEL OR RETURN   /   ANY KEY CLOSES THIS PAGE"};
-        for (int j=0;j<11;++j) c.label(286,253+j*42.f,lines[j],j==10?blue:paper,2);
+            "ARROWS PAN   HOME BASE   END UNIT   F4 FOG   ESC BACK",
+            "C REPEAT   T REORDER   RIGHT CLICK MAP TO COMMAND"};
+        for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
     } else {
         c.box(405,339,630,240,ink);
         outline(c,405,339,630,240,gold);
@@ -310,32 +337,34 @@ void View::draw(SDL_Renderer* r) {
     Canvas c(r);
     c.color(ink); atlas::ui::require(SDL_RenderClear(r));
     auto* a=focus();
-    const SDL_Rect clip{ox,oy,width*tile,height*tile};
+    const SDL_Rect clip{ox,oy,across*tile,downMap*tile};
     atlas::ui::require(SDL_SetRenderClipRect(r,&clip));
     terrain(c,*this);
     for (int layer:{0,1}) for (const auto& b:world.all)
-        if (b.alive() && int(portable(b.kind))==layer) drawActor(c,*this,b);
+        if (b.alive() && int(portable(b.kind))==layer && world.seen(side,b)) drawActor(c,*this,b);
     if (drag) outline(c,startX,startY,x-startX,y-startY,blue);
     const int p=locate(x,y);
+    const auto& v=*this;
     if (valid(p)) {
         if (tool>=0 && tool<count) {
             const auto& d=spec[tool];
             const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
             const auto color=ok?blue:red;
-            outline(c,float(px(p)),float(py(p)),32.f*d.w-1,32.f*d.h-1,color);
-            if (factory(tool) || tool==processor) outline(c,float(px(p)),py(p)+32.f*d.h,32.f*d.w-1,31,gold);
-        } else outline(c,float(px(p)),float(py(p)),31,31,tool>=0?gold:paper);
+            outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
+            if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
+        } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
     atlas::ui::require(SDL_SetRenderClipRect(r,nullptr));
     control(c,*this,a);
+    if (world.result) button(c,ox+345,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
-    if (valid(p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
-    if (auto* hover=world.get(world.at(p))) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
+    if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
+    if (auto* hover=world.get(world.at(p));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
-    if (x>=panel && x<1416 && y>=144 && y<534) {
-        const int hover=int(y-144)/39;
+    if (x>=panel && x<1416 && y>=144 && y<434) {
+        const int hover=2*(int(y-144)/58)+int(x-panel)/172;
         const auto list=items();
         if (hover<int(list.size()) && list[hover].k<count) {
             const auto& item=list[hover];

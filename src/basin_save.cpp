@@ -17,6 +17,8 @@ template<class W,class F> void fields(W& w,F visit,bool legacy=false) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
     if (!legacy) {
+        visit(w.fog,w.bases,w.result);
+        for (auto& v:w.sight) visit(v);
         visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
         int n=int(w.escape.path.size());
         visit(n);
@@ -35,12 +37,14 @@ template<class W,class F> void fields(W& w,F visit,bool legacy=false) {
         visit(a.side,a.kind,a.pos,a.hp,a.action,a.goal,a.target,a.cargo,a.timer,a.home,
               a.next,a.progress,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,a.site,
               a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
-        if (!legacy) visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born);
+        if (!legacy) visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
     }
 }
 bool sane(const World& w) {
+    if (w.bases<0 || w.bases>3 || w.result<0 || w.result>3) return false;
+    for (int v:w.sight) if (v<0 || v>15) return false;
     if (w.transit<0 || w.transit>legTicks || w.legs<0 || w.following<0 || w.yields<0 ||
         w.nextTicket<1 || w.nextTicket>100000000 || w.receipts<0 || w.receipts>100000000) return false;
     for (int p:w.escape.path) if (!valid(p)) return false;
@@ -58,7 +62,7 @@ bool sane(const World& w) {
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             a.side<0 || a.side>1 || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
             a.dir<0 || a.dir>7 || a.action<idle || a.action>guarding || a.n<0 || a.n>queueMax ||
-            a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 || a.cargo%2 ||
+            a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 ||
             a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=legTicks || (a.next<0 && a.progress) ||
             a.credit< -160 || a.credit>768 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
@@ -77,6 +81,8 @@ bool sane(const World& w) {
             if (!valid(p) || used[p] || w.rock[p]) return false;
             used[p]=true;
         }
+        for (int k:{a.repeat,a.last}) if (k!=-1 &&
+            !((a.kind==hrc && k>=guard && k<=raider) || (a.kind==vts && k>=eagle && k<=dominion))) return false;
         if (a.n) {
             if (a.builder || (a.n>1 && !factory(a.kind))) return false;
             for (int i=0;i<a.n;++i) {
@@ -139,6 +145,7 @@ bool decode(const std::string& bytes,World& out) {
         }
     }
     if (!sane(w) || (!old && encode(w)!=bytes)) return false;
+    if (old) { w.reveal(); w.settle(); }
     out=w; return true;
 }
 bool read(const std::filesystem::path& file,World& w) {

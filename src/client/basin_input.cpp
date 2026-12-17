@@ -3,19 +3,39 @@
 #include <cmath>
 namespace wi::basin::ui {
 namespace {
-int visibleUnit(const World& w,float x,float y) {
+int visibleUnit(const View& view,float x,float y) {
+    if (!valid(view.locate(x,y))) return 0;
+    const auto& w=view.world;
     for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
         const float f=a.next<0?0.f:float(fraction(a.progress));
-        const float u=px(a.pos)+16.f+(a.next<0?0.f:(px(a.next)-px(a.pos))*f);
-        const float v=py(a.pos)+16.f+(a.next<0?0.f:(py(a.next)-py(a.pos))*f);
+        const float u=view.px(a.pos)+16.f+(a.next<0?0.f:(view.px(a.next)-view.px(a.pos))*f);
+        const float v=view.py(a.pos)+16.f+(a.next<0?0.f:(view.py(a.next)-view.py(a.pos))*f);
         if (std::abs(u-x)<16 && std::abs(v-y)<16) return a.id;
     }
-    return w.at(locate(x,y));
+    return w.at(view.locate(x,y));
 }
 bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
 }
-int locate(float x,float y) {
-    return inside(x,y,ox,oy,width*tile,height*tile)?cell(int(x-ox)/tile,int(y-oy)/tile):-1;
+int View::locate(float u,float v) const {
+    return inside(u,v,ox,oy,across*tile,downMap*tile)?
+        cell(leftCol+int(u-ox)/tile,topRow+int(v-oy)/tile):-1;
+}
+void View::center(int p) {
+    if (!valid(p)) return;
+    drag=false;
+    leftCol=std::clamp(col(p)-across/2,0,width-across);
+    topRow=std::clamp(row(p)-downMap/2,0,height-downMap);
+}
+void View::home() {
+    if (auto* base=world.get(world.first(side,hq))) center(base->pos);
+    else if (auto* a=focus()) center(a->pos);
+}
+void View::step() {
+    const int prior=world.result;
+    world.step();
+    if (!prior && world.result) {
+        paused=true; tell("BATTLE ENDED   /   SPACE TO KEEP PLAYING");
+    }
 }
 Actor* View::focus() {
     std::erase_if(selected,[&](int id){ const auto* a=world.get(id); return !a || a->side!=side; });
@@ -23,6 +43,7 @@ Actor* View::focus() {
 }
 void View::tell(std::string msg) { message=std::move(msg); until=SDL_GetTicks()+2500; }
 void View::reset(int layout) {
+    leftCol=topRow=0; scrolling=false;
     preset=layout; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
     tool=-1; drag=assault=brush=help=leave=false; paused=true;
@@ -99,7 +120,8 @@ void View::apply(int p) {
 void View::target(int p,bool more) {
     if (tool>=0) { tool=-1; brush=false; until=0; return; }
     if (!focus() || !valid(p)) { tell("SELECT A UNIT OR FACTORY"); return; }
-    auto* b=world.get(visibleUnit(world,x,y));
+    auto* b=world.get(valid(mapCell(x,y))?world.at(p):visibleUnit(*this,x,y));
+    if (b && !world.seen(side,*b)) b=nullptr;
     if (b && portable(b->kind) && b->side!=side) p=b->pos;
     const char* error=nullptr;
     int accepted=0;
@@ -114,22 +136,24 @@ void View::target(int p,bool more) {
 void View::command(int which) {
     auto* a=focus();
     tool=-1; brush=assault=drag=false;
-    const auto file=folder/"basin-v1.sav";
+    const auto file=folder/"basin-v2.sav";
     if (which==6) { tell(write(file,world)?"SANDBOX SAVED":"SAVE FAILED"); return; }
     if (which==7 || which==10) {
         auto source=file;
         if (which==10) source+=".bak";
+        if (!std::filesystem::exists(source))
+            source=folder/(which==10?"basin-v1.sav.bak":"basin-v1.sav");
         if (!read(source,world)) { tell("SLOT MISSING OR INVALID"); return; }
-        selected.clear(); groups={}; paused=true; phase=0;
+        selected.clear(); groups={}; paused=true; phase=0; home();
         tell("SANDBOX RESTORED   /   PAUSED"); return;
     }
-    if (which==8) { side=1-side; selected.clear(); until=0; return; }
+    if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
     if (which==0) {
         for (int id:selected) {
             auto* v=world.get(id);
-            v->action=idle; v->target=v->stops=v->timer=v->wait=0; v->goal=-1;
+            v->action=idle; v->service=v->ticket=v->target=v->stops=v->timer=v->wait=0; v->goal=-1;
         }
         tell("STOP   /   GUARD IN PLACE");
     }
@@ -137,7 +161,7 @@ void View::command(int which) {
         if (a->kind==dominion) tell(world.deploy(a->id)?"HQ DEPLOYED":"STOP ON CLEAR GROUND");
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
-                v->action=v->cargo?haul:seek; v->timer=v->target=v->stops=0; v->goal=-1;
+                v->action=v->cargo?haul:seek; v->service=v->ticket=v->timer=v->target=v->stops=0; v->goal=-1;
             }
             tell("MINING CYCLE ACTIVE");
         } else { assault=true; tell("RIGHT CLICK THE DESTINATION"); }
@@ -162,14 +186,19 @@ void View::command(int which) {
 void View::tick() {
     if (!rate()) return;
     phase+=5;
-    if (phase>=24) { phase-=24; world.step(); }
+    if (phase>=24) { phase-=24; step(); }
 }
 void View::event(const SDL_Event& e) {
-    if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; drag=false; return; }
-    const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
+    if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; scrolling=drag=false; return; }
+    const bool key=e.type==SDL_EVENT_KEY_DOWN;
     const auto code=key?e.key.key:0;
     const bool down=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN,up=e.type==SDL_EVENT_MOUSE_BUTTON_UP;
-    if (e.type==SDL_EVENT_MOUSE_MOTION) { x=e.motion.x; y=e.motion.y; return; }
+    if (e.type==SDL_EVENT_MOUSE_MOTION) {
+        x=e.motion.x; y=e.motion.y;
+        if (scrolling) center(mapCell(x,y));
+        return;
+    }
+    if (up) scrolling=false;
     if (down || up) { x=e.button.x; y=e.button.y; }
     const bool left=down && e.button.button==SDL_BUTTON_LEFT;
     if (leave || confirm || help) {
@@ -180,7 +209,19 @@ void View::event(const SDL_Event& e) {
         }
         return;
     }
+    if (e.type==SDL_EVENT_MOUSE_WHEEL) {
+        int dy=int(e.wheel.y)*3;
+        if (SDL_GetModState()&SDL_KMOD_SHIFT) leftCol=std::clamp(leftCol-dy,0,width-across);
+        else topRow=std::clamp(topRow-dy,0,height-downMap);
+        drag=false; return;
+    }
+    if (key && (e.key.key==SDLK_LEFT || e.key.key==SDLK_RIGHT || e.key.key==SDLK_UP || e.key.key==SDLK_DOWN)) {
+        leftCol=std::clamp(leftCol+3*((code==SDLK_RIGHT)-(code==SDLK_LEFT)),0,width-across);
+        topRow=std::clamp(topRow+3*((code==SDLK_DOWN)-(code==SDLK_UP)),0,height-downMap);
+        drag=false; return;
+    }
     if (key) {
+        if (e.key.repeat) return;
         const bool shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;
         if (code==SDLK_ESCAPE) {
             if (tool>=0 || assault || drag) { tool=-1; brush=assault=drag=false; until=0; }
@@ -188,7 +229,22 @@ void View::event(const SDL_Event& e) {
         }
         if (code==SDLK_SPACE) paused=!paused;
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
-        if (code==SDLK_PERIOD && paused) world.step();
+        if (code==SDLK_PERIOD && paused) step();
+        if (code==SDLK_HOME) home();
+        if (code==SDLK_END && focus()) center(focus()->location());
+        if (code==SDLK_F4) { world.reveal(); world.fog=!world.fog; tell(world.fog?"FOG OF WAR":"FULL MAP"); }
+        if (code==SDLK_T && focus() && factory(focus()->kind)) {
+            auto* a=focus();
+            if (a->last<0) tell("QUEUE A UNIT FIRST");
+            else if (const auto* err=world.order(a->id,a->last)) tell(err);
+            else tell("ORDER REPEATED");
+        }
+        if (code==SDLK_C && focus() && factory(focus()->kind)) {
+            auto* a=focus();
+            if (a->repeat>=0) { a->repeat=-1; tell("REPEAT OFF"); }
+            else if (a->n) { a->repeat=a->queue[a->n-1]; tell("REPEAT "+std::string(spec[a->repeat].name)); }
+            else tell("QUEUE A UNIT FIRST");
+        }
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
         if (code==SDLK_F3) { showArt=!showArt; if (showArt) art=Art{}; }
@@ -213,6 +269,12 @@ void View::event(const SDL_Event& e) {
     }
     if (!down && !up) return;
     const bool shift=(SDL_GetModState()&SDL_KMOD_SHIFT)!=0;
+    const int minimap=mapCell(x,y);
+    if (valid(minimap) && down) {
+        if (left) { center(minimap); scrolling=true; }
+        else if (e.button.button==SDL_BUTTON_RIGHT) target(minimap,shift);
+        return;
+    }
     const int p=locate(x,y);
     if (down && e.button.button==SDL_BUTTON_RIGHT) { drag=false; target(p,shift); return; }
     if (left) {
@@ -224,13 +286,14 @@ void View::event(const SDL_Event& e) {
         if (inside(x,y,panel,oy,345,42)) {
             tab=int(x-panel)/69; page=0; tool=-1; brush=assault=false; until=0; return;
         }
-        if (inside(x,y,panel,144,344,390)) {
-            const int n=int(y-144)/39;
+        if (inside(x,y,panel,144,344,290)) {
+            const int n=2*(int(y-144)/58)+int(x-panel)/172;
             const auto list=items(); if (n<int(list.size())) choose(list[n].k);
             return;
         }
-        if (tab==3 && inside(x,y,panel,540,344,42)) {
-            page=(page+(x<1244?2:1))%3; tool=-1; return;
+        if (inside(x,y,1220,540,196,38)) {
+            if (tab!=3) { world.reveal(); world.fog=!world.fog; return; }
+            page=(page+(x<1318?2:1))%3; tool=-1; return;
         }
         if (inside(x,y,panel,736,344,144)) {
             command(int(y-736)/36*2+int(x-panel)/172); return;
@@ -238,7 +301,7 @@ void View::event(const SDL_Event& e) {
         if (!valid(p)) return;
         if (tool>=0) { apply(p); return; }
         if (assault) { target(p,shift); return; }
-        drag=true; startX=x; startY=y; pressed=visibleUnit(world,x,y);
+        drag=true; startX=x; startY=y; pressed=visibleUnit(*this,x,y);
     }
     if (up && drag && e.button.button==SDL_BUTTON_LEFT) {
         drag=false;
@@ -249,7 +312,9 @@ void View::event(const SDL_Event& e) {
             if (click) {
                 if (!hit || hit->side!=side || (hit->id!=a.id && (e.button.clicks!=2 || a.kind!=hit->kind))) continue;
             } else {
-                const int u=px(a.pos)+16,v=py(a.pos)+16;
+                const float t=float(fraction(a.progress));
+                const float u=px(a.pos)+16+(a.next<0?0:(px(a.next)-px(a.pos))*t);
+                const float v=py(a.pos)+16+(a.next<0?0:(py(a.next)-py(a.pos))*t);
                 if (!portable(a.kind) || u<std::min(x,startX) || u>std::max(x,startX) ||
                     v<std::min(y,startY) || v>std::max(y,startY)) continue;
             }

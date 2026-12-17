@@ -36,6 +36,7 @@ endif()
 
 add_library(wi_mission src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp)
 target_link_libraries(wi_mission PUBLIC wi_economy wi_session)
+target_link_libraries(wi_copper PUBLIC wi_mission)
 if(MSVC)
   target_compile_options(wi_mission PRIVATE /W4 /permissive- /utf-8)
 else()

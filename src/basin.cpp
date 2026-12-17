@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include "wi/yard.hpp"
 
 namespace wi::basin {
 namespace {
@@ -18,7 +19,7 @@ int source(int k) {
     return constructible(k)?hq:-1;
 }
 void stop(Actor& a) {
-    a.action=idle; a.target=0; a.goal=-1; a.timer=0; a.wait=0; a.stops=0;
+    a.action=idle; a.target=0; a.goal=-1; a.timer=0; a.wait=0; a.stops=0; a.service=a.ticket=0;
 }
 void finish(Actor& a) {
     for (int i=1;i<a.n;++i) a.queue[i-1]=a.queue[i];
@@ -148,14 +149,27 @@ const char* World::order(int id,int k,int pos) {
         child->builder=id; child->hp=1;
     }
     a->queue[a->n++]=k;
+    if (factory(a->kind)) a->last=k;
     return nullptr;
+}
+int World::refundable(int side) const {
+    int total=0;
+    for (const auto& a:all) if (a.alive() && a.side==side) total+=a.paid;
+    return total;
+}
+void World::book(int side,int amount,bool refund) {
+    auto& s=team[side];
+    depot::Account bank{grid(side).storage,s.credits,refund?0:amount,refundable(side)};
+    depot::postTo(bank,refund?depot::Line::refund:depot::Line::charge,amount);
+    s.credits=bank.balance;
+    s.spent+=refund?-amount:amount;
 }
 bool World::cancel(int id) {
     auto* a=get(id);
     if (!a || !a->n) return false;
     if (a->n>1) { a->queue[--a->n]=0; return true; }
-    auto& s=team[a->side];
-    s.credits+=a->paid; s.spent-=a->paid;
+    book(a->side,a->paid,true);
+    a->repeat=-1;
     if (auto* site=get(a->site)) *site={};
     finish(*a);
     return true;
@@ -169,16 +183,14 @@ void World::retire(Actor& a,bool take,int owner) {
         team[prev].credits-=share;
         if (take) team[owner].credits+=share;
     }
-    int dock=0;
-    if (a.kind==processor && take) for (const auto& b:all) if (b.alive() && b.home==a.id &&
-        b.action==haul && a.distance(b.pos)<=1 && (!dock || b.id<dock)) dock=b.id;
+    const int dock=a.kind==processor && take?docked(a.id):0;
     if (a.kind==processor) for (auto& b:all) if (b.alive() && b.home==a.id) {
         if (b.id==dock) b.side=owner;
-        b.home=0;
+        b.home=b.service=b.ticket=0;
     }
     if (take) {
         a.side=owner; a.repair=a.n=a.paid=a.work=a.site=a.freeMiner=0;
-        a.queue={}; a.rally=-1; stop(a);
+        a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
     } else a={};
 }
 bool World::erase(int id) {
@@ -226,9 +238,9 @@ void World::produce(Actor& a) {
     const int k=a.queue[0],time=duration(k);
     auto* site=get(a.site);
     if (a.work<time) {
-        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):cost(k)*(a.work+1)/time;
+        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):depot::installment(a.work+1,cost(k),time);
         if (s.credits<payment-a.paid) return;
-        s.credits-=payment-a.paid; s.spent+=payment-a.paid;
+        book(a.side,payment-a.paid,false);
         if (site) {
             const int delta=site->def().hp*(a.work+1)/time-site->def().hp*a.work/time;
             site->hp=std::min(site->hp+delta,site->def().hp);
@@ -242,6 +254,7 @@ void World::produce(Actor& a) {
     } else if (k>=count) s.tech|=1<<(k-count);
     else if (!release(a,k)) return;
     finish(a);
+    if (factory(a.kind) && a.repeat>=0 && !requirement(a.side,a.repeat)) a.queue[a.n++]=a.repeat;
 }
 
 const char* World::direct(int id,int dest,bool append,bool attackMove) {
@@ -252,6 +265,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     auto* b=get(at(dest));
     if (b==a) b=nullptr;
     if (b && b->side!=a->side && b->kind!=replicator) {
+        if (!seen(a->side,*b)) return "TARGET OUT OF SIGHT";
         if (a->kind==raider) {
             if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
@@ -259,7 +273,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         stop(*a); a->action=attack; a->target=b->id; return nullptr;
     }
     if (!portable(a->kind)) return "SELECT MOBILE UNIT";
-    if (b && b->kind==replicator) {
+    if (b && b->kind==replicator && seen(a->side,*b)) {
         stop(*a); a->action=duplicate; a->target=b->id; return nullptr;
     }
     if (a->kind==bullpup) {
@@ -284,9 +298,19 @@ void World::move(Actor& a,int to,int range,int object) {
         request.width=b->def().w; request.height=b->def().h;
     }
 }
+int World::docked(int id) const {
+    const auto* plant=get(id);
+    if (!plant || plant->kind!=processor) return 0;
+    const int pad=offset(plant->pos,1,2);
+    for (const auto& a:all) if (a.alive() && a.home==id && a.kind==bullpup &&
+        a.action==haul && a.pos==pad && a.next<0) return a.id;
+    return 0;
+}
+
 void World::gather(Actor& a) {
-    if (a.action==seek && a.cargo==100) a.action=haul;
+    if (a.action==seek && a.cargo>90) a.action=haul;
     if (a.action==seek) {
+        a.service=a.ticket=0;
         if (!valid(a.goal) || !ore[a.goal] || a.wait>=40) {
             const int skip=a.wait>=40?a.goal:-1;
             a.wait=0; a.goal=-1;
@@ -304,7 +328,7 @@ void World::gather(Actor& a) {
         if (dist(a.pos,a.goal)>2) { move(a,a.goal,1); return; }
         if (++a.timer<7) return;
         a.timer=0; a.cargo+=10; ore[a.goal]-=10;
-        if (a.cargo>=100) { a.action=haul; a.goal=-1; }
+        if (a.cargo>90) { a.action=haul; a.goal=-1; }
         return;
     }
     auto* home=get(a.home);
@@ -316,19 +340,32 @@ void World::gather(Actor& a) {
             if (a.wait>=60 && a.home==b.id) d+=tiles*4;
             if (d<best) { home=&b; best=d; }
         }
-        if (!home) { a.home=0; return; }
-        a.home=home->id; a.wait=0;
+        if (!home) { a.home=a.ticket=a.service=0; return; }
+        a.home=home->id; a.wait=a.service=a.ticket=0;
     }
-    if (home->distance(a.pos)>1) { move(a,home->pos,1,a.home); return; }
-    // A processor has a single service lane. Waiting miners yield by serial.
-    for (const auto& b:all) if (b.alive() && b.action==haul && b.home==a.home && b.id<a.id &&
-        home->distance(b.pos)<=1) return;
+    const int pad=offset(home->pos,1,2);
+    if (a.pos!=pad) {
+        a.service=0;
+        if (dist(a.pos,pad)>9) { move(a,pad,2); return; }
+        if (!a.ticket) a.ticket=nextTicket++;
+        depot::DockQueue queue;
+        for (const auto& b:all) if (b.alive() && b.home==a.home && b.action==haul)
+            queue.offer(b.id,b.ticket);
+        if (queue.first==a.id && !docked(a.home)) move(a,pad,0);
+        return;
+    }
+    a.ticket=0;
+    // Door opening, unloading (including storage backpressure), departure.
+    if (a.service<6) { ++a.service; return; }
+    if (!a.cargo) {
+        if (++a.service>=12) { a.action=seek; a.service=0; a.goal=-1; }
+        return;
+    }
     auto& s=team[a.side];
-    const int room=grid(a.side).storage-s.credits;
-    if (room<=0) return;
-    const int amount=std::min(2,a.cargo),payment=std::min(room,10*amount);
-    a.cargo-=amount; s.credits+=payment; s.delivered+=payment;
-    if (!a.cargo) { a.action=seek; a.goal=-1; }
+    depot::Account bank{grid(a.side).storage,s.credits,0,refundable(a.side)};
+    const int payment=depot::transfer(bank,a.cargo,2,10);
+    if (!payment) return;
+    s.credits=bank.balance; s.delivered+=payment; a.receipt=++receipts;
 }
 void World::act(Actor& a) {
     if (a.delay>0) --a.delay;
@@ -366,11 +403,11 @@ void World::act(Actor& a) {
         retire(*b,true,a.side); a={}; return;
     }
     const auto& def=a.def();
-    if (a.action==attack && (!b || b->side==a.side)) { stop(a); b=nullptr; }
+    if (a.action==attack && (!b || b->side==a.side || !seen(a.side,*b))) { stop(a); b=nullptr; }
     if (!b && def.range && a.kind!=raider && a.action!=guarding &&
         ((a.kind!=gatling && a.kind!=rocket) || powered(a))) {
         int best=100000;
-        for (auto& e:all) if (e.alive() && e.side!=a.side && e.kind!=wall && e.kind!=replicator) {
+        for (auto& e:all) if (e.alive() && e.side!=a.side && e.kind!=wall && e.kind!=replicator && seen(a.side,e)) {
             const int d=e.distance(a.pos);
             const int score=d+(portable(e.kind)?0:100);
             if (d<=sq(def.range) && score<best) { best=score; b=&e; }
@@ -399,11 +436,13 @@ void World::step() {
             else { a.pos=a.next; a.next=-1; a.progress=0; a.oldDir=a.dir; }
         }
     }
+    reveal();
     if (!transit) requests.resize(limit);
     const int before=serial;
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) act(a);
     if (!transit) { route(requests); requests.clear(); }
+    settle();
 }
 World World::start(int preset) {
     World w;
@@ -438,6 +477,8 @@ World World::start(int preset) {
         for (int j=-2;j<=2;++j) for (int i=-3;i<=3;++i)
             if (i*i+2*j*j<=7 && !w.rock[cell(x+i,y+j)]) pair(x+i,y+j,50);
     if (preset==1) w.spawn(0,replicator,cell(30,29));
+    w.fog=preset==0;
+    w.reveal(); w.settle();
     return w;
 }
 }

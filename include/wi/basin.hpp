@@ -62,6 +62,7 @@ struct Actor {
     int next=-1,progress=0,dir=2,delay=0,aim=-1,flash=0;
     int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
     int wait=0,stops=0,enabled=1;
+    int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     int location() const { return next>=0 && progress>=10?next:pos; }
     std::array<int,6> route{};
@@ -87,6 +88,15 @@ struct World {
     std::vector<Actor> all=std::vector<Actor>(limit);
     int transit=0,legs=0,following=0,yields=0;
     atlas::Pullout escape;
+    bool fog=false;
+    int bases=0,result=0;
+    std::vector<int> sight=std::vector<int>(tiles);
+    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(4<<side))); }
+    bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
+    bool seen(int side,const Actor& a) const;
+    void reveal();
+    void settle();
+    int docked(int plant) const;
     int nextTicket=1,receipts=0;
     bool protectedCell(int p,int ignore=0) const;
     bool safe() const;
@@ -121,6 +131,8 @@ private:
     void move(Actor& a,int to,int range,int object=0);
     std::vector<atlas::Request> requests;
     void gather(Actor& a);
+    void book(int side,int amount,bool refund);
+    int refundable(int side) const;
     void act(Actor& a);
     int release(Actor& a,int kind);
 };

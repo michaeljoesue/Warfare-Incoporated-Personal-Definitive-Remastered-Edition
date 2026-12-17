@@ -6,9 +6,10 @@
 #include <map>
 namespace wi::basin::ui {
 constexpr int ox=24,oy=92,tile=32,panel=1072;
-constexpr int px(int p) { return ox+tile*col(p); }
-constexpr int py(int p) { return oy+tile*row(p); }
-int locate(float x,float y);
+constexpr int across=32,downMap=22,miniX=1081,miniY=448,miniScale=2;
+inline int mapCell(float x,float y) {
+    return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
+}
 struct Art {
     struct Frame {
         std::shared_ptr<SDL_Texture> image;
@@ -27,6 +28,14 @@ enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMa
 struct Item { int k; std::string title,detail; };
 struct View {
     World world=World::start(1);
+    int leftCol=0,topRow=0;
+    bool scrolling=false;
+    int px(int p) const { return ox+tile*(col(p)-leftCol); }
+    int py(int p) const { return oy+tile*(row(p)-topRow); }
+    int locate(float u,float v) const;
+    void center(int p);
+    void home();
+    void step();
     Art art;
     std::filesystem::path folder;
     std::vector<int> selected;

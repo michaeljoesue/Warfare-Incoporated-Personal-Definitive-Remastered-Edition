@@ -167,7 +167,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     auto& v=*f.field;
     auto& w=v.world;
     auto panelTab=[&](int n){ click(f,1090.f+n*69,103); };
-    auto item=[&](int n){ click(f,1135.f,158.f+39*n); };
+    auto item=[&](int n){ click(f,1135.f+172*(n%2),158.f+58*(n/2)); };
     auto point=[&](int x,int y,bool right=false){ click(f,40.f+x*32,108.f+y*32,right); };
     auto image=[&](const char* path){
         const auto before=w; v.until=0;
@@ -193,6 +193,9 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
     key(f,SDLK_F2); check(v.side==1,"swap side");
+    check(v.leftCol==32 && v.topRow==40,"east base camera");
+    click(f,1082,449);
+    check(v.leftCol==0 && v.topRow==0,"minimap pan");
     panelTab(3); item(7); point(20,16); point(20,16,true);
     check(w.at(b::cell(20,16)) && w.get(w.at(b::cell(20,16)))->kind==b::hydra,"lab unit");
     key(f,SDLK_1,SDL_KMOD_CTRL); key(f,SDLK_A); key(f,SDLK_1);
@@ -216,7 +219,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     check(!w.first(0,b::hq) && !w.grid(1).mobiles,"empty reset");
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
-    for (auto name:{"basin-v1.sav","basin-v1.sav.bak"}) std::filesystem::remove(root/name);
+    for (auto name:{"basin-v2.sav","basin-v2.sav.bak"}) std::filesystem::remove(root/name);
     std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
 }
 void smoke(SDL_Renderer* r,SDL_Texture* t) {

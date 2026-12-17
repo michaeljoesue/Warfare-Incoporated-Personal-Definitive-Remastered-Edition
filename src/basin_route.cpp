@@ -16,6 +16,44 @@ atlas::Terrain ground(const World& world) {
 }
 }
 
+bool World::seen(int side,const Actor& a) const {
+    if (!fog || a.side==side || visible(side,a.location())) return true;
+    for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x)
+        if (visible(side,offset(a.pos,x,y))) return true;
+    return false;
+}
+void World::reveal() {
+    for (auto& v:sight) v&=3;
+    std::vector<std::string> rows(height,std::string(width,'.'));
+    for (int i=0;i<tiles;++i) if (rock[i]) rows[row(i)][col(i)]='#';
+    atlas::Terrain map(std::move(rows));
+    for (const auto& a:all) if (a.alive()) {
+        const int p=a.location();
+        const int radius=!a.ready()?2:a.kind==radar && powered(a)?12:
+            a.kind==scout?9:a.kind==wall?2:std::max(6,a.def().range+2);
+        const Cell origin{col(p)+a.def().w/2,row(p)+a.def().h/2};
+        watch::reveal(origin,radius,width,height,[&](Cell u,Cell v,int r){
+            const auto start=atlas::centre(u.x,u.y),end=atlas::centre(v.x,v.y);
+            return atlas::separation(start,end)<=atlas::square(r*32) &&
+                (rock[cell(v.x,v.y)] || map.clear(start,end,1));
+        },[&](int k){sight[k]|=5<<a.side;});
+    }
+}
+void World::settle() {
+    if (result) return;
+    int live=0;
+    for (const auto& a:all) if (a.ready() && (a.kind==hq || a.kind==dominion)) live|=1<<a.side;
+    bases|=live;
+    if (bases!=3 || live==3 || !ticks) return;
+    // Use Watch's post-combat rule priority. Simultaneous losses draw.
+    static const watch::Operation duel{65,{1,1,0},1,0,false,true,0,0,{
+        {1,watch::When::destroyed,watch::Effect::defeat,0,0,100},
+        {2,watch::When::cleared,watch::Effect::victory,0,0,10}}};
+    watch::Script script;
+    const auto events=script.run(duel,{0,0,false,!(live&1),!(live&2)},ticks,true);
+    if (events.count) result=!live?3:events.fired[0].effect==watch::Effect::victory?1:2;
+}
+
 atlas::Kind World::body(int k) {
     if (k<eagle) return atlas::Kind::infantry;
     if (k==bullpup) return atlas::Kind::miner;

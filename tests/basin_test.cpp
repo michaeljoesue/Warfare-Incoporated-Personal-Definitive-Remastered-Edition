@@ -168,6 +168,52 @@ void exceptions() {
     check(!loss.get(leader)->n && loss.team[0].credits==balance,"foundation damage shouldn't debit storage");
     std::cout<<"BASIN manual=ok blackout=ok capture_dock=ok health=ok waypoints=ok\n";
 }
+void integrated() {
+    const auto p=cell(51,38);
+    for (int k=guard;k<hrc;++k) {
+        World w;
+        const int id=w.spawn(0,k,cell(45,38));
+        check(!w.direct(id,p),"role order");
+        w.step();
+        check(w.legs==1 && w.get(id)->next>=0 && w.safe(),"role dispatched");
+        check(!w.paint(w.get(id)->next,-1),"inflight reservation");
+        run(w,190);
+        check(w.get(id)->pos==p,"role arrival");
+    }
+    World w;
+    for (int y=0;y<height;++y) w.paint(cell(32,y),-1);
+    for (int i=0;i<24;++i) {
+        const int id=w.spawn(0,i%12,cell(23-i%6,30+i/6));
+        check(id && !w.direct(id,cell(41,32)),"formation");
+    }
+    run(w,18); check(!w.legs,"sealed");
+    for (int j=30;j<=33;++j) check(w.paint(cell(32,j),0),"open road");
+    run(w,6); check(w.safe() && w.legs,"unsealed"); resume(w,40);
+    for (int i=0;i<180;++i) {
+        run(w,16); check(w.safe(),"traffic collision");
+        if (w.legs && !w.transit) break;
+    }
+    for (const auto& a:w.all) if (a.alive()) check(col(a.pos)>32 && a.action==idle,"formation arrival");
+    check(w.following+w.yields>0,"no fleet interaction");
+    std::cout<<"FIELD roles=12 gap=24 follow="<<w.following<<" yield="<<w.yields<<" legs="<<w.legs<<" resumed=ok\n";
+    auto s=World::start();
+    check(s.fog && s.known(0,cell(3,9)) && !s.visible(0,cell(58,51)) && s.bases==3,"vision");
+    const int h=s.first(0,hq);
+    check(!s.order(h,generator,cell(1,6)),"power plant");
+    run(s,125); check(!s.order(h,processor,cell(4,6)),"plant");
+    run(s,187); check(!s.order(h,hrc,cell(8,8)),"barracks");
+    run(s,187); int f=s.first(0,hrc);
+    check(!s.order(f,guard) && !s.direct(f,cell(13,10)),"rally");
+    run(s,500);
+    check(s.first(0,guard) && s.get(s.first(0,guard))->pos==cell(13,10) && s.receipts>0,"economy chain");
+    int e=s.first(1,hq);
+    auto* gun=s.get(s.spawn(0,cyclops,cell(55,51)));
+    s.reveal();
+    check(gun && !s.direct(gun->id,s.get(e)->pos),"assault");
+    run(s,520); check(!s.get(e) && s.result==1,"settlement");
+    resume(s,10);
+    std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok win=west receipts="<<s.receipts<<"\n";
+}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -186,6 +232,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); integrated(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

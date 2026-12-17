@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Sandbox gameplay and save integrity
         run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp tests/basin_test.cpp -o basin
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/basin_test.cpp -o basin
           ./basin
       - name: Check T06 production, combat, replay and save recovery
         run: |
@@ -461,6 +461,12 @@ jobs:
           foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern','front-basin','front-research','front-spawn','front-basin-guide') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
+          }
+          foreach ($viewName in 'basin','research','spawn','basin-guide') {
+            $raw = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/front-$viewName.png").Path))
+            for ($i=0;$i -lt $raw.Length;$i+=2048) {
+              Write-Host ("LAND_IMAGE_$viewName " + $raw.Substring($i,[Math]::Min(2048,$raw.Length-$i)))
+            }
           }
           Write-Host 'Sandbox stage verified: seven clients, 86 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
