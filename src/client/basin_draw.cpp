@@ -34,7 +34,7 @@ void terrain(Canvas& c,const View& v) {
         c.box(x,y,32,32,earth[n%5]);
         for (int j=0;j<4;++j) {
             const int f=(n+j*47)%157;
-            c.box(x+f%27,y+(f*7)%30,2+f%3,2,j%2?0x66533b:0x4a4033);
+            c.box(x+f%27,y+(f*7)%30,2.f+f%3,2,j%2?0x66533b:0x4a4033);
         }
         if (row(p)==10 || row(p)==11) {
             c.box(x,y,32,32,0x66533c);
@@ -93,7 +93,60 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color) {
     } else if (k==generator) {
         for (int j:{0,1}) { c.box(x+9+j*25,y+7,19,20,0x586564); c.box(x+11+j*25,y+8,15,12,gold); }
     }
-    if (k==hq || k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color); }
+    if (k==replicator) {
+        c.box(x+26,y+8,108,104,ink);
+        c.box(x+32,y+11,96,95,0x254551);
+        for (int i:{40,104}) {
+            c.box(x+i-8,y+50,32,58,ink);
+            for (int j=0;j<5;++j) c.box(x+i-4,y+56+j*10,24,4,edge);
+        }
+        for (int i=0;i<5;++i) {
+            const float d=float(i*4);
+            outline(c,x+62+d,y+17+d,40-d*2,40-d*2,a.enabled?(i%2?light:blue):edge);
+        }
+        for (int i:{10,136}) for (int j=0;j<5;++j)
+            c.box(x+i,y+19+18*j,13,5,a.enabled?gold:muted);
+    } else if (k==lab) {
+        c.box(x+13,y+10,38,29,0x133442);
+        for (int i=0;i<6;++i) c.box(x+15.f+i*6,y+32.f-(i*7)%18,4,5.f+(i*7)%18,light);
+        c.line(x+37,y+13,x+37,y,muted); c.box(x+36,y+1,3,3,gold);
+    } else if (k==hrc) {
+        for (int i:{8,68}) {
+            c.box(x+i,y+10,20,31,0x34484e);
+            for (int j=0;j<3;++j) c.box(x+i+3,y+14+9*j,14,4,0x97afae);
+        }
+        c.box(x+32,y+9,32,37,ink); c.box(x+35,y+12,26,29,0x35645c);
+        c.box(x+39,y+23,18,6,paper); c.box(x+45,y+17,6,18,paper);
+    } else if (k==vts) {
+        c.box(x+15,y+9,66,45,ink);
+        for (int j=0;j<4;++j) c.box(x+19,y+13+6*j,58,4,0x879795);
+        for (int i=0;i<8;++i) c.box(x+17+i*8,y+36,5,4,gold);
+        c.box(x+39,y+14,18,6,0x465b5c);
+    } else if (k==processor) {
+        for (int i:{11,60}) {
+            c.box(x+i,y+5,23,37,ink); c.box(x+i+3,y+8,17,31,0x727f80);
+            c.box(x+i+4,y+11,14,7,light); c.box(x+i+5,y+21,5,16,0x9fb3ad);
+        }
+        c.box(x+36,y+28,22,19,ink); c.box(x+37,y+27,20,3,gold);
+    } else if (k==radar) {
+        c.box(x+30,y+15,4,31,paper); c.box(x+19,y+38,27,5,slate);
+        for (int j=-14;j<=14;++j) {
+            const float v=float(26-j/2-j*j/22);
+            c.box(x+32+j,y+v,2,4,0xcad3c9);
+        }
+        c.line(x+31,y+24,x+23,y+8,paper); c.box(x+21,y+6,5,5,gold);
+    } else if (k==warehouse) {
+        for (int i:{7,33}) for (int j:{10,26}) {
+            c.box(x+i,y+j,23,14,ink); c.box(x+i+2,y+j+2,19,10,0xa8794d);
+            c.box(x+i+6,y+j+2,3,10,0xeac388);
+        }
+    }
+    if (k==hq || k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color);
+        c.box(x+w/2-22,y+8,44,36,0x283b42);
+        c.box(x+w/2-19,y+11,38,25,0x98a6a0);
+        c.box(x+w/2-17,y+23,34,6,slate);
+        for (int i=-1;i<2;++i) c.box(x+w/2-11+i*9+9,y+24,5,3,light);
+    }
 }
 void drawActor(Canvas& c,const View& v,const Actor& a) {
     float x=float(px(a.pos)),y=float(py(a.pos));
@@ -133,6 +186,10 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
     }
     meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
+    if (a.kind==replicator) {
+        button(c,x+67,y-21,26,16,"IN",ink,blue);
+        for (int j:{1,3}) button(c,x+32*j,y+130,32,16,"OUT",ink,gold);
+    }
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
     if (a.n) meter(c,x+2,y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
     if (!a.ready() || a.repair || !w.powered(a)) {
@@ -216,7 +273,7 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(1087,688,"F1   FIELD GUIDE",blue);
     }
     const char* commands[]{"S   STOP",a && a->kind==dominion?"D   DEPLOY":a && a->kind==bullpup?"M   MINE":"F   ADVANCE",
-        "R   REPAIR","SELL","X   CANCEL","H   FIRE MODE","F6  SAVE","F9  LOAD"};
+        "R   REPAIR","SELL","X   CANCEL",a && a->kind==replicator?"H   POWER":"H   FIRE MODE","F6  SAVE","F9  LOAD"};
     for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
 }
 void overlay(Canvas& c,const View& v) {
@@ -277,6 +334,17 @@ void View::draw(SDL_Renderer* r) {
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+    if (x>=panel && x<1416 && y>=144 && y<534) {
+        const int hover=int(y-144)/39;
+        const auto list=items();
+        if (hover<int(list.size()) && list[hover].k<count) {
+            const auto& item=list[hover];
+            const auto& d=spec[item.k];
+            tip=std::string(d.name)+"   "+to_string(d.price)+" CR   HP "+to_string(d.hp)+
+                (d.speed?"   MOVE "+to_string(d.speed):"   POWER "+to_string(d.watts))+
+                (d.range?"   RANGE "+to_string(d.range):"");
+        }
+    }
     if (SDL_GetTicks()<until) tip=message;
     c.label(24,816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";

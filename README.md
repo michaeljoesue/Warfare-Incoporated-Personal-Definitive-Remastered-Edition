@@ -4,6 +4,16 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## T06.5 · 自由沙盒
+
+[Windows x64 试玩包与构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/38) · [中文按键与试玩路线](docs/T06.5-Sandbox-play.txt) · [玩法清单、参数与复验](docs/phase-a/T06.5-Sandbox.md)
+
+打开 **wi_front.exe → PLAY → SANDBOX**，初始为暂停的双基地。**F1** 看操作，**空格** 运行，**F2** 换阵营。无需电脑对手即可分别操作两方。
+
+- **BUILD、TRAIN、TECH** 受科技、供电、施工位置、队列与资金约束。矿车采集 Galaxite，处理厂逐次入账。
+- **SPAWN、TOOLS** 用来搭建试验。可放置 25 个单位与建筑类型，增减资金、放矿、加障碍，切换到总部起步、双基地或空地图。
+- 原版图片从本机关联的旧项目读取。沙盒单独保存，支持恢复上一次有效备份。
+
 ## T06.5 · 铜河渡口规则对照
 
 [Windows x64 试玩包与云测](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/37) · [中文操作](docs/T06.5-play.txt) · [规则与复验](docs/phase-a/T06.5.md)

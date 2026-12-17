@@ -76,6 +76,20 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     w.base[0].hp=100; w.base[1].hp=0;
     app.draw(r,t);
     check(pixel()==48,"north turret orientation");
+    namespace b=wi::basin;
+    const auto icons=dir/"icons";
+    check(fs::create_directory(icons),"fixture icons");
+    const auto icon=icons/"ShortRangeInfantry.png";
+    const auto iconName=icon.u8string();
+    check(SDL_SavePNG(png.get(),std::string(iconName.begin(),iconName.end()).c_str()),"editor PNG");
+    b::ui::Art fieldArt;
+    fieldArt.load(r,root);
+    check(fieldArt.types==3 && fieldArt.loaded==74,"sandbox frame inventory");
+    auto fieldWorld=b::World::start(1);
+    const auto* tank=fieldWorld.get(fieldWorld.first(0,b::broadsword));
+    check(tank && fieldArt.draw(r,*tank,fieldWorld,80,80) &&
+          fieldArt.show(r,b::guard,40,0,115,115,false,true),"sandbox sprite draw");
+    fs::remove(icon); fs::remove(icons);
     const auto before=app.game;
     app.art.reset();
     fs::remove(files.back());
@@ -84,6 +98,9 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     { std::ofstream out(files.back()); out<<"invalid"; }
     app.art.reset(); app.draw(r,t);
     check(!app.art.active() && app.game==before,"invalid PNG");
+    fieldArt={}; fieldArt.load(r,root);
+    check(fieldArt.loaded==72 && fieldArt.missing && fieldArt.draw(r,*tank,fieldWorld,65,65),"sandbox per-frame fallback");
+    std::printf("BASIN art synthetic=74 editor=ok partial=72 recovery=ok\n");
     for (const auto& file:files) fs::remove(file);
     fs::remove(dir); fs::remove(link);
     std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");

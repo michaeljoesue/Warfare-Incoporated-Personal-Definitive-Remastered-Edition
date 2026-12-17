@@ -22,7 +22,7 @@ template<class W,class F> void fields(W& w,F visit) {
         if (!a.id) continue;
         visit(a.side,a.kind,a.pos,a.hp,a.action,a.goal,a.target,a.cargo,a.timer,a.home,
               a.next,a.progress,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,a.site,
-              a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops);
+              a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
     }
@@ -45,7 +45,7 @@ bool sane(const World& w) {
             a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 || a.cargo%2 ||
             a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=362 ||
-            a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
+            a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         for (int p:{a.next,a.goal,a.rally,a.aim}) if (p!=-1 && !valid(p)) return false;
         for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;

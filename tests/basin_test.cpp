@@ -120,14 +120,53 @@ void combat() {
     run(w,90); check(!w.get(raid) && w.get(store)->side==0 && w.team[0].credits==7500,"transfer");
     int truck=w.spawn(0,dominion,cell(8,3));
     w.paint(cell(7,3),-1); check(!w.deploy(truck),"overlap");
-    w.paint(cell(7,3),0); check(w.deploy(truck) && w.first(0,hq)==truck,"deploy");
+    w.get(truck)->hp=80; w.paint(cell(7,3),0);
+    check(w.deploy(truck) && w.first(0,hq)==truck && w.get(truck)->hp==200,"deploy");
     int gun=w.spawn(0,eagle,cell(11,4));
     check(!w.spawn(0,replicator,cell(17,7)),"portal overlap");
     int portal=w.spawn(0,replicator,cell(10,7));
     check(!w.direct(gun,cell(12,7)) && portal,"replicate");
-    run(w,150); check(w.at(cell(11,11))==gun && w.at(cell(13,11)) && w.team[0].credits==7400,"copy");
+    w.get(portal)->enabled=0;
+    run(w,150); check(w.get(gun)->pos==cell(12,6) && w.team[0].credits==7500,"disabled");
+    w.get(portal)->enabled=1;
+    int stopper=w.spawn(0,guard,cell(11,11));
+    w.step(); check(!w.at(cell(13,11)) && w.team[0].credits==7500,"jammed");
+    w.erase(stopper);
+    w.step(); check(w.at(cell(11,11))==gun && w.at(cell(13,11)) && w.team[0].credits==7400,"copy");
     resume(w,10);
     std::cout<<"BASIN roster=25 weapons=ok deploy=ok copy=ok capture=ok\n";
+}
+void exceptions() {
+    World w;
+    w.spawn(0,generator,cell(1,2));
+    int tower=w.spawn(0,gatling,cell(6,6));
+    int foe=w.spawn(1,raider,cell(8,6));
+    check(w.direct(foe,cell(6,6))!=nullptr,"tower capture");
+    w.step(); check(w.get(foe)->hp==50,"radar gate");
+    check(!w.direct(tower,cell(8,6)),"manual tower");
+    w.step(); check(w.get(foe)->hp==34,"manual tower damage");
+    w.erase(w.first(0,generator)); run(w,30); check(w.get(foe)->hp==34,"unpowered tower");
+    auto plant=w.spawn(0,processor,cell(9,6));
+    auto truck=w.spawn(0,bullpup,cell(10,8));
+    w.get(truck)->cargo=100; check(!w.direct(truck,cell(9,6)),"dock");
+    check(!w.direct(foe,cell(9,6)),"raid processor");
+    w.step(); check(!w.get(foe) && w.get(plant)->side==1 && w.get(truck)->side==1 &&
+        w.team[1].credits==10000 && w.team[0].credits==0,"capture funds and dock");
+    int cmd=w.spawn(0,command,cell(19,7));
+    check(cmd && !w.sell(cmd),"command sale");
+    int convoy=w.spawn(0,broadsword,cell(2,12));
+    check(!w.direct(convoy,cell(8,12)) && !w.direct(convoy,cell(8,17),true),"waypoints");
+    for (int y=10;y<16;++y) w.paint(cell(5,y),-1);
+    run(w,80); resume(w,250);
+    run(w,350); check(w.get(convoy)->pos==cell(8,17),"detour");
+    World loss;
+    int leader=loss.spawn(0,hq,cell(3,3));
+    loss.spawn(0,generator,cell(3,6));
+    check(!loss.order(leader,processor,cell(7,3)),"start refinery");
+    run(loss,50); int balance=loss.team[0].credits;
+    loss.erase(loss.get(leader)->site);
+    check(!loss.get(leader)->n && loss.team[0].credits==balance,"foundation damage shouldn't debit storage");
+    std::cout<<"BASIN manual=ok blackout=ok capture_dock=ok health=ok waypoints=ok\n";
 }
 void saves() {
     auto w=World::start(1);
@@ -147,6 +186,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); saves(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

@@ -8,6 +8,9 @@ namespace {
 constexpr int dx[]{0,1,1,1,0,-1,-1,-1},dy[]{-1,-1,0,1,1,1,0,-1};
 constexpr int sq(int v) { return v*v; }
 int dist(int a,int b) { return sq(col(a)-col(b))+sq(row(a)-row(b)); }
+bool capturable(const Actor& a) {
+    return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=replicator && a.kind!=gatling && a.kind!=rocket;
+}
 int reserved(int k) { return spec[k].h+int(factory(k)||k==processor); }
 int source(int k) {
     if (k>=count) return lab;
@@ -70,7 +73,9 @@ int World::research(int side) const {
     return -1;
 }
 bool World::powered(const Actor& a) const {
-    if (a.kind==gatling || a.kind==rocket) return first(a.side,radar) && !grid(a.side).brownout();
+    if (a.kind==replicator) return a.enabled!=0;
+    if (a.kind==gatling || a.kind==rocket)
+        return (a.action==attack || first(a.side,radar)) && !grid(a.side).brownout();
     if (factory(a.kind)) return research(a.side)!=a.kind && !grid(a.side).brownout();
     return (a.kind!=lab && a.kind!=radar) || !grid(a.side).brownout();
 }
@@ -93,6 +98,7 @@ const char* World::requirement(int side,int k) const {
 }
 bool World::fits(int k,int p,int ignore) const {
     if (k<0 || k>=count || !valid(p)) return false;
+    if (k==replicator && (row(p)==0 || row(p)+spec[k].h>=height)) return false;
     for (int y=0;y<reserved(k);++y) for (int x=0;x<spec[k].w;++x) {
         const int q=offset(p,x,y);
         if (!valid(q) || rock[q] || (!portable(k) && ore[q])) return false;
@@ -157,13 +163,16 @@ void World::retire(Actor& a,bool take,int owner) {
     const int prev=a.side;
     if (a.builder) if (auto* b=get(a.builder)) finish(*b);
     if (auto* b=get(a.site)) *b={};
-    if (capacity(a.kind)) {
+    if (a.ready() && capacity(a.kind)) {
         const int share=team[prev].credits/std::max(1,grid(prev).depots);
         team[prev].credits-=share;
         if (take) team[owner].credits+=share;
     }
+    int dock=0;
+    if (a.kind==processor && take) for (const auto& b:all) if (b.alive() && b.home==a.id &&
+        b.action==haul && a.distance(b.pos)<=1 && (!dock || b.id<dock)) dock=b.id;
     if (a.kind==processor) for (auto& b:all) if (b.alive() && b.home==a.id) {
-        if (take && b.action==haul && b.pos==offset(a.pos,1,2)) b.side=owner;
+        if (b.id==dock) b.side=owner;
         b.home=0;
     }
     if (take) {
@@ -190,7 +199,8 @@ bool World::deploy(int id) {
     const int p=cell(std::clamp(col(a->pos)-1,0,width-3),std::clamp(row(a->pos)-1,0,height-2));
     if (!fits(hq,p,id)) return false;
     const int side=a->side;
-    *a={}; a->id=id; a->side=side; a->kind=hq; a->pos=p; a->hp=spec[hq].hp;
+    const int health=std::max(1,a->hp*spec[hq].hp/a->def().hp);
+    *a={}; a->id=id; a->side=side; a->kind=hq; a->pos=p; a->hp=health;
     return true;
 }
 int World::release(Actor& a,int k) {
@@ -242,7 +252,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     if (b==a) b=nullptr;
     if (b && b->side!=a->side && b->kind!=replicator) {
         if (a->kind==raider) {
-            if (!b->ready() || portable(b->kind) || b->kind==wall) return "NEED ENEMY BUILDING";
+            if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
         if (!portable(a->kind) && b->distance(a->pos)>sq(a->def().range)) return "OUT OF RANGE";
         stop(*a); a->action=attack; a->target=b->id; return nullptr;
@@ -366,7 +376,7 @@ void World::act(Actor& a) {
         if (a.pos!=entry) { move(a,entry,0); return; }
         const int fee=a.def().price/3;
         auto& s=team[a.side];
-        if (s.credits<fee || !fits(a.kind,out) || !fits(a.kind,copy)) return;
+        if (!b->enabled || s.credits<fee || !fits(a.kind,out) || !fits(a.kind,copy)) return;
         const int twin=spawn(a.side,a.kind,copy);
         if (!twin) return;
         s.credits-=fee; s.spent+=fee; get(twin)->hp=a.hp;
@@ -384,7 +394,7 @@ void World::act(Actor& a) {
         if (a.action==travel) { move(a,a.goal,0); return; }
     }
     if (a.kind==raider && a.action==attack) {
-        if (!b || !b->ready() || b->side==a.side || portable(b->kind) || b->kind==wall || b->kind==replicator) { stop(a); return; }
+        if (!b || !capturable(*b) || b->side==a.side) { stop(a); return; }
         if (b->distance(a.pos)>1) { move(a,b->pos,1,b->id); return; }
         retire(*b,true,a.side); a={}; return;
     }

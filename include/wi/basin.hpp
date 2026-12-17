@@ -57,7 +57,7 @@ struct Actor {
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
     int next=-1,progress=0,dir=2,delay=0,aim=-1,flash=0;
     int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
-    int wait=0,stops=0;
+    int wait=0,stops=0,enabled=1;
     std::array<int,6> route{};
     std::array<int,queueMax> queue{};
     bool alive() const { return id>0 && hp>0; }

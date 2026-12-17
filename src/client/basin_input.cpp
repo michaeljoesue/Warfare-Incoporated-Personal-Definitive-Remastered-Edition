@@ -3,6 +3,15 @@
 #include <cmath>
 namespace wi::basin::ui {
 namespace {
+int visibleUnit(const World& w,float x,float y) {
+    for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
+        const float f=a.next<0?0.f:float(a.progress)/((a.dir&1)?362:256);
+        const float u=px(a.pos)+16.f+(a.next<0?0.f:(px(a.next)-px(a.pos))*f);
+        const float v=py(a.pos)+16.f+(a.next<0?0.f:(py(a.next)-py(a.pos))*f);
+        if (std::abs(u-x)<16 && std::abs(v-y)<16) return a.id;
+    }
+    return w.at(locate(x,y));
+}
 bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
 }
 int locate(float x,float y) {
@@ -34,7 +43,7 @@ std::vector<Item> View::items() {
     } else if (tab==2) {
         add(count); add(count+1);
     } else if (tab==3) {
-        for (int k=page*10;k<std::min(count+0,page*10+10);++k)
+        for (int k=page*10;k<std::min(int(count),page*10+10);++k)
             list.push_back({k,spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
     } else {
         list={{addOre,"GALAXITE","50 ORE"},{addRock,"ROCK","BLOCK"},
@@ -90,7 +99,8 @@ void View::apply(int p) {
 void View::target(int p,bool more) {
     if (tool>=0) { tool=-1; brush=false; until=0; return; }
     if (!focus() || !valid(p)) { tell("SELECT A UNIT OR FACTORY"); return; }
-    auto* b=world.get(world.at(p));
+    auto* b=world.get(visibleUnit(world,x,y));
+    if (b && portable(b->kind) && b->side!=side) p=b->pos;
     std::array<bool,tiles> assigned{};
     const char* error=nullptr;
     int accepted=0;
@@ -153,6 +163,7 @@ void View::command(int which) {
     if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
     if (which==4) tell(world.cancel(a->builder?a->builder:a->id)?"CANCELLED   /   PAID COST REFUNDED":"QUEUE EMPTY");
     if (which==5) {
+        if (a->kind==replicator) { a->enabled=!a->enabled; tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
         if (a->kind==dominion) { command(1); return; }
         if (a->kind==bullpup) { command(1); return; }
         const bool hold=a->action!=guarding;
@@ -241,13 +252,13 @@ void View::event(const SDL_Event& e) {
         if (!valid(p)) return;
         if (tool>=0) { apply(p); return; }
         if (assault) { target(p,shift); return; }
-        drag=true; startX=x; startY=y;
+        drag=true; startX=x; startY=y; pressed=visibleUnit(world,x,y);
     }
     if (up && drag && e.button.button==SDL_BUTTON_LEFT) {
         drag=false;
         const bool click=std::hypot(x-startX,y-startY)<5;
         if (!shift) selected.clear();
-        const auto* hit=world.get(world.at(locate(startX,startY)));
+        const auto* hit=world.get(pressed);
         for (const auto& a:world.all) if (a.alive() && a.side==side) {
             if (click) {
                 if (!hit || hit->side!=side || (hit->id!=a.id && (e.button.clicks!=2 || a.kind!=hit->kind))) continue;

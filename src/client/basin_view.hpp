@@ -32,7 +32,7 @@ struct View {
     std::array<std::array<std::vector<int>,10>,2> groups;
     bool exitRequested=false;
     bool paused=true,drag=false,brush=false,assault=false,help=false,leave=false,showArt=true;
-    int side=0,tab=0,page=0,speed=1,phase=0,tool=-1,preset=1,confirm=0;
+    int pressed=0,side=0,tab=0,page=0,speed=1,phase=0,tool=-1,preset=1,confirm=0;
     float x=-1,y=-1,startX=0,startY=0;
     std::string message;
     Uint64 until=0;
