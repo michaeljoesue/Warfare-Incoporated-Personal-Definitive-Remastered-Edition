@@ -1,6 +1,7 @@
 // Standalone adapter to the pinned upstream engine. No WI headers or linked WI code.
 #include "game/world.hpp"
 #include <iostream>
+#include <chrono>
 #include <memory>
 #include <vector>
 #include <stdexcept>
@@ -31,6 +32,7 @@ int main() {
         for (int q=0;q<n;++q) {
             int x,y,tx,ty;
             if (!(std::cin>>x>>y>>tx>>ty)) return 3;
+            const auto start=std::chrono::steady_clock::now();
             std::vector<std::pair<int,int>> path{{x,y}};
             Unit u{};
             while ((x!=tx || y!=ty) && int(path.size())<=w*h) {
@@ -44,6 +46,9 @@ int main() {
                 x=path.back().first; y=path.back().second;
                 if (!(u.mm.flags&ModernMotion::kPartial)) break;
             }
+            const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now()-start).count();
+            std::cerr<<id<<','<<q<<','<<ns<<'\n';
             std::cout<<id<<' '<<q;
             for (auto [a,b]:path) std::cout<<' '<<32*a+16<<' '<<32*b+16;
             std::cout<<'\n';

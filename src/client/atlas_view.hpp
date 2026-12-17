@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace wi::atlas::ui {
 inline void require(bool ok) { if (!ok) throw std::runtime_error(SDL_GetError()); }
@@ -65,7 +66,8 @@ inline Fleet scene(int mode,unsigned seed) {
     if (mode==7) {
         const char* base=SDL_GetBasePath();
         require(base!=nullptr);
-        std::ifstream file(std::filesystem::u8path(base)/"atlas.map");
+        const std::string_view path(base);
+        std::ifstream file(std::filesystem::path(std::u8string(path.begin(),path.end()))/"atlas.map");
         return readMap(file);
     }
     return exercise(mode==2?100:mode==3?500:1000,seed);

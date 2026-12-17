@@ -1,6 +1,8 @@
 # T03 移动与指令验收
 
-**候选版本 T03.30**　2026-12-17，Windows x64 Release。建议进入整阶段试玩验收。自动验证覆盖三个独立试场，保留原有的移动规则。实际操作和画面手感由作者确认后再更新迁移状态。
+**T03.34 已提高验收标准，先看[新标准与测量结果](T03-modern.md)。**
+
+**基线 T03.30**　2026-12-17，Windows x64 Release。自动验证覆盖三个独立试场，保留原有的移动规则。实际操作和画面手感由作者确认后再更新迁移状态。
 
 [下载构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-28-movement-acceptance) · [随包操作说明](../T03.30-play.txt) · [实测数据](A02.md) · [技术设计](A04.md) · [操作验收表](A05.md)
 
