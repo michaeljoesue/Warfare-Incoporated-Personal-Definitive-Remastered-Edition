@@ -85,6 +85,7 @@ jobs:
           path: |
             build/win-x64/p2-*.csv
             build/win-x64/p3-*.csv
+            build/win-x64/t03-*.csv
           if-no-files-found: error
           retention-days: 14
 
@@ -119,7 +120,8 @@ jobs:
           foreach ($item in 'wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T03.27-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.30-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T03.27-play.txt -Destination trial/T03.27.txt
           Copy-Item -LiteralPath docs/T03.26-play.txt -Destination trial/T03.26.txt
           Copy-Item -LiteralPath docs/T03.25-play.txt -Destination trial/T03.25.txt
           Copy-Item -LiteralPath docs/T03.24-play.txt -Destination trial/T03.24.txt
@@ -128,7 +130,7 @@ jobs:
           Copy-Item -LiteralPath docs/T03.21-play.txt -Destination trial/T03.21.txt
           Copy-Item -LiteralPath docs/T03.20-play.txt -Destination trial/T03.20.txt
           Copy-Item -LiteralPath docs/T03.19-play.txt -Destination trial/T03.19.txt
-          foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish','queue-old','queue-new','queue-peak','pace-before','pace-after','pace-totals','track-live','track-base','track-map','groups-demo','groups-box','groups-union','transit-mid','transit-live','transit-end','rally-plan','rally-run','rally-end') {
+          foreach ($tag in 'approaches','detour','reopened','standstill','departure','rolling','rolling-finish','queue-old','queue-new','queue-peak','pace-before','pace-after','pace-totals','track-live','track-base','track-map','groups-demo','groups-box','groups-union','transit-mid','transit-live','transit-end','rally-plan','rally-run','rally-end','aim','aim-full') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
             Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
           }
@@ -151,6 +153,10 @@ jobs:
           Copy-Item -LiteralPath build/win-x64/repeat.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/search.png -Destination trial
           Write-Host "P2 search frame blob $(git hash-object trial/search.png)"
+          foreach ($tag in 'barrier','barrier-route') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+            Write-Host "P3 $tag frame blob $(git hash-object trial/$tag.png)"
+          }
           Copy-Item -LiteralPath build/win-x64/column.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/infantry-keys.png -Destination trial
@@ -163,6 +169,12 @@ jobs:
           Copy-Item -LiteralPath docs/T02.2-play.txt -Destination trial/T01.txt
           Copy-Item -LiteralPath build/win-x64/relay.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/canyon.png -Destination trial
+          foreach ($tag in 'aim','aim-full','barrier','barrier-route') {
+            $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
+            for ($i=0; $i -lt $frame.Length; $i+=4096) {
+              Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
+            }
+          }
           $license = Get-ChildItem -Path "$env:RUNNER_TEMP/sdl3" -Recurse -Filter LICENSE.txt | Select-Object -First 1
           if (-not $license) { throw 'SDL license missing' }
           Copy-Item -LiteralPath $license.FullName -Destination trial/SDL-LICENSE.txt
@@ -208,6 +220,12 @@ jobs:
           $restart = Start-Process -RedirectStandardError $log -FilePath $app -ArgumentList '--resume-smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $restart.WaitForExit(25000)) { throw 'Restart timed out' }
           if ($restart.ExitCode -ne 0) { Get-Content -LiteralPath $log; throw "Restart returned $($restart.ExitCode)" }
+          foreach ($name in 'barrier.png','barrier-restore.png','barrier-restart.png','barrier-route.png','detour-restart.png') {
+            $ref = if ($name -in 'barrier-route.png','detour-restart.png') { 'barrier-route.png' } else { 'barrier.png' }
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $name)).Hash -ne (Get-FileHash -LiteralPath "trial/$ref").Hash) {
+              throw "Barrier restart mismatch for $name"
+            }
+          }
           foreach ($name in 'resume.png','restart.png') {
             $image = Join-Path $outside.FullName $name
             if ((Get-FileHash -LiteralPath $image).Hash -ne (Get-FileHash -LiteralPath 'trial/resume.png').Hash) {
@@ -260,14 +278,14 @@ jobs:
           $probe = Start-Process -FilePath $twoWay -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $probe.WaitForExit(45000)) { throw 'Staged P3 test timed out' }
           if ($probe.ExitCode -ne 0) { throw "Staged P3 returned $($probe.ExitCode)" }
-          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png','departure.png','rolling.png','rolling-finish.png','queue-old.png','queue-new.png','queue-peak.png','pace-before.png','pace-after.png','pace-totals.png','track-live.png','track-base.png','track-map.png','groups-demo.png','groups-box.png','groups-union.png','transit-mid.png','transit-live.png','transit-end.png','rally-plan.png','rally-run.png','rally-end.png') {
+          foreach ($image in 'crossing.png','crossing-detail.png','approaches.png','detour.png','reopened.png','standstill.png','departure.png','rolling.png','rolling-finish.png','queue-old.png','queue-new.png','queue-peak.png','pace-before.png','pace-after.png','pace-totals.png','track-live.png','track-base.png','track-map.png','groups-demo.png','groups-box.png','groups-union.png','transit-mid.png','transit-live.png','transit-end.png','rally-plan.png','rally-run.png','rally-end.png','aim.png','aim-full.png') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName $image)).Hash -ne
                 (Get-FileHash -LiteralPath (Join-Path 'trial' $image)).Hash) { throw "P3 mismatch for $image" }
           }
-          Write-Host 'T03.27 staged P3, P2 and T03.7 controls, forty-nine images and two traces passed'
+          Write-Host 'T03.30 staged P3, P2 and T03.7 controls, 53 images and two traces passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T03.27-Windows-x64
+          name: WI-T03.30-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

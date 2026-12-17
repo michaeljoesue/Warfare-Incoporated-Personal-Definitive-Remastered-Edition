@@ -90,6 +90,12 @@ if(BUILD_TESTING)
   add_test(NAME crossing_rally COMMAND wi_rally_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
   set_tests_properties(crossing_rally PROPERTIES TIMEOUT 45)
 
+  add_executable(wi_t03_tests tests/t03_acceptance.cpp)
+  target_link_libraries(wi_t03_tests PRIVATE wi_session)
+  add_test(NAME t03_acceptance COMMAND wi_t03_tests "${CMAKE_CURRENT_BINARY_DIR}/T01.map"
+    "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
+  set_tests_properties(t03_acceptance PROPERTIES TIMEOUT 60)
+
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)
   target_compile_features(wi_reference PRIVATE cxx_std_20)

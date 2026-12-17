@@ -826,6 +826,64 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(v.changes.empty() && v.orders.empty() && !v.noticeLeft && !v.replaySkipped &&
           v.traffic.rallies().empty() && !v.selected(),"Reset left rally state");
+    // Aiming is read-only, including when a replacement cannot fit.
+    const auto hover=[&](float x,float y) {
+        SDL_Event ev{};
+        ev.type=SDL_EVENT_MOUSE_MOTION;
+        ev.motion.x=x; ev.motion.y=y;
+        v.event(ev);
+        return v.preview();
+    };
+    key(SDLK_Y);
+    check(v.preview() && v.preview()->plan.status==Status::accepted &&
+          v.preview()->plan.eligible==firstTeam.ids && v.preview()->cell==Cell{82,31} &&
+          v.orders.empty() && v.traffic.rallies().empty() && s.ticks==460,"Aim only");
+    const auto suggested=v.preview()->plan;
+    show("aim.png");
+    check(!hover(v.panelLeft()+10,90) && !hover(224,610),"Aim through panels");
+    key(SDLK_RETURN);
+    check(v.orders.empty(),"Confirm behind panel");
+    v.focus(90,51);
+    const auto* tight=hover(smallMap.x+98.5f*smallMap.w/128,smallMap.y+44.5f*smallMap.h/128);
+    check(tight && tight->plan.status==Status::noRoom && tight->plan.eligible==firstTeam.ids &&
+          tight->plan.capacity<68 && tight->plan.slots.size()==tight->plan.capacity,
+          "Not enough room forecast");
+    const auto available=tight->plan.capacity;
+    show("aim-full.png");
+    key(SDLK_RETURN);
+    check(v.notice.status==Status::noRoom && v.orders.empty() && !v.preview(),"Rejected aim");
+    const auto* opposite=hover(smallMap.x+12.5f*smallMap.w/128,smallMap.y+90.5f*smallMap.h/128);
+    check(opposite && opposite->plan.status==Status::wrongSide,"Opposite approach");
+    v.focus(74.5f,47.5f);
+    const auto* again=hover(v.screenX(82.5),v.screenY(31.5));
+    check(again && again->plan.slots==suggested.slots,"Mouse aim changed slots");
+    key(SDLK_RETURN);
+    check(v.notice.accepted==suggested.eligible && v.orders.size()==1 &&
+          v.traffic.rallies()[0].reserved==suggested.slots && !v.preview(),"Confirm differs");
+    key(SDLK_2,SDL_KMOD_SHIFT); release(SDLK_LSHIFT);
+    const float rx=smallMap.x+116.5f*smallMap.w/128,ry=smallMap.y+50.5f*smallMap.h/128;
+    const auto* mixedAim=hover(rx,ry);
+    check(mixedAim && mixedAim->plan.eligible==firstTeam.ids && v.requested==68 &&
+          v.traffic.rallies()[0].reserved==suggested.slots,"Replacement changed old order");
+    const auto replacement=mixedAim->plan.slots;
+    rightClick(rx,ry);
+    check(v.requested==105 && v.notice.accepted==firstTeam.ids &&
+          v.traffic.rallies()[0].reserved==replacement,"Minimap prediction mismatch");
+    hover(rx,ry);
+    SDL_Event leave{};
+    leave.type=SDL_EVENT_WINDOW_MOUSE_LEAVE; v.event(leave);
+    check(!v.preview(),"Stale aim on leave");
+    key(SDLK_Y); key(SDLK_SPACE); advance(740); key(SDLK_SPACE);
+    const auto* later=v.preview();
+    check(later && later->plan.eligible.any() && later->plan.eligible.count()<68 &&
+          v.orders.empty() && s.ticks==1200,"Stale eligibility after entry");
+    const auto leftToSend=later->plan.eligible;
+    key(SDLK_RETURN);
+    check(v.notice.accepted==leftToSend,"Admission changed preview");
+    key(SDLK_Y); key(SDLK_R);
+    check(!v.preview() && v.changes.empty(),"Stale hint after reset");
+    std::printf("P3 preview: ready=%zu free=%u tight=%u later=%zu staged=0\n",
+                suggested.eligible.count(),suggested.capacity,available,leftToSend.count());
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

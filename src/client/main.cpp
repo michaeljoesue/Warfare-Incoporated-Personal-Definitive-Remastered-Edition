@@ -138,7 +138,7 @@ std::filesystem::path trialDirectory() {
     const char* local=SDL_getenv("LOCALAPPDATA");
     if (!local || !*local) return {};
     const std::string_view path(local);
-    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.7";
+    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.30";
 }
 
 int run(bool test,bool resume) {
@@ -164,7 +164,7 @@ int run(bool test,bool resume) {
         Scene scene{Grid(input),multi};
         if (multi) scene.saveDirectory=test?std::filesystem::current_path()/"test-save":trialDirectory();
         if (multi && !test) scene.columnTrial(SDL_GetTicksNS());
-        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - Infantry and Vehicles":"WI / T01 - Canyon Pass");
+        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - T03.30 Movement Trial":"WI / T01 - Canyon Pass");
         Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
         if (test) {

@@ -7,6 +7,7 @@
 #include "wi/session.hpp"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace wi::client::cross {
 constexpr SDL_FRect field{0,60,960,600},radar{1025,77,190,190};
@@ -40,6 +41,14 @@ struct View {
     p3::RallyResult notice{p3::RallyStatus::empty};
     unsigned requested=0,replaySkipped=0;
     Nanoseconds noticeLeft=0;
+    struct Hint {
+        Cell cell;
+        Members selection;
+        unsigned admitted;
+        p3::RallyPreview plan;
+    };
+    float aimX=-1,aimY=-1;
+    mutable std::optional<Hint> hint;
     flow::Poses poses;
     StepClock clock;
     Nanoseconds time=0;
@@ -247,7 +256,32 @@ struct View {
         scale=std::clamp(std::min((field.w-120)/(dx+1),(area().h-110)/(dy+1)),7.5f,13.f);
         focus((float(p.x)+64.5f)*.5f,(float(p.y)+64.5f)*.5f);
     }
+    std::optional<Cell> rallyCell(float px,float py) const {
+        const auto chart=traffic.options().split?smallMap:radar;
+        if (inside(px,py,chart))
+            return Cell{int((px-chart.x)*128/chart.w),int((py-chart.y)*128/chart.h)};
+        if (!inside(px,py,area()) || underPanel(px,py)) return {};
+        return Cell{int(std::floor(cx+(px-centerX)/scale)),
+                    int(std::floor(cy+(py-midY())/scale))};
+    }
+    void dismissHint() {
+        hint.reset();
+        aimX=aimY=-1;
+    }
+    // Pointer motion can arrive much faster than drawing. Resolve the
+    // most recent pointer once per displayed cell, including camera pans.
+    const Hint* preview() const {
+        if (!selected() || dragging || selection.box.pressed || aimX<0) return nullptr;
+        const auto p=rallyCell(aimX,aimY);
+        if (!p) return nullptr;
+        const auto& sides=traffic.stats().side;
+        const auto n=sides[0].admitted+sides[1].admitted;
+        if (!hint || hint->cell!=*p || hint->selection!=selection.ids || hint->admitted!=n)
+            hint=Hint{*p,selection.ids,n,traffic.preview(selection.ids,*p)};
+        return &*hint;
+    }
     void order(Cell target) {
+        dismissHint();
         requested=unsigned(selection.ids.count());
         notice=traffic.rally(selection.ids,target);
         noticeLeft=3'000'000'000;
@@ -260,11 +294,15 @@ struct View {
             orders.push_back({notice.accepted,target});
         }
     }
-    void rallyDemo(bool finish) {
+    void rallyDemo(bool finish,bool previewOnly=false) {
         groupDemo();
         scale=10.5f; focus(74.5f,47.5f);
-        order({82,31});
         rate=3;
+        if (previewOnly) {
+            aimX=screenX(82.5); aimY=screenY(31.5);
+            return;
+        }
+        order({82,31});
         if (finish) {
             while (!traffic.complete()) step();
             step();
@@ -366,6 +404,7 @@ struct View {
         releaseAt=parkedAt=0;
         poses.reset(traffic.members());
         trails.reset(traffic);
+        dismissHint();
         noticeLeft=replaySkipped=0;
         auto input=changes.begin();
         for (;;) {
@@ -426,6 +465,7 @@ struct View {
         selection={};
         clearSelection();
         showTrail=true; parkedAt=0; changes.clear();
+        dismissHint();
         orders.clear(); noticeLeft=requested=replaySkipped=0;
         notice={p3::RallyStatus::empty};
         legacyPair=priorRules;
@@ -494,7 +534,9 @@ struct View {
     void event(const SDL_Event& e) {
         switch (e.type) {
         case SDL_EVENT_QUIT: running=false; break;
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE: dismissHint(); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+            dismissHint();
             selection.box={}; selection.lastRecall=-1;
             dragging=shiftDown=ctrlDown=false; clock.focus(false,time); break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED: clock.focus(true,time); break;
@@ -509,6 +551,7 @@ struct View {
             const auto k=e.key.key;
             if (k==SDLK_LSHIFT || k==SDLK_RSHIFT || k==SDLK_LCTRL ||
                 k==SDLK_RCTRL || k==SDLK_LALT || k==SDLK_RALT) break;
+            if (k==SDLK_RETURN && (selection.box.pressed || dragging)) break;
             selection.box.pressed=false;
             if (k>=SDLK_0 && k<=SDLK_9 && (ctrlDown || shiftDown || (e.key.mod&SDL_KMOD_ALT))) {
                 const unsigned slot=(unsigned(k-SDLK_0)+9)%groupCount;
@@ -524,6 +567,10 @@ struct View {
             case SDLK_M: groupDemo(); break;
             case SDLK_P: transitDemo(shiftDown); break;
             case SDLK_D: rallyDemo(shiftDown); break;
+            case SDLK_Y: rallyDemo(false,true); break;
+            case SDLK_RETURN:
+                if (const auto* shown=preview()) order(shown->cell);
+                break;
             case SDLK_U:
                 reportMode=transitVisible()?Panel::standard:Panel::transit;
                 if (following) centerSelection(); else focus(cx,cy);
@@ -567,6 +614,7 @@ struct View {
         case SDL_EVENT_MOUSE_WHEEL: {
             selection.box.pressed=false;
             const auto& w=e.wheel;
+            aimX=w.mouse_x; aimY=w.mouse_y;
             if (!inside(w.mouse_x,w.mouse_y,area())) break;
             const float delta=w.direction==SDL_MOUSEWHEEL_FLIPPED?-w.y:w.y;
             const float prior=scale;
@@ -578,13 +626,10 @@ struct View {
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             const auto& b=e.button;
+            dismissHint();
             const auto chart=traffic.options().split?smallMap:radar;
             if (b.button==SDL_BUTTON_RIGHT && !dragging && !selection.box.pressed) {
-                if (inside(b.x,b.y,chart))
-                    order({int((b.x-chart.x)*128/chart.w),int((b.y-chart.y)*128/chart.h)});
-                else if (inside(b.x,b.y,area()) && !underPanel(b.x,b.y))
-                    order({int(std::floor(cx+(b.x-centerX)/scale)),
-                           int(std::floor(cy+(b.y-midY())/scale))});
+                if (auto p=rallyCell(b.x,b.y)) order(*p);
                 break;
             }
             if (b.button==SDL_BUTTON_LEFT && !dragging) {
@@ -624,6 +669,8 @@ struct View {
             else if (dragging) {
                 focus(cx+(lastX-e.motion.x)/scale,cy+(lastY-e.motion.y)/scale);
                 lastX=e.motion.x; lastY=e.motion.y;
+            } else {
+                aimX=e.motion.x; aimY=e.motion.y;
             }
             break;
         default: break;
