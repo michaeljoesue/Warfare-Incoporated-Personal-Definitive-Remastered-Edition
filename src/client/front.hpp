@@ -2,6 +2,7 @@
 #include "wi/copper.hpp"
 #include "watch_view.hpp"
 #include "classic_art.hpp"
+#include "basin_view.hpp"
 #include <optional>
 
 namespace wi::copper::ui {
@@ -15,7 +16,7 @@ inline Cell at(float u,float v) {
     return {int((u-left)/tile),int((v-top)/tile)};
 }
 enum class Page { home,play,story,missions,custom,setup,options,loading,saving,
-                  pause,help,finished,quit,abandon,restart,video,sound,keys,moreKeys,confirm,combat,ridge };
+                  pause,help,finished,quit,abandon,restart,video,sound,keys,moreKeys,confirm,combat,ridge,sandbox };
 enum Binding { train,automatic,attack,hold,cancel,selectAll,pause,rateKey,replayKey,saveKey,loadKey,bindCount };
 inline constexpr std::array<SDL_Keycode,bindCount> defaults{
     SDLK_T,SDLK_C,SDLK_F,SDLK_S,SDLK_X,SDLK_A,SDLK_SPACE,SDLK_TAB,SDLK_F5,SDLK_F6,SDLK_F9
@@ -62,6 +63,7 @@ struct Front {
     void settings(int row);
     void settingsMenu(Menu& m) const;
     std::string hot(int index) const { return keyName(prefs.key[index]); }
+    std::unique_ptr<basin::ui::View> field;
     ClassicArt art;
     Rule rule=Rule::classic;
     Word seed=1;
@@ -89,10 +91,12 @@ struct Front {
     void action(int which);
     void replay();
     void tick();
+    bool consumeTime(Uint64& debt);
     int rate() const;
     void draw(SDL_Renderer* r,SDL_Texture* infantry);
 };
 #ifdef WI_FRONT_TEST
 void smoke(SDL_Renderer*,SDL_Texture*);
+void reviewField(SDL_Renderer*,SDL_Texture*,const basin::ui::Art&);
 #endif
 }

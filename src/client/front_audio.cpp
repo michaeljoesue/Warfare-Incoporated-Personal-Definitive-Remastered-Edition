@@ -1,6 +1,7 @@
 #include "front_audio.hpp"
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 
 namespace wi::copper::ui {
 Mixer::~Mixer() { close(); }
@@ -29,7 +30,88 @@ void Mixer::cue(int channel,float hz,int ms,float pan) {
         return;
     }
 }
+bool Mixer::playFile(const char* name,int channel,float pan) {
+    if (soundRoot.empty()) return false;
+    auto [it,newFile]=sounds.try_emplace(name);
+    auto& wave=it->second;
+    if (newFile) {
+        std::error_code error;
+        const auto path=soundRoot/name;
+        const auto n=std::filesystem::file_size(path,error);
+        if (error || n<45 || n>262144) return false;
+        std::ifstream in(path,std::ios::binary);
+        std::string wav(std::size_t(n),'\0');
+        if (!in.read(wav.data(),std::streamsize(n)) || !wav.starts_with("RIFF") ||
+            wav.compare(8,8,"WAVEfmt ") || wav.compare(36,4,"data")) return false;
+        auto le=[&](int i){ return unsigned(Uint8(wav[i]))+(unsigned(Uint8(wav[i+1]))<<8); };
+        // The local library uses mono 8 kHz PCM. Check lengths and layout
+        // before allocating, then interpolate to the application's mixer.
+        if (le(16)!=16 || le(18) || le(20)!=1 || le(22)!=1 || le(24)!=8000 || le(26) ||
+            le(32)!=1 || le(34)!=8) return false;
+        const auto count=le(40)+(le(42)<<16);
+        if (!count || count>n-44) return false;
+        auto samples=std::make_shared<std::vector<float>>();
+        samples->reserve(count*3);
+        for (unsigned i=0;i<count;++i) {
+            float x=float(Uint8(wav[44+i]))-128.f;
+            float y=i+1<count?float(Uint8(wav[45+i]))-128.f:0.f;
+            for (int t=0;t<3;++t) samples->push_back((x+(y-x)*(t/3.f))/128.f);
+        }
+        wave=samples;
+    }
+    if (!wave) return false;
+    for (const auto& v:voices) if (v.wave==wave && v.age<v.duration && v.age<sampleRate/24) return true;
+    for (auto& v:voices) if (v.age>=v.duration) {
+        v={channel,0,int(wave->size()),0,std::clamp(pan,-1.f,1.f),wave};
+        ++filePlays; break;
+    }
+    return true;
+}
 void Mixer::observe(const Front& f) {
+    if (f.page==Page::sandbox && f.field) {
+        const auto& view=*f.field;
+        const auto& display=view.playback?*view.playback:view;
+        const auto& world=display.world;
+        const auto path=display.showArt?display.art.audio:std::filesystem::path{};
+        if (path!=soundRoot) { soundRoot=path; sounds.clear(); }
+        if (basinTick>=0 && basinTick<world.ticks) {
+            for (const auto& e:world.effects) {
+                const bool impact=e.due>e.start && e.due>basinTick && e.due<=world.ticks;
+                const int pos=impact?e.dest:e.origin;
+                if ((!impact && e.start<=basinTick) || !world.visible(display.side,pos)) continue;
+                float pan=(basin::col(pos)-display.leftCol-16)/16.f;
+                if (pan>=-1 && pan<=1 && basin::row(pos)>=display.topRow &&
+                    basin::row(pos)<display.topRow+basin::ui::downMap) {
+                    const bool missile=e.kind==basin::rocket || e.kind==basin::hydra;
+                    if (impact) {
+                        if (!playFile(missile?"rocket_impact.wav":"BigTankImpact.wav",2,pan)) cue(2,71,100,pan);
+                        continue;
+                    }
+                    if (e.damage>=basin::built) {
+                        const char* file=e.damage==basin::copied?"ReplicatorBuild.wav":
+                            e.damage==basin::expanded?"HQDeploy1_1P3.wav":e.damage==basin::salvaged?"CreditsUp.wav":
+                            e.damage==basin::upgraded?"Repair.wav":"PlaceAndConstruct.wav";
+                        if (!playFile(file,4,pan)) cue(4,400.f+float(e.damage)*32,140,pan);
+                    }
+                    else {
+                        const char* file=!e.damage?"BigExplosion3.wav":missile?"rocket_fire.wav":
+                            e.kind==basin::gatling?"tower_machgun_fire.wav":e.kind==basin::eagle?"vehicle_machgun_fire.wav":
+                            e.kind==basin::trooper?"Grenade1.wav":e.kind<basin::eagle?"sri_machgun_fire.wav":
+                            e.kind==basin::broadsword?"TankGun.wav":"BigTank.wav";
+                        if (!playFile(file,2,pan)) cue(2,e.damage?102.f+float(e.kind%4)*12:53.f,e.damage?90:245,pan);
+                        if (e.damage) ++shots;
+                    }
+                }
+            }
+            if (world.team[display.side].delivered/500>basinIncome/500 &&
+                !playFile("CreditsUp.wav",4,0)) cue(4,565,90);
+            if (world.result && !basinResult) cue(4,world.result==view.side+1?780.f:170.f,600);
+        }
+        basinTick=world.ticks; basinResult=world.result;
+        basinIncome=world.team[display.side].delivered;
+        return;
+    }
+    basinTick=-1;
     const auto& w=f.game.world;
     if (!ready || epoch!=f.audioEpoch || prior>w.tick) {
         epoch=f.audioEpoch; prior=w.tick; wells=w.owner;
@@ -63,6 +145,11 @@ void Mixer::mix(const Prefs& p,float* out,int frames) {
         float l=bed*p.gain[5]/100.f,r=l;
         for (auto& v:voices) {
             if (v.age>=v.duration) continue;
+            if (v.wave) {
+                const float sample=(*v.wave)[v.age++]*.38f*p.gain[v.channel]/100.f;
+                l+=sample*(1-v.pan*.8f); r+=sample*(1+v.pan*.8f);
+                continue;
+            }
             const float a=float(v.age)/v.duration;
             const float sec=float(v.age++)/sampleRate;
             const auto wave=std::sin(tau*sec*v.hz*(v.channel==2?1.25f-.5f*a:1.f));

@@ -54,6 +54,14 @@ struct Script {
     Actions run(const Operation& op,const Facts& facts,Step now,bool settlement);
     bool operator==(const Script&) const=default;
 };
+// The mission and skirmish share the same bounded reveal and obstruction
+// test. Each world supplies its own dimensions, occlusion and memory.
+template<class Clear,class Mark>
+void reveal(Cell c,int radius,int cols,int rows,Clear clear,Mark mark) {
+    for (int y=c.y-radius;y<=c.y+radius;++y) for (int x=c.x-radius;x<=c.x+radius;++x)
+        if (x>=0 && y>=0 && x<cols && y<rows && clear(c,Cell{x,y},radius))
+            mark(x+y*cols);
+}
 struct Sight {
     std::array<bool,width*height> known{},lit{};
     static bool inside(Cell c) { return c.x>=0 && c.y>=0 && c.x<width && c.y<height; }

@@ -124,7 +124,9 @@ void menuDraw(Canvas& c,const Front& f) {
         c.label(774,695,name,aqua,2); c.label(774,733,a,ivory,2);
         c.label(774,766,b,ivory,2); c.label(774,799,d,muted,2);
     };
-    if (p==Page::finished) {
+    if (p==Page::play)
+        info("SANDBOX   /   BASIN","PRACTICE WITHOUT A COMPUTER FOE.","BUILD, MINE AND TEST BOTH SIDES.","F1 FIELD GUIDE   /   F2 SWAP TEAM");
+    else if (p==Page::finished) {
         const auto& w=f.game.world;
         auto score=[](const Base& b){ return to_string(b.hp)+" HP   +"+to_string(b.earned)+"   BUILT "+to_string(b.built); };
         info(w.result==Result::victory?"VICTORY":w.result==Result::draw?"DRAW":"DEFEAT",
@@ -419,6 +421,7 @@ void board(Canvas& c,Front& f) {
 }
 }
 void Front::draw(SDL_Renderer* r,SDL_Texture* infantry) {
+    if (page==Page::sandbox) { field->present(fraction); field->draw(r); return; }
     if (page==Page::ridge) { ridge.shown=watch::ui::draw(r,infantry,ridge); return; }
     if (page==Page::setup || page==Page::combat) art.ensure(r,folder);
     Canvas c(r);

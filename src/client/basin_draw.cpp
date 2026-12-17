@@ -1,0 +1,639 @@
+#include "basin_view.hpp"
+#include "atlas_view.hpp"
+#include <algorithm>
+#include <cmath>
+namespace wi::basin::ui {
+namespace {
+using atlas::ui::Canvas;
+using atlas::ui::Color;
+using std::to_string;
+constexpr Color ink=0x0c181f,slate=0x162c34,edge=0x29434a,muted=0x9eb9ba,
+    paper=0xf7eed5,gold=0xfeb55d,blue=0x63e4c6,red=0xff8172,light=0x6acbed;
+void outline(Canvas& c,float u,float v,float w,float h,Color color) {
+    c.line(u,v,u+w,v,color); c.line(u,v+h,u+w,v+h,color);
+    c.line(u,v,u,v+h,color); c.line(u+w,v,u+w,v+h,color);
+}
+void meter(Canvas& c,float x,float y,float w,int value,int top,Color color) {
+    c.box(x,y,w,5,ink);
+    if (top>0 && value>0) c.box(x,y,w*std::min(top,value)/top,5,color);
+}
+void button(Canvas& c,float x,float y,float w,float h,const std::string& label,Color bg,Color fg,int scale=1) {
+    c.box(x,y,w,h,bg);
+    c.label(x+w*.5f-float(label.size())*4*scale,y+h*.5f-4*scale,label,fg,scale);
+}
+std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TECH"; }
+std::string timeText(int t) {
+    t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
+}
+// Draw one joined ridge instead of a grid of identical rock squares.
+// Heights and cracks use map coordinates so details stay fixed when panning.
+void ridge(Canvas& c,const World& w,int p,float x,float y,int n) {
+    auto rock=[&](int i,int j){int q=offset(p,i,j);return valid(q) && w.rock[q];};
+    bool l=rock(-1,0),r=rock(1,0),top=rock(0,-1),foot=rock(0,1);
+    constexpr Color face[]{0x3e2d2d,0x654138,0x81513d,0xa36143,0x704036};
+    constexpr Color cap[]{0x9c5f43,0xb5734e,0xb06e4b,0xb87850,0xc08052};
+    for (int j=0;j<32;j+=2) {
+        const float cut=top?0.f:float(std::max(0,10-j));
+        const float down=foot?0.f:float(std::max(0,j-24));
+        const float a=l?0.f:cut+down+(n+j/4)%3;
+        const float b=r?0.f:cut+down+(n+j/6)%4;
+        if (!top && j<2+n%4) continue;
+        c.box(x+a,y+j,32-a-b,2,0x412e2a);
+        if (!foot && j>27) continue;
+        const bool rim=!top && j<6+n%4;
+        c.box(x+a,y+j,32-a-b,2,rim?0xe4a96e:cap[(n/5+j/12)%5]);
+        if (!l) c.box(x+a,y+j,3,2,0xd5925c);
+        if (!r) c.box(x+28-b,y+j,4,2,0x744438);
+    }
+    if (!foot) for (int j=0;j<32;j+=2) {
+        if ((!l && j<4) || (!r && j>=28)) continue;
+        const int shape=((j+col(p)*32)/4+n)%11;
+        float t=y+14+(shape*7)%5;
+        c.box(x+j,t,2,y+28-t,face[shape%5]);
+        c.box(x+j,t,2,2,shape%3?0xd68c59:0xf6b874);
+        c.box(x+j,y+25+shape%3,2,3,shape%2?0x4a302c:0x57382e);
+    }
+    for (int j=0;j<3;++j) {
+        float u=x+6+(j*13+n)%16,v=y+7+(j*5+n)%7;
+        c.line(u,v,u+5,v+1,0x87543f);
+        c.line(u,v-1,u+3,v-1,0xd68d58);
+    }
+}
+void terrain(Canvas& c,const View& v) {
+    c.box(ox-2,oy-2,across*tile+4,downMap*tile+4,edge);
+    for (int j0=0;j0<downMap;++j0) for (int i0=0;i0<across;++i0) {
+        const int p=cell(v.leftCol+i0,v.topRow+j0);
+        const float x=float(v.px(p)),y=float(v.py(p));
+        if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
+        const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
+        constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
+        const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
+            std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
+        const bool road=row(p)==11 || row(p)==52;
+        const int d=col(p)-row(p);
+        const bool junction=row(p)>10 && row(p)<53 && std::abs(d)<=1;
+        const bool cliff=v.world.rock[p]!=0;
+        const int variant=cliff?2:road?1:0;
+        const bool textured=v.showArt && v.art.show(c.r,count+4+variant,40,0,x,y,false);
+        if (!textured) {
+            c.box(x,y,32,32,earth[band]);
+            if (!cliff && junction) {
+                for (int i=0;i<32;i+=2) {
+                    const int left=std::max(0,i-32*d-14),right=std::min(32,i-32*d+15);
+                    if (right>left) c.box(x+left,y+i,float(right-left),2,0x80654b);
+                }
+                for (int k:{-8,8}) {
+                    const int b=32*d-k;
+                    if (std::abs(b)>=32) continue;
+                    float u=x+std::max(0,-b),t=y+std::max(0,b),len=float(31-std::abs(b));
+                    for (int i=0;i<3;++i) c.line(u+i,t,u+len+i,t+len,i==2?0x977552:0x654d39);
+                }
+            }
+            if (!cliff && road) {
+                c.box(x,y+2,32,28,0x7b6147);
+                for (int h:{7,22}) { c.box(x,y+h,32,3,0x624b38); c.box(x,y+h+3,32,1,0x937354); }
+            }
+            for (int j=0;j<7;++j) {
+                const int f=(n+j*47)%157;
+                c.box(x+f%25,y+(f*7)%30,2.f+f%5,1.f+j%2,j%2?0x775d41:0x524334);
+            }
+            if (!cliff && !road && !junction && n%23==0) {
+                c.box(x+11,y+19,14,4,0x4a3c30);
+                c.box(x+12,y+16,8,5,0x927358); c.box(x+13,y+15,5,2,0xb08c66);
+                c.box(x+7,y+22,5,2,0x9a7755);
+            }
+            if (cliff) ridge(c,v.world,p,x,y,n);
+        }
+        if (!v.world.visible(v.side,p)) {
+            c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
+            continue;
+        }
+        if (v.showArt && !textured && !road && !junction && !v.world.ore[p]) {
+            if (cliff && n%5==1) v.art.show(c.r,symbol,7,0,x+16,y+17,false,true);
+            else if (!cliff && n%43==0) v.art.show(c.r,symbol,8+(n/43)%8,0,x+16,y+14,false,true);
+            else if (!cliff && n%19==0) v.art.show(c.r,symbol,16+(n/19)%6,0,x+16,y+16,false,true);
+        }
+        if (const auto amount=v.world.ore[p]) {
+            const int tier=amount>=40?2:amount>=20?1:0;
+            const int vein=v.art.has(count+tier,40+n%3)?40+n%3:40;
+            if (!v.showArt || !v.art.show(c.r,count+tier,vein,0,x+16,y+16,false,true)) {
+                for (int j=0;j<=tier;++j) {
+                    const float u=x+4+j*8+(n+j)%3,vv=y+14+(n+j*5)%8;
+                    const int h=7+((n+7*j)%9);
+                    c.box(u-2,vv+1,12,5,0x293438);
+                    c.box(u,vv-h+4,8,float(h),0x23647c);
+                    c.box(u+2,vv-h,5,float(h+2),0x58b7d1);
+                    c.box(u+3,vv-h-2,3,5,0xcff4ec);
+                    c.line(u+3,vv-h+3,u+3,vv,0x94e5e1);
+                }
+            }
+        }
+    }
+}
+void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) {
+    const int k=a.kind;
+    const float w=32.f*a.def().w,h=32.f*a.def().h;
+    if (k<hrc) {
+        if (k<eagle) {
+            const float aim=valid(a.aim) && a.delay?std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos))):
+                (a.dir-2)*.785398163f;
+            const float dx=std::cos(aim),dy=std::sin(aim);
+            const float stride=a.next>=0?std::sin(clock*.93f)*4:0;
+            const float bob=a.next>=0?std::abs(stride)*.45f:std::sin(clock*.14f);
+            c.box(x+7,y+23,21,5,0x392d27);
+            for (int sign:{-1,1}) {
+                const float side=sign*4.f;
+                c.box(x+13+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,6,6,ink);
+                c.box(x+14+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,4,4,muted);
+            }
+            const float cx=x+16,cy=y+14-bob;
+            c.box(cx-8,cy-4,16,13,ink); c.box(cx-6,cy-3,12,10,color);
+            if (k==scout) c.box(cx-10,cy-3,5,10,0x908457);
+            if (k==marksman) c.box(cx-7,cy-6,14,10,0x405452);
+            c.box(cx-5,cy-9,10,8,slate); c.box(cx-4,cy-9,8,3,color);
+            c.box(cx+dx*3-3,cy+dy*3-6,6,3,paper);
+            const float barrel=(k==marksman?18.f:k==trooper?15.f:12.f)-a.flash;
+            const float ex=cx+barrel*dx,ey=cy+barrel*dy;
+            for (int i=-1;i<=1;++i) c.line(cx,cy+i,ex,ey+i,i?ink:muted);
+            if (k==raider) c.box(ex-2,ey-2,5,5,gold);
+            else if (a.flash) c.box(ex-2,ey-2,5,5,a.flash==3?paper:gold);
+        } else {
+            c.box(x+2,y+6,28,22,ink); c.box(x+5,y+7,22,18,0x596b68);
+            c.box(x+6,y+8,20,4,color); c.box(x+6,y+20,20,4,color);
+            if (k==bullpup || k==dominion) {
+                c.box(x+8,y+9,15,14,ink); c.label(x+12,y+12,k==bullpup?"B":"D",gold);
+            } else {
+                float angle=(a.dir-2)*.785398163f;
+                if (valid(a.aim)) angle=std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos)));
+                for (int j=0;j<3;++j) c.line(x+16,y+15+j,x+16+17*std::cos(angle),y+15+j+17*std::sin(angle),j==1?paper:ink);
+                c.box(x+10,y+10,12,12,ink); c.label(x+12,y+12,std::string(1,a.def().name[0]),color);
+            }
+        }
+        return;
+    }
+    c.box(x+1,y+1,w-2,h-2,0x282827);
+    c.box(x+3,y+2,w-6,h-9,0x52646b);
+    c.box(x+3,y+2,w-6,4,color);
+    if (k==wall) { c.box(x+5,y+8,22,13,0x98a19c); return; }
+    for (int i=0;i<a.def().w;++i) {
+        const float u=x+32*i;
+        c.box(u+6,y+10,20,h-24,0x253c42);
+        for (float j=0;j<h-28;j+=6) c.box(u+7,y+11+j,18,3,0x708182);
+    }
+    if (k==gatling || k==rocket) {
+        c.box(x+9,y+7,14,16,ink); c.label(x+12,y+11,k==rocket?"R":"G",gold);
+    } else if (k==generator) {
+        for (int j:{0,1}) { c.box(x+9+j*25,y+7,19,20,0x586564); c.box(x+11+j*25,y+8,15,12,gold); }
+    }
+    if (k==replicator) {
+        c.box(x+26,y+8,108,104,ink);
+        c.box(x+32,y+11,96,95,0x254551);
+        for (int i:{40,104}) {
+            c.box(x+i-8,y+50,32,58,ink);
+            for (int j=0;j<5;++j) c.box(x+i-4,y+56+j*10,24,4,edge);
+        }
+        for (int i=0;i<5;++i) {
+            const float d=float(i*4);
+            outline(c,x+62+d,y+17+d,40-d*2,40-d*2,a.enabled?(i%2?light:blue):edge);
+        }
+        for (int i:{10,136}) for (int j=0;j<5;++j)
+            c.box(x+i,y+19+18*j,13,5,a.enabled?gold:muted);
+    } else if (k==lab) {
+        c.box(x+13,y+10,38,29,0x133442);
+        for (int i=0;i<6;++i) c.box(x+15.f+i*6,y+32.f-(i*7)%18,4,5.f+(i*7)%18,light);
+        c.line(x+37,y+13,x+37,y,muted); c.box(x+36,y+1,3,3,gold);
+    } else if (k==hrc) {
+        for (int i:{8,68}) {
+            c.box(x+i,y+10,20,31,0x34484e);
+            for (int j=0;j<3;++j) c.box(x+i+3,y+14+9*j,14,4,0x97afae);
+        }
+        c.box(x+32,y+9,32,37,ink); c.box(x+35,y+12,26,29,0x35645c);
+        c.box(x+39,y+23,18,6,paper); c.box(x+45,y+17,6,18,paper);
+    } else if (k==vts) {
+        c.box(x+15,y+9,66,45,ink);
+        for (int j=0;j<4;++j) c.box(x+19,y+13+6*j,58,4,0x879795);
+        for (int i=0;i<8;++i) c.box(x+17+i*8,y+36,5,4,gold);
+        c.box(x+39,y+14,18,6,0x465b5c);
+    } else if (k==processor) {
+        for (int i:{11,60}) {
+            c.box(x+i,y+5,23,37,ink); c.box(x+i+3,y+8,17,31,0x727f80);
+            c.box(x+i+4,y+11,14,7,light); c.box(x+i+5,y+21,5,16,0x9fb3ad);
+        }
+        c.box(x+36,y+28,22,19,ink); c.box(x+37,y+27,20,3,gold);
+    } else if (k==radar) {
+        c.box(x+30,y+15,4,31,paper); c.box(x+19,y+38,27,5,slate);
+        for (int j=-14;j<=14;++j) {
+            const float v=float(26-j/2-j*j/22);
+            c.box(x+32+j,y+v,2,4,0xcad3c9);
+        }
+        c.line(x+31,y+24,x+23,y+8,paper); c.box(x+21,y+6,5,5,gold);
+    } else if (k==warehouse) {
+        for (int i:{7,33}) for (int j:{10,26}) {
+            c.box(x+i,y+j,23,14,ink); c.box(x+i+2,y+j+2,19,10,0xa8794d);
+            c.box(x+i+6,y+j+2,3,10,0xeac388);
+        }
+    }
+    if (k==hq || k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color);
+        c.box(x+w/2-22,y+8,44,36,0x283b42);
+        c.box(x+w/2-19,y+11,38,25,0x98a6a0);
+        c.box(x+w/2-17,y+23,34,6,slate);
+        for (int i=-1;i<2;++i) c.box(x+w/2-11+i*9+9,y+24,5,3,light);
+    }
+}
+void drawActor(Canvas& c,const View& v,const Actor& a) {
+    const auto center=v.point(a);
+    float x=center.x-16,y=center.y-16;
+    if (x<ox-225 || x>=ox+across*32+64 || y<oy-195 || y>=oy+downMap*32+64) return;
+    const auto& w=v.world;
+    const bool chosen=std::find(v.selected.begin(),v.selected.end(),a.id)!=v.selected.end();
+    const Color color=a.side?red:blue;
+    const float widthPx=a.def().w*32.f,heightPx=a.def().h*32.f;
+    const float mid=x+widthPx*.5f;
+    if (chosen) {
+        outline(c,x-1,y-1,widthPx+1,heightPx+1,paper);
+        int p=a.goal;
+        if (const auto* b=w.get(a.target);b && w.seen(v.side,*b)) p=b->location();
+        if (a.action==haul && w.get(a.home)) p=w.get(a.home)->pos;
+        if (a.rally>=0) p=a.rally;
+        if (valid(p)) {
+            float u=mid,q=y+heightPx*.5f;
+            for (int j=0;j<=a.stops;++j) {
+                if (j) {
+                    p=a.route[j-1];
+                    if (const auto* b=w.get(a.refs[j-1]);b && w.seen(v.side,*b)) p=b->location();
+                }
+                const float endX=v.px(p)+16.f,endY=v.py(p)+16.f;
+                for (int i=0;i<24;++i) c.box(u+(endX-u)*i/24,q+(endY-q)*i/24,2,2,j?gold:paper);
+                if (!v.showArt || !v.art.show(c.r,targetRing,0,0,endX,endY,false,false,w.ticks/2))
+                    outline(c,endX-5,endY-5,10,10,gold);
+                u=endX; q=endY;
+            }
+        }
+    }
+    const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
+    if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
+    if (local && a.next>=0 && a.kind<eagle && !v.art.has(a.kind,16)) {
+        const int leg=(w.ticks/2)%2;
+        c.box(x+10,y+23+leg*2,5,4,ink); c.box(x+18,y+25-leg*2,5,4,ink);
+    }
+    if (a.kind==processor && a.ready() && !local) {
+        if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
+            const int door=std::min({5,truck->service,12-truck->service});
+            c.box(x+32,y+29,32,34,ink);
+            c.box(x+33,y+29,30,32-6.f*door,muted);
+            float slot=y+67-6.f*door;
+            c.box(x+36,slot,24,22,color); c.box(x+39,slot+2,18,16,slate);
+            c.box(x+39,slot+2,18.f*truck->cargo/100,16,light);
+            if (truck->service==6 && truck->cargo)
+                for (int j=0;j<4;++j) c.box(x+40.f+4*j,y+34.f-(w.ticks+j*5)%20,3,4,light);
+        }
+    }
+    if (a.kind==bullpup && a.timer && valid(a.goal)) {
+        const float v0=float(a.timer)/7;
+        c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
+    }
+    if (a.builder) {
+        const auto* builder=w.get(a.builder);
+        const int h=builder?int(heightPx)*builder->work/duration(a.kind):0;
+        for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
+        c.box(x,y+heightPx-h-2,widthPx,2,gold);
+        c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
+    } else if (factory(a.kind) && a.n && w.powered(a)) {
+        for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
+    }
+    if (a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall &&
+        (!v.showArt || !v.art.show(c.r,plume,(a.hp*3<a.def().hp?0:2)+a.id%2,0,mid,y+12,false,false,w.ticks+a.id))) {
+        for (int i=0;i<3;++i) {
+            float t=float((w.ticks+i*7)%21);
+            c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
+        }
+    }
+    if (!portable(a.kind) && a.def().w>1 && (!local || chosen)) {
+        std::string label=a.def().name;
+        if (a.kind==radar) label="S.C.";
+        if (a.kind==generator) label="GEN";
+        if (a.kind==warehouse) label="STORE";
+        if (a.kind==command) label="CMD";
+        button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
+    }
+    meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
+    if (a.kind==replicator) {
+        const auto* user=w.get(w.at(offset(a.pos,2,-1)));
+        const bool engaged=user && user->action==duplicate && user->target==a.id;
+        if (v.showArt && v.art.show(c.r,padLight,int(engaged && a.enabled),0,x+80,y-16,false,false,w.ticks))
+            outline(c,x+64,y-32,31,31,engaged?gold:blue);
+        button(c,x+67,y-21,26,16,"IN",ink,blue);
+        for (int j:{1,3}) button(c,x+32*j,y+130,32,16,"OUT",ink,gold);
+    }
+    if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
+    if (a.n) meter(c,x+2,y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    const bool broke=(a.repair || a.n) && w.team[a.side].credits==0;
+    if (!a.ready() || a.repair || !w.powered(a) || broke) {
+        const int icon=!w.powered(a)?0:broke?1:2;
+        if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,mid,y+13,false)) {
+            const char* state=!a.ready()?"SITE":broke?"CR":a.repair?"+":"OFF";
+            button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+        }
+    }
+}
+void effects(Canvas& c,const View& v) {
+    for (const auto& e:v.world.effects) {
+        const int time=v.world.ticks;
+        const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
+        const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
+        if (e.damage>=built) {
+            if (!v.world.visible(v.side,e.dest)) continue;
+            const auto& d=spec[e.kind];
+            const float pulse=float(time-e.start)+v.subTick;
+            const float pad=2+pulse*.7f;
+            const Color tint=e.damage==salvaged?gold:e.side?red:blue;
+            if (e.damage==copied) {
+                for (int i:{1,3}) outline(c,x+i*32-12-pad,y+128-12-pad,24+pad*2,24+pad*2,gold);
+            } else outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
+            const char* label[]{"READY","CAPTURED","COPIED","DEPLOYED","SOLD","UPGRADED"};
+            c.label(x-12,y-31-pulse,label[e.damage-built],tint);
+            continue;
+        }
+        const int sprite=e.kind==rocket || e.kind==hydra?missile:e.kind==cyclops?shell:
+                         e.kind==liberator || e.kind==broadsword?slug:sparks;
+        if (time<e.due || (e.damage && e.start==time)) {
+            if (!v.world.visible(v.side,e.origin)) continue;
+            if (e.due==time) {
+                if (!v.showArt || !v.art.show(c.r,sprite,0,0,x+(u-x)*.65f,y+(t-y)*.65f,false))
+                    c.line(x,y,u,t,gold);
+            }
+            else {
+                const float f=(time-e.start+v.subTick)/(e.due-e.start);
+                const float h=e.kind==cyclops?100*f*(1-f):0;
+                const float xx=x+(u-x)*f,yy=y+(t-y)*f;
+                const int facing=(10+int(std::lround(std::atan2(t-y,u-x)*4/3.14159265f)))%8;
+                if (v.showArt && sprite==missile)
+                    for (int i=1;i<=3;++i) if (f>i*.08f)
+                        v.art.show(c.r,missile,2,i,xx-(u-x)*i*.08f,yy-(t-y)*i*.08f,false);
+                if (!v.showArt || !v.art.show(c.r,sprite,0,sprite==missile?facing:0,xx,yy-h,false,false,
+                                                sprite==missile?-1:time-e.start)) {
+                    c.line(x+(u-x)*(f-.12f),y+(t-y)*(f-.12f)-h,xx,yy-h,gold);
+                    c.box(xx-2,yy-h-2,5,5,paper);
+                }
+                c.box(xx,yy+4,4,2,ink);
+            }
+            c.box(x-3,y-3,6,6,paper); continue;
+        }
+        if (!v.world.visible(v.side,e.dest)) continue;
+        const float age=float(time-e.due)/(e.end-e.due);
+        const float r=e.damage?7.f:portable(e.kind)?20.f:36.f;
+        const float cx=u+(e.damage?0:(spec[e.kind].w-1)*16),cy=t+(e.damage?0:(spec[e.kind].h-1)*16);
+        if (!e.damage && !portable(e.kind) && age<.65f && e.kind!=wall && v.showArt)
+            v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side!=0);
+        if (v.showArt) {
+            const int clip=e.damage?sprite:e.kind<eagle?e.kind:portable(e.kind)?burst:blast;
+            const int strip=e.damage?1:e.kind<eagle?24:0;
+            const int dt=time-e.due,span=e.end-e.due;
+            if (!e.damage && e.kind>=eagle)
+                v.art.show(c.r,symbol,portable(e.kind)?5:6,0,cx,cy,false);
+            if (e.damage && sprite==sparks && e.dest%3)
+                if (v.art.once(c.r,dust,e.dest%3,cx,cy,false,dt,span)) continue;
+            if (v.art.once(c.r,clip,strip,cx,cy,!e.damage && e.side!=0,dt,span)) continue;
+        }
+        if (!e.damage && e.kind<eagle) {
+            const float drop=std::min(1.f,age*1.8f);
+            const float pivot=cx+(e.side?-1:1)*drop*10;
+            c.box(cx-6,cy+6,13,4,ink);
+            for (int i=-3;i<=3;++i)
+                c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:e.side?red:blue);
+            c.box(pivot-3,cy-11+14*drop,7,6,muted);
+            continue;
+        }
+        for (int j=0;j<12;++j) {
+            const float d=r*(age+.16f)*(j%2?.72f:1.18f);
+            const float size=2+(1-age)*r*.32f;
+            c.box(cx+std::cos(j*2.4f)*d,cy+std::sin(j*2.4f)*d-age*age*24,size,size,
+                age>.6f?0x615554:j%3==0?gold:j%3==1?0xe36a34:paper);
+        }
+    }
+}
+void control(Canvas& c,View& v,Actor* a) {
+    const auto& w=v.world;
+    const auto g=w.grid(v.side);
+    const auto& s=w.team[v.side];
+    c.box(0,0,1440,77,slate);
+    button(c,24,20,40,48,"<",edge,paper,2);
+    c.label(83,19,"BASIN",paper,3);
+    c.label(84,52,"SANDBOX   /   NO AI",muted);
+    auto stat=[&](float x,const char* label,std::string value,Color tint) {
+        c.label(x,17,label,muted); c.label(x,39,value,tint,2);
+    };
+    stat(263,"CREDITS / STORAGE",to_string(s.credits)+"/"+to_string(g.storage),gold);
+    stat(507,"POWER / LOAD",to_string(g.power)+"/"+to_string(g.load),g.brownout()?red:blue);
+    stat(679,"UNITS / BASE",to_string(g.mobiles)+"/"+to_string(g.structures),paper);
+    stat(842,"GAME TIME",timeText(w.ticks),paper);
+    c.label(965,17,"TICK",muted); c.label(965,44,to_string(w.ticks),muted);
+    button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
+    button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
+    button(c,1272,20,144,48,v.side?"EAST F2":"WEST F2",v.side?red:blue,ink,2);
+    constexpr const char* titles[]{"BUILD","TRAIN","TECH","SPAWN","TOOLS"};
+    for (int j=0;j<5;++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    c.box(panel,144,344,437,slate);
+    int n=0;
+    for (const auto& entry:v.items()) {
+        const float x=float(panel+n%2*172),y=144.f+(n/2)*58;
+        const bool active=entry.k==v.tool,hot=v.x>=x && v.x<x+168 && v.y>=y && v.y<y+54;
+        const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
+        c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
+        c.box(x,y,3,54,active?paper:lock?muted:v.tab>=3?gold:blue);
+        const bool image=v.showArt && v.tab<4 && v.art.portrait(c.r,entry.k,x+20,y+26,v.side!=0);
+        const int scale=entry.title.size()<=(image?7u:9u)?2:1;
+        const float left=x+(image?37:11);
+        c.label(left,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);
+        c.label(left,y+34,entry.detail,active?ink:lock?muted:gold);
+        ++n;
+    }
+    if (v.tab==0) {
+        c.label(1256,391,"BUILD NEAR BASE",muted);
+        c.label(1256,411,"5 TILE RADIUS",gold);
+    }
+    if (v.tab==2) {
+        c.label(1088,232,"RESEARCH",blue,2);
+        c.label(1088,273,"HRC    TROOPER AND RAIDER",paper);
+        c.label(1088,298,"VTS    HYDRA AND LIBERATOR",paper);
+        c.label(1088,317,"       CYCLOPS AND DOMINION",paper);
+        c.label(1088,352,"UPGRADING PAUSES THE FACTORY LINE.",muted);
+        c.label(1088,384,"MINED  +"+to_string(s.delivered),gold,2);
+    }
+    for (int p=0;p<tiles;++p) {
+        const int x=miniX+2*col(p), y=miniY+2*row(p);
+        const auto tone=!w.known(v.side,p)?ink:w.rock[p]?0x9e6852:!w.visible(v.side,p)?0x393b37:
+            w.ore[p]?light:0x60533f;
+        c.box(float(x),float(y),2,2,tone);
+    }
+    for (const auto& b:w.all) if (b.alive() && w.seen(v.side,b)) {
+        const int p=b.location();
+        c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
+              b.kind==replicator?gold:b.side?red:blue);
+    }
+    outline(c,float(miniX+2*v.leftCol),float(miniY+2*v.topRow),2*across-1,2*downMap-1,paper);
+    c.label(1223,454,"BASIN   64 X 64",gold);
+    c.label(1223,476,"CLICK MAP TO PAN",paper);
+    c.label(1223,496,"HOME BASE    END UNIT",muted);
+    c.label(1223,516,a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
+    if (v.tab==3) {
+        button(c,1220,540,94,38,"< PREV",edge,paper);
+        button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
+    } else button(c,1220,540,194,38,w.fog?"F4   FOG ON":"F4   FULL VISION",edge,blue);
+    c.box(panel,594,344,131,slate);
+    if (a) {
+        const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
+        c.label(1086,607,who,paper,2);
+        c.label(1086,637,"HP "+to_string(a->hp)+"/"+to_string(a->def().hp)+"  ID "+to_string(a->id)+
+                (a->repair?"  REPAIRING":""),a->side?red:blue);
+        const Actor* owner=a->builder?w.get(a->builder):a;
+        if (owner && owner->n) {
+            const int k=owner->queue[0];
+            std::string label=!w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+                s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
+            c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
+            meter(c,1086,690,315,owner->work,duration(k),gold);
+        } else {
+            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL"};
+            std::string state=action[a->action];
+            if (!w.powered(*a)) state="OFFLINE";
+            if (a->kind==processor && w.docked(a->id)) {
+                const auto* truck=w.get(w.docked(a->id));
+                state=truck->service<6?"DOCKING":!truck->cargo?"DEPARTING":g.storage-s.credits<10?"STORAGE FULL":"UNLOADING";
+                state+="   LOAD "+to_string(truck->cargo)+"/100";
+            }
+            if (a->action==duplicate) if (const auto* gate=w.get(a->target)) {
+                const int fee=a->def().price/3;
+                state=!gate->enabled?"COPY OFFLINE":s.credits<fee?"COPY NEEDS FUNDS":
+                    w.at(offset(gate->pos,1,4)) || w.at(offset(gate->pos,3,4))?"EXITS BLOCKED":"REPLICATING";
+                state+="  "+to_string(fee)+" CR";
+            }
+            if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
+            else if (a->kind==bullpup && a->action==haul && a->service && s.credits>=g.storage) state="STORAGE FULL";
+            else if (a->ticket) state="QUEUED";
+            else if (a->service) state=a->service<6?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
+            c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
+            const auto& d=a->def();
+            std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
+            if (portable(a->kind) || d.range) line="RNG "+to_string(d.range)+"  HIT "+to_string(d.infantry)+"/"+to_string(d.vehicle)+"/"+to_string(d.building)+"  MOVE "+to_string(d.speed);
+            c.label(1086,692,line,muted);
+        }
+    } else {
+        c.label(1087,613,"FIELD CONSOLE",paper,2); c.label(1087,654,"SELECT A UNIT OR STRUCTURE",muted);
+        c.label(1087,688,"F1 GUIDE   F7 REPORT",blue);
+    }
+    const char* commands[]{"S   STOP",a && a->kind==dominion?"D   DEPLOY":a && a->kind==bullpup?"M   MINE":"F   ADVANCE",
+        "R   REPAIR","SELL","X   CANCEL",a && a->kind==replicator?"H   POWER":"H   FIRE MODE","F6  SAVE","F9  LOAD"};
+    for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
+}
+void overlay(Canvas& c,const View& v) {
+    if (v.report) {
+        const auto& s=v.world.team[v.side];
+        const auto g=v.world.grid(v.side);
+        c.box(372,165,688,560,ink); outline(c,372,165,688,560,blue);
+        c.label(410,201,v.side?"EAST   /   FIELD REPORT":"WEST   /   FIELD REPORT",v.side?red:blue,3);
+        int yy=271;
+        auto totals=[&](const char* label,int left,int right){
+            c.label(410,float(yy),label,muted,2);
+            c.label(813,float(yy),to_string(left)+" / "+to_string(right),paper,2);
+            yy+=49;
+        };
+        totals("CREDITS / STORAGE",s.credits,g.storage);
+        totals("DELIVERED / SPENT",s.delivered,s.spent);
+        totals("POWER / DRAIN",g.power,g.load);
+        totals("UNITS / STRUCTURES",g.mobiles,g.structures);
+        totals("TRAINED / BUILT",s.trained,s.builtCount);
+        totals("COPIED / CAPTURED",s.copies,s.captured);
+        totals("KILLS / LOSSES",s.kills,s.lost);
+        c.label(410,646,"HRC  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
+        c.label(410,692,"REPORT PAUSED   /   PRESS A KEY TO RETURN",paper);
+        return;
+    }
+    if (!v.help && !v.leave && !v.confirm) return;
+    if (v.help) {
+        c.box(246,149,948,602,ink);
+        outline(c,246,149,948,602,blue);
+        c.label(286,185,"BASIN   /   FIELD GUIDE",gold,3);
+        const char* lines[]{
+            "SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM",
+            "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
+            "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
+            "BUILD FROM HQ    TRAIN VIA HRC / VTS    TECH VIA R&D",
+            "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
+            "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
+            "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
+            "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
+            "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
+            "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
+            "ARROWS PAN   HOME BASE   END UNIT   F4 FOG   ESC BACK",
+            "G GUARD OR ESCORT    P PATROL    F7 FIELD REPORT"};
+        for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
+    } else {
+        c.box(405,339,630,240,ink);
+        outline(c,405,339,630,240,gold);
+        c.label(453,384,v.leave?"LEAVE SANDBOX?":"REPLACE CURRENT MAP?",paper,2);
+        c.label(453,438,"UNSAVED CHANGES WILL BE LOST.",muted,2);
+        button(c,490,488,202,52,"ENTER   YES",gold,ink,2);
+        button(c,747,488,202,52,"ESC   BACK",edge,paper,2);
+    }
+}
+}
+void View::draw(SDL_Renderer* r) {
+    if (playback) {
+        playback->draw(r);
+        Canvas badge(r);
+        button(badge,ox+310,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
+        return;
+    }
+    if (showArt) art.load(r,folder);
+    Canvas c(r);
+    c.color(ink); atlas::ui::require(SDL_RenderClear(r));
+    auto* a=focus();
+    const SDL_Rect clip{ox,oy,across*tile,downMap*tile};
+    atlas::ui::require(SDL_SetRenderClipRect(r,&clip));
+    terrain(c,*this);
+    for (int layer:{0,1}) for (const auto& b:world.all)
+        if (b.alive() && int(portable(b.kind))==layer && world.seen(side,b) &&
+            !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) drawActor(c,*this,b);
+    effects(c,*this);
+    if (drag) outline(c,startX,startY,x-startX,y-startY,blue);
+    const int p=locate(x,y);
+    const auto& v=*this;
+    if (valid(p)) {
+        if (tool>=0 && tool<count) {
+            const auto& d=spec[tool];
+            const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
+            const auto color=ok?blue:red;
+            outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
+            if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
+        } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
+    }
+    atlas::ui::require(SDL_SetRenderClipRect(r,nullptr));
+    control(c,*this,a);
+    if (world.result) button(c,ox+345,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
+    std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
+    if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
+    if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
+        "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
+    if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
+        tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+    if (x>=panel && x<1416 && y>=144 && y<434) {
+        const int hover=2*(int(y-144)/58)+int(x-panel)/172;
+        const auto list=items();
+        if (hover<int(list.size()) && list[hover].k<count) {
+            const auto& item=list[hover];
+            const auto& d=spec[item.k];
+            tip=std::string(d.name)+"   "+to_string(d.price)+" CR   HP "+to_string(d.hp)+
+                (d.speed?"   MOVE "+to_string(d.speed):"   POWER "+to_string(d.watts))+
+                (d.range?"   RANGE "+to_string(d.range):"");
+        }
+    }
+    if (SDL_GetTicks()<until) tip=message;
+    if (tip.size()>63) tip.resize(63);
+    c.label(24,816,tip,tool>=0?gold:paper,2);
+    const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";
+    c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   F2 TEAM   CTRL + 0-9 GROUP    ESC BACK",muted);
+    button(c,884,850,164,36,"F1   GUIDE",slate,blue);
+    overlay(c,*this);
+}
+}

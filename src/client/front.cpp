@@ -16,7 +16,7 @@ Menu Front::menu() const {
     Menu m;
     switch (page) {
         case Page::home: m.add("PLAY"); m.add("LOAD SAVED GAME"); m.add("OPTIONS"); m.add("EXIT"); break;
-        case Page::play: m.add("SKIRMISH"); m.add("STORY MISSION"); break;
+        case Page::play: m.add("SKIRMISH"); m.add("STORY MISSION"); m.add("SANDBOX   /   FREE PLAY"); break;
         case Page::story: m.add("STORY"); m.add("CUSTOM"); break;
         case Page::missions: m.add("01   HOLD THE RELAY"); m.add("02   MANUAL SIGNAL");
             m.add("03   TWIN PASSES"); m.add("04   BEACON RUN"); break;
@@ -99,7 +99,12 @@ void Front::choose(int i) {
     switch (page) {
         case Page::home:
             visit(i==0?Page::play:i==1?Page::loading:i==2?Page::options:Page::quit); break;
-        case Page::play: visit(i?Page::story:Page::setup); break;
+        case Page::play:
+            if (i==2) {
+                field=std::make_unique<basin::ui::View>(folder);
+                field->reset(1); visit(Page::sandbox);
+            } else visit(i?Page::story:Page::setup);
+            break;
         case Page::story: visit(i?Page::custom:Page::missions); break;
         case Page::missions:
             ridge=watch::ui::View{};
@@ -174,7 +179,27 @@ void Front::replay() {
     game=Session(tape->world.rule,tape->world.seed); game.speed=tape->speed;
     page=Page::combat; paused=false; shown={}; drag=false; until=0;
 }
+bool Front::consumeTime(Uint64& debt) {
+    if (!rate()) return false;
+    // The accumulator counts elapsed nanoseconds times 60. Five pulses
+    // span one 60 Hz tick and 24 span one 80 ms sandbox update. Consume
+    // fractional ticks too, so interpolation never runs past a step and
+    // then snaps forward on the following frame.
+    if (page==Page::sandbox) {
+        constexpr Uint64 pulseCost=200000000;
+        const int n=int(std::min<Uint64>(5,debt/pulseCost));
+        if (!n) return false;
+        field->tick(n);
+        debt-=n*pulseCost;
+    } else {
+        if (debt<1000000000) return false;
+        tick();
+        debt-=1000000000;
+    }
+    return true;
+}
 void Front::tick() {
+    if (page==Page::sandbox) { field->tick(); return; }
     if (page==Page::ridge) { ridge.tick(); return; }
     if (page!=Page::combat || paused) return;
     previousTick=game.world.tick;
@@ -192,6 +217,7 @@ void Front::tick() {
     if (game.world.result!=Result::live) { paused=true; page=Page::finished; focus=0; drag=false; until=0; }
 }
 int Front::rate() const {
+    if (page==Page::sandbox) return field->rate();
     if (page==Page::ridge)
         return !ridge.paused && ridge.sim.outcome()==watch::Outcome::active?ridge.speed:0;
     return page==Page::combat && !paused?game.speed:0;
@@ -199,6 +225,21 @@ int Front::rate() const {
 
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
+    if (page==Page::sandbox) {
+        if (e.type==SDL_EVENT_RENDER_DEVICE_RESET) {
+            field->art=basin::ui::Art{};
+            if (field->playback) field->playback->art=basin::ui::Art{};
+        }
+        SDL_Event input=e;
+        if (e.type==SDL_EVENT_KEY_DOWN) {
+            for (int i=0;i<bindCount;++i) if (prefs.key[i]==e.key.key) {
+                input.key.key=defaults[i]; break;
+            }
+        }
+        field->event(input);
+        if (field->exitRequested) { field.reset(); back(); }
+        return;
+    }
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
         rebind=-1;
         if (page==Page::confirm) cancelPreview();

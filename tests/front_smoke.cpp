@@ -76,6 +76,89 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     w.base[0].hp=100; w.base[1].hp=0;
     app.draw(r,t);
     check(pixel()==48,"north turret orientation");
+    namespace b=wi::basin;
+    const auto icons=dir/"icons";
+    check(fs::create_directory(icons),"fixture icons");
+    const auto icon=icons/"ShortRangeInfantry.png";
+    const auto iconName=icon.u8string();
+    check(SDL_SavePNG(png.get(),std::string(iconName.begin(),iconName.end()).c_str()),"editor PNG");
+    const auto smokeStrip=dir/"proc.anir.txt";
+    { std::ofstream out(smokeStrip);
+      out<<"strip 0 'test' frames 2 delay 0\n"
+         <<"  frame 0 bounds 0 0 14 12 hold 0 special 0 0\n"
+         <<"  frame 1 bounds 0 0 0 0 hold 5 special 0 0\n";
+    }
+    const auto firstPuff=dir/"proc.anir_0_0.png";
+    std::filesystem::copy_file(icon,firstPuff);
+    b::ui::Art fieldArt;
+    fieldArt.load(r,root);
+    check(fieldArt.types==4 && fieldArt.loaded==75 && fieldArt.blanks==1,"sandbox frame inventory");
+    auto puffPixel=[&](int tick) {
+        check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r),"clear timed fixture");
+        check(fieldArt.show(r,b::processor,0,0,103,102,false,false,tick),"timed fixture");
+        const SDL_Rect rect{105,105,1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+        Uint8 red=0,green=0,blue=0,alpha=0;
+        check(sample && SDL_ReadSurfacePixel(sample.get(),0,0,&red,&green,&blue,&alpha),"blank sample");
+        return red;
+    };
+    check(puffPixel(0)!=7 && puffPixel(1)==7 && puffPixel(6)==7 && puffPixel(7)!=7,"timed blank");
+    auto fieldWorld=b::World::start(1);
+    const auto* tank=fieldWorld.get(fieldWorld.first(0,b::broadsword));
+    check(tank && fieldArt.draw(r,*tank,fieldWorld,80,80) &&
+          fieldArt.show(r,b::guard,40,0,115,115,false,true),"sandbox sprite draw");
+    const auto docs=dir/"sequences",parts=docs/"sri",bitmap=parts/"piece.png";
+    check(fs::create_directories(parts),"sequence directory");
+    const SDL_Rect paint{0,0,6,12},neutral{6,0,6,12};
+    const auto sequenceName=bitmap.u8string();
+    check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),255,0,255)) &&
+          SDL_FillSurfaceRect(png.get(),&paint,SDL_MapSurfaceRGB(png.get(),0,116,232)) &&
+          SDL_FillSurfaceRect(png.get(),&neutral,SDL_MapSurfaceRGB(png.get(),125,125,125)) &&
+          SDL_SavePNG(png.get(),std::string(sequenceName.begin(),sequenceName.end()).c_str()),"team paint fixture");
+    const auto doc=docs/"sri.amx";
+    auto fixture=[&](const char* name) {
+        std::ofstream out(doc);
+        out<<R"(<a1:StripSet id="ref-1"><_x0030_ href="#ref-2"/></a1:StripSet>
+<a1:Strip id="ref-2"><Name id="ref-9">jog 2</Name><DefHoldCount>1</DefHoldCount><FrameCount>1</FrameCount><_x0030_ href="#ref-3"/></a1:Strip>
+<a1:Frame id="ref-3"><BitmapPlacers href="#ref-4"/><HoldCount>2</HoldCount></a1:Frame>
+<a1:BitmapPlacerList id="ref-4"><_x0030_ href="#ref-5"/><_x0031_ href="#ref-6"/></a1:BitmapPlacerList>
+<a1:BitmapPlacer id="ref-5"><Point><x>7</x><y>6</y></Point><XBitmap href="#ref-7"/></a1:BitmapPlacer>
+<a1:BitmapPlacer id="ref-6"><Point><x>-9</x><y>6</y></Point><XBitmap href="#ref-7"/></a1:BitmapPlacer>
+<a1:XBitmap id="ref-7"><FileName id="ref-8">sri\)"<<name<<"</FileName></a1:XBitmap>";
+    };
+    fixture("piece.png");
+    b::ui::Art multi;
+    multi.sequences(r,docs);
+    check(multi.documents==1 && multi.images==1 && multi.frames==1 && multi.has(b::guard,18),"sequence references");
+    const auto& layers=multi.strips.at(18).front();
+    check(layers.x==-7 && layers.hold==4 && layers.overlays.size()==1 && layers.overlays.front().x==9,"layers and timing");
+    check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r) &&
+          multi.show(r,b::guard,18,0,120,116,false,false,3),"composed image");
+    for (int sx:{115,131}) {
+        const SDL_Rect rect{sx,112,1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> snap(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+        Uint8 red=0,g=0,b0=0,alpha=0;
+        check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&red,&g,&b0,&alpha) && red!=7,"layer pixels");
+    }
+    check(multi.show(r,b::guard,18,0,120,150,true,false,3),"east paint composition");
+    auto color=[&](int sx,int sy) {
+        const SDL_Rect rect{sx,sy,1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> snap(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+        Uint8 r0=0,g=0,b0=0,alpha=0;
+        check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&r0,&g,&b0,&alpha),"read team color");
+        return int(r0)*65536+int(g)*256+b0;
+    };
+    for (int x0:{113,129}) {
+        check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82e26,"team swatch");
+        check(color(x0+8,112)==0x7d7d7d && color(x0+8,146)==0x7d7d7d,"neutral paint");
+        check(color(x0+13,112)==0x070809 && color(x0+13,146)==0x070809,"transparent key");
+    }
+    fixture("../piece.png"); multi.sequences(r,docs);
+    fixture("missing.png"); multi.sequences(r,docs);
+    check(multi.documents==1 && multi.rejected==2 && multi.has(b::guard,18),"keep last complete sequence");
+    fs::remove(bitmap); fs::remove(parts); fs::remove(doc); fs::remove(docs);
+    std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok teams=ok alpha=ok\n");
+    fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
     const auto before=app.game;
     app.art.reset();
     fs::remove(files.back());
@@ -84,6 +167,9 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     { std::ofstream out(files.back()); out<<"invalid"; }
     app.art.reset(); app.draw(r,t);
     check(!app.art.active() && app.game==before,"invalid PNG");
+    fieldArt={}; fieldArt.load(r,root);
+    check(fieldArt.loaded==72 && fieldArt.missing && fieldArt.draw(r,*tank,fieldWorld,65,65),"sandbox per-frame fallback");
+    std::printf("BASIN art synthetic=75 blank=ok editor=ok partial=72 recovery=ok\n");
     for (const auto& file:files) fs::remove(file);
     fs::remove(dir); fs::remove(link);
     std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");
@@ -123,6 +209,236 @@ static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::pat
         std::printf("PROFILES UI %s saved=473 continued=1080 replay=ok restart=ok\n",rulesFor(rule).name);
     }
     classicArtTest(r,t,root);
+}
+static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root,
+                         const wi::basin::ui::Art* library=nullptr) {
+    namespace b=wi::basin;
+    Front f(root);
+    choose(f,0); choose(f,2);
+    check(f.page==Page::sandbox && f.field && !f.rate(),"sandbox menu");
+    auto& v=*f.field;
+    if (library) v.art=*library;
+    auto& w=v.world;
+    auto panelTab=[&](int n){ click(f,1090.f+n*69,103); };
+    auto item=[&](int n){ click(f,1135.f+172*(n%2),158.f+58*(n/2)); };
+    auto point=[&](int x,int y,bool right=false){ click(f,40.f+x*32,108.f+y*32,right); };
+    auto image=[&](const char* path){
+        const auto before=w; v.until=0;
+        const auto output=library?(root/path).string():std::string(path);
+        frame(f,r,t,output.c_str()); check(w==before,"basin render");
+    };
+    image("front-basin.png");
+    check(w.ore[b::cell(8,3)] && w.ore[b::cell(55,60)] && w.rock[b::cell(15,5)],"map resources");
+    check(w.grid(0).storage==8000 && w.grid(1).storage==8000 && w.first(0,b::replicator),"outposts");
+    panelTab(1); item(1);
+    check(!w.get(w.first(0,b::hrc))->n,"tech lock");
+    item(0); check(v.focus() && v.focus()->kind==b::hrc && v.focus()->n==1,"queue guard");
+    point(12,12,true); check(v.focus()->rally==b::cell(12,12),"rally");
+    panelTab(2); item(0);
+    check(v.focus()->kind==b::lab && v.focus()->n==1,"research");
+    key(f,SDLK_PERIOD); check(w.ticks==1,"single step");
+    key(f,SDLK_SPACE); for (int i=0;i<600;++i) f.tick();
+    key(f,SDLK_SPACE);
+    check(w.ticks==126 && v.focus()->paid==378 && !w.get(w.first(0,b::hrc))->work,"research clock");
+    image("front-research.png");
+    key(f,SDLK_F6); const auto saved=w;
+    key(f,SDLK_SPACE); for (int i=0;i<1800;++i) f.tick();
+    check(w.team[0].tech==1 && w.first(0,b::guard),"upgrade complete");
+    key(f,SDLK_F6); const auto later=w;
+    key(f,SDLK_F5);
+    check(bool(v.playback),"replay starts");
+    for (int i=0;i<3600 && v.playback;++i) f.tick();
+    check(v.paused && v.replayOk && !v.playback && w==later,"non-destructive replay");
+    std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
+    key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
+    key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
+    {
+        // Exercise filename precedence in the private test folder. The model
+        // tests separately cover decoding actual V1, V2 and V3 data.
+        namespace fs=std::filesystem;
+        const auto current=root/"basin-v4.sav",backup=root/"basin-v4.sav.bak";
+        const auto first=root/"basin-v1.sav",second=root/"basin-v2.sav.bak",third=root/"basin-v3.sav";
+        fs::rename(current,first);
+        fs::rename(backup,second);
+        fs::copy_file(second,third);
+        key(f,SDLK_F9); check(w==saved,"prefer V3 over V1 filename");
+        fs::remove(third);
+        key(f,SDLK_F9); check(w==later,"old primary filename");
+        key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved,"independent backup lookup");
+        std::ofstream(current)<<"broken";
+        key(f,SDLK_F9);
+        check(w==saved && v.message=="SLOT MISSING OR INVALID","never mask corrupt current save");
+        fs::remove(current);
+        fs::rename(first,current);
+        fs::rename(second,backup);
+        key(f,SDLK_F9); check(w==later && v.paused,"restore current slot");
+        std::printf("SLOTS precedence=ok backup=ok damaged=preserved\n");
+    }
+    key(f,SDLK_F4); check(w.fog && !w.visible(0,b::cell(58,51)),"fog switch");
+    key(f,SDLK_F4); check(!w.fog,"reveal switch");
+    key(f,SDLK_F2); check(v.side==1,"swap side");
+    check(v.leftCol==32 && v.topRow==40,"east base camera");
+    click(f,1082,449);
+    check(v.leftCol==0 && v.topRow==0,"minimap pan");
+    panelTab(3); item(7); point(20,16); point(20,16,true);
+    check(w.at(b::cell(20,16)) && w.get(w.at(b::cell(20,16)))->kind==b::hydra,"lab unit");
+    key(f,SDLK_1,SDL_KMOD_CTRL); key(f,SDLK_A); key(f,SDLK_1);
+    check(v.selected.size()==1 && v.focus()->kind==b::hydra,"lab group");
+    point(19,16,true);
+    check(v.focus()->action==b::travel,"lab move");
+    click(f,1350,556); click(f,1350,556); item(3); point(20,13); point(20,13,true);
+    check(w.first(1,b::gatling)!=0,"spawn page three");
+    image("front-spawn.png");
+    panelTab(4); item(7); key(f,SDLK_RETURN);
+    check(w.first(0,b::hq) && !w.first(0,b::generator) && !v.side,"HQ reset");
+    panelTab(0); item(0); point(1,6); check(w.get(w.first(0,b::hq))->site,"reserve");
+    key(f,SDLK_SPACE); for (int i=0;i<610;++i) f.tick(); key(f,SDLK_SPACE);
+    check(w.first(0,b::generator)!=0,"finish generator");
+    item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<1620;++i) f.tick(); key(f,SDLK_SPACE);
+    check(w.first(0,b::bullpup)!=0,"built miner");
+    panelTab(4); item(0); point(10,10); point(10,10,true);
+    check(w.ore[b::cell(10,10)]==50,"place ore");
+    key(f,SDLK_TAB); key(f,SDLK_TAB);
+    key(f,SDLK_SPACE);
+    for (int i=0;i<3200 && !w.receipts;++i) f.tick();
+    key(f,SDLK_SPACE);
+    const auto* miner=w.get(w.first(0,b::bullpup));
+    check(miner && miner->service==6 && w.docked(miner->home)==miner->id && w.receipts,"dock event");
+    image("front-unload.png");
+    std::printf("FIELD dock=unloading cash=credited live=ok\n");
+    key(f,SDLK_F1); image("front-basin-guide.png"); key(f,SDLK_F1);
+    item(9); key(f,SDLK_RETURN);
+    check(!w.first(0,b::hq) && !w.grid(1).mobiles,"empty reset");
+    panelTab(3); item(6); point(4,8); point(4,8,true); point(27,8,true);
+    const int runner=w.first(0,b::broadsword);
+    check(runner && w.get(runner)->goal==b::cell(27,8),"straight drive");
+    key(f,SDLK_SPACE);
+    float previous=0;
+    int samples=0,pixels=0;
+    // Deliberately offset frames from the simulation by half a 60 Hz tick.
+    Uint64 debt=500000000;
+    for (int frameNo=1;frameNo<=215;++frameNo) {
+        debt+=1000000000;
+        while (f.consumeTime(debt)) {}
+        if (!w.ticks) continue;
+        f.fraction=float(debt)/1000000000.f;
+        const auto* unit=w.get(runner);
+        if (!(frameNo%12)) f.draw(r,t); else v.present(f.fraction);
+        const auto pos=v.point(*unit);
+        if (previous) {
+            check(pos.x>previous && pos.x-previous<.46f,"frame stall or jump");
+            if (frameNo>=16)
+                check(std::abs((pos.x-previous)-5.f/12)<.0001f,"uneven frame pacing");
+            ++samples;
+        }
+        previous=pos.x;
+        if (!(frameNo%12)) {
+            // The left edge of the actual health bar follows the sprite.
+            const SDL_Rect rect{int(pos.x)-14,int(pos.y)-18,2,1};
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> strip(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+            auto teal=[&](int i) {
+                Uint8 red=0,green=0,blue=0,alpha=0;
+                check(strip && SDL_ReadSurfacePixel(strip.get(),i,0,&red,&green,&blue,&alpha),"health pixels");
+                return red==0x63 && green==0xe4 && blue==0xc6;
+            };
+            check(!teal(0) && teal(1),"rendered vehicle position");
+            ++pixels;
+        }
+    }
+    check(samples==210 && pixels==17,"frame sample coverage");
+    key(f,SDLK_SPACE);
+    const auto* car=w.get(runner);
+    const auto here=v.point(*car);
+    const int oldX=b::col(car->pos);
+    f.fraction=.99f; f.draw(r,t);
+    check(v.point(*car).x==here.x && here.x>40+oldX*32+16,"paused between cells");
+    point(oldX,8); check(!v.focus(),"ghost at reserved cell");
+    click(f,here.x,here.y); check(v.focus()==car,"moving pick");
+    point(24,10,true); check(car->goal==b::cell(24,10),"retarget picked car");
+    key(f,SDLK_F5);
+    for (int i=0;i<300 && v.playback;++i) f.tick();
+    check(!v.playback && v.replayOk,"sub-tick pick in replay");
+    std::printf("CRUISE UI frames=%d pixels=%d pause=ok pick=ok replay=ok\n",samples,pixels);
+    key(f,SDLK_G); point(13,8);
+    check(car->action==b::defend,"guard tool");
+    key(f,SDLK_P); point(19,8);
+    check(car->action==b::patrol,"patrol tool");
+    key(f,SDLK_SPACE); key(f,SDLK_F7);
+    const auto frozen=w.ticks;
+    f.draw(r,t); f.tick();
+    check(v.report && !v.rate() && w.ticks==frozen,"report frozen");
+    key(f,SDLK_F7); check(!v.report && v.rate(),"return from report");
+    key(f,SDLK_SPACE);
+    std::printf("PLAY UI guard=ok patrol=ok report=ok\n");
+    // Start again from the menu. No simulation edits, free placement,
+    // resources, vision toggles, direct commands or developer hotkeys.
+    panelTab(4); item(7); key(f,SDLK_RETURN);
+    auto advanceBy=[&](int ticks) {
+        const int target=w.ticks+ticks;
+        check(v.paused,"match expected pause");
+        key(f,SDLK_SPACE);
+        for (int i=0;i<ticks*5+10 && w.ticks<target && f.rate();++i) f.tick();
+        if (f.rate()) key(f,SDLK_SPACE);
+        check(w.ticks==target || w.result,"clock in match");
+    };
+    auto afford=[&](int kind) {
+        for (int k=0;k<110 && w.team[0].credits<b::cost(kind);++k) advanceBy(25);
+        check(w.team[0].credits>=b::cost(kind),"mining income in match");
+    };
+    auto build=[&](int pageIndex,int kind,int x0,int y0) {
+        afford(kind); panelTab(0); item(pageIndex); point(x0,y0);
+        const int site=w.at(b::cell(x0,y0));
+        check(site && w.get(site)->builder && w.get(site)->kind==kind,"site in match");
+        advanceBy(b::duration(kind));
+        check(w.get(site)->ready(),"complete in match");
+    };
+    build(0,b::generator,1,6);
+    build(1,b::processor,4,6);
+    build(2,b::hrc,8,8);
+    panelTab(1); item(0); point(13,10,true); advanceBy(500);
+    check(w.first(0,b::guard) && w.get(w.first(0,b::guard))->pos==b::cell(13,10) &&
+          w.receipts && w.fog && !w.visible(0,b::cell(58,51)),"earned and rallied");
+    build(3,b::vts,4,12);
+    build(0,b::generator,1,13);
+    build(5,b::lab,9,12);
+    afford(b::count+1); panelTab(2); item(1); advanceBy(b::duration(b::count+1));
+    check(w.team[0].tech==2,"upgrade in match");
+    afford(b::cyclops); panelTab(1); item(7); advanceBy(b::duration(b::cyclops));
+    check(w.first(0,b::cyclops)!=0,"artillery in match");
+    const int gun=w.get(w.first(0,b::cyclops))->pos;
+    point(b::col(gun),b::row(gun)); key(f,SDLK_F);
+    click(f,1082+56*2,449+51*2,true);
+    check(v.focus() && v.focus()->action==b::sweep,"minimap advance in match");
+    advanceBy(125);
+    click(f,1082+57*2,449+51*2);
+    if (library) {
+        for (int i=0;i<4500 && !w.result && !w.get(w.first(0,b::cyclops))->delay;++i) advanceBy(1);
+        image("front-siege.png");
+    }
+    advanceBy(5000);
+    check(w.result==1 && !w.first(1,b::hq) && w.team[0].trained==2 && w.team[0].builtCount==6 &&
+          w.team[0].kills==1 && w.safe(),"victory in match");
+    image("front-field-win.png");
+    key(f,SDLK_F7); image("front-field-report.png"); key(f,SDLK_F7);
+    const auto victory=w;
+    key(f,SDLK_F5);
+    check(bool(v.playback),"full match replay start");
+    for (int n=0;n<(w.ticks+2)*5 && v.playback;++n) f.tick();
+    check(v.replayOk && !v.playback && w==victory,"full match replay");
+    key(f,SDLK_F6); key(f,SDLK_F9);
+    check(w==victory && v.paused,"save victory and stats");
+    std::printf("PLAY match=west buildings=6 trained=2 credits=%d ticks=%d replay=ok restore=ok\n",
+                w.team[0].delivered,w.ticks);
+    key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
+    check(f.page==Page::play && !f.field,"exit");
+    for (auto name:{"basin-v4.sav","basin-v4.sav.bak"}) std::filesystem::remove(root/name);
+    std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
+}
+void reviewField(SDL_Renderer* r,SDL_Texture* t,const wi::basin::ui::Art& art) {
+    const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
+    check(std::filesystem::create_directory(root),"new isolated review folder");
+    sandboxCheck(r,t,root,&art);
+    std::printf("LIBRARY review=%s\n",root.string().c_str());
 }
 void smoke(SDL_Renderer* r,SDL_Texture* t) {
     const auto root=std::filesystem::path("copper-trial-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -373,6 +689,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     std::printf("COPPER devices remap=ok groups=ok video=ok rollback=ok mixer=ok pan=ok drive=ok\n");
     for (auto file:{"crossing-2.sav","front.ini","crossing-1.sav","crossing-1.sav.bak"}) std::filesystem::remove(root/file);
     profilesUI(r,t,root);
+    sandboxCheck(r,t,root);
     std::filesystem::remove(root);
     std::printf("COPPER UI play=ok prefs=ok groups=ok backup=ok reload=ok win=%u replay=ok loss=ok quit=ok\n",victory.world.tick);
 }

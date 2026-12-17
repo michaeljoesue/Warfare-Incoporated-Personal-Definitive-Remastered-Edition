@@ -95,8 +95,6 @@ Actions Script::run(const Operation& op,const Facts& f,Step now,bool settlement)
     return out;
 }
 void Sight::cast(Cell c,int radius) {
-    for (int y=std::max(0,c.y-radius);y<=std::min(height-1,c.y+radius);++y)
-        for (int x=std::max(0,c.x-radius);x<=std::min(width-1,c.x+radius);++x)
-            if (clearShot(c,{x,y},radius)) known[x+y*width]=lit[x+y*width]=true;
+    reveal(c,radius,width,height,clearShot,[&](int p){known[p]=lit[p]=true;});
 }
 }

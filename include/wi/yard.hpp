@@ -49,6 +49,24 @@ struct Unit {
     bool operator==(const Unit&) const=default;
 };
 enum class Line { reserve, charge, refund, release, income, finish };
+constexpr int installment(int work,int price,int ticks) { return work*price/ticks; }
+inline void postTo(Account& bank,Line type,int amount) {
+    switch (type) {
+        case Line::reserve: bank.reserved+=amount; break;
+        case Line::charge:
+            bank.reserved-=amount;
+            bank.balance-=amount;
+            bank.refundable+=amount;
+            break;
+        case Line::release: bank.reserved-=amount; break;
+        case Line::refund:
+            bank.balance+=amount;
+            bank.refundable-=amount;
+            break;
+        case Line::finish: bank.refundable-=amount; break;
+        case Line::income: break; // Already credited by the processor on this tick.
+    }
+}
 struct Posting {
     int seq;
     Step tick;

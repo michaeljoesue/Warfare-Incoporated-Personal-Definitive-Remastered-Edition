@@ -71,21 +71,7 @@ Result Yard::preview(Action a) const {
 
 void Yard::post(Line type,int source,int amount) {
     auto& bank=mine.funds;
-    switch (type) {
-        case Line::reserve: bank.reserved+=amount; break;
-        case Line::charge:
-            bank.reserved-=amount;
-            bank.balance-=amount;
-            bank.refundable+=amount;
-            break;
-        case Line::release: bank.reserved-=amount; break;
-        case Line::refund:
-            bank.balance+=amount;
-            bank.refundable-=amount;
-            break;
-        case Line::finish: bank.refundable-=amount; break;
-        case Line::income: break; // Already credited by the processor on this tick.
-    }
+    postTo(bank,type,amount);
     journal.push_back({int(journal.size())+1,mine.clock(),type,source,amount,
                        bank.balance,bank.reserved,bank.refundable});
 }
@@ -135,7 +121,7 @@ Result Yard::send(Action a) {
 void Yard::progress(Task& t) {
     ++t.progress;
     const auto rate=spec(t.kind);
-    const int due=t.progress*rate.cost/rate.ticks;
+    const int due=installment(t.progress,rate.cost,rate.ticks);
     if (due>t.paid) post(Line::charge,t.id,due-t.paid);
     t.paid=due;
 }

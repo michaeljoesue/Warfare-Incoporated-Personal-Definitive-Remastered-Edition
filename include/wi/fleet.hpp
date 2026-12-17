@@ -6,12 +6,21 @@
 
 namespace wi::atlas {
 enum class Kind { infantry, light, heavy, miner };
+// Sandbox segments have independent clocks. Zero duration retains the
+// common progress contract of the original Atlas exercises.
+struct Timing {
+    int duration=0,elapsed=0,entry=0,exit=0;
+    int remaining() const { return duration-elapsed; }
+    double fraction(double offset=0) const;
+    bool operator==(const Timing&) const=default;
+};
 struct Body {
     Point start, end;
     Kind kind;
     int group;
     int wait=0, longest=0;
     double facing=0, turn=0;
+    Timing motion{};
     bool moving() const { return start!=end; }
     int radius() const { return std::array{6,8,10,9}[int(kind)]; }
     int range() const { return std::array{3,6,4,5}[int(kind)]; }
@@ -25,6 +34,21 @@ struct Tally {
     std::uint64_t ticks=0;
 };
 
+// An RTS order may name a point or the perimeter of a target footprint.
+// speed and the remainder carried between legs are in 1/256 cells.
+struct Request {
+    bool operator==(const Request&) const=default;
+    int goal=-1, reach=0, width=1, height=1, waited=0, team=0;
+    int speed=16,carry=0,heading=-1,committed=-1;
+    bool waypoint=false;
+    Timing motion{};
+};
+struct Pullout {
+    int member=-1;
+    std::vector<int> path;
+    bool operator==(const Pullout&) const=default;
+};
+double ease(double fraction);
 bool safePair(const Body& a,const Body& b);
 class Fleet {
     Terrain field;
@@ -35,7 +59,10 @@ class Fleet {
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
     };
-    std::array<Order,2> orders;
+    std::vector<Order> orders=std::vector<Order>(2);
+    std::vector<Request> live;
+    std::vector<int> strength;
+    bool steer(int car);
     std::vector<int> owner,queue,priority;
     std::vector<unsigned char> taken;
     Tally stats;
@@ -64,6 +91,10 @@ public:
     // Shift a stopped formation one short leg, preserving relative offsets.
     bool translate(int dx,int dy,int group=0);
     bool travelling() const { return duration!=0; }
+    // Keep in-flight legs and schedule ready drivers. Use the same
+    // waves, turn order, reservations, passing and settling as tick().
+    void dispatch(const std::vector<Request>& batch,Pullout& pullout);
+    bool parked(int i) const;
     void tick();
     Pose pose(int index) const;
     const Terrain& terrain() const { return field; }

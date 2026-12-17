@@ -142,10 +142,8 @@ void Depot::work(int i) {
             break;
         case Job::unloading:
             if (funds.room()>0 && ++a.work==transferTime) {
-                const int amount=std::min({2,a.cargo,funds.room()});
-                book.push_back({book.size()+1,time+1,i,a.plant,amount,funds.balance+amount});
-                funds.balance+=amount;
-                a.cargo-=amount;
+                const int amount=transfer(funds,a.cargo,2);
+                book.push_back({book.size()+1,time+1,i,a.plant,amount,funds.balance});
                 a.work=0;
                 if (!a.cargo) a.job=Job::leaving;
             }
@@ -163,13 +161,14 @@ void Depot::work(int i) {
 void Depot::grant(int p) {
     auto& plant=plants[p];
     if (!plant.online || plant.owner>=0) return;
-    int first=-1;
+    DockQueue line;
     for (int i=0;i<count;++i) {
         const auto& a=trucks[i];
         // A stopped or redirected vehicle can still physically occupy the dock.
         if (a.at==dock(p) || a.next==dock(p)) return;
-        if (a.job==Job::queued && a.plant==p && (first<0 || a.ticket<trucks[first].ticket)) first=i;
+        if (a.job==Job::queued && a.plant==p) line.offer(i,a.ticket);
     }
+    const int first=line.first;
     if (first<0) return;
     plant.owner=first;
     trucks[first].job=Job::entering;

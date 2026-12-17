@@ -1,0 +1,512 @@
+#include "wi/basin.hpp"
+#include <iostream>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <filesystem>
+using namespace wi::basin;
+namespace {
+void check(bool test,const char* why) { if (!test) throw std::runtime_error(why); }
+void run(World& w,int n) { while (n-->0) w.step(); }
+void resume(const World& w,int n) {
+    World next,base=w;
+    auto raw=encode(w);
+    check(decode(raw,next) && next==w,"save roundtrip");
+    raw.back()^=1;
+    check(!decode(raw,next) && next==w,"bad save");
+    for (int i=0;i<n;++i) { base.step(); next.step(); check(base==next,"continuation"); }
+}
+void building() {
+    auto w=World::start();
+    const int id=w.first(0,hq);
+    check(w.requirement(0,processor) && w.requirement(0,wall) && w.requirement(0,command),"locks");
+    check(w.order(id,generator,cell(26,12)) && w.order(id,generator,cell(4,9)),"placement");
+    check(!w.order(id,generator,cell(1,6)),"generator");
+    run(w,60); resume(w,100);
+    check(w.cancel(id) && w.team[0].credits==5000 && !w.at(cell(1,6)),"refund site");
+    check(!w.order(id,generator,cell(1,6)),"generator again");
+    run(w,125); check(w.grid(0).power==40,"power");
+    check(!w.order(id,processor,cell(4,6)),"processor");
+    run(w,187);
+    check(w.grid(0).storage==3000 && w.first(0,bullpup),"processor gift");
+    check(!w.order(id,warehouse,cell(1,12)),"storage");
+    run(w,187); check(w.grid(0).storage==8000,"capacity");
+    check(!w.requirement(0,vts) && w.requirement(0,rocket),"tower dependency");
+    check(!w.order(id,radar,cell(8,9)),"radar");
+    run(w,187); check(!w.requirement(0,rocket),"rocket unlock");
+    const int tower=w.spawn(0,rocket,cell(8,12));
+    check(!w.powered(*w.get(tower)),"brownout");
+    w.spawn(0,generator,cell(1,16));
+    check(w.powered(*w.get(tower)),"recovered");
+    check(w.sell(w.first(0,radar)) && !w.powered(*w.get(tower)),"radar lost");
+    auto* base=w.get(id); base->hp-=10; base->repair=1;
+    const int credit=w.team[0].credits;
+    run(w,10); check(base->hp==500 && w.team[0].credits>=credit-10,"repair");
+    std::cout<<"BASIN build=ok capacity=8000 repair=ok radar=ok\n";
+}
+void industry() {
+    World w;
+    w.team[0].credits=50000;
+    w.spawn(0,hq,cell(0,0)); w.spawn(0,generator,cell(5,0)); w.spawn(0,generator,cell(7,0));
+    int barracks=w.spawn(0,hrc,cell(1,5)),plant=w.spawn(0,vts,cell(7,5)),rd=w.spawn(0,lab,cell(12,5));
+    w.spawn(0,processor,cell(17,6));
+    check(w.order(barracks,trooper) && w.order(plant,hydra) && w.order(barracks,scout),"tech bypass");
+    check(!w.order(barracks,guard) && !w.order(rd,count) && w.order(rd,count+1),"tech jobs");
+    run(w,100); resume(w,200);
+    check(!w.get(barracks)->work && w.get(rd)->paid==300 && w.cancel(rd),"research pause");
+    check(w.team[0].credits==50000 && !w.order(rd,count),"tech refund");
+    run(w,250); check(w.team[0].tech==1 && !w.order(rd,count+1),"hrc tech");
+    run(w,334); check(w.team[0].tech==3 && w.team[0].credits==48100,"vts cost");
+    for (int k=guard;k<=dominion;++k) {
+        if (k==scout || k==marksman) continue;
+        const int f=k<=raider?barracks:plant;
+        check(!w.order(f,k),"unit production");
+        run(w,200);
+        check(w.first(0,k)!=0,"unit delivery");
+        w.erase(w.first(0,k));
+    }
+    for (int i=0;i<queueMax;++i) check(!w.order(plant,eagle),"enqueue");
+    check(w.order(plant,eagle)!=nullptr,"queue full");
+    w.team[0].credits=0; run(w,7); check(!w.get(plant)->work,"stall");
+    w.team[0].credits=1000; run(w,50); check(w.get(plant)->paid==75 && w.cancel(plant) && w.team[0].credits==925,"tail");
+    while (w.cancel(plant)) {}
+    check(w.team[0].credits==1000,"head refund");
+    check(!w.order(plant,eagle),"block");
+    for (int x=7;x<10;++x) w.spawn(0,guard,cell(x,7));
+    run(w,220); check(w.get(plant)->work==200 && !w.first(0,eagle),"blocked exit");
+    w.erase(w.at(cell(8,7))); w.step(); check(w.first(0,eagle)>0,"free exit");
+    std::cout<<"BASIN production=10 research=1750 queue=50 blocked=ok\n";
+}
+void mining() {
+    World w;
+    w.spawn(0,processor,cell(2,10));
+    w.team[0].credits=2800;
+    for (int x=7;x<=10;++x) w.paint(cell(x,10),50);
+    auto* a=w.get(w.spawn(0,bullpup,cell(4,12)));
+    check(a && !w.direct(a->id,cell(7,10)),"send miner");
+    run(w,400);
+    check(w.team[0].credits==3000 && a->cargo==80 && w.team[0].delivered==200,"storage stop");
+    resume(w,50);
+    w.spawn(0,warehouse,cell(12,3));
+    run(w,600); check(w.team[0].delivered==2000 && !a->cargo,"storage resumed");
+    w.regrowth=1; run(w,250); check(w.ore[cell(7,10)]==10,"regrowth");
+    auto* second=w.get(w.spawn(0,bullpup,cell(1,12)));
+    check(second!=nullptr,"second miner"); second->action=seek;
+    for (int x=6;x<12;++x) w.paint(cell(x,15),50);
+    run(w,300); resume(w,300);
+    w.erase(w.first(0,processor));
+    check(!second->home && !a->home,"stale home");
+    const int home=w.spawn(0,processor,cell(11,7)); run(w,600);
+    check(home && w.team[0].delivered>4000,"multiple miners reroute");
+    std::cout<<"BASIN ore=2000 storage=ok regrowth=ok reroute=ok\n";
+}
+void combat() {
+    for (int k=0;k<count;++k) {
+        World w;
+        check(w.spawn(0,k,cell(3,3)) && w.spawn(1,k,cell(22,14)),"roster");
+        resume(w,3);
+        if (k>=hrc && !constructible(k)) continue;
+        if (!spec[k].range || k==raider) continue;
+        if (k>=gatling) {
+            w.spawn(0,generator,cell(1,10)); w.spawn(0,radar,cell(5,10));
+        }
+        int enemy=w.spawn(1,wall,cell(5,3));
+        w.step(); check(w.get(enemy)->hp==300,"auto wall");
+        check(!w.direct(w.first(0,k),cell(5,3)),"attack wall");
+        w.step(); check(w.get(enemy)->hp==300-spec[k].building,"weapon");
+    }
+    World w;
+    int raid=w.spawn(0,raider,cell(1,8)),store=w.spawn(1,warehouse,cell(4,8));
+    w.spawn(1,processor,cell(19,8));
+    check(!w.direct(raid,cell(4,8)),"capture");
+    run(w,90); check(!w.get(raid) && w.get(store)->side==0 && w.team[0].credits==7500,"transfer");
+    int truck=w.spawn(0,dominion,cell(8,3));
+    w.paint(cell(7,3),-1); check(!w.deploy(truck),"overlap");
+    w.get(truck)->hp=80; w.paint(cell(7,3),0);
+    check(w.deploy(truck) && w.first(0,hq)==truck && w.get(truck)->hp==200,"deploy");
+    int gun=w.spawn(0,eagle,cell(11,4));
+    check(!w.spawn(0,replicator,cell(17,7)),"portal overlap");
+    int portal=w.spawn(0,replicator,cell(10,7));
+    check(!w.direct(gun,cell(12,7)) && portal,"replicate");
+    w.get(portal)->enabled=0;
+    run(w,150); check(w.get(gun)->pos==cell(12,6) && w.team[0].credits==7500,"disabled");
+    w.get(portal)->enabled=1;
+    int stopper=w.spawn(0,guard,cell(11,11));
+    w.step(); check(!w.at(cell(13,11)) && w.team[0].credits==7500,"jammed");
+    w.erase(stopper);
+    w.step(); check(w.at(cell(11,11))==gun && w.at(cell(13,11)) && w.team[0].credits==7400,"copy");
+    resume(w,10);
+    std::cout<<"BASIN roster=25 weapons=ok deploy=ok copy=ok capture=ok\n";
+}
+void exceptions() {
+    World w;
+    w.spawn(0,generator,cell(1,2));
+    int tower=w.spawn(0,gatling,cell(6,6));
+    int foe=w.spawn(1,raider,cell(8,6));
+    check(w.direct(foe,cell(6,6))!=nullptr,"tower capture");
+    w.step(); check(w.get(foe)->hp==50,"radar gate");
+    check(!w.direct(tower,cell(8,6)),"manual tower");
+    w.step(); check(w.get(foe)->hp==34,"manual tower damage");
+    w.erase(w.first(0,generator)); run(w,30); check(w.get(foe)->hp==34,"unpowered tower");
+    auto plant=w.spawn(0,processor,cell(9,6));
+    auto truck=w.spawn(0,bullpup,cell(10,8));
+    w.get(truck)->cargo=100; check(!w.direct(truck,cell(9,6)),"dock");
+    check(!w.direct(foe,cell(9,6)),"raid processor");
+    w.step(); check(!w.get(foe) && w.get(plant)->side==1 && w.get(truck)->side==1 &&
+        w.team[1].credits==10000 && w.team[0].credits==0,"capture funds and dock");
+    int cmd=w.spawn(0,command,cell(19,7));
+    check(cmd && !w.sell(cmd),"command sale");
+    int convoy=w.spawn(0,broadsword,cell(2,12));
+    check(!w.direct(convoy,cell(8,12)) && !w.direct(convoy,cell(8,17),true),"waypoints");
+    for (int y=10;y<16;++y) w.paint(cell(5,y),-1);
+    run(w,80); resume(w,250);
+    run(w,350); check(w.get(convoy)->pos==cell(8,17),"detour");
+    World loss;
+    int leader=loss.spawn(0,hq,cell(3,3));
+    loss.spawn(0,generator,cell(3,6));
+    check(!loss.order(leader,processor,cell(7,3)),"start refinery");
+    run(loss,50); int balance=loss.team[0].credits;
+    loss.erase(loss.get(leader)->site);
+    check(!loss.get(leader)->n && loss.team[0].credits==balance,"foundation damage shouldn't debit storage");
+    std::cout<<"BASIN manual=ok blackout=ok capture_dock=ok health=ok waypoints=ok\n";
+}
+void duel() {
+    World w;
+    const int a=w.spawn(0,cyclops,cell(8,9)),b=w.spawn(1,cyclops,cell(11,9));
+    w.get(a)->hp=w.get(b)->hp=24;
+    check(w.fireAt(a,cell(11,9)) && !w.direct(b,cell(8,9)),"duel orders");
+    run(w,2);
+    check(w.get(a) && w.get(b) && w.effects.size()==2,"flight");
+    resume(w,20);
+    run(w,3);
+    check(!w.get(a) && !w.get(b),"simultaneous impacts");
+    std::cout<<"FIELD ordnance=ok simultaneous=ok airsave=ok\n";
+}
+void integrated() {
+    const auto p=cell(51,38);
+    for (int k=guard;k<hrc;++k) {
+        World w;
+        const int id=w.spawn(0,k,cell(45,38));
+        check(!w.direct(id,p),"role order");
+        w.step();
+        check(w.legs==1 && w.get(id)->next>=0 && w.safe(),"role dispatched");
+        check(!w.paint(w.get(id)->next,-1),"inflight reservation");
+        run(w,190);
+        check(w.get(id)->pos==p,"role arrival");
+    }
+    World w;
+    for (int y=0;y<height;++y) w.paint(cell(32,y),-1);
+    for (int i=0;i<24;++i) {
+        const int id=w.spawn(0,i%12,cell(23-i%6,30+i/6));
+        check(id && !w.direct(id,cell(41,32)),"formation");
+    }
+    run(w,18); check(!w.legs,"sealed");
+    for (int j=30;j<=33;++j) check(w.paint(cell(32,j),0),"open road");
+    run(w,6); check(w.safe() && w.legs,"unsealed"); resume(w,40);
+    for (int i=0;i<180;++i) {
+        run(w,16); check(w.safe(),"traffic collision");
+        if (w.legs && !w.transit && std::none_of(w.all.begin(),w.all.end(),[](auto& a){ return a.alive() && a.action!=idle; })) break;
+    }
+    for (const auto& a:w.all) if (a.alive() && (col(a.pos)<=32 || a.action!=idle)) {
+        std::cerr<<"STRANDED "<<a.id<<" at "<<col(a.pos)<<","<<row(a.pos)<<" wait "<<a.wait<<"\n";
+        check(false,"formation arrival");
+    }
+    check(w.following+w.yields>0,"no fleet interaction");
+    std::cout<<"FIELD roles=12 gap=24 follow="<<w.following<<" yield="<<w.yields<<" legs="<<w.legs<<" resumed=ok\n";
+    auto s=World::start();
+    check(s.fog && s.known(0,cell(3,9)) && !s.visible(0,cell(58,51)) && s.bases==3,"vision");
+    const int h=s.first(0,hq);
+    check(!s.order(h,generator,cell(1,6)),"power plant");
+    run(s,125); check(!s.order(h,processor,cell(4,6)),"plant");
+    run(s,187); check(!s.order(h,hrc,cell(8,8)),"barracks");
+    run(s,187); int f=s.first(0,hrc);
+    check(!s.order(f,guard) && !s.direct(f,cell(13,10)),"rally");
+    run(s,500);
+    check(s.first(0,guard) && s.get(s.first(0,guard))->pos==cell(13,10) && s.receipts>0,"economy chain");
+    // No direct placement, extra credits or map edits in this match.
+    auto make=[&](int builder,int k,int where=-1) {
+        for (int i=0;s.team[0].credits<cost(k) && i<2500;++i) s.step();
+        check(s.team[0].credits>=cost(k),"natural mining income");
+        check(!s.order(s.first(0,builder),k,where),"production requirement");
+        run(s,duration(k)+2);
+    };
+    make(hq,vts,cell(4,12));
+    make(hq,generator,cell(1,13));
+    make(hq,lab,cell(9,12));
+    make(lab,count+1);
+    make(vts,cyclops);
+    const int e=s.first(1,hq),gun=s.first(0,cyclops);
+    check(gun && !s.direct(gun,cell(56,51),false,true),"long advance");
+    run(s,125); resume(s,20);
+    for (int i=0;i<5000 && !s.result;++i) s.step();
+    if (!s.result) std::cerr<<"SIEGE stuck="<<s.get(gun)->pos<<" goal="<<s.get(gun)->goal<<"\n";
+    check(!s.get(e) && s.result==1,"settlement");
+    resume(s,10);
+    std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok tech=ok spawn=0 grants=0 win=west receipts="<<s.receipts<<"\n";
+}
+void crossing() {
+    World w;
+    std::fill(w.rock.begin(),w.rock.end(),1);
+    for (int i=3;i<=21;++i) w.rock[cell(i,20)]=0;
+    w.rock[cell(13,19)]=0;
+    int x=w.spawn(0,bullpup,cell(4,20)),y=w.spawn(0,dominion,cell(19,20));
+    check(!w.direct(x,cell(21,20)) && !w.direct(y,cell(3,20)),"meeting orders");
+    for (int i=0;i<125;++i) {
+        run(w,16); check(w.safe(),"head-on overlap");
+        if (w.get(x)->action==idle && w.get(y)->action==idle) break;
+    }
+    if (w.get(x)->pos!=cell(21,20) || w.get(y)->pos!=cell(3,20))
+        std::cerr<<"PASSAGE "<<w.get(x)->pos<<" "<<w.get(y)->pos<<" yields="<<w.yields<<"\n";
+    check(w.get(x)->pos==cell(21,20) && w.get(y)->pos==cell(3,20) && w.yields,"live passing");
+    std::cout<<"FIELD single_lane=ok yields="<<w.yields<<"\n";
+}
+void finalDelivery() {
+    World w;
+    w.team[0].credits=0;
+    const int plant=w.spawn(0,processor,cell(4,4));
+    const int a=w.spawn(0,bullpup,cell(5,6)),b=w.spawn(0,bullpup,cell(5,8));
+    for (int id:{a,b}) {
+        w.get(id)->cargo=100;
+        check(!w.direct(id,cell(4,4)),"send home");
+    }
+    run(w,10);
+    check(w.docked(plant)==a && w.get(b)->ticket>0 && w.get(a)->cargo==92,"dock queue");
+    resume(w,140); run(w,240);
+    check(!w.docked(plant) && !w.at(cell(5,6)) && w.team[0].delivered==2000 && w.receipts==100,"dry mine release");
+    std::cout<<"FIELD dock=2 empty_field=ok credits=2000 receipts=100\n";
+}
+double axis(const Actor& a,bool vertical=false,double offset=0) {
+    auto coordinate=[&](int p){return vertical?row(p):col(p);};
+    const int x=coordinate(a.pos);
+    return x+(a.next<0?0.:(coordinate(a.next)-x)*a.motion.fraction(offset));
+}
+void cruise() {
+    int cases=0,steps=0;
+    for (int k=guard;k<hrc;++k) for (int diagonal:{0,1}) {
+        World w;
+        const int id=w.spawn(0,k,cell(3,4)),goal=cell(23,4+20*diagonal);
+        check(id && !w.direct(id,goal),"straight order");
+        w.step();
+        const auto* a=w.get(id);
+        const int travelTime=(20*(diagonal?362:256)+spec[k].speed-1)/spec[k].speed;
+        double last=axis(*a);
+        for (int t=0;t<travelTime+6 && a->pos!=goal;++t) {
+            check(a->next>=0,"cruise broke reservation");
+            const bool middle=t>=2 && t<travelTime;
+            const double before=axis(*a,false,1.);
+            w.step();
+            const double x=axis(*a),distance=(x-last)*(diagonal?362:256);
+            check(distance>0 && std::abs(x-before)<1.e-8,"stall or jump");
+            if (middle) check(std::abs(distance-spec[k].speed)<spec[k].speed*.12,"cruise speed");
+            if (diagonal) check(std::abs(axis(*a,true)-x-1)<1.e-8,"diagonal drift");
+            last=x; ++steps;
+        }
+        check(a->pos==goal && a->action==idle && w.ticks==travelTime+3,"arrival cadence");
+        ++cases;
+    }
+    std::cout<<"CRUISE straight="<<cases<<" samples="<<steps<<" stalls=0 jumps=0\n";
+}
+void independentClocks() {
+    wi::atlas::Body across{{0,32},{64,32},wi::atlas::Kind::infantry,0};
+    wi::atlas::Body down{{32,0},{32,32},wi::atlas::Kind::infantry,1};
+    across.motion=down.motion={32,0,0,0};
+    check(safePair(across,down),"synchronized clearance");
+    down.motion.duration=16;
+    check(!safePair(across,down) && !safePair(down,across),"unequal clocks cross");
+    across.motion.elapsed=24;
+    check(safePair(across,down) && safePair(down,across),"cross after leader");
+    // The centre lines cross halfway through an update, not at a sample.
+    across.motion={5,0,0,0};
+    down.end={32,64}; down.motion={5,0,1,1};
+    check(!safePair(across,down),"sub-tick crossing");
+
+    World w;
+    const int slow=w.spawn(0,raider,cell(4,8)),fast=w.spawn(0,eagle,cell(4,14));
+    const int miner=w.spawn(0,bullpup,cell(4,20));
+    check(slow && fast && miner && !w.direct(slow,cell(30,8)),"first driver");
+    run(w,7);
+    check(!w.direct(fast,cell(10,14)) && !w.direct(fast,cell(30,14),true) &&
+          !w.direct(miner,cell(30,20)),"delayed dispatch");
+    w.step();
+    const auto& a=*w.get(slow);
+    const auto& b=*w.get(fast);
+    const auto& c=*w.get(miner);
+    check(a.motion.elapsed==7 && b.next>=0 && c.next>=0,"must not wait for another driver");
+    resume(w,30);
+    for (int i=0;i<140;++i) {
+        const double x=axis(a),y=axis(b),z=axis(c);
+        w.step();
+        check(axis(a)>x && axis(b)>y && axis(c)>z && w.safe(),"independent lanes");
+        if (b.pos==cell(10,14)) check(!b.motion.entry && !b.stops,"waypoint continuity");
+    }
+    check(!b.stops && b.goal==cell(30,14) && axis(b)>axis(a),"waypoint consumed");
+    const int reserved=b.next;
+    check(!w.direct(fast,cell(15,25)) && b.next==reserved,"retarget keeps reservation");
+    run(w,b.motion.remaining());
+    check(b.pos==reserved && b.next>=0 && b.goal==cell(15,25) && w.safe(),"retarget at seam");
+    std::cout<<"CRUISE independent=3 waypoint=ok retarget=ok timed_crossing=ok\n";
+}
+void pace() {
+    World slow;
+    const int id=slow.spawn(0,raider,cell(4,20));
+    check(id && !slow.direct(id,cell(24,20)),"pace order");
+    while (slow.ticks<550 && slow.get(id)->action!=idle) slow.step();
+    const int ideal=20*256/spec[raider].speed;
+    check(slow.get(id)->pos==cell(24,20) && std::abs(slow.ticks-ideal)<=3,"solo travel credit");
+    std::cout<<"FIELD pace=20 expected="<<ideal<<" ticks="<<slow.ticks<<"\n";
+}
+void liveLoad() {
+    for (int n:{500,1000}) {
+        World w;
+        for (int i=0;i<n;++i) {
+            int k=i%12,id=w.spawn(0,k,cell(1+i/60,2+i%60));
+            check(id && !w.direct(id,cell(49,31)),"large roster order");
+        }
+        for (int i=0;i<5;++i) {
+            run(w,16);
+            check(w.safe() && w.legs,"large roster swept clearance");
+        }
+        auto raw=encode(w);
+        World next;
+        check(decode(raw,next) && next==w,"large roster save");
+        std::cout<<"FIELD load="<<n<<" ticks="<<w.ticks<<" legs="<<w.legs<<" follows="<<w.following<<" save=ok clearance=ok\n";
+    }
+}
+void legacyField() {
+    // The 32x22 format stores 192 slots. This approved eastbound segment
+    // ends at (8,3) and still has the waypoint (8,4) after the resize.
+    std::string raw="7 2 0 5000 0 0 0 5000 0 0 0 ";
+    for (int p=0;p<32*22;++p) raw+=p==6*32+19?"50 50 0 ":"0 0 0 ";
+    raw+="1 0 6 103 125 1 104 0 0 0 0 104 96 2 0 -1 0 ";
+    raw+="0 0 0 0 0 -1 0 0 0 1 1 136 ";
+    for (int i=0;i<5+50+191;++i) raw+="0 ";
+    std::uint32_t hash=2166136261u;
+    for (unsigned char ch:raw) hash=(hash^ch)*16777619u;
+    World old;
+    check(decode("BASIN-1 "+std::to_string(hash)+"\n"+raw,old),"import basin 1");
+    check(old.ore[cell(19,6)]==50 && old.get(1) && old.get(1)->pos==cell(8,3),"rebase");
+    run(old,50); check(old.get(1)->pos==cell(8,4),"legacy waypoint");
+    std::cout<<"FIELD legacy=32x22 segment=ok waypoint=ok\n";
+}
+void legacyTransit() {
+    // V2, update 8 of the old shared 16-update leg, eastbound from
+    // (7,3) to (8,3). The old ease curve had not reached its midpoint.
+    std::string raw="8 2 0 5000 0 0 0 5000 0 0 0 0 0 0 0 ";
+    for (int i=0;i<tiles;++i) raw+="0 ";
+    raw+="8 1 0 0 1 0 -1 0 ";
+    for (int i=0;i<tiles;++i) raw+="0 0 0 ";
+    std::string v3=raw;
+    raw+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
+    raw+="0 0 0 0 0 -1 0 0 0 0 1 0 2 0 0 0 -1 0 -1 ";
+    for (int i=0;i<6+queueMax+limit-1;++i) raw+="0 ";
+    std::uint32_t hash=2166136261u;
+    for (unsigned char ch:raw) hash=(hash^ch)*16777619u;
+    World old;
+    check(decode("BASIN-2 "+std::to_string(hash)+"\n"+raw,old),"import basin 2");
+    const auto* a=old.get(1);
+    check(a && a->next==cell(8,3) && a->motion.elapsed==5 && old.safe(),"restore old progress");
+    resume(old,24);
+    run(old,240);
+    check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
+    std::cout<<"CRUISE legacy=V2 moving=ok resave=V4 continuation=ok\n";
+    v3+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
+    v3+="0 0 0 0 0 -1 0 0 0 1 1 16 0 0 0 2 0 0 0 -1 0 -1 276 ";
+    for (int i=0;i<5+queueMax+limit-1;++i) v3+="0 ";
+    hash=2166136261u;
+    for (unsigned char ch:v3) hash=(hash^ch)*16777619u;
+    check(decode("BASIN-3 "+std::to_string(hash)+"\n"+v3,old),"import basin 3");
+    check(old.get(1)->orders[0]==travel && old.get(1)->motion.elapsed==8,"old untyped waypoint");
+    resume(old,35); run(old,275);
+    check(old.get(1)->pos==cell(20,4) && old.get(1)->action==idle,"v3 continuation");
+    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V4\n";
+}
+void commandChain() {
+    World w;
+    const int tank=w.spawn(0,broadsword,cell(2,5)),target=w.spawn(1,wall,cell(10,5));
+    w.get(target)->hp=10;
+    check(!w.direct(tank,cell(7,5)) && !w.direct(tank,cell(10,5),true) &&
+          !w.direct(tank,cell(17,5),true,true),"mixed queue");
+    run(w,50); resume(w,120);
+    check(w.get(target) && w.get(tank)->stops==2,"attack preempted route");
+    run(w,270);
+    check(!w.get(target) && w.get(tank)->pos==cell(17,5) && w.team[0].kills==1 &&
+          w.team[1].lost==1 && w.safe(),"attack then resume");
+    const int hauler=w.spawn(0,bullpup,cell(20,5));
+    check(w.protect(tank,cell(20,5),false,hauler) && !w.direct(hauler,cell(34,5)),"escort order");
+    run(w,70); resume(w,80); run(w,300);
+    check(w.get(tank)->action==escort && w.get(hauler)->distance(w.get(tank)->pos)<=4 && w.safe(),"escort follows");
+    w.erase(hauler); w.step();
+    check(w.get(tank)->action==idle,"escort released");
+    check(w.protect(tank,cell(38,6)),"post");
+    run(w,170);
+    const int foe=w.spawn(1,raider,cell(42,6));
+    check(foe,"ambush");
+    w.get(foe)->hp=1; run(w,200);
+    check(!w.get(foe) && w.get(tank)->distance(cell(38,6))<=1,"defend and return");
+    const int origin=w.get(tank)->pos,end=cell(45,6);
+    check(w.protect(tank,end,true),"patrol order");
+    bool turned=false,back=false;
+    for (int t=0;t<450;++t) {
+        w.step();
+        if (w.get(tank)->pos==end) turned=true;
+        if (turned && w.get(tank)->pos==origin) { back=true; break; }
+    }
+    check(back && w.safe(),"patrol loop");
+    World force;
+    const int shooter=force.spawn(0,guard,cell(5,5)),obstacle=force.spawn(0,wall,cell(6,5));
+    check(force.fireAt(shooter,cell(6,5)),"force order");
+    force.get(obstacle)->hp=1; force.step();
+    check(!force.get(obstacle) && !force.team[0].kills && force.team[0].lost==1,"force fire accounting");
+    std::cout<<"PLAY mixed_orders=ok escort=ok defend=ok patrol=ok force=ok stats=ok\n";
+}
+void assignedMine() {
+    World w;
+    w.team[0].credits=0;
+    w.spawn(0,processor,cell(4,4));
+    const int m=w.spawn(0,bullpup,cell(5,6)),patch=cell(12,6);
+    for (int x:{3,12,13,14}) w.paint(cell(x,6),50);
+    check(!w.direct(m,patch),"pin field");
+    for (int n=0;n<900 && w.team[0].delivered<1000;++n) w.step();
+    check(w.team[0].delivered==1000 && w.get(m)->patch==patch,"pinned load");
+    resume(w,60);
+    for (int n=0;n<300 && w.ore[cell(14,6)]==50;++n) w.step();
+    check(w.ore[cell(14,6)]<50 && w.ore[cell(3,6)]==50 && w.safe(),"return to assigned patch");
+    std::cout<<"PLAY assigned_mine=ok unload=ok return=ok\n";
+}
+void replicatorLane() {
+    World w;
+    const int gate=w.spawn(0,replicator,cell(12,10));
+    const int car=w.spawn(0,eagle,cell(14,7)),out=w.spawn(0,guard,cell(13,14));
+    check(gate && car && out && !w.direct(car,cell(14,9)) && w.get(car)->action==duplicate,"entry pad");
+    w.team[0].credits=99;
+    run(w,60);
+    check(w.get(car)->pos==cell(14,9) && w.get(out)->action==idle && !w.team[0].copies,"insufficient replication fee");
+    w.team[0].credits=100;
+    w.step();
+    check(w.get(out)->next>=0 && !w.team[0].copies && w.safe(),"Atlas clears occupied output");
+    resume(w,100); run(w,130);
+    check(w.team[0].copies==1 && w.team[0].credits==0 && w.grid(0).mobiles==3 &&
+          !w.at(cell(13,14)) && !w.at(cell(15,14)) && w.safe(),"replicator evacuation");
+    std::cout<<"PLAY entry=ok clearance=ok copies=1 charged=100\n";
+}
+void saves() {
+    auto w=World::start(1);
+    run(w,80); resume(w,80);
+    auto good=w;
+    w.all[0].pos=tiles; check(!decode(encode(w),good) && good.ticks==80,"invalid cell");
+    w=good; w.all[1].kind=count+100;
+    check(!decode(encode(w),good),"invalid definition");
+    auto path=std::filesystem::path("basin-test.slot");
+    auto old=path; old+=".bak";
+    std::filesystem::remove(path); std::filesystem::remove(old);
+    check(write(path,good),"first save");
+    auto later=good; run(later,220);
+    check(write(path,later) && read(old,w) && w==good && read(path,w) && w==later,"backup");
+    std::filesystem::remove(path); std::filesystem::remove(old);
+    std::cout<<"BASIN disk=ok corruption=ok backup=ok "<<encode(later).substr(0,encode(later).find('\n'))<<"\n";
+}
+}
+int main() {
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); legacyTransit(); commandChain(); assignedMine(); replicatorLane(); cruise(); independentClocks(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
+    catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
+}

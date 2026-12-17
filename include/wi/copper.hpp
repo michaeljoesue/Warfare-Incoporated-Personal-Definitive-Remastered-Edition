@@ -34,6 +34,17 @@ constexpr Rules rulesFor(Rule r) {
 }
 enum class Order:Word { hold,move,assault,train,cancel,automatic,append };
 enum class Result:Word { live,victory,defeat,draw };
+// Simultaneous damage and base settlement are common to profile matches
+// and free play, independent of the number of active actors.
+template<int N>
+struct Volley {
+    std::array<int,N> hits{};
+    int& operator[](int i) { return hits[i]; }
+    int remaining(int i,int hp) const { return hp>hits[i]?hp-hits[i]:0; }
+};
+constexpr Result basesLeft(bool west,bool east) {
+    return west?(east?Result::live:Result::victory):(east?Result::defeat:Result::draw);
+}
 struct OrderLine {
     Word tick;
     Order verb;
