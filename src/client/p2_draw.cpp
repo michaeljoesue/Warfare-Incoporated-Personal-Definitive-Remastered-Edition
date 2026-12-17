@@ -278,8 +278,8 @@ struct Painter {
                 row(524,"SEARCHES",std::to_string(s.searches-v.orderSearches),paper);
                 row(549,"RETRIES",std::to_string(s.retries),gold);
                 row(574,"RETRY NODES",std::to_string(s.retryNodes),gold);
-                const int r=int(std::lround(100*std::sqrt(double(v.parkingRadius2()))));
-                const auto radius=std::to_string(r/100)+"."+(r%100<10?"0":"")+std::to_string(r%100);
+                const int hundredths=int(std::lround(100*std::sqrt(double(v.parkingRadius2()))));
+                const auto radius=std::to_string(hundredths/100)+"."+(hundredths%100<10?"0":"")+std::to_string(hundredths%100);
                 row(599,"PARKED MAX",s.arrived?radius+" CELLS":"--",0x81d9ff);
             }
         } else if (v.panel==Panel::orders) {
