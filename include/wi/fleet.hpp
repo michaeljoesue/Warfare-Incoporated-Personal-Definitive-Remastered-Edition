@@ -1,0 +1,79 @@
+#pragma once
+#include "wi/atlas.hpp"
+#include <array>
+#include <utility>
+#include <cstdint>
+
+namespace wi::atlas {
+enum class Kind { infantry, light, heavy, miner };
+struct Body {
+    Point start, end;
+    Kind kind;
+    int group;
+    int wait=0, longest=0;
+    double facing=0, turn=0;
+    bool moving() const { return start!=end; }
+    int radius() const { return std::array{6,8,10,9}[int(kind)]; }
+    int range() const { return std::array{3,6,4,5}[int(kind)]; }
+};
+
+struct Pose { double x,y,angle; };
+struct Tally {
+    int arrived=0, moving=0, ordered=0, unreachable=0;
+    int cycles=0, yields=0, follows=0, edits=0, changes=0, angled=0;
+    int longest=0;
+    std::uint64_t ticks=0;
+};
+
+bool safePair(const Body& a,const Body& b);
+class Fleet {
+    Terrain field;
+    int w,h;
+    std::vector<Body> cars;
+    struct Order {
+        int goal=-1;
+        std::vector<unsigned char> bay;
+        std::vector<int> distance,step;
+    };
+    std::array<Order,2> orders;
+    std::vector<int> owner,queue,priority;
+    std::vector<unsigned char> taken;
+    Tally stats;
+    int elapsed=0,duration=0;
+    bool dirty=true,idle=false;
+    int yielding=-1;
+    std::vector<int> escape;
+    std::vector<Point> single;
+    int current=-1;
+    int id(Point p) const { return p.y/32*w+p.x/32; }
+    Point pos(int k) const { return centre(k%w,k/w); }
+    void buildBays();
+    void wave(Order&);
+    bool reserve(int car,int target);
+    bool advance(int car);
+    bool shift(int group);
+    bool passing();
+    void begin();
+    void count();
+public:
+    explicit Fleet(Terrain);
+    bool add(int x,int y,Kind type,int group=0);
+    bool order(int x,int y,int group=0);
+    bool toggle(int x,int y);
+    void stop(int group);
+    void tick();
+    Pose pose(int index) const;
+    const Terrain& terrain() const { return field; }
+    const std::vector<Body>& units() const { return cars; }
+    const Tally& metrics() const { return stats; }
+    bool done() const { return stats.ordered>0 && stats.arrived==stats.ordered && !duration && !dirty; }
+    bool holding() const { return idle && !done(); }
+    Point target(int group=0) const;
+    const std::vector<Point>& route() const { return single; }
+    std::uint64_t hash() const;
+};
+
+// Open terrain at each end, a generated obstacle field between them.
+Terrain landscape(int w,int h,unsigned seed);
+Fleet exercise(int count,unsigned seed=1,int active=-1);
+}

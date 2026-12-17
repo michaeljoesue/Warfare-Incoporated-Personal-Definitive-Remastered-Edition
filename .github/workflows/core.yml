@@ -8,6 +8,17 @@ permissions:
 
 jobs:
 
+  traffic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check mixed traffic with sanitizers
+        run: |
+          g++ -std=c++20 -O2 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp tests/fleet_test.cpp -o traffic
+          ./traffic
   geometry:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -30,6 +41,8 @@ jobs:
           mkdir results
           python3 tools/modern/corpus.py > results/maps.txt
           bench/reference < results/maps.txt > results/modern.txt
+          echo 'd4cbd7561fc6d1e9961a5ac3c4b6e75cee3daa47fa7ac13175f4ec6970cd094b  results/maps.txt' | sha256sum -c
+          echo '2740f78ae58d47f2f768658a63a2c5b0be8a412c43097de7a797105dfc0679ea  results/modern.txt' | sha256sum -c
           wc -l results/*.txt
           sha256sum results/*.txt
           test "$(wc -l < results/modern.txt)" = 400

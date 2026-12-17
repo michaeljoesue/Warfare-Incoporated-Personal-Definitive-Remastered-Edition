@@ -1,0 +1,382 @@
+#include "wi/fleet.hpp"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <tuple>
+#include <stdexcept>
+
+namespace wi::atlas {
+namespace {
+constexpr int inf=10000000;
+constexpr double tau=2*std::numbers::pi;
+constexpr int dx[]={1,0,-1,0,1,-1,-1,1};
+constexpr int dy[]={0,1,0,-1,1,1,-1,-1};
+template<class F> void adjacent(const Terrain& field,int k,F visit) {
+    int w=field.width(),x=k%w,y=k/w;
+    for (int i=0;i<8;++i) {
+        if (!field.open(x+dx[i],y+dy[i])) continue;
+        if (i>=4 && (!field.open(x+dx[i],y) || !field.open(x,y+dy[i]))) continue;
+        visit(k+dx[i]+w*dy[i]);
+    }
+}
+}
+
+bool safePair(const Body& a,const Body& b) {
+    // A common monotone progress curve means the relative motion sweeps
+    // exactly one segment. Test its minimum, including non-integral times.
+    const int x=a.start.x-b.start.x,y=a.start.y-b.start.y;
+    const int u=a.end.x-b.end.x-x,v=a.end.y-b.end.y-y;
+    const int radius=a.radius()+b.radius()+1;
+    const int denom=u*u+v*v, dot=-x*u-y*v;
+    if (dot<=0) return x*x+y*y>=radius*radius;
+    if (dot>=denom) return separation(a.end,b.end)>=radius*radius;
+    return std::int64_t(x*x+y*y-radius*radius)*denom>=std::int64_t(dot)*dot;
+}
+
+Fleet::Fleet(Terrain map): field(std::move(map)),w(field.width()),h(field.height()),
+    owner(w*h,-1),taken(w*h,0) {
+    for (auto& o:orders) {
+        o.bay.resize(w*h); o.step.resize(w*h); o.distance.resize(w*h);
+    }
+    queue.reserve(w*h);
+}
+
+bool Fleet::add(int x,int y,Kind type,int g) {
+    if (stats.ticks || !field.open(x,y) || g<0 || g>1 || int(type)<0 || int(type)>3) return false;
+    auto p=centre(x,y);
+    if (owner[id(p)]>=0) return false;
+    owner[id(p)]=int(cars.size());
+    cars.push_back({p,p,type,g});
+    dirty=true;
+    return true;
+}
+
+bool Fleet::order(int x,int y,int g) {
+    if (!field.open(x,y) || g<0 || g>1) return false;
+    if (orders[g].goal==y*w+x) return true;
+    orders[g].goal=y*w+x; dirty=true; idle=false;
+    ++stats.changes;
+    return true;
+}
+
+void Fleet::stop(int g) {
+    if (g<0 || g>1) return;
+    orders[g].goal=-1; dirty=true; idle=false;
+}
+Point Fleet::target(int g) const {
+    return g<0 || g>1 || orders[g].goal<0 ? Point{-1,-1}:pos(orders[g].goal);
+}
+bool Fleet::toggle(int x,int y) {
+    if (x<0 || y<0 || x>=w || y>=h) return false;
+    const bool closing=field.open(x,y);
+    if (closing) {
+        field.edit(x,y,true);
+        for (const auto& car:cars) if (!field.clear(car.start,car.end,car.radius())) {
+            field.edit(x,y,false);
+            return false;
+        }
+    } else field.edit(x,y,false);
+    dirty=true; idle=false;
+    ++stats.edits;
+    return true;
+}
+
+void Fleet::buildBays() {
+    dirty=false; escape.clear(); yielding=-1;
+    single.clear(); current=-1;
+    stats.ordered=0;
+    std::fill(taken.begin(),taken.end(),0);
+    for (auto& car:cars) {
+        if (orders[car.group].goal<0) taken[id(car.start)]=1;
+        else ++stats.ordered;
+    }
+    for (int g=0;g<2;++g) {
+        auto& o=orders[g];
+        std::fill(o.bay.begin(),o.bay.end(),0);
+        if (o.goal<0 || !field.open(o.goal%w,o.goal/w)) continue;
+        int left=int(std::count_if(cars.begin(),cars.end(),[g](const auto& a){return a.group==g;}));
+        std::fill(o.distance.begin(),o.distance.end(),inf);
+        queue.clear(); queue.push_back(o.goal); o.distance[o.goal]=0;
+        for (std::size_t i=0;i<queue.size() && left;++i) {
+            int k=queue[i];
+            if (!taken[k]) { o.bay[k]=1; taken[k]=1; --left; }
+            adjacent(field,k,[&](int v) {
+                if (o.distance[v]==inf) {
+                    o.distance[v]=o.distance[k]+1;
+                    queue.push_back(v);
+                }
+            });
+        }
+    }
+    if (cars.size()==1 && stats.ordered) {
+        const auto& a=cars[0];
+        single=Navigator(field,a.radius()).plan(a.start,target(a.group)).path;
+        current=1;
+    }
+}
+
+// Build a shared descent field from unclaimed places. A place vacated in
+// this round is eligible again on the next one. Idle obstacles are hard.
+void Fleet::wave(Order& o) {
+    std::fill(o.distance.begin(),o.distance.end(),inf);
+    queue.clear();
+    for (int k=0;k<w*h;++k)
+        if (o.bay[k] && (owner[k]<0 || &orders[cars[owner[k]].group]!=&o)) {
+            queue.push_back(k); o.step[k]=k; o.distance[k]=0;
+        }
+    for (std::size_t i=0;i<queue.size();++i) {
+        const int k=queue[i];
+        adjacent(field,k,[&](int v) {
+            if (owner[v]>=0 && orders[cars[owner[v]].group].goal<0) return;
+            if (o.distance[v]==inf) {
+                o.distance[v]=o.distance[k]+1; o.step[v]=k; queue.push_back(v);
+            }
+        });
+    }
+}
+
+bool Fleet::reserve(int i,int k) {
+    Body& a=cars[i];
+    if (a.start==pos(k) || taken[k] || !field.clear(a.start,pos(k),a.radius())) return false;
+    a.end=pos(k);
+    const int x=a.start.x/32,y=a.start.y/32;
+    // Both endpoints can move six tiles along either axis. Index every
+    // initial position once instead of iterating all pairs per proposal.
+    int left=std::max(0,std::min(x,k%w)-7),right=std::min(w-1,std::max(x,k%w)+7);
+    int top=std::max(0,std::min(y,k/w)-7),bottom=std::min(h-1,std::max(y,k/w)+7);
+    for (int yy=top;yy<=bottom;++yy) for (int xx=left;xx<=right;++xx) {
+        int j=owner[yy*w+xx];
+        if (j<0 || i==j) continue;
+        if (!safePair(a,cars[j])) { a.end=a.start; return false; }
+    }
+    if (owner[k]>=0) ++stats.follows;
+    taken[k]=1;
+    return true;
+}
+
+bool Fleet::advance(int i) {
+    const auto& a=cars[i];
+    const auto& o=orders[a.group];
+    int start=id(a.start),k=start;
+    const int d=o.distance[k];
+    if (d==inf || d==0) return false;
+    int path[6],count=0;
+    while (count<a.range() && o.distance[k]) {
+        k=o.step[k];
+        if (separation(a.start,pos(k))>square(a.range()*32)) break;
+        path[count++]=k;
+    }
+    while (count) if (reserve(i,path[--count])) return true;
+    // A different downhill neighbour can bypass a queue.
+    bool found=false;
+    adjacent(field,start,[&](int v) {
+        if (!found && o.distance[v]<d && reserve(i,v)) found=true;
+    });
+    return found;
+}
+
+// Move an internal vacancy through a chain of settled allies. In a shared
+// order the slots are interchangeable. Every hop descends toward the hole.
+bool Fleet::shift(int g) {
+    const auto& o=orders[g];
+    int best=inf,car=-1;
+    for (int i:priority) {
+        auto& a=cars[i];
+        int k=id(a.start);
+        if (a.group==g && !o.bay[k] && o.distance[k]<best) { best=o.distance[k]; car=i; }
+    }
+    if (car<0) return false;
+    int k=id(cars[car].start);
+    std::vector<int> chain;
+    while (o.distance[k]) { chain.push_back(k); k=o.step[k]; }
+    bool moved=false;
+    for (auto it=chain.rbegin();it!=chain.rend();++it) {
+        int j=owner[*it];
+        if (j>=0 && cars[j].group==g && reserve(j,o.step[*it])) {
+            ++stats.yields; moved=true;
+        }
+    }
+    return moved;
+}
+
+// In a mutual standstill clear one opposing vehicle off the oldest
+// blocked driver's approach. Back up as many cells as the pullout needs.
+bool Fleet::passing() {
+    if (yielding>=0 && !escape.empty()) {
+        if (reserve(yielding,escape.back())) { escape.pop_back(); ++stats.yields; return true; }
+        escape.clear();
+    }
+    yielding=-1;
+    if (orders[0].goal<0 || orders[1].goal<0) return false;
+    std::vector<unsigned char> lane(w*h);
+    std::vector<int> back(w*h);
+    for (int i:priority) {
+        const auto& a=cars[i];
+        auto& o=orders[a.group];
+        int k=id(a.start);
+        if (o.distance[k]==inf || o.bay[k]) continue;
+        int blocker=-1;
+        std::fill(lane.begin(),lane.end(),0);
+        for (;;) {
+            lane[k]=1;
+            int j=owner[k];
+            if (j>=0 && cars[j].group!=a.group && blocker<0) blocker=j;
+            if (o.distance[k]==0) break;
+            k=o.step[k];
+        }
+        if (blocker<0) continue;
+        const int start=id(cars[blocker].start);
+        std::fill(back.begin(),back.end(),-1);
+        queue.clear(); queue.push_back(start); back[start]=start;
+        for (std::size_t j=0;j<queue.size();++j) {
+            int v=queue[j];
+            if (!lane[v]) {
+                for (;v!=start;v=back[v]) escape.push_back(v);
+                yielding=blocker;
+                if (reserve(blocker,escape.back())) { escape.pop_back(); ++stats.yields; return true; }
+                escape.clear(); yielding=-1;
+                break;
+            }
+            adjacent(field,v,[&](int nb) {
+                if (owner[nb]<0 && back[nb]<0) { back[nb]=v; queue.push_back(nb); }
+            });
+        }
+    }
+    return false;
+}
+
+void Fleet::count() {
+    stats.arrived=0;
+    for (const auto& a:cars) {
+        const auto& o=orders[a.group];
+        if (o.goal>=0 && !a.moving() && (cars.size()==1 ? a.start==pos(o.goal):o.bay[id(a.start)]!=0))
+            ++stats.arrived;
+    }
+}
+
+void Fleet::begin() {
+    if (dirty) buildBays();
+    count();
+    stats.unreachable=0;
+    if (!stats.ordered || stats.arrived==stats.ordered) { idle=true; return; }
+    ++stats.cycles;
+    if (cars.size()==1) {
+        if (current<0 || current>=int(single.size())) { stats.unreachable=1; idle=true; return; }
+        cars[0].end=single[current++];
+    } else {
+        std::fill(taken.begin(),taken.end(),0);
+        for (auto& o:orders) if (o.goal>=0) wave(o);
+        priority.clear();
+        for (int i=0;i<int(cars.size());++i) {
+            const auto& a=cars[i];
+            const auto& o=orders[a.group];
+            if (o.goal<0 || o.bay[id(a.start)]) continue;
+            if (o.distance[id(a.start)]==inf) ++stats.unreachable;
+            else priority.push_back(i);
+        }
+        const auto key=[&](int i) {
+            const auto& a=cars[i];
+            return std::tuple{orders[a.group].distance[id(a.start)],-a.wait,i};
+        };
+        std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
+        bool any=false;
+        if (!escape.empty()) any=passing();
+        else {
+            for (int i:priority) if (i!=yielding && advance(i)) any=true;
+            if (!any && yielding>=0) {
+                any=advance(yielding);
+                yielding=-1;
+            }
+            if (!any) any=shift(0) || shift(1) || passing();
+        }
+        if (!any) { idle=true; return; }
+    }
+    duration=24;
+    for (auto& a:cars) {
+        if (a.moving()) {
+            ++stats.moving;
+            if (cars.size()==1) duration=std::max(24,int(std::ceil(24*length(a.start,a.end)/(32*a.range()))));
+            a.wait=0;
+            int x=a.end.x-a.start.x,y=a.end.y-a.start.y;
+            if (x && y && std::abs(x)!=std::abs(y)) ++stats.angled;
+            a.turn=std::remainder(std::atan2(double(y),double(x))-a.facing,tau);
+        } else if (orders[a.group].goal>=0 && !orders[a.group].bay[id(a.start)]) {
+            a.wait+=duration;
+            a.longest=std::max(a.longest,a.wait);
+            stats.longest=std::max(stats.longest,a.wait);
+        }
+    }
+    count();
+}
+
+void Fleet::tick() {
+    ++stats.ticks;
+    if (idle && !dirty) return;
+    if (!duration) begin();
+    if (!duration || ++elapsed<duration) return;
+    duration=elapsed=stats.moving=0;
+    for (auto& a:cars) owner[id(a.start)]=-1;
+    for (int i=0;i<int(cars.size());++i) {
+        auto& a=cars[i];
+        a.start=a.end;
+        a.facing=std::remainder(a.facing+a.turn,tau); a.turn=0;
+        owner[id(a.start)]=i;
+    }
+    count();
+    idle=!dirty && stats.arrived==stats.ordered;
+}
+
+Pose Fleet::pose(int i) const {
+    const auto& a=cars.at(i);
+    if (!a.moving()) return {double(a.start.x),double(a.start.y),a.facing};
+    const double u=std::clamp((elapsed-5.)/(duration-5.),0.,1.);
+    const double t=u*u*(3-2*u);
+    return {a.start.x+(a.end.x-a.start.x)*t,a.start.y+(a.end.y-a.start.y)*t,
+            a.facing+a.turn*std::min(1.,elapsed/5.)};
+}
+
+std::uint64_t Fleet::hash() const {
+    std::uint64_t key=14695981039346656037ull;
+    auto put=[&](int value){key=(key^std::uint32_t(value))*1099511628211ull;};
+    for (auto& row:field.rows()) for (char c:row) put(c);
+    for (auto& o:orders) put(o.goal);
+    put(elapsed); put(duration); put(dirty); put(idle); put(yielding);
+    for (int k:escape) put(k);
+    for (const auto& a:cars) {
+        put(a.start.x); put(a.start.y); put(a.end.x); put(a.end.y);
+        put(int(a.kind)); put(a.group); put(a.wait); put(a.longest);
+    }
+    return key;
+}
+
+Terrain landscape(int w,int h,unsigned seed) {
+    if (w<36 || h<16 || w>256 || h>256) throw std::invalid_argument("Landscape size");
+    std::vector<std::string> rows(h,std::string(w,'.'));
+    const auto roll=[&](int n) { seed=seed*1664525u+1013904223u; return int((seed>>8)%unsigned(n)); };
+    // Non-overlapping walls of different shapes. Each always leaves at
+    // least one opening, but the planner is never told its position.
+    for (int x=w/4+2;x<3*w/4-2;x+=6+roll(6)) {
+        int a=roll(h-5)+1,b=roll(h-4),wide=1+roll(3),gap=1+roll(5);
+        for (int y=0;y<h;++y) {
+            if ((y>=a && y<a+gap) || (y>=b && y<b+3) || roll(16)==0) continue;
+            for (int j=0;j<wide;++j) rows[y][x+j]='#';
+        }
+    }
+    return Terrain(std::move(rows));
+}
+
+Fleet exercise(int n,unsigned seed,int active) {
+    if (n<=0 || n>1000 || active>n) throw std::invalid_argument("Fleet size");
+    if (active<0) active=n;
+    int w=n<=100?80:n<=500?128:160,h=n<=100?44:n<=500?72:90;
+    Fleet f(landscape(w,h,seed));
+    // Spawn the stationary half behind the convoy in partial-load trials.
+    for (int i=0;i<n;++i) {
+        const int pitch=h-6;
+        if (!f.add(w/4-2-i/pitch,3+i%pitch,Kind(i%4),i>=active))
+            throw std::logic_error("Spawn");
+    }
+    if (active) f.order(w-6,h/2);
+    return f;
+}
+}
