@@ -24,19 +24,17 @@ bool World::seen(int side,const Actor& a) const {
 }
 void World::reveal() {
     for (auto& v:sight) v&=3;
-    std::vector<std::string> rows(height,std::string(width,'.'));
-    for (int i=0;i<tiles;++i) if (rock[i]) rows[row(i)][col(i)]='#';
-    atlas::Terrain map(std::move(rows));
-    for (const auto& a:all) if (a.alive()) {
-        const int p=a.location();
-        const int radius=!a.ready()?2:a.kind==radar && powered(a)?12:
-            a.kind==scout?9:a.kind==wall?2:std::max(6,a.def().range+2);
-        const Cell origin{col(p)+a.def().w/2,row(p)+a.def().h/2};
-        watch::reveal(origin,radius,width,height,[&](Cell u,Cell v,int r){
-            const auto start=atlas::centre(u.x,u.y),end=atlas::centre(v.x,v.y);
-            return atlas::separation(start,end)<=atlas::square(r*32) &&
-                (rock[cell(v.x,v.y)] || map.clear(start,end,1));
-        },[&](int k){sight[k]|=5<<a.side;});
+    // The original stencils: nine tiles across for units, eleven for
+    // buildings. Terrain does not block them.
+    static constexpr int unit[]{2,3,4,4,4,4,4,3,2},building[]{2,4,4,5,5,5,5,5,4,4,2};
+    for (const auto& a:all) if (a.alive() && (a.ready() || portable(a.kind))) {
+        const bool large=!portable(a.kind);
+        const int r=large?5:4,p=a.location();
+        const int x=col(p)+a.def().w/2,y=row(p)+a.def().h/2;
+        for (int j=-r;j<=r;++j) {
+            const int half=large?building[j+r]:unit[j+r];
+            for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=5<<a.side;
+        }
     }
 }
 void World::settle() {
@@ -101,13 +99,18 @@ void World::route(const std::vector<atlas::Request>& intents) {
         if (!fleet.add(col(a.pos),row(a.pos),body(a.kind))) throw std::logic_error("Invalid roster");
         auto r=intents[&a-all.data()];
         if (a.id==escape.member) retreat={int(units.size()),escape.path};
-        r.waited=a.wait; r.team=a.side;
+        r.waited=a.wait; r.team=a.side; r.tiles=true;
         r.speed=a.def().speed; r.carry=a.credit;
         r.heading=a.motion.duration?a.dir:-1;
+        r.press=r.goal>=0?a.press:0;
+        // Parked units and trucks queuing for a bay step aside on request.
+        r.soft=r.goal<0 && a.next<0 && (a.action==idle ||
+            (a.action==haul && a.ticket && !a.service));
         r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
             r.committed=a.next; r.motion=a.motion;
             if (a.action==travel || a.action==sweep || a.action==patrol) r.goal=a.goal;
+            r.press=r.goal>=0?a.press:0;
         }
         units.push_back(&a); batch.push_back(r);
     }
@@ -126,7 +129,8 @@ void World::route(const std::vector<atlas::Request>& intents) {
     for (int i=0;i<int(units.size());++i) {
         auto& a=*units[i];
         const auto& b=fleet.units()[i];
-        if (a.next>=0 || batch[i].goal<0) continue;
+        if (a.next<0 || batch[i].goal>=0) a.press=fleet.pressure(i);
+        if (a.next>=0 || (batch[i].goal<0 && !b.moving())) continue;
         if (!b.moving()) {
             if (fleet.parked(i) && (a.action==travel || a.action==sweep || a.action==patrol)) {
                 a.wait=0;

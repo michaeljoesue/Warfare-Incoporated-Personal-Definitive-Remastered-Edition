@@ -7,6 +7,10 @@
 namespace wi::basin {
 namespace {
 constexpr int sq(int v) { return v*v; }
+int facing16(int a,int b) {
+    const double x=col(b)-col(a),y=row(b)-row(a);
+    return x==0 && y==0?-1:(int(std::lround(std::atan2(y,x)*8/3.14159265358979323846))+20)%16;
+}
 int dist(int a,int b) { return atlas::square(col(a)-col(b))+atlas::square(row(a)-row(b)); }
 bool capturable(const Actor& a) {
     return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=replicator && a.kind!=gatling && a.kind!=rocket;
@@ -54,6 +58,10 @@ int Actor::distance(int p) const {
     const int x=col(location()),y=row(location());
     return sq(std::clamp(col(p),x,x+def().w-1)-col(p))+sq(std::clamp(row(p),y,y+def().h-1)-row(p));
 }
+int Actor::range(int p) const {
+    const int x=col(location()),y=row(location());
+    return metric(std::clamp(col(p),x,x+def().w-1)-col(p),std::clamp(row(p),y,y+def().h-1)-row(p));
+}
 int World::index(int id) const {
     if (id<=0) return -1;
     for (int i=0;i<limit;++i) if (all[i].id==id && all[i].alive()) return i;
@@ -95,7 +103,7 @@ bool World::powered(const Actor& a) const {
     if (a.kind==replicator) return a.enabled!=0;
     if (a.kind==gatling || a.kind==rocket)
         return (a.action==attack || a.action==barrage || first(a.side,radar)) && !grid(a.side).brownout();
-    if (factory(a.kind)) return research(a.side)!=a.kind && !grid(a.side).brownout();
+    if (factory(a.kind)) return research(a.side)!=a.kind;
     return (a.kind!=lab && a.kind!=radar) || !grid(a.side).brownout();
 }
 const char* World::requirement(int side,int k) const {
@@ -131,10 +139,11 @@ bool World::fits(int k,int p,int ignore) const {
     return true;
 }
 bool World::near(int side,int pos,int k) const {
-    for (const auto& a:all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall) {
-        for (int i=0;i<spec[k].w;++i) for (int j=0;j<spec[k].h;++j)
-            if (a.distance(offset(pos,i,j))<=25) return true;
-    }
+    // Towers may stand one tile further out, but never extend the base.
+    const int r=buildReach(k);
+    for (const auto& a:all) if (a.ready() && a.side==side && !portable(a.kind) && !tower(a.kind))
+        if (col(a.pos)<col(pos)+spec[k].w+r && col(a.pos)+a.def().w>col(pos)-r &&
+            row(a.pos)<row(pos)+spec[k].h+r && row(a.pos)+a.def().h>row(pos)-r) return true;
     return false;
 }
 int World::spawn(int side,int k,int pos) {
@@ -142,7 +151,7 @@ int World::spawn(int side,int k,int pos) {
     for (auto& a:all) if (!a.alive()) {
         // Allocate only at stable indices so route requests survive births.
         if (!requests.empty()) requests[&a-all.data()]={};
-        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp; a.oldDir=a.dir=side?6:2; a.born=ticks;
+        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp; a.oldDir=a.dir=side?6:2; a.turret=a.dir*2; a.born=ticks;
         return a.id;
     }
     return 0;
@@ -216,7 +225,7 @@ void World::retire(Actor& a,bool take,int owner) {
     if (take) {
         a.side=owner; a.repair=a.n=a.paid=a.work=a.site=a.freeMiner=0;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
-        ++team[owner].captured; signal(a,taken);
+        ++team[owner].captured; ++team[prev].lost; ++team[owner].kills; signal(a,taken);
     } else a={};
 }
 bool World::erase(int id) {
@@ -229,25 +238,37 @@ bool World::sell(int id) {
     if (!a || !a->ready() || portable(a->kind) || a->kind==command || a->kind==replicator || a->kind==wall) return false;
     const int refund=a->def().price/2,side=a->side;
     while (a->n) cancel(id);
-    signal(*a,salvaged); retire(*a); team[side].credits+=refund;
+    signal(*a,salvaged); retire(*a); team[side].credits+=refund; ++team[side].lost;
     return true;
 }
-bool World::deploy(int id) {
+bool World::canSettle(int id,int p) const {
+    return valid(p) && col(p)+spec[hq].w<=width && row(p)+spec[hq].h<=height && fits(hq,p,id);
+}
+bool World::deploy(int id,int at) {
     auto* a=get(id);
     if (!a || a->kind!=dominion || a->next>=0) return false;
-    const int p=cell(std::clamp(col(a->pos)-1,0,width-3),std::clamp(row(a->pos)-1,0,height-2));
-    if (!fits(hq,p,id)) return false;
+    const int p=at>=0?at:cell(std::clamp(col(a->pos)-1,0,width-3),std::clamp(row(a->pos)-1,0,height-2));
+    if (!canSettle(id,p)) return false;
     const int side=a->side;
     const int health=std::max(1,a->hp*spec[hq].hp/a->def().hp);
     *a={}; a->id=id; a->side=side; a->kind=hq; a->pos=p; a->hp=health; a->born=ticks;
     signal(*a,expanded);
     return true;
 }
+const char* World::settleAt(int id,int p) {
+    auto* a=get(id);
+    if (!a || a->kind!=dominion) return "SELECT A DOMINION";
+    if (!canSettle(id,p)) return "CANNOT DEPLOY THERE";
+    stop(*a);
+    a->action=settling; a->post=p; a->goal=offset(p,1,1);
+    return nullptr;
+}
 int World::release(Actor& a,int k) {
     for (int i:{1,0,2}) {
         const int id=spawn(a.side,k,offset(a.pos,i,a.def().h));
         if (!id) continue;
         auto* b=get(id);
+        b->dir=b->oldDir=4; b->turret=8;
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }
         if (valid(a.rally)) direct(id,a.rally);
         if (factory(a.kind)) { ++team[a.side].trained; signal(*b,built); }
@@ -262,7 +283,17 @@ void World::produce(Actor& a) {
         if (a.hp==a.def().hp) a.repair=0;
     }
     if (a.freeMiner && release(a,bullpup)) a.freeMiner=0;
+    if (a.kind==replicator) {
+        // Keep the output bays clear even before anyone asks for a copy.
+        for (int bay:{1,3}) if (auto* b=get(at(offset(a.pos,bay,4)));
+            b && portable(b->kind) && b->action==idle && b->next<0) {
+            const int out=offset(b->pos,bay-2,1);
+            if (valid(out) && !rock[out]) { b->action=travel; b->goal=out; }
+        }
+    }
     if (!a.n || !powered(a)) return;
+    // Factories run at half rate in a brownout. The HQ does not need power.
+    if (factory(a.kind) && grid(a.side).brownout() && ticks%2) return;
     const int k=a.queue[0],time=duration(k);
     auto* site=get(a.site);
     if (a.work<time) {
@@ -317,7 +348,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         if (a->kind==raider) {
             if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
-        if (!portable(a->kind) && b->distance(a->pos)>sq(a->def().range)) return "OUT OF RANGE";
+        if (!portable(a->kind) && b->range(a->pos)>a->def().range) return "OUT OF RANGE";
         return give(attack,b->id);
     }
     if (!portable(a->kind)) return "SELECT MOBILE UNIT";
@@ -349,7 +380,7 @@ bool World::protect(int id,int p,bool patrolRoute,int ally) {
 void World::move(Actor& a,int to,int range,int object) {
     if (!valid(to)) return;
     auto& request=requests[&a-all.data()];
-    request.goal=to; request.reach=range;
+    request.goal=to; request.reach=range; request.tiles=true;
     if (auto* b=get(object)) {
         request.width=b->def().w; request.height=b->def().h;
     }
@@ -363,122 +394,228 @@ int World::docked(int id) const {
     return 0;
 }
 
+// Cost of a trip is the way there plus the way back to the processor.
+// Crowded tiles and those another truck works on count as further away.
+int World::findOre(const Actor& a) const {
+    const int from=valid(a.patch)?a.patch:a.pos;
+    const auto* plant=get(a.home);
+    if (!plant || plant->kind!=processor) plant=get(first(a.side,processor));
+    const int door=plant?offset(plant->pos,1,2):-1;
+    auto reach=[](int p,int q){ return std::max(std::abs(col(p)-col(q)),std::abs(row(p)-row(q))); };
+    std::vector<int> claims;
+    std::vector<char> taken(tiles);
+    for (const auto& b:all) if (b.alive()) {
+        for (int y=0;y<b.def().h;++y) for (int x=0;x<b.def().w;++x) taken[offset(b.pos,x,y)]=1;
+        if (b.next>=0) taken[b.next]=1;
+        if (b.id!=a.id && b.side==a.side && b.action==seek && valid(b.goal)) claims.push_back(b.goal);
+    }
+    for (bool wide:{false,true}) {
+        int best=-1,cost=1<<30;
+        for (int p=0;p<tiles;++p) if (ore[p] && (wide || reach(from,p)<=16) && known(a.side,p)) {
+            int n=reach(from,p),open=0;
+            if (door>=0) n+=reach(p,door);
+            for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+                const int q=offset(p,x,y);
+                if ((x || y) && valid(q) && !rock[q] && (!taken[q] || q==a.pos)) ++open;
+            }
+            if (!open) continue;
+            if (open<3) n+=4;
+            if (std::find(claims.begin(),claims.end(),p)!=claims.end()) n+=6;
+            if (p==a.avoid) n+=40;
+            if (n<cost) { cost=n; best=p; }
+        }
+        if (best>=0) return best;
+    }
+    return -1;
+}
+int World::findPlant(const Actor& a) const {
+    int best=0,cost=1<<30;
+    for (const auto& b:all) if (b.ready() && b.kind==processor && b.side==a.side) {
+        const int door=offset(b.pos,1,2);
+        int n=std::max(std::abs(col(door)-col(a.pos)),std::abs(row(door)-row(a.pos)));
+        for (const auto& c:all) if (c.alive() && c.id!=a.id && c.home==b.id && c.kind==bullpup && c.action==haul) n+=8;
+        if (b.id==a.home) n-=2;
+        if (n<cost) { cost=n; best=b.id; }
+    }
+    return best;
+}
 void World::gather(Actor& a) {
-    if (a.cargo>90 && a.action==seek) a.action=haul;
+    if (a.cargo>90 && a.action==seek) { a.action=haul; a.home=0; }
     if (a.action==seek) {
         a.service=a.ticket=0;
         if (!valid(a.goal) || !ore[a.goal] || a.wait>=40) {
-            const int skip=a.wait>=40?a.goal:-1;
-            a.wait=0; a.goal=-1;
-            int best=100000;
-            for (int p=0;p<tiles;++p) if (ore[p] && p!=skip) {
-                int d=dist(valid(a.patch)?a.patch:a.pos,p);
-                for (const auto& b:all) if (b.alive() && b.id!=a.id && b.action==seek && b.goal==p) d+=30;
-                if (d<best) { a.goal=p; best=d; }
-            }
+            if (a.wait>=40) a.avoid=a.goal;
+            a.wait=0;
+            a.goal=findOre(a);
             if (a.goal<0) {
-                if (a.cargo) a.action=haul;
+                if (a.cargo) { a.action=haul; a.home=0; }
                 return;
             }
+            a.patch=a.goal;
         }
         if (a.pos==a.goal) {
-            for (int d:{1,-1,width,-width}) {
+            for (int d:{-width,-width+1,1,width+1,width,width-1,-1,-width-1}) {
                 const int edge=a.pos+d;
-                if (valid(edge) && dist(a.pos,edge)==1 && fits(bullpup,edge)) {
+                if (valid(edge) && span(a.pos,edge)==1 && fits(bullpup,edge)) {
                     move(a,edge,0); return;
                 }
             }
             ++a.wait; return;
         }
-        if (dist(a.pos,a.goal)>2) { move(a,a.goal,1); return; }
-        if (++a.timer<7) return;
+        if (span(a.pos,a.goal)>1) { a.timer=0; move(a,a.goal,1); return; }
+        a.avoid=-1;
+        const int face=facing16(a.pos,a.goal)/2;
+        if (!a.timer && a.dir!=face) {
+            // One eighth of a turn every other update, as the original.
+            if (ticks%2) { a.oldDir=a.dir; a.dir=(a.dir+((face-a.dir+8)%8<=4?1:7))%8; }
+            return;
+        }
+        if (++a.timer<8) return;
         a.timer=0; a.cargo+=10; ore[a.goal]-=10;
-        if (a.cargo>90) { a.action=haul; a.goal=-1; }
+        if (a.cargo>90) { a.action=haul; a.home=0; }
         return;
     }
     auto* home=get(a.home);
-    if (!home || home->side!=a.side || home->kind!=processor || !home->ready() || a.wait>=60) {
-        home=nullptr;
-        int best=100000;
-        for (auto& b:all) if (b.ready() && b.kind==processor && b.side==a.side) {
-            int d=b.distance(a.pos);
-            if (a.wait>=60 && a.home==b.id) d+=tiles*4;
-            if (d<best) { home=&b; best=d; }
-        }
-        if (!home) { a.home=a.ticket=a.service=0; return; }
-        a.home=home->id; a.wait=a.service=a.ticket=0;
+    if (!home || home->side!=a.side || home->kind!=processor || !home->ready()) {
+        a.ticket=a.service=0;
+        a.home=findPlant(a);
+        home=get(a.home);
+        if (!home) return;
     }
     const int pad=offset(home->pos,1,2);
     if (a.pos!=pad) {
         a.service=0;
-        if (dist(a.pos,pad)>9) { move(a,pad,2); return; }
+        // The queue stands back so a departing truck always has a way out.
+        // Only its head comes up to the door, and drives in once the truck
+        // inside is on its way.
+        constexpr int apron=4,threshold=1;
+        if (span(a.pos,pad)>apron) { move(a,pad,apron); return; }
         if (!a.ticket) a.ticket=nextTicket++;
         depot::DockQueue queue;
         for (const auto& b:all) if (b.alive() && b.home==a.home && b.action==haul)
             queue.offer(b.id,b.ticket);
-        if (queue.first==a.id && !docked(a.home)) move(a,pad,0);
+        if (queue.first!=a.id) return;
+        const auto* inside=get(at(pad));
+        if (!inside || inside->next>=0) move(a,pad,0);
+        else if (span(a.pos,pad)>threshold) move(a,pad,threshold);
         return;
     }
     a.ticket=0;
-    // Door opening, unloading (including storage backpressure), departure.
-    if (a.service<6) { ++a.service; return; }
+    if (a.service<dockIn) { a.dir=a.oldDir=4; ++a.service; return; }
     if (!a.cargo) {
-        if (a.service<11) { ++a.service; return; }
+        if (a.service<dockIn+dockOut) { ++a.service; return; }
         // Empty trucks must vacate the bay even after the last seam runs
         // dry. Keep the berth booked until an Atlas leg can be requested.
+        a.action=seek; a.service=0; a.goal=findOre(a);
+        if (a.goal>=0) { a.patch=a.goal; move(a,a.goal,1); return; }
         for (int i:{-1,1,0}) {
             const int exit=offset(pad,i,i==0?1:0);
-            if (!fits(bullpup,exit)) continue;
-            a.action=seek; a.service=0; a.goal=-1;
-            move(a,exit,0); break;
+            if (fits(bullpup,exit)) { move(a,exit,0); break; }
         }
         return;
     }
     auto& s=team[a.side];
-    depot::Account bank{grid(a.side).storage,s.credits,0,refundable(a.side)};
-    const int payment=depot::transfer(bank,a.cargo,2,10);
-    if (!payment) return;
-    s.credits=bank.balance; s.delivered+=payment; a.receipt=++receipts;
+    const int room=grid(a.side).storage-s.credits;
+    if (room<=0) return;
+    // The last load fills the store to the brim.
+    const int payment=std::min(room,20);
+    s.credits+=payment; s.delivered+=payment; a.cargo=std::max(0,a.cargo-2); a.receipt=++receipts;
 }
 bool World::fireAt(int id,int dest) {
     auto* a=get(id);
     if (!a || !valid(dest) || !a->ready() || !a->def().period || a->kind==raider ||
-        (!portable(a->kind) && dist(a->pos,dest)>sq(a->def().range))) return false;
+        (!portable(a->kind) && span(a->pos,dest)>a->def().range)) return false;
     stop(*a);
     a->action=barrage; a->goal=dest;
     return true;
 }
 
+// Turrets and bodies come round one step per update before they can fire.
+bool World::aim(Actor& a,int pos) {
+    const int want=facing16(a.pos,pos);
+    if (want<0) return true;
+    if (turreted(a.kind)) {
+        if (a.turret==want) return true;
+        a.turret=(a.turret+((want-a.turret+16)%16<=8?1:15))%16;
+        return false;
+    }
+    const int face=((want+1)/2)%8;
+    if (a.dir==face) return true;
+    a.oldDir=a.dir; a.dir=(a.dir+((face-a.dir+8)%8<=4?1:7))%8;
+    return false;
+}
 void World::fire(Actor& a,int pos,const Actor* enemy) {
     const auto& gun=a.def();
-    if (a.delay || !gun.period || !powered(a)) return;
-    a.aim=pos; a.flash=3; a.delay=gun.period;
-    // Small arms hit on this frame. Ordnance crossing more than two
-    // squares has real flight time and survives destruction of the shooter.
-    const bool shell=(a.kind==cyclops || a.kind==hydra || a.kind==rocket || a.kind==liberator);
-    const int delay=shell && dist(a.pos,pos)>4?4:0;
-    effects.push_back({a.kind,a.side,a.pos,pos,ticks,ticks+delay,ticks+delay+4,
-        enemy?enemy->id:0,a.action==barrage?forced:shot});
+    a.aim=pos;
+    if (!gun.period || !powered(a) || !aim(a,pos) || a.delay) return;
+    a.flash=3; a.delay=gun.period;
+    // Every shot flies. It lands on its target even after the shooter dies.
+    const int flight=int(std::sqrt(double(dist(a.pos,pos)))*256)/velocity(a.kind)+1;
+    for (int n=0;n<volleys(a.kind);++n) {
+        const int at=ticks+n*cadence(a.kind);
+        effects.push_back({a.kind,a.side,a.pos,pos,at,at+flight,at+flight+4,
+            enemy?enemy->id:0,a.action==barrage?forced:shot,a.id});
+    }
+}
+// What this weapon does per second against what is left of the target, plus
+// what the target does back, doubled once we are nearly in its reach.
+int World::score(const Actor& a,const Actor& b) const {
+    auto rate=[](int from,int to){ return interval(from)?hitOn(from,to)*100/interval(from):0; };
+    const int far=b.range(a.pos),mine=rate(a.kind,b.kind);
+    if (!mine) return -10000-far;
+    int threat=rate(b.kind,a.kind);
+    if (far<=b.def().range+1) threat*=2;
+    return mine*256/std::max(1,b.hp)+threat-far*4;
+}
+const Actor* World::acquire(const Actor& a,int from,int range,bool towers) const {
+    const Actor* best=nullptr;
+    int rank=0;
+    for (const auto& e:all) if (e.alive() && e.side!=a.side && portable(e.kind) &&
+        e.range(from)<=range && seen(a.side,e)) {
+        const int n=score(a,e);
+        if (!best || n>rank) { rank=n; best=&e; }
+    }
+    if (best || !towers) return best;
+    for (const auto& e:all) if (e.ready() && e.side!=a.side && tower(e.kind) &&
+        e.range(from)<=range && seen(a.side,e)) {
+        const int n=-e.range(from);
+        if (!best || n>rank) { rank=n; best=&e; }
+    }
+    return best;
+}
+// Being hit, or opening fire, calls idle allies within four tiles to help.
+void World::alarm(Actor& a,int assailant) {
+    const auto* foe=get(assailant);
+    if (!foe || foe->side==a.side) return;
+    auto answer=[&](Actor& b) {
+        if (b.action!=idle || !portable(b.kind) || !b.def().period || b.kind==raider ||
+            b.id==foe->id || !seen(b.side,*foe)) return;
+        b.action=attack; b.target=foe->id; b.goal=-1;
+    };
+    answer(a);
+    if (a.alarm && ticks-a.alarm<2) return;
+    a.alarm=ticks;
+    for (auto& b:all) if (b.alive() && b.id!=a.id && b.side==a.side && portable(b.kind) &&
+        std::max(std::abs(col(b.pos)-col(a.pos)),std::abs(row(b.pos)-row(a.pos)))<=4) answer(b);
 }
 
 void World::impacts() {
     std::erase_if(effects,[&](auto& e){return e.end<=ticks;});
     copper::Volley<limit> damage;
-    std::array<bool,limit> hostile{};
+    std::array<int,limit> hostile{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
         if (i<0 || (e.damage!=forced && all[i].side==e.side) || all[i].kind==replicator) continue;
-        if (all[i].side!=e.side) hostile[i]=true;
-        const auto& gun=spec[e.kind];
-        const int k=all[i].kind;
+        if (all[i].side!=e.side) hostile[i]=e.from?e.from:-1;
         e.dest=all[i].location();
-        damage[i]+=k<eagle?gun.infantry:portable(k)?gun.vehicle:gun.building;
+        damage[i]+=hitOn(e.kind,all[i].kind)/volleys(e.kind);
     }
     for (int i=0;i<limit;++i) if (damage[i] && all[i].alive()) {
         auto& a=all[i];
         const int left=damage.remaining(i,a.hp);
-        if (left) a.hp=left;
+        if (left) { a.hp=left; if (hostile[i]>0) alarm(a,hostile[i]); }
         else {
+            if (hostile[i]>0) alarm(a,hostile[i]);
             ++team[a.side].lost;
             if (hostile[i]) ++team[1-a.side].kills;
             effects.push_back({a.kind,a.side,a.location(),a.location(),ticks,ticks,
@@ -491,7 +628,16 @@ void World::impacts() {
 void World::act(Actor& a) {
     if (a.delay>0) --a.delay;
     if (a.flash>0) --a.flash;
-    if (a.next>=0) return;
+    // Field agents recover a sixtieth of their strength every second.
+    if (a.kind==scout || a.kind==marksman) {
+        const int t=(ticks-a.born)*2/25,u=(ticks-a.born-1)*2/25;
+        if (t>u && ticks>a.born) a.hp=std::min(a.def().hp,a.hp+a.def().hp*t/60-a.def().hp*u/60);
+    }
+    if (a.next>=0) {
+        // A turret leads the hull towards the destination.
+        if (turreted(a.kind) && valid(a.goal)) aim(a,a.goal);
+        return;
+    }
     if (a.action==seek || a.action==haul) { gather(a); return; }
     auto* b=get(a.target);
     if (a.action==duplicate) {
@@ -534,61 +680,84 @@ void World::act(Actor& a) {
         return;
     }
     if (a.action==travel) { move(a,a.goal,0); return; }
+    if (a.action==settling) {
+        if (a.pos!=a.goal) { if (canSettle(a.id,a.post)) move(a,a.goal,0); else stop(a); return; }
+        const int site=a.post;
+        if (!deploy(a.id,site)) stop(a);
+        return;
+    }
     if (a.action==defend || a.action==escort) {
         if (a.action==escort) {
             if (!b || b->side!=a.side) { stop(a); return; }
             a.goal=b->location();
         }
         const int anchor=a.goal;
-        const Actor* threat=nullptr;
-        int rank=100000;
         const int reach=a.def().range;
-        for (const auto& e:all) if (e.alive() && e.side!=a.side && e.kind!=wall &&
-            e.kind!=replicator && e.distance(anchor)<=sq(5) && seen(a.side,e)) {
-            const int score=e.distance(a.pos)+(portable(e.kind)?0:100);
-            if (score<rank) { rank=score; threat=&e; }
-        }
-        if (threat && dist(a.pos,anchor)<=sq(8)) {
-            if (threat->distance(a.pos)<=sq(reach)) fire(a,threat->location(),threat);
+        const Actor* threat=acquire(a,anchor,5,true);
+        if (!threat) threat=acquire(a,a.pos,5,true);
+        if (threat && span(a.pos,anchor)<=8) {
+            if (threat->range(a.pos)<=reach) fire(a,threat->location(),threat);
             else move(a,threat->location(),reach,threat->id);
-        } else if (b?b->distance(a.pos)>4:dist(a.pos,anchor)>1)
-            move(a,anchor,b?2:1,a.target);
+        } else if (b?b->range(a.pos)>2:span(a.pos,anchor)>1)
+            move(a,anchor,1,a.target);
         return;
     }
     if (a.kind==raider && a.action==attack) {
         if (!b || !capturable(*b) || b->side==a.side || !seen(a.side,*b)) { a.onward(); return; }
-        if (b->distance(a.pos)>1) { move(a,b->pos,1,b->id); return; }
+        if (b->range(a.pos)>1) { move(a,b->pos,1,b->id); return; }
         retire(*b,true,a.side); a={}; return;
     }
     const auto& def=a.def();
     if (a.action==barrage) {
-        if (dist(a.pos,a.goal)>sq(def.range)) move(a,a.goal,def.range);
+        if (span(a.pos,a.goal)>def.range) move(a,a.goal,def.range);
         else fire(a,a.goal,nullptr);
         return;
     }
     if (a.action==attack && (!b || b->side==a.side || !seen(a.side,*b))) { a.onward(); return; }
-    if (!b && def.range && a.kind!=raider && a.action!=guarding &&
-        ((a.kind!=gatling && a.kind!=rocket) || powered(a))) {
-        int best=100000;
-        for (auto& e:all) if (e.alive() && e.side!=a.side && e.kind!=wall && e.kind!=replicator && seen(a.side,e)) {
-            const int d=e.distance(a.pos);
-            const int score=d+(portable(e.kind)?0:100);
-            if (d<=sq(def.range) && score<best) { best=score; b=&e; }
+    if (!b && def.range && a.kind!=raider && a.action!=guarding && (!tower(a.kind) || powered(a))) {
+        const auto* found=acquire(a,a.pos,def.range,a.action==sweep || a.action==patrol);
+        if (tower(a.kind)) {
+            // Stay on the current target until another is clearly better.
+            const auto* held=get(a.lock);
+            if (held && held->side!=a.side && portable(held->kind) && held->range(a.pos)<=def.range &&
+                seen(a.side,*held) && found) {
+                const int n=score(a,*held);
+                if (score(a,*found)<=n+std::abs(n)/8+2) found=held;
+            }
+            a.lock=found?found->id:0;
         }
+        if (found) b=get(found->id);
+        if (b && portable(a.kind) && a.action==idle && !a.delay) alarm(a,b->id);
     }
     if (!b) { if (a.action==sweep || a.action==patrol) move(a,a.goal,0); return; }
-    if (b->distance(a.pos)>sq(def.range)) {
+    if (b->range(a.pos)>def.range) {
         if (portable(a.kind)) move(a,b->location(),def.range,b->id);
         else stop(a);
         return;
     }
     fire(a,b->location(),b);
 }
+// Mined fields come back to at most 60% and spread from what is left.
+void World::regrow() {
+    std::vector<int> grow;
+    for (int p=0;p<tiles;++p) if (vein[p]) {
+        const int cap=(vein[p]/10*6+9)/10*10;
+        if (ore[p]>=cap || rock[p]) continue;
+        const auto* a=get(at(p));
+        if (a && !portable(a->kind)) continue;
+        bool near=ore[p]>0;
+        for (int y=-1;y<=1 && !near;++y) for (int x=-1;x<=1;++x) {
+            const int q=offset(p,x,y);
+            near=near || (valid(q) && ore[q]);
+        }
+        if (near) grow.push_back(p);
+    }
+    for (int p:grow) ore[p]+=10;
+}
 void World::step() {
     if (ticks>=10000000) return;
     ++ticks;
-    if (regrowth && ticks%(regrowth==1?1250:2500)==0)
-        for (int p=0;p<tiles;++p) if (ore[p]<vein[p] && !rock[p] && !at(p)) ore[p]+=10;
+    if (regrowth && ticks%(regrowth==1?1250:2500)==0) regrow();
     transit=0;
     for (auto& a:all) if (a.alive() && a.next>=0) {
         ++a.motion.elapsed;
@@ -643,7 +812,7 @@ World World::start(int preset) {
             if (i*i+2*j*j<=7 && !w.rock[cell(x+i,y+j)]) pair(x+i,y+j,50);
     if (preset==1 && !w.spawn(0,replicator,cell(30,29)))
         throw std::logic_error("Blocked central replicator");
-    w.fog=preset==0;
+    w.fog=preset==0?2:0;
     w.reveal(); w.settle();
     return w;
 }

@@ -42,6 +42,12 @@ struct Request {
     int speed=16,carry=0,heading=-1,committed=-1;
     bool waypoint=false;
     Timing motion{};
+    // A resting ally may be asked to step aside. press is the remaining time
+    // for which a blocked driver keeps its claim on the lane ahead.
+    bool soft=false;
+    int press=0;
+    // Count range in the original whole tiles, where a diagonal is one.
+    bool tiles=false;
 };
 struct Pullout {
     int member=-1;
@@ -80,6 +86,14 @@ class Fleet {
     bool advance(int car);
     bool shift(int group,int car=-1);
     bool passing();
+    // Priority inheritance. A blocked driver of a senior order hands its
+    // claim down the chain of cars in front, back to the nearest vacancy.
+    static constexpr int lane=8,patience=12,hold=40;
+    std::vector<int> lead,claim,pressed;
+    bool senior(int group,int other) const;
+    bool pushable(int car,int group) const;
+    void claimLanes();
+    bool push(int car);
     void begin();
     void count();
 public:
@@ -95,6 +109,7 @@ public:
     // waves, turn order, reservations, passing and settling as tick().
     void dispatch(const std::vector<Request>& batch,Pullout& pullout);
     bool parked(int i) const;
+    int pressure(int i) const { return pressed.empty()?0:pressed.at(i); }
     void tick();
     Pose pose(int index) const;
     const Terrain& terrain() const { return field; }

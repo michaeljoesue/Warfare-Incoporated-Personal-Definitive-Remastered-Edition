@@ -168,7 +168,7 @@ bool Fleet::toggle(int x,int y) {
 void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     if (stats.ticks || batch.size()!=cars.size() || !live.empty())
         throw std::logic_error("Atlas dispatch requires a fresh roster");
-    using Key=std::tuple<int,int,int,int,int>;
+    using Key=std::tuple<int,int,int,int,int,bool>;
     std::map<Key,int> groups;
     live=batch;
     for (int i=0;i<int(cars.size());++i) {
@@ -177,13 +177,14 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         if (r.goal< -1 || r.goal>=w*h || r.reach<0 || r.reach>16 ||
             r.width<1 || r.width>w || r.height<1 || r.height>h)
             throw std::invalid_argument("Atlas order");
+        if (r.press<0 || r.press>hold || (r.soft && r.goal>=0)) throw std::invalid_argument("Atlas claim");
         if (r.speed<1 || r.speed>256 || r.committed< -1 || r.committed>=w*h)
             throw std::invalid_argument("Atlas motion");
         if (r.committed>=0) {
             a.end=pos(r.committed); a.motion=r.motion;
             if (a.motion.remaining()<=0 || !a.moving()) throw std::logic_error("Invalid committed leg");
         }
-        Key key{r.goal,r.reach,r.width,r.height,r.team};
+        Key key{r.goal,r.reach,r.width,r.height,r.team,r.tiles};
         const int g=groups.emplace(key,int(groups.size())).first->second;
         if (g>=int(orders.size())) {
             auto& o=orders.emplace_back();
@@ -192,23 +193,30 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         orders[g].goal=r.goal; a.group=g; a.wait=r.waited;
     }
     strength.assign(orders.size(),0);
-    for (const auto& a:cars) ++strength[a.group];
+    lead.assign(orders.size(),inf);
+    pressed.assign(cars.size(),0); claim.assign(w*h,-1);
+    for (int i=0;i<int(cars.size());++i) {
+        const int g=cars[i].group;
+        ++strength[g]; lead[g]=std::min(lead[g],i);
+        pressed[i]=live[i].goal>=0?std::max(0,live[i].press-1):0;
+    }
     // A stopped leader reserves its cell but the centre of its formation
     // is still a valid search origin. Build surrounding bays before making
     // parked bodies into hard walls for routing.
     buildBays();
-    for (const auto& a:cars) if (!a.moving() && orders[a.group].goal<0)
+    for (int i=0;i<int(cars.size());++i) if (const auto& a=cars[i];
+        !a.moving() && orders[a.group].goal<0 && !live[i].soft)
         field.edit(a.start.x/32,a.start.y/32,true);
     for (const auto& [key,g]:groups) {
         auto& o=orders[g];
-        const auto [goal,r,bw,bh,side]=key;
+        const auto [goal,r,bw,bh,side,tiles]=key;
         if (!r || goal<0) continue;
         // All valid firing, harvesting or capture positions are equivalent.
         std::fill(o.bay.begin(),o.bay.end(),0);
         const int x=goal%w,y=goal/w;
         for (int j=y-r;j<y+bh+r;++j) for (int i=x-r;i<x+bw+r;++i) {
             if (!field.open(i,j)) continue;
-            if (square(i-std::clamp(i,x,x+bw-1))+square(j-std::clamp(j,y,y+bh-1))<=r*r)
+            if (square(i-std::clamp(i,x,x+bw-1))+square(j-std::clamp(j,y,y+bh-1))<=r*r+(tiles?r:0))
                 o.bay[j*w+i]=1;
         }
     }
@@ -262,6 +270,40 @@ void Fleet::buildBays() {
 // Build a shared descent field from unclaimed places. A place vacated in
 // this round is eligible again on the next one. Idle obstacles are hard.
 void Fleet::wave(Order& o) {
+    if (!live.empty()) {
+        // Opposing queues cost a little more than open ground, so columns
+        // meeting in a wide pass peel into lanes instead of locking bumpers.
+        // Resting allies are a last resort. They have to be asked to move.
+        std::fill(o.distance.begin(),o.distance.end(),inf);
+        constexpr int span=16;
+        std::array<std::vector<int>,span> ring;
+        int left=0;
+        auto toll=[&](int k) {
+            const int j=owner[k];
+            if (j<0 || cars[j].moving() || &orders[cars[j].group]==&o) return 1;
+            return orders[cars[j].group].goal<0?9:3;
+        };
+        for (int k=0;k<w*h;++k)
+            if (o.bay[k] && (owner[k]<0 || &orders[cars[owner[k]].group]!=&o)) {
+                ring[0].push_back(k); o.step[k]=k; o.distance[k]=0; ++left;
+            }
+        for (int d=0;left;++d) {
+            auto& now=ring[d%span];
+            for (std::size_t i=0;i<now.size();++i,--left) {
+                const int k=now[i];
+                if (o.distance[k]!=d) continue;
+                const int next=d+toll(k);
+                adjacent(field,k,[&](int v) {
+                    if (next<o.distance[v]) {
+                        o.distance[v]=next; o.step[v]=k;
+                        ring[next%span].push_back(v); ++left;
+                    }
+                });
+            }
+            now.clear();
+        }
+        return;
+    }
     std::fill(o.distance.begin(),o.distance.end(),inf);
     queue.clear();
     for (int k=0;k<w*h;++k)
@@ -284,7 +326,8 @@ bool Fleet::reserve(int i,int k) {
     if (a.start==pos(k) || taken[k] || !field.clear(a.start,pos(k),a.radius())) return false;
     if (!live.empty()) {
         const auto& r=live[i];
-        if (r.goal<0 || a.moving()) return false;
+        if ((r.goal<0 && !r.soft) || a.moving()) return false;
+        if (claim[k]>=0 && claim[k]!=a.group && senior(claim[k],a.group)) return false;
         const Point to=pos(k);
         const int units=int(std::lround(length(a.start,to)*8));
         // Bound reaction distance, not velocity. Even the slowest driver
@@ -433,6 +476,77 @@ bool Fleet::passing() {
     return false;
 }
 
+bool Fleet::senior(int g,int other) const {
+    const bool a=orders[g].goal>=0,b=orders[other].goal>=0;
+    return a!=b?a:lead[g]<lead[other];
+}
+
+bool Fleet::pushable(int j,int g) const {
+    const auto& a=cars[j];
+    if (a.moving() || a.group==g) return false;
+    if (orders[a.group].goal<0) return live[j].soft && live[j].team==live[lead[g]].team;
+    // Settled cars wait only for their own stragglers. Holding the road
+    // against everyone else would stop those stragglers from arriving.
+    return senior(g,a.group) || orders[a.group].bay[id(a.start)];
+}
+
+void Fleet::claimLanes() {
+    for (int i:priority) if (pressed[i]>0) {
+        const int g=cars[i].group;
+        const auto& o=orders[g];
+        int k=id(cars[i].start);
+        for (int n=0;n<lane && o.distance[k];++n) {
+            k=o.step[k];
+            if (claim[k]<0 || senior(g,claim[k])) claim[k]=g;
+        }
+    }
+}
+
+bool Fleet::push(int i) {
+    auto& a=cars[i];
+    const int g=a.group;
+    const auto& o=orders[g];
+    const int start=id(a.start);
+    if (o.distance[start]==inf || !o.distance[start]) return false;
+    const int next=o.step[start],j=owner[next];
+    if (j<0 || cars[j].moving()) return false;
+    if (cars[j].group==g) {
+        // Followers inherit the claim, so the column goes through together.
+        pressed[i]=std::max(pressed[i],pressed[j]-1);
+        return false;
+    }
+    if (!pushable(j,g)) return false;
+    pressed[i]=hold;
+    static constexpr int reach=600;
+    std::vector<int> from(w*h,-1),open{next};
+    from[next]=next; from[start]=start;
+    int hole=-1,spare=-1;
+    for (std::size_t n=0;n<open.size() && n<reach && hole<0;++n)
+        adjacent(field,open[n],[&](int v) {
+            if (hole>=0 || from[v]>=0) return;
+            const int c=owner[v];
+            if (c<0) {
+                if (taken[v]) return;
+                from[v]=open[n];
+                if (claim[v]<0 || !senior(claim[v],cars[j].group)) hole=v;
+                else if (spare<0) spare=v;
+            } else if (pushable(c,g)) { from[v]=open[n]; open.push_back(v); }
+        });
+    // Back along the lane only where there is no lay-by to turn into.
+    if (hole<0) hole=spare;
+    if (hole<0) return false;
+    bool moved=false;
+    for (int v=hole;v!=next;v=from[v]) {
+        const int kept=claim[v];
+        claim[v]=-1;
+        if (!reserve(owner[from[v]],v)) { claim[v]=kept; break; }
+        claim[v]=kept;
+        pressed[owner[from[v]]]=0;
+        ++stats.yields; moved=true;
+    }
+    return reserve(i,next) || moved;
+}
+
 void Fleet::count() {
     stats.arrived=0;
     for (const auto& a:cars) {
@@ -465,9 +579,11 @@ void Fleet::begin() {
         }
         const auto key=[&](int i) {
             const auto& a=cars[i];
-            return std::tuple{orders[a.group].distance[id(a.start)],-a.wait,i};
+            const bool claims=!live.empty() && pressed[i]>0;
+            return std::tuple{claims?lead[a.group]:inf,orders[a.group].distance[id(a.start)],-a.wait,i};
         };
         std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
+        if (!live.empty()) claimLanes();
         bool any=false;
         const bool pulling=yielding>=0 && cars[yielding].moving();
         const bool escaping=!pulling && !escape.empty();
@@ -487,6 +603,8 @@ void Fleet::begin() {
                     any=shift(g,i) || any;
             }
             for (int i:priority) if (!cars[i].moving() && i!=yielding && advance(i)) any=true;
+            if (!live.empty()) for (int i:priority)
+                if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
             if (!pulling && !escaping && yielding>=0 && !live.empty() && any) {
                 // Once the oncoming column has cleared the recess a remote
                 // convoy should not force the yielding driver to wait.

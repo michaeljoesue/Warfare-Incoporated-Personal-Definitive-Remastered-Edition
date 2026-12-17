@@ -14,7 +14,18 @@ constexpr bool valid(int p) { return p>=0 && p<tiles; }
 constexpr int col(int p) { return p%width; }
 constexpr int row(int p) { return p/width; }
 constexpr int offset(int p,int x,int y) { return cell(col(p)+x,row(p)+y); }
-constexpr int legacyLeg=16;
+constexpr int legacyLeg=16,orderMax=16;
+// The original distance table, in whole tiles. A diagonal neighbour is one
+// tile away and (2,1) is two. Within five tiles it equals d*d<=r*(r+1).
+constexpr int metric(int dx,int dy) {
+    constexpr int rows[10][10]={
+        {0,1,2,3,4,5,6,7,8,9},{1,1,2,3,4,5,6,7,8,9},{2,2,3,4,4,5,6,7,8,9},{3,3,4,4,5,6,7,8,9,9},
+        {4,4,4,5,6,6,7,8,9,10},{5,5,5,6,6,7,8,9,9,10},{6,6,6,7,7,8,8,9,10,11},{7,7,7,8,8,9,9,10,11,11},
+        {8,8,8,9,9,9,10,11,11,12},{9,9,9,9,10,10,11,11,12,13}};
+    dx=dx<0?-dx:dx; dy=dy<0?-dy:dy;
+    return dx>9 || dy>9?(dx>dy?dx:dy):rows[dx][dy];
+}
+constexpr int span(int a,int b) { return metric(col(a)-col(b),row(a)-row(b)); }
 enum Kind { guard,trooper,raider,scout,marksman,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
     hrc,processor,generator,hq,radar,lab,vts,warehouse,wall,command,replicator,gatling,rocket,count };
 struct Spec {
@@ -52,13 +63,33 @@ inline constexpr std::array<Spec,count> spec{{
 constexpr bool portable(int k) { return k<hrc; }
 constexpr bool factory(int k) { return k==hrc || k==vts; }
 constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) || k==gatling || k==rocket; }
+constexpr bool turreted(int k) { return (k>=eagle && k<=liberator) || k==gatling || k==rocket; }
+constexpr bool tower(int k) { return k==gatling || k==rocket; }
+// Firing interval in hundredths of a second, for comparing damage rates.
+constexpr int interval(int k) {
+    constexpr int table[]{75,160,100,230,230,100,150,125,100,300};
+    return k<=cyclops?table[k]:k==gatling?133:k==rocket?150:0;
+}
+constexpr int hitOn(int from,int to) {
+    const auto& gun=spec[from];
+    return to<eagle?gun.infantry:portable(to)?gun.vehicle:gun.building;
+}
+// Automatic weapons land three hits per burst and twin cannons two.
+constexpr int volleys(int k) { return k==eagle || k==gatling?3:k==liberator?2:1; }
+constexpr int cadence(int k) { return k==eagle?3:2; }
+constexpr int velocity(int k) {
+    return k==trooper || k==hydra || k==rocket?85:k==broadsword || k==liberator || k==cyclops?128:256;
+}
+constexpr int buildReach(int k) { return tower(k)?4:3; }
+constexpr int dockIn=25,dockOut=25;
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
 constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
-enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol };
+enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol,settling };
 enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded };
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
+    int from=0;
     bool operator==(const Effect&) const=default;
 };
 struct Actor {
@@ -71,8 +102,12 @@ struct Actor {
     int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     int location() const { return next>=0 && motion.fraction()>=.5?next:pos; }
-    std::array<int,6> route{},orders{},refs{};
-    int post=-1,patch=-1;
+    std::array<int,orderMax> route{},orders{},refs{};
+    int post=-1,patch=-1,press=0;
+    // Turret bearing in sixteenths from north, the target a tower is
+    // holding, the last alarm passed to its neighbours, and a field that
+    // could not be reached.
+    int turret=4,lock=0,alarm=0,avoid=-1;
     void clearOrders();
     void onward();
     std::array<int,queueMax> queue{};
@@ -81,6 +116,7 @@ struct Actor {
     const Spec& def() const { return spec[kind]; }
     bool covers(int p) const;
     int distance(int p) const;
+    int range(int p) const;
     bool operator==(const Actor&) const=default;
 };
 struct Faction {
@@ -98,13 +134,15 @@ struct World {
     std::vector<Actor> all=std::vector<Actor>(limit);
     int transit=0,legs=0,following=0,yields=0;
     atlas::Pullout escape;
-    bool fog=false;
+    // 0: everything, 1: explored ground goes dark again, 2: the original,
+    // where explored ground stays in view.
+    int fog=0;
     int bases=0,result=0;
     std::vector<Effect> effects;
     bool fireAt(int id,int dest);
     bool protect(int id,int p,bool patrolRoute=false,int ally=0);
     std::vector<int> sight=std::vector<int>(tiles);
-    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(4<<side))); }
+    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&((fog==2?5:4)<<side))); }
     bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
     bool seen(int side,const Actor& a) const;
     void reveal();
@@ -133,10 +171,15 @@ struct World {
     const char* direct(int id,int dest,bool append=false,bool attackMove=false);
     bool cancel(int id);
     bool sell(int id);
-    bool deploy(int id);
+    bool deploy(int id,int at=-1);
+    // Drive to a chosen site and unfold there. at is the HQ's north-west tile.
+    const char* settleAt(int id,int at);
+    bool canSettle(int id,int at) const;
     bool erase(int id);
     bool paint(int pos,int amount);
     void step();
+    void regrow();
+    const Actor* acquire(const Actor& a,int from,int range,bool towers) const;
     bool operator==(const World&) const=default;
 private:
     void signal(const Actor& a,int event);
@@ -149,6 +192,12 @@ private:
     int refundable(int side) const;
     void act(Actor& a);
     void fire(Actor& a,int pos,const Actor* enemy);
+    bool aim(Actor& a,int pos);
+    int score(const Actor& a,const Actor& b) const;
+    void alarm(Actor& a,int assailant);
+
+    int findOre(const Actor& a) const;
+    int findPlant(const Actor& a) const;
     void impacts();
     int release(Actor& a,int kind);
 };

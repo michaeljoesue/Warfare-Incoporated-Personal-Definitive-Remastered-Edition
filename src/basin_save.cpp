@@ -13,7 +13,7 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit,int version=4) {
+template<class W,class F> void fields(W& w,F visit,int version=5) {
     const bool legacy=version==1;
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
@@ -22,10 +22,13 @@ template<class W,class F> void fields(W& w,F visit,int version=4) {
         visit(w.fog,w.bases,w.result);
         int effects=int(w.effects.size());
         visit(effects);
-        if (effects<0 || effects>limit*4) return;
+        if (effects<0 || effects>limit*8) return;
         if constexpr (!std::is_const_v<W>) w.effects.resize(effects);
         for (auto& e:w.effects)
+            {
             visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage);
+            if (version>=5) visit(e.from);
+        }
         for (auto& v:w.sight) visit(v);
         visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
         int n=int(w.escape.path.size());
@@ -47,17 +50,21 @@ template<class W,class F> void fields(W& w,F visit,int version=4) {
               a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
         if (version>=3) visit(a.motion.duration,a.motion.entry,a.motion.exit);
         if (!legacy) visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
-        for (auto& v:a.route) visit(v);
+        // Six waypoints up to V4, sixteen since.
+        const int chain=version>=5?orderMax:6;
+        for (int n=0;n<chain;++n) visit(a.route[n]);
         for (auto& v:a.queue) visit(v);
+        if (version>=5) visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
         if (version>=4) {
             visit(a.post,a.patch);
-            for (auto& v:a.orders) visit(v);
-            for (auto& v:a.refs) visit(v);
+            for (int n=0;n<chain;++n) visit(a.orders[n]);
+            for (int n=0;n<chain;++n) visit(a.refs[n]);
         }
     }
 }
 bool sane(const World& w) {
     if (w.bases<0 || w.bases>3 || w.result<0 || w.result>3) return false;
+    if (w.fog<0 || w.fog>2) return false;
     for (int v:w.sight) if (v<0 || v>15) return false;
     if (w.transit<0 || w.transit>128 || w.legs<0 || w.following<0 || w.yields<0 ||
         w.legs>1000000000 || w.following>1000000000 || w.yields>1000000000 ||
@@ -86,34 +93,37 @@ bool sane(const World& w) {
             if (n<0 || n>10000000) return false;
     for (const auto& e:w.effects)
         if (e.kind<0 || e.kind>=count || e.side<0 || e.side>1 || !valid(e.origin) ||
-            !valid(e.dest) || e.start<0 || e.start>w.ticks || e.due<e.start || e.due>e.start+4 ||
-            e.end<=w.ticks || e.end>e.start+18 || e.target<0 || e.target>=w.serial ||
+            !valid(e.dest) || e.start<0 || e.start>w.ticks+8 || e.due<e.start || e.due>e.start+32 ||
+            e.end<=w.ticks || e.end>e.due+18 || e.from<0 || e.from>=w.serial || e.target<0 || e.target>=w.serial ||
             (e.damage<destroyed || e.damage>upgraded)) return false;
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             a.side<0 || a.side>1 || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
-            a.dir<0 || a.dir>7 || a.action<idle || a.action>patrol || a.n<0 || a.n>queueMax ||
-            a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 ||
-            a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
+            a.dir<0 || a.dir>7 || a.action<idle || a.action>settling || a.n<0 || a.n>queueMax ||
+            a.stops<0 || a.stops>orderMax || a.cargo<0 || a.cargo>100 ||
+            a.timer<0 || a.timer>8 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.motion.elapsed<0 || a.motion.duration<0 || a.motion.duration>128 ||
             a.motion.entry<0 || a.motion.entry>1 || a.motion.exit<0 || a.motion.exit>1 ||
             (a.next<0 && (a.motion!=atlas::Timing{} || a.credit)) ||
             (a.next>=0 && (a.motion.duration<4 || a.motion.remaining()<=0 || a.credit>=a.def().speed)) ||
             a.credit<0 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
             ((a.ticket || a.service) && (a.kind!=bullpup || a.action!=haul)) ||
-            a.service<0 || a.service>11 || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
+            a.service<0 || a.service>dockIn+dockOut || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
             a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
-        for (int p:{a.next,a.goal,a.rally,a.aim,a.post,a.patch}) if (p!=-1 && !valid(p)) return false;
+        if (a.press<0 || a.press>40 || a.turret<0 || a.turret>15 || a.lock<0 || a.lock>=w.serial ||
+            a.alarm<0 || a.alarm>w.ticks || (a.action==settling && a.kind!=dominion)) return false;
+        for (int p:{a.next,a.goal,a.rally,a.aim,a.post,a.patch,a.avoid}) if (p!=-1 && !valid(p)) return false;
         for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
         if ((a.action==travel || a.action==sweep) && !valid(a.goal)) return false;
         if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding && a.action!=barrage))) return false;
         if ((a.action==seek || a.action==haul) && a.kind!=bullpup) return false;
         if (a.action==barrage && (!valid(a.goal) || !a.def().period)) return false;
         if (a.action==attack && !a.def().range) return false;
-        if (a.action>=defend && (!valid(a.goal) || !valid(a.post) || !a.def().period || a.kind==raider)) return false;
+        if (a.action==settling && (!valid(a.goal) || !valid(a.post))) return false;
+        if (a.action>=defend && a.action<=patrol && (!valid(a.goal) || !valid(a.post) || !a.def().period || a.kind==raider)) return false;
         if (a.action==escort && !a.target) return false;
         if (a.stops && !portable(a.kind)) return false;
         for (int i=0;i<a.stops;++i) {
@@ -161,7 +171,7 @@ std::string encode(const World& w) {
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
     const auto data=out.str();
-    return "BASIN-4 "+std::to_string(digest(data))+"\n"+data;
+    return "BASIN-5 "+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
@@ -169,19 +179,20 @@ bool decode(const std::string& bytes,World& out) {
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
     const bool old=bytes.substr(0,pos)=="BASIN-1 "+hash;
-    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:bytes.substr(0,pos)=="BASIN-3 "+hash?3:4;
-    if (version==4 && bytes.substr(0,pos)!="BASIN-4 "+hash) return false;
+    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:bytes.substr(0,pos)=="BASIN-3 "+hash?3:bytes.substr(0,pos)=="BASIN-4 "+hash?4:5;
+    if (version==5 && bytes.substr(0,pos)!="BASIN-5 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     fields(w,[&](auto&... x){ ((in>>x),...); },version);
     if (!in) return false;
-    if (version<4) {
+    if (version<5) {
         std::ostringstream check;
         check.imbue(std::locale::classic());
         fields(w,[&](auto... x){ ((check<<x<<' '),...); },version);
         if (check.str()!=data) return false;
-        for (auto& a:w.all) if (a.id && a.stops>0 && a.stops<=6)
+        for (auto& a:w.all) if (a.id) a.turret=std::clamp(a.dir,0,7)*2;
+        if (version<4) for (auto& a:w.all) if (a.id && a.stops>0 && a.stops<=6)
             std::fill_n(a.orders.begin(),a.stops,a.action==sweep?sweep:travel);
     }
     if (version==2) {
@@ -206,7 +217,7 @@ bool decode(const std::string& bytes,World& out) {
             for (int& p:a.route) p=rebase(p);
         }
     }
-    if (!sane(w) || (version==4 && encode(w)!=bytes)) return false;
+    if (!sane(w) || (version==5 && encode(w)!=bytes)) return false;
     if (old) { w.reveal(); w.settle(); }
     out=w; return true;
 }
