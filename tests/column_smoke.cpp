@@ -68,5 +68,47 @@ void columnSmoke(SDL_Renderer* r,const Scene& base,const Art& art,bool restart) 
     check(team.infantry() && team.selection()==0xe00000u && team.crossed()==21 &&
           s.status=="ARRIVED" && team.rover(21).at==beaconB,"Column infantry split");
     std::puts("T03.7 SDL pick, groups, restart, queued beacons and infantry split passed");
+
+    s.saveDirectory=base.saveDirectory/"barriers";
+    const auto edit=[&](Cell cell) {
+        const auto p=s.screen({cell.x+.5,cell.y+.5});
+        SDL_Event ev{}; ev.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+        ev.button.button=SDL_BUTTON_RIGHT;
+        ev.button.x=float(p.x); ev.button.y=float(p.y);
+        s.event(ev,now,SDL_KMOD_CTRL);
+    };
+    if (!restart) {
+        key(SDLK_Z); step(10); show(nullptr);
+        check(s.fleet()->state()==traffic::State::held && team.slots()==4 &&
+              s.fleet()->barriers().size()==2 && s.status=="HOLD","Barrier exercise");
+        edit({4,5});
+        check(s.noticeError && team.dispatch()->version()==2,"Occupied edit changed plan");
+        edit({26,12});
+        check(s.noticeError && team.dispatch()->version()==2,"Fog leaked through editing");
+        s.notice.clear(); s.cursor={-1,-1};
+        show("barrier.png");
+        key(SDLK_F6);
+        check(!s.noticeError,"Barrier save");
+        key(SDLK_R);
+        check(s.fleet()->barriers().empty(),"R retained barriers");
+    }
+    key(SDLK_F9);
+    check(!s.noticeError && s.fleet()->barriers().size()==2 && team.dispatch()->version()==2 &&
+          s.fleet()->state()==traffic::State::held,"Barrier restore");
+    s.notice.clear(); s.update(now);
+    show(restart?"barrier-restart.png":"barrier-restore.png");
+    edit({13,8});
+    check(!s.noticeError && s.fleet()->barriers().size()==1 && team.dispatch()->pending(),
+          "Remove one barrier");
+    step(25); s.cursor={-1,-1};
+    check(s.fleet()->state()==traffic::State::moving && team.dispatch()->version()==3,
+          "Detour not in motion");
+    show(restart?"detour-restart.png":"barrier-route.png");
+    step(180);
+    check(s.fleet()->state()==traffic::State::ready && team.rover(0).at==beaconA &&
+          !team.dispatch()->failed(),"Detour arrival");
+    key(SDLK_BACKSPACE);
+    check(s.fleet()->barriers().empty(),"Clear barriers");
+    std::puts("T03 SDL barriers: rejected busy and fog, restart, detour and clear passed");
 }
 } // namespace wi::client

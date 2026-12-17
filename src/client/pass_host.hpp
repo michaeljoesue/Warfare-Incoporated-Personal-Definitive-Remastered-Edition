@@ -1,5 +1,7 @@
 #pragma once
 #include "art.hpp"
+#include "pass_metrics.hpp"
+#include <string>
 #include <SDL3/SDL_main.h>
 #include <cstdio>
 #include <fstream>
@@ -35,19 +37,41 @@ int runPass(bool test,const char* title) {
 #endif
     const bool vsync=SDL_SetRenderVSync(r,1);
     auto previous=SDL_GetTicksNS();
+    PassMetrics metrics;
     while (view.running) {
+        const auto start=SDL_GetTicksNS();
         SDL_Event e{};
         while (SDL_PollEvent(&e)) {
             if (e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
                 e.type==SDL_EVENT_MOUSE_WHEEL || e.type==SDL_EVENT_MOUSE_MOTION)
                 require(SDL_ConvertEventToRenderCoordinates(r,&e));
+            if (e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_O && !e.key.repeat) {
+                std::string message=title;
+                if (metrics.active()) {
+                    if (metrics.finish()) {
+                        const auto micros=[&](unsigned p) {return std::to_string(metrics.percentile(p)/1000);};
+                        message+=" / P95 "+micros(95)+" us / P99 "+micros(99)+" us";
+                    } else message+=" / FRAME LOG WRITE FAILED";
+                } else {
+                    const auto file=directory/("pass-"+std::to_string(start)+".csv");
+                    message+=metrics.begin(file)?" / RECORDING - O TO FINISH":" / CANNOT CREATE FRAME LOG";
+                }
+                SDL_SetWindowTitle(w.get(),message.c_str());
+                continue;
+            }
+            if (metrics.active() && (e.type==SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                e.type==SDL_EVENT_KEY_DOWN || e.type==SDL_EVENT_MOUSE_WHEEL ||
+                e.type==SDL_EVENT_MOUSE_MOTION)) metrics.input(SDL_GetTicksNS());
             view.event(e);
         }
         const auto now=SDL_GetTicksNS();
         view.update(now-previous);
         previous=now;
+        const auto sim=metrics.active()?SDL_GetTicksNS():0;
         drawPass(r,art,view);
+        const auto drawn=metrics.active()?SDL_GetTicksNS():0;
         require(SDL_RenderPresent(r));
+        if (metrics.active()) metrics.record(view,"live",start,now,sim,drawn,SDL_GetTicksNS());
         if (!vsync) {
             const auto elapsed=SDL_GetTicksNS()-now;
             if (elapsed<8'333'333) SDL_DelayNS(8'333'333-elapsed);
