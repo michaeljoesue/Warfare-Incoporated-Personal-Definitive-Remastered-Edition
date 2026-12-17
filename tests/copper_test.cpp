@@ -46,6 +46,29 @@ void checkSave(Session& s) {
     require(!unpack(buf.substr(0,buf.size()-3),other).empty() && other==s,"truncation");
     require(!unpack(buf+"!",other).empty() && other==s,"trailing bytes");
 }
+void endurance() {
+    // P4: keep the vehicles on guard around the crossings, with no final HQ rush.
+    Session a(Rule::octile,1);
+    opening(a);
+    Session b=a;
+    for (Word t=1;t<=10000;++t) {
+        a.advance(); b.advance();
+        if (t==5013) {
+            Session restart;
+            require(unpack(pack(b),restart).empty() && b==restart,"P4 restore");
+            b=std::move(restart);
+        }
+        if (t%100==0 && (a!=b || a.world.tick!=t)) {
+            std::cerr<<"COPPER P4 stopped at "<<t<<" world="<<a.world.tick<<"\n";
+            throw std::runtime_error("P4 interval");
+        }
+    }
+    Session again(a.world.rule,a.world.seed);
+    while (again.world.tick<10000) require(again.playbackFrame(a),"P4 replay");
+    require(again.playbackFrame(a) && a.checks.size()==100,"P4 final");
+    std::cout<<"COPPER P4 tick="<<a.world.tick<<" restored=5013 checks="<<a.checks.size()
+             <<" hash="<<signature(a.world)<<"\n";
+}
 void playtests() {
     for (auto rule:{Rule::cardinal,Rule::octile}) {
         Session idle(rule,1);
@@ -90,6 +113,7 @@ void playtests() {
         for (int i=0;i<capacity;++i) s.world.units[i].serial+=1000;
         require(!s.teams[0].members(s.world),"reused slot");
     }
+    endurance();
     std::cout<<"COPPER repeated=16 memory_slots=20 corrupt=ok replay=ok groups=ok\n";
 }
 void disk(bool write) {
