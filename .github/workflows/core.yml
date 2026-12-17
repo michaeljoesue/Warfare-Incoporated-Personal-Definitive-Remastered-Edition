@@ -15,6 +15,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Exercise D03, combat, gait and checkpoint replay with sanitizers
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test
+          ./watch_test
+          ./watch_test --write
+          ./watch_test --read
       - name: Check mixed traffic with sanitizers
         run: |
           g++ -std=c++20 -O2 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp tests/fleet_test.cpp -o traffic
@@ -187,17 +193,21 @@ jobs:
       - name: Configure native client
         run: cmake --preset win-x64 -DWI_BUILD_CLIENT=ON "-DSDL3_DIR=$env:SDL3_DIR" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build native client
-        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas wi_depot
+        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas wi_depot wi_watch
       - name: Exercise SDL events and read back a frame
-        run: ctest --preset win-release -R "^(depot_window|canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
+        run: ctest --preset win-release -R "^(watch_window|depot_window|canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
       - name: Collect the Windows trial
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path trial
-          foreach ($item in 'wi_depot.exe','wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
+          foreach ($item in 'wi_watch.exe','wi_depot.exe','wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T04-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T04-play.txt -Destination trial/T04.txt
+          foreach ($tag in 'watch-wave','watch-contact','watch-victory','watch-fog','watch-radar','watch-beacon','watch-uplink','watch-timeout') {
+            Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
+          }
           Copy-Item -LiteralPath docs/T04.1-play.txt -Destination trial/T04.1.txt
           Copy-Item -LiteralPath docs/T03.34-play.txt -Destination trial/T03.34.txt
           foreach ($tag in 'depot-full','depot-split','yard-build','yard-rally') {
@@ -391,10 +401,18 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "Depot mismatch for $tag" }
           }
-          Write-Host 'T04 stage verified: five clients, 63 images, two traces'
+          $six = (Resolve-Path 'trial/wi_watch.exe').Path
+          $watch = Start-Process -FilePath $six -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
+          if (-not $watch.WaitForExit(45000)) { throw 'Staged watch test timed out' }
+          if ($watch.ExitCode -ne 0) { throw "Staged watch returned $($watch.ExitCode)" }
+          foreach ($tag in 'watch-wave','watch-contact','watch-victory','watch-fog','watch-radar','watch-beacon','watch-uplink','watch-timeout') {
+            if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
+                (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "Watch mismatch for $tag" }
+          }
+          Write-Host 'T05 stage verified: six clients, 71 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T04-Windows-x64
+          name: WI-T05-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

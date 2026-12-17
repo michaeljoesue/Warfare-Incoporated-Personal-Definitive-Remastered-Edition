@@ -4,7 +4,24 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## T04 · 矿车交货与基地生产
+## T05 待验收 · 山脊哨站
+
+[Windows x64 构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft05-1-relay-defense) · [试玩包与复验记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/34) · [中文按键](docs/T05-play.txt) · [验收报告](docs/phase-a/T05.md)
+
+下载 **WI-T05-Windows-x64**，完整解压并运行 **wi_watch.exe**。开局暂停。
+
+| 场景 | 快速开始 | 观察重点 |
+|---|---|---|
+| F3 双山口（默认） | D 布防，空格开始 | 电脑采矿、生产、集结后兵分两路。三波共 12 人。M 切换雷达和战报 |
+| F4 前哨争夺 | D 布防，B 派侦察兵，空格开始 | 在 18 秒内接通前哨，获得额外视野并守住中继站 |
+| F1 交货触发 | D 布防，空格开始 | T04 的首笔入账触发两波进攻 |
+| F2 手动开关 | 空格开始，G 切换 | 比较开关前后存读档，核对出兵时刻和数量 |
+
+左键点选或拖框，右键移动或集火。F5 重看本局，F6 保存，F9 读取。Tab 切换倍速，R 重开，N 更换种子。
+
+![前哨接通后的雷达与视野](docs/phase-a/T05-uplink.png)
+
+## T04 已验收 · 矿车交货与基地生产
 
 Windows 试玩包 **WI-T04-Windows-x64** 完整解压后打开 **wi_depot.exe**。在 F3 按 D、W 依次放置发电机和仓库，按 B 在下方琥珀色地块放工厂。完工后右键点蓝色集结区，Shift + T 下五辆侦察车。F1、F2 保留两车单厂和双厂改派场景。
 
@@ -328,7 +345,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与阶段记录](docs/phase-a/README.md)　新旧两版单独构建。T03.34 完成当前试场验收，T04 正在验证采集交货、建造、供电、生产和集合。
+[开发总表与阶段记录](docs/phase-a/README.md)　新旧两版单独构建。T03.34 完成当前试场验收，T04 已验收，T05.1 开始验证单位交互和任务 AI。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|
