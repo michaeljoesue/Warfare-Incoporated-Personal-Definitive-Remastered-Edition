@@ -58,13 +58,17 @@ GroundView::Pass GroundView::build(SDL_Renderer* r,land::Theme theme,
     return result;
 }
 void GroundView::draw(SDL_Renderer* r,const std::filesystem::path& root,land::Theme theme,
-                      std::uint32_t tick,float x,float y,float scale,land::Window area) {
+                      std::uint32_t tick,float x,float y,float scale,land::Window area,
+                      const std::filesystem::path* preview) {
     using client::require;
     if (!pass.texture || owner!=r || current!=int(theme)) {
         reset();
         cells=layout.visible({0,0,cols,rows});
-        auto directory=root/"terrain"/land::names[int(theme)];
-        try { pass=build(r,theme,directory,true); }
+        auto directory=preview?*preview:root/"terrain"/land::names[int(theme)];
+        try {
+            pass=build(r,theme,directory,true);
+            if (preview && pass.overlays.empty()) throw std::runtime_error("sample pack not found");
+        }
         catch (const std::exception& error) {
             std::fprintf(stderr,"Terrain pack rejected: %s\n",error.what());
             pass=build(r,theme,directory,false);

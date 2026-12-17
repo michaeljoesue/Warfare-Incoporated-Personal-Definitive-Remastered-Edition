@@ -26,7 +26,7 @@ void frame(Front& f,SDL_Renderer* r,SDL_Texture* t,const char* name) {
     check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
     check(before==f.game,"drawing changed simulation");
 }
-void testFrame(const std::filesystem::path& path,Uint32 color) {
+void testFrame(const std::filesystem::path& path,Uint32 color,bool beacon=false) {
     // Deliberately span the neighbouring cell and use an off-centre pivot.
     constexpr unsigned width=144,height=64;
     std::vector<Uint32> d(32+width*height,color);
@@ -34,6 +34,23 @@ void testFrame(const std::filesystem::path& path,Uint32 color) {
     d[0]=0x20534444; d[1]=124; d[2]=0x100f; d[3]=height; d[4]=width; d[5]=width*4;
     d[7]=1; d[19]=32; d[20]=0x41; d[22]=32; d[23]=0xff0000; d[24]=0xff00;
     d[25]=255; d[26]=0xff000000; d[27]=0x1000;
+    if (beacon) {
+        std::fill(d.begin()+32,d.end(),0u);
+        auto box=[&](int x,int y,int w,int h,Uint32 ink) {
+            for (int j=y;j<y+h;++j) std::fill_n(d.begin()+32+j*width+x,w,ink);
+        };
+        box(46,54,52,9,0x80213234);
+        box(53,51,38,9,0xff263338);
+        box(60,35,24,19,0xff1d2b31);
+        box(64,35,4,16,0xff758589);
+        box(54,12,36,25,0xff132129);
+        box(57,15,30,18,0xff815237);
+        box(60,17,24,14,color);
+        box(62,18,20,3,color==0xffffbf32?0xfffff2ac:0xff975a38);
+        box(51,32,42,4,0xffbec9bd);
+        box(51,10,42,4,0xff333e42);
+        for (int x=55;x<90;x+=10) box(x,51,5,7,0xfff9ab3b);
+    }
     std::ofstream(path,std::ios::binary).write(reinterpret_cast<const char*>(d.data()),std::streamsize(d.size()*4));
 }
 Uint32 inspectPixel(Front& view,SDL_Renderer* r,SDL_Texture* t,int x,int y) {
@@ -91,7 +108,26 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
         std::filesystem::remove(pack/"a.dds"); std::filesystem::remove(pack/"tiles.wi");
         key(view,SDLK_R); view.draw(r,t);
         check(!view.ground.failed() && view.game==snapshot,"reload recovery");
+        const auto sample=root/"example";
+        std::filesystem::create_directory(sample);
+        std::ofstream(sample/"tiles.wi")<<"WI-TILES-1\ncliff 0 0 30 8 0 beacon-on.dds beacon-off.dds\n";
+        testFrame(sample/"beacon-on.dds",0xffffbf32,true);
+        testFrame(sample/"beacon-off.dds",0xff613828,true);
+        if (!std::filesystem::exists(view.samplePath/"tiles.wi")) view.samplePath=sample;
+        for (int i=0;i<5;++i) key(view,SDLK_LEFT);
+        key(view,SDLK_E);
+        check(inspectPixel(view,r,t,400,656)==0xffbf32 && view.example,"example lamp on");
+        frame(view,r,t,"front-beacon.png");
+        for (int i=0;i<30;++i) view.tick();
+        check(inspectPixel(view,r,t,400,656)==0x613828,"example lamp off");
+        for (auto file:{"tiles.wi","beacon-on.dds","beacon-off.dds"}) {
+            std::filesystem::copy_file(sample/file,std::string("front-")+file,std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::remove(sample/file);
+        }
+        std::filesystem::remove(sample);
         key(view,SDLK_ESCAPE);
+        check(!view.example && view.game==snapshot,"example escaped preview");
+        std::printf("TERRAIN example blink=ok isolated=ok\n");
         check(view.page==Page::setup && view.focus==4,"inspector exit");
         choose(view,0);
         const auto before=view.game;
@@ -328,7 +364,11 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     key(full,SDLK_SPACE); advance(full,87);
     key(full,SDLK_ESCAPE); choose(full,1); choose(full,2);
     Front loaded(root);
+    loaded.cycleTerrain();
+    check(loaded.prefs.theme!=full.prefs.theme,"different local skins");
     choose(loaded,1); choose(loaded,2);
+    loaded.draw(r,t);
+    check(loaded.prefs.theme!=full.prefs.theme && !loaded.ground.failed(),"loading changed theme");
     check(loaded.game==full.game && loaded.slot==2 && loaded.paused,"load engagement");
     choose(full,0);
     key(loaded,SDLK_SPACE);
@@ -350,6 +390,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     choose(loaded,0);
     check(loaded.game.world.rule==Rule::drive && !loaded.game.world.tick && loaded.paused,"drive restart");
     std::filesystem::remove(damaged);
+    std::printf("TERRAIN cross-theme save=87 victory=%u replay=ok\n",end.world.tick);
     std::printf("COPPER drive window restored=87 win=%u replay=ok restart=ok\n",end.world.tick);
     std::printf("COPPER display mapping=ok damaged=preserved reloads=10 selection=ok\n");
     std::printf("COPPER devices remap=ok groups=ok video=ok rollback=ok mixer=ok pan=ok drive=ok\n");

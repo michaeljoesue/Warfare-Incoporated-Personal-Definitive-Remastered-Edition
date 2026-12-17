@@ -55,7 +55,8 @@ struct Front {
     static constexpr int previewX=80,previewY=120,zoom=128;
     land::Window area{8,2,10,5};
     Word inspectTick=0;
-    bool frozen=false,gridLines=false;
+    bool frozen=false,gridLines=false,example=false;
+    std::filesystem::path samplePath;
     void inspectEvent(const SDL_Event& event);
     void drawInspector(SDL_Renderer* renderer);
     std::string terrainLabel() const;

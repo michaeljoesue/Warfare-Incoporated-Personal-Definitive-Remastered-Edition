@@ -11,7 +11,10 @@ constexpr unsigned paper=0xf6eed2,muted=0x98b4b1,aqua=0x59e2bd,amber=0xffb85d,sl
 void Front::inspectEvent(const SDL_Event& e) {
     const bool down=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
     const auto k=e.type==SDL_EVENT_KEY_DOWN?e.key.key:SDLK_UNKNOWN;
-    if (k==SDLK_ESCAPE || (down && e.button.button==SDL_BUTTON_RIGHT)) { back(); return; }
+    if (k==SDLK_ESCAPE || (down && e.button.button==SDL_BUTTON_RIGHT)) {
+        if (example) { example=false; ground.reset(); }
+        back(); return;
+    }
     int dx=int(k==SDLK_RIGHT)-int(k==SDLK_LEFT),dy=int(k==SDLK_DOWN)-int(k==SDLK_UP);
     if (down && e.button.button==SDL_BUTTON_LEFT && inside(mouse)) {
         drag=true; press=mouse;
@@ -26,6 +29,7 @@ void Front::inspectEvent(const SDL_Event& e) {
     if (k==SDLK_TAB) cycleTerrain();
     if (k==SDLK_SPACE) frozen=!frozen;
     if (k==SDLK_G) gridLines=!gridLines;
+    if (k==SDLK_E) { example=!example; ground.reset(); }
     if (k==SDLK_R) ground.reset();
 }
 void Front::drawInspector(SDL_Renderer* r) {
@@ -38,8 +42,8 @@ void Front::drawInspector(SDL_Renderer* r) {
 
     c.label(1160,36,frozen?"PAUSED":"LIVE",frozen?amber:aqua,2);
     c.box(77,117,1286,646,0x315052);
-    ground.draw(r,folder,prefs.theme,inspectTick,previewX,previewY,zoom,area);
-    c.label(720,36,ground.status(),ground.failed()?amber:aqua,2);
+    ground.draw(r,folder,prefs.theme,inspectTick,previewX,previewY,zoom,area,example?&samplePath:nullptr);
+    c.label(720,36,example && !ground.failed()?"BEACON EXAMPLE":ground.status(),ground.failed()?amber:aqua,2);
     if (gridLines) {
         client::require(SDL_SetRenderDrawColor(r,12,23,32,115));
         for (int j=0;j<area.h;++j) for (int i=0;i<area.w;++i) {
@@ -59,6 +63,6 @@ void Front::drawInspector(SDL_Renderer* r) {
     c.label(80,790,label,paper,2);
     c.label(1040,790,"ORIGIN "+to_string(area.x)+","+to_string(area.y),aqua,2);
     c.box(80,834,1280,1,0x315052);
-    c.label(80,855,"DRAG OR ARROWS   PAN      TAB   THEME      SPACE   FREEZE      G   GRID      R   RELOAD PACK      ESC   BACK",muted);
+    c.label(80,855,"DRAG / ARROWS   PAN     TAB   THEME     SPACE   FREEZE     G   GRID     E   EXAMPLE     R   RELOAD     ESC   BACK",muted);
 }
 }

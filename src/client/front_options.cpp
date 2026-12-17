@@ -50,6 +50,10 @@ std::string keyName(SDL_Keycode key) {
 }
 Front::Front(std::filesystem::path where):folder(std::move(where)) {
     std::filesystem::create_directories(folder);
+    if (const auto* base=SDL_GetBasePath()) {
+        const std::string utf8(base);
+        samplePath=std::filesystem::path(std::u8string(utf8.begin(),utf8.end()))/"Terrain-Example";
+    }
     std::ifstream file(folder/"front.ini");
     Prefs p;
     if (parse(file,p)) prefs=p;

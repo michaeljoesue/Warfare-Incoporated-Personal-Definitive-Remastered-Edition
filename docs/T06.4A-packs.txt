@@ -1,7 +1,10 @@
 本机地形图包  /  WI-TILES-1
 
 此入口用于接入自己绘制或获准使用的独立 DDS 文件。随包三套原创主题无需任何外部文件。
-游戏只从 SDL 的 WI/CopperCrossing 用户偏好目录读取图包。Windows 通常位于
+可先打开 INSPECT TERRAIN，按 E 预览 Terrain-Example 目录中的两帧警示灯。每帧 30 步，按空格暂停。
+岩壁上的示例退出查看页后自动关闭。可在原尺寸查看页按 R 重新读取修改后的示例。
+
+遭遇战的个人图包从 SDL 的 WI/CopperCrossing 用户偏好目录读取。Windows 通常位于
 %APPDATA%\WI\CopperCrossing\terrain\temperate\
 %APPDATA%\WI\CopperCrossing\terrain\snow\
 %APPDATA%\WI\CopperCrossing\terrain\desert\

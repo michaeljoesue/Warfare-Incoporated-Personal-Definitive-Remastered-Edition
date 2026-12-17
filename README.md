@@ -4,6 +4,14 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## T06.4A 高清地形试场
+
+[Windows x64 试玩包和构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/36) · [中文操作](docs/T06.4A-play.txt) · [图包格式](docs/T06.4A-packs.txt) · [复验说明](docs/phase-a/T06.4A.md)
+
+运行 **wi_front.exe**，选择 **PLAY → SKIRMISH**。点击 **TERRAIN** 预览温带、雪地和沙漠，点击 **INSPECT TERRAIN** 以每格 128 个逻辑像素检查地块。Tab 换主题，方向键平移，G 看网格，E 查看示例，Esc 返回。选择 START 在当前环境开局。
+
+三套内置测试地形由程序绘制。试玩包另附一份原创 DDS 动画图包，用户目录中的个人图包与模拟快照分开管理。
+
 ## T06 待验收 · 铜河渡口
 
 [下载 Windows x64 试玩包与云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/35) · [中文操作](docs/T06-play.txt) · [设计及复验](docs/phase-a/T06.md)

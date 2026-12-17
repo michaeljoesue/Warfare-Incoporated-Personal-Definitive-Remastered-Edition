@@ -79,6 +79,9 @@ void pixels() {
     put(c,100,255); put(c,104,0xff000000); put(c,128,0xaa998877);
     check(decodeDDS(c).pixels[0]==0xaa998877,"BGRA8");
     put(c,112,0x200); reject([&]{ decodeDDS(c); });
+    reject([]{decodeDDS(dds(0x30315844,8,8,64));}); // DX10 header
+    reject([]{decodeDDS(dds(0x33545844,4,4,16));}); // unsupported BC2
+    reject([]{decodeDDS(dds(0x31545844,0,4,8));});
     Sheet sheet;
     auto region=sheet.insert(rgb);
     auto& data=sheet.pixels;

@@ -23,7 +23,8 @@ public:
     GroundView();
     void reset();
     void draw(SDL_Renderer* r,const std::filesystem::path& root,land::Theme theme,
-              std::uint32_t tick,float x,float y,float scale,land::Window area);
+              std::uint32_t tick,float x,float y,float scale,land::Window area,
+              const std::filesystem::path* preview=nullptr);
     land::Key keyAt(int x,int y) const { return layout.at(x,y); }
     bool failed() const { return fallback; }
     std::size_t overrides() const { return pass.overlays.size(); }
