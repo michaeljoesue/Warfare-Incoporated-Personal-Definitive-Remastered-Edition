@@ -176,10 +176,12 @@ void Depot::grant(int p) {
     trucks[first].ticket=0;
 }
 
-void Depot::record(int i) {
+void Depot::record(int i,bool credited) {
     auto& a=trucks[i];
     Wait reason=Wait::none;
-    if (!a.moving()) {
+    // A transfer that filled the warehouse was productive. Only count
+    // subsequent ticks spent blocked by capacity or the exit gate.
+    if (!a.moving() && !credited) {
         if (a.job==Job::queued) reason=Wait::line;
         else if (a.job==Job::unloading && !funds.room()) reason=Wait::storage;
         else if (a.job==Job::leaving && plants[a.plant].gateClosed) reason=Wait::exit;
@@ -210,7 +212,12 @@ Step Depot::wait95() const {
 }
 
 void Depot::tick() {
-    for (int i=0;i<count;++i) work(i);
+    std::array<bool,3> credited{};
+    for (int i=0;i<count;++i) {
+        const int before=trucks[i].cargo;
+        work(i);
+        credited[i]=trucks[i].cargo<before;
+    }
     for (int p=0;p<sites;++p) grant(p);
     for (int i=0;i<count;++i) {
         auto& a=trucks[i];
@@ -218,7 +225,7 @@ void Depot::tick() {
             const bool gate=a.job==Job::leaving && plants[a.plant].gateClosed;
             a.blocked=!gate && target(i)!=a.at && !advance(i);
         }
-        record(i);
+        record(i,credited[i]);
     }
     ++time;
     if (time%leg==0)

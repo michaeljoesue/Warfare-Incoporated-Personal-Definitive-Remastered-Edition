@@ -65,7 +65,7 @@ class Depot {
     void dispatch(int i,int destination=-1);
     void work(int i);
     void grant(int p);
-    void record(int i);
+    void record(int i,bool credited);
     bool advance(int i);
 public:
     explicit Depot(Trial mode=Trial::shared);

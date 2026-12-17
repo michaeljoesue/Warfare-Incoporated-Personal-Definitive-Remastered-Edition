@@ -114,7 +114,7 @@ void shared() {
         repeat.tick();
         check(d==repeat,"shared replay");
     }
-    check(d.done() && full==301 && d.account().balance==140 && d.wait95()>=300,"storage recovery");
+    check(d.done() && full==301 && d.account().balance==140 && d.wait95()==300 && d.truck(1).peak==300,"storage recovery");
     report("shared",d);
 }
 
@@ -186,12 +186,56 @@ void interruptions() {
     for (const auto& r:hand.ledger()) if (r.plant==1) b+=r.amount;
     check(b==2 && hand.account().balance==124,"failover credited twice");
 
+    Depot light;
+    until(light,[&]{return light.truck(0).cargo==3;});
+    light.order(0,Command::deliver,0);
+    light.expand();
+    until(light,[&]{return light.done();});
+    check(light.ledger()[0].amount==2 && light.ledger()[1].amount==1 &&
+          light.account().balance==140,"partial harvest");
+
     Depot moving(Trial::d02);
     step(moving);
     check(moving.truck(2).moving(),"no leg");
     moving.order(2,Command::deliver,1);
     until(moving,[&]{return moving.done();});
     for (const auto& r:moving.ledger()) if (r.truck==2) check(r.plant==1,"stale route");
+}
+
+// Unsigned wraparound deliberately matches the portable fixture generator.
+void recover(unsigned seed) {
+    Depot d(seed%2?Trial::d02:Trial::shared);
+    d.expand();
+    unsigned state=seed;
+    auto choose=[&](int n) {
+        state=1664525u*state+1013904223u;
+        return int((state>>8)%unsigned(n));
+    };
+    for (int t=0;t<700 && !d.done();++t) {
+        if (t%17==0) {
+            const int action=choose(6);
+            const int i=choose(d.size());
+            const int p=choose(d.plantCount());
+            switch (action) {
+                case 0: d.setOnline(p,!d.plant(p).online); break;
+                case 1: d.closeExit(p,!d.plant(p).gateClosed); break;
+                case 2: d.order(i,Command::stop); break;
+                case 3: d.order(i,Command::automatic); break;
+                default: d.order(i,Command::deliver,p); break;
+            }
+        }
+        step(d);
+    }
+    if (!d.done()) {
+        for (int p=0;p<d.plantCount();++p) {
+            d.setOnline(p,true);
+            d.closeExit(p,false);
+        }
+        for (int i=0;i<d.size();++i) d.order(i,Command::automatic);
+        until(d,[&]{return d.done();});
+    }
+    check(d.account().balance==(seed%2?124:140),"recovery balance");
+    for (int i=0;i<d.size();++i) check(d.truck(i).at==pit(i),"recovery parking");
 }
 }
 int main() {
@@ -201,6 +245,13 @@ int main() {
         auto b=compare(true);
         check(a.ledger().front().tick==b.ledger().front().tick,"manual altered first return");
         interruptions();
+        for (unsigned seed=1;seed<=256;++seed) {
+            try { recover(seed); }
+            catch (...) {
+                std::cerr<<"DEPOT failing seed "<<seed<<"\n";
+                throw;
+            }
+        }
         std::cout<<"DEPOT fixtures passed\n";
     } catch (const std::exception& e) {
         std::cerr<<"DEPOT failure: "<<e.what()<<"\n";
