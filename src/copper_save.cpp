@@ -1,0 +1,174 @@
+#include "wi/copper.hpp"
+#include <algorithm>
+#include <fstream>
+#include <stdexcept>
+#include <utility>
+
+namespace wi::copper {
+namespace {
+using Bytes=std::string;
+constexpr Word version=1;
+constexpr std::size_t ceiling=512*1024;
+Word crc(const Bytes& bytes) {
+    Word v=~Word{};
+    for (unsigned char byte:bytes) {
+        v^=byte;
+        for (int k=0;k<8;++k) v=(v>>1)^(0xedb88320u*(v&1u));
+    }
+    return ~v;
+}
+Word mapCode() {
+    Bytes data="copper-ford-01";
+    for (const auto& row:terrain().rows()) data+=row;
+    return crc(data);
+}
+struct Writer {
+    Bytes bytes;
+    void put(Word v) {
+        for (int j=0;j<4;++j,v>>=8) bytes.push_back(char(v&255));
+    }
+    void cell(Cell c) { put(Word(c.x+1)); put(Word(c.y+1)); }
+    void block(const Bytes& s) { put(Word(s.size())); put(crc(s)); bytes+=s; }
+};
+struct Reader {
+    Bytes data;
+    std::size_t pos=0;
+    Word get() {
+        if (data.size()-pos<4) throw std::runtime_error("TRUNCATED");
+        Word v=0;
+        for (int i=0;i<4;++i) v|=Word(static_cast<unsigned char>(data[pos++]))<<(i*8);
+        return v;
+    }
+    Cell cell() {
+        const Word x=get(),y=get();
+        if (x>cols || y>rows) throw std::runtime_error("INVALID CELL");
+        return {int(x)-1,int(y)-1};
+    }
+    Reader block() {
+        const auto length=get(),check=get();
+        if (length>data.size()-pos) throw std::runtime_error("TRUNCATED");
+        Bytes piece=data.substr(pos,length);
+        pos+=length;
+        if (crc(piece)!=check) throw std::runtime_error("BAD CHECKSUM");
+        return {std::move(piece)};
+    }
+    void finish() const { if (pos!=data.size()) throw std::runtime_error("EXTRA DATA"); }
+};
+Bytes state(const World& w) {
+    Writer p;
+    p.put(Word(w.rule)); p.put(w.seed); p.put(w.tick); p.put(w.random);
+    p.put(w.nextSerial); p.put(w.nextRaid); p.put(Word(w.result));
+    for (int i=0;i<2;++i) {
+        const auto& b=w.base[i];
+        p.put(b.hp); p.put(b.credits); p.put(b.queue); p.put(b.work);
+        p.put(b.earned); p.put(b.spent); p.put(b.built); p.put(b.automatic);
+        p.put(w.owner[i]+1); p.put(w.control[i]+90);
+    }
+    for (const auto& a:w.units) {
+        p.put(a.serial); p.put(a.hp); p.put(a.delay); p.put(Word(a.job));
+        p.cell(a.from); p.cell(a.at); p.cell(a.target); p.cell(a.aim);
+        p.put(a.fired); p.put(a.hit);
+    }
+    return p.bytes;
+}
+}
+Word signature(const World& w) { return crc(state(w)); }
+std::string pack(const Session& s) {
+    Writer file{"WICOPPER"};
+    file.put(version); file.put(mapCode());
+    file.block(state(s.world));
+    Writer orders;
+    orders.put(Word(s.orders.size()));
+    for (const auto& e:s.orders) {
+        orders.put(e.tick); orders.put(Word(e.verb)); orders.put(e.mask); orders.cell(e.position);
+    }
+    file.block(orders.bytes);
+    Writer checks;
+    for (Word v:s.checks) checks.put(v);
+    file.block(checks.bytes);
+    Writer ui;
+    ui.put(s.selected); ui.put(s.speed);
+    for (const auto& g:s.teams) for (auto tag:g.tags) ui.put(tag);
+    file.block(ui.bytes);
+    return file.bytes;
+}
+
+std::string unpack(const std::string& bytes,Session& output) {
+    try {
+        if (bytes.size()>ceiling || !bytes.starts_with("WICOPPER")) return "NOT A COPPER SAVE";
+        Reader file{bytes,8};
+        if (file.get()!=version) return "UNSUPPORTED VERSION";
+        if (file.get()!=mapCode()) return "MAP NOT INSTALLED";
+        auto snapshot=file.block(),log=file.block(),trace=file.block(),ui=file.block();
+        file.finish();
+        const auto movement=Rule(snapshot.get());
+        const Word seed=snapshot.get(),stop=snapshot.get();
+        if (!seed || stop>limit || (movement!=Rule::cardinal && movement!=Rule::octile))
+            return "INVALID SCENARIO";
+        Session input(movement,seed),fresh(movement,seed);
+        input.world.tick=stop;
+        const auto size=log.get();
+        if (size>maxOrders) return "ORDER LIMIT";
+        for (Word i=0;i<size;++i) {
+            OrderLine cmd{log.get(),Order(log.get()),log.get(),log.cell()};
+            if (cmd.tick>stop || cmd.verb>Order::automatic) return "INVALID ORDER";
+            input.orders.push_back(cmd);
+        }
+        log.finish();
+        for (Word i=0;i<stop/100;++i) input.checks.push_back(trace.get());
+        trace.finish();
+        // Only a validated command stream can rebuild a playable world.
+        // Compare to the entire canonical snapshot, including in-flight moves.
+        while (fresh.world.tick<stop)
+            if (!fresh.playbackFrame(input)) return "REPLAY DIVERGED";
+        while (fresh.orders.size()<input.orders.size()) {
+            const auto& e=input.orders[fresh.orders.size()];
+            if (e.tick!=stop || !fresh.send(e.verb,e.mask,e.position)) return "INVALID LAST ORDER";
+        }
+        if (state(fresh.world)!=snapshot.data) return "WORLD MISMATCH";
+        fresh.selected=ui.get();
+        if (fresh.selected&~fresh.world.live()) return "STALE SELECTION";
+        const auto rate=ui.get();
+        if (rate!=1 && rate!=2 && rate!=4) return "INVALID SPEED";
+        fresh.speed=int(rate);
+        for (auto& g:fresh.teams) for (auto& tag:g.tags) {
+            tag=ui.get();
+            if (tag>=fresh.world.nextSerial) return "INVALID TEAM";
+        }
+        ui.finish();
+        output=std::move(fresh);
+        return {};
+    } catch (const std::exception& e) { return e.what(); }
+}
+std::string load(const std::filesystem::path& path,Session& out) {
+    try {
+        if (!std::filesystem::exists(path)) return "EMPTY SLOT";
+        const auto size=std::filesystem::file_size(path);
+        if (size>ceiling) return "SIZE LIMIT";
+        std::ifstream input(path,std::ios::binary);
+        Bytes bytes(std::size_t(size),'\0');
+        if (!input.read(bytes.data(),std::streamsize(size))) return "READ ERROR";
+        return unpack(bytes,out);
+    } catch (...) { return "CANNOT READ SLOT"; }
+}
+std::string save(const std::filesystem::path& path,const Session& s) {
+    try {
+        auto tmp=path,backup=path,prior=path;
+        tmp+=".new"; backup+=".bak"; prior+=".old";
+        const auto bytes=pack(s);
+        std::ofstream file(tmp,std::ios::binary|std::ios::trunc);
+        file.write(bytes.data(),std::streamsize(bytes.size()));
+        file.close();
+        if (!file) return "WRITE ERROR";
+        Session verified;
+        if (!load(tmp,verified).empty() || verified!=s) return "VERIFY ERROR";
+        Session previous;
+        if (load(path,previous).empty()) {
+            std::filesystem::copy_file(path,prior,std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::rename(prior,backup);
+        }
+        std::filesystem::rename(tmp,path);
+        return {};
+    } catch (...) { return "CANNOT REPLACE SLOT"; }
+}
+}

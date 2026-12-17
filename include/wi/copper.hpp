@@ -1,0 +1,88 @@
+#pragma once
+#include "wi/atlas.hpp"
+#include "wi/cell.hpp"
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace wi::copper {
+using Word=std::uint32_t;
+constexpr int cols=25,rows=15,capacity=12,total=2*capacity,beat=18;
+constexpr int price=40,buildTime=180,hull=100,fort=440;
+constexpr Word limit=60*60*30,maxOrders=8192;
+constexpr Cell hq[]{{2,7},{22,7}},pump[]{{12,4},{12,10}};
+constexpr Cell off{-1,-1};
+enum class Rule:Word { cardinal=1,octile=2 };
+enum class Order:Word { hold,move,assault,train,cancel,automatic };
+enum class Result:Word { live,victory,defeat,draw };
+struct OrderLine {
+    Word tick;
+    Order verb;
+    Word mask;
+    Cell position;
+    bool operator==(const OrderLine&) const=default;
+};
+struct Vehicle {
+    Word serial=0;
+    int hp=0,delay=0;
+    Cell from{},at{},target{},aim{};
+    Order job=Order::hold;
+    Word fired=0,hit=0;
+    bool active() const { return hp>0; }
+    bool operator==(const Vehicle&) const=default;
+};
+struct Base {
+    int hp=fort,credits=100,queue=0,work=0,earned=0,spent=0,built=0;
+    bool automatic=false;
+    bool operator==(const Base&) const=default;
+};
+const atlas::Terrain& terrain();
+int squareDistance(Cell a,Cell b);
+
+struct World {
+    Rule rule;
+    Word seed,random,tick=0,nextSerial=1,nextRaid=720;
+    Result result=Result::live;
+    std::array<Base,2> base{};
+    std::array<Vehicle,total> units{};
+    std::array<int,2> owner{-1,-1};
+    std::array<int,2> control{};
+    explicit World(Rule rules=Rule::octile,Word start=1);
+    Word live(int team=0) const;
+    bool sees(int team,Cell c) const;
+    bool issue(int team,Order order,Word mask=0,Cell c=off);
+    void step();
+    bool operator==(const World&) const=default;
+private:
+    void produce(int team);
+    void fight();
+    void think();
+    void capture();
+};
+struct Group {
+    std::array<Word,capacity> tags{};
+    Word members(const World& map) const;
+    void assign(const World& map,Word mask);
+    bool operator==(const Group&) const=default;
+};
+struct Session {
+    World world;
+    std::vector<OrderLine> orders;
+    std::vector<Word> checks;
+    std::array<Group,10> teams{};
+    Word selected=7;
+    int speed=1;
+    explicit Session(Rule rules=Rule::octile,Word seed=1):world(rules,seed) {}
+    bool send(Order order,Word mask=0,Cell where=off);
+    void advance();
+    bool playbackFrame(const Session& original);
+    bool operator==(const Session&) const=default;
+};
+Word signature(const World& w);
+std::string pack(const Session& s);
+std::string unpack(const std::string& bytes,Session& output);
+std::string load(const std::filesystem::path& path,Session& out);
+std::string save(const std::filesystem::path& path,const Session& s);
+}
