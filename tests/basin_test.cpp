@@ -243,6 +243,22 @@ void integrated() {
     resume(s,10);
     std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok tech=ok spawn=0 grants=0 win=west receipts="<<s.receipts<<"\n";
 }
+void crossing() {
+    World w;
+    std::fill(w.rock.begin(),w.rock.end(),1);
+    for (int i=3;i<=21;++i) w.rock[cell(i,20)]=0;
+    w.rock[cell(13,19)]=0;
+    int x=w.spawn(0,bullpup,cell(4,20)),y=w.spawn(0,dominion,cell(19,20));
+    check(!w.direct(x,cell(21,20)) && !w.direct(y,cell(3,20)),"meeting orders");
+    for (int i=0;i<125;++i) {
+        run(w,16); check(w.safe(),"head-on overlap");
+        if (w.get(x)->action==idle && w.get(y)->action==idle) break;
+    }
+    if (w.get(x)->pos!=cell(21,20) || w.get(y)->pos!=cell(3,20))
+        std::cerr<<"PASSAGE "<<w.get(x)->pos<<" "<<w.get(y)->pos<<" yields="<<w.yields<<"\n";
+    check(w.get(x)->pos==cell(21,20) && w.get(y)->pos==cell(3,20) && w.yields,"live passing");
+    std::cout<<"FIELD single_lane=ok yields="<<w.yields<<"\n";
+}
 void liveLoad() {
     for (int n:{500,1000}) {
         World w;
@@ -278,6 +294,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); duel(); integrated(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); duel(); integrated(); crossing(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

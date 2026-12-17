@@ -222,6 +222,14 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     check(w.first(0,b::bullpup)!=0,"built miner");
     panelTab(4); item(0); point(10,10); point(10,10,true);
     check(w.ore[b::cell(10,10)]==50,"place ore");
+    key(f,SDLK_TAB); key(f,SDLK_TAB);
+    key(f,SDLK_SPACE);
+    for (int i=0;i<3200 && !w.receipts;++i) f.tick();
+    key(f,SDLK_SPACE);
+    const auto* miner=w.get(w.first(0,b::bullpup));
+    check(miner && miner->service==6 && w.docked(miner->home)==miner->id && w.receipts,"dock event");
+    image("front-unload.png");
+    std::printf("FIELD dock=unloading cash=credited live=ok\n");
     key(f,SDLK_F1); image("front-basin-guide.png"); key(f,SDLK_F1);
     item(9); key(f,SDLK_RETURN);
     check(!w.first(0,b::hq) && !w.grid(1).mobiles,"empty reset");

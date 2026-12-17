@@ -25,6 +25,40 @@ std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TE
 std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
+// Draw one joined ridge instead of a grid of identical rock squares.
+// Heights and cracks use map coordinates so details stay fixed when panning.
+void ridge(Canvas& c,const World& w,int p,float x,float y,int n) {
+    auto rock=[&](int i,int j){int q=offset(p,i,j);return valid(q) && w.rock[q];};
+    bool l=rock(-1,0),r=rock(1,0),top=rock(0,-1),foot=rock(0,1);
+    constexpr Color face[]{0x3e2d2d,0x654138,0x81513d,0xa36143,0x704036};
+    constexpr Color cap[]{0x9c5f43,0xb5734e,0xb06e4b,0xb87850,0xc08052};
+    for (int j=0;j<32;j+=2) {
+        const float cut=top?0.f:float(std::max(0,10-j));
+        const float down=foot?0.f:float(std::max(0,j-24));
+        const float a=l?0.f:cut+down+(n+j/4)%3;
+        const float b=r?0.f:cut+down+(n+j/6)%4;
+        if (!top && j<2+n%4) continue;
+        c.box(x+a,y+j,32-a-b,2,0x412e2a);
+        if (!foot && j>27) continue;
+        const bool rim=!top && j<6+n%4;
+        c.box(x+a,y+j,32-a-b,2,rim?0xe4a96e:cap[(n/5+j/12)%5]);
+        if (!l) c.box(x+a,y+j,3,2,0xd5925c);
+        if (!r) c.box(x+28-b,y+j,4,2,0x744438);
+    }
+    if (!foot) for (int j=0;j<32;j+=2) {
+        if ((!l && j<4) || (!r && j>=28)) continue;
+        const int shape=((j+col(p)*32)/4+n)%11;
+        float t=y+14+(shape*7)%5;
+        c.box(x+j,t,2,y+28-t,face[shape%5]);
+        c.box(x+j,t,2,2,shape%3?0xd68c59:0xf6b874);
+        c.box(x+j,y+25+shape%3,2,3,shape%2?0x4a302c:0x57382e);
+    }
+    for (int j=0;j<3;++j) {
+        float u=x+6+(j*13+n)%16,v=y+7+(j*5+n)%7;
+        c.line(u,v,u+5,v+1,0x87543f);
+        c.line(u,v-1,u+3,v-1,0xd68d58);
+    }
+}
 void terrain(Canvas& c,const View& v) {
     c.box(ox-2,oy-2,across*tile+4,downMap*tile+4,edge);
     for (int j0=0;j0<downMap;++j0) for (int i0=0;i0<across;++i0) {
@@ -32,21 +66,43 @@ void terrain(Canvas& c,const View& v) {
         const float x=float(v.px(p)),y=float(v.py(p));
         if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
         const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
-        constexpr Color earth[]{0x584937,0x554936,0x594c39,0x574935,0x584938};
-        c.box(x,y,32,32,earth[n%5]);
-        for (int j=0;j<4;++j) {
-            const int f=(n+j*47)%157;
-            c.box(x+f%27,y+(f*7)%30,2.f+f%3,2,j%2?0x66533b:0x4a4033);
-        }
-        if (row(p)==10 || row(p)==11 || row(p)==52 || row(p)==53 ||
-            (row(p)>10 && row(p)<53 && std::abs(col(p)-row(p))<=1)) {
-            c.box(x,y,32,32,0x66533c);
-            for (int h:{6,22}) { c.box(x,y+h,32,3,0x57432e); c.box(x,y+h+3,32,2,0x806647); }
-        }
-        if (v.world.rock[p]) {
-            c.box(x,y,32,32,0x332c2a); c.box(x+1,y+1,30,25,0x875543);
-            c.box(x+3,y+2,26,15,0xb47450); c.box(x+3,y+2,26,4,0xe39a65);
-            c.box(x+7+n%9,y+13,11,6,0x844836); c.box(x+9,y+24,12,4,0x543832);
+        constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
+        const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
+            std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
+        const bool road=row(p)==11 || row(p)==52;
+        const int d=col(p)-row(p);
+        const bool junction=row(p)>10 && row(p)<53 && std::abs(d)<=1;
+        const bool cliff=v.world.rock[p]!=0;
+        const int variant=cliff?2:road?1:0;
+        const bool textured=v.showArt && v.art.show(c.r,count+4+variant,40,0,x,y,false);
+        if (!textured) {
+            c.box(x,y,32,32,earth[band]);
+            if (!cliff && junction) {
+                for (int i=0;i<32;i+=2) {
+                    const int left=std::max(0,i-32*d-14),right=std::min(32,i-32*d+15);
+                    if (right>left) c.box(x+left,y+i,float(right-left),2,0x80654b);
+                }
+                for (int k:{-8,8}) {
+                    const int b=32*d-k;
+                    if (std::abs(b)>=32) continue;
+                    float u=x+std::max(0,-b),t=y+std::max(0,b),len=float(31-std::abs(b));
+                    for (int i=0;i<3;++i) c.line(u+i,t,u+len+i,t+len,i==2?0x977552:0x654d39);
+                }
+            }
+            if (!cliff && road) {
+                c.box(x,y+2,32,28,0x7b6147);
+                for (int h:{7,22}) { c.box(x,y+h,32,3,0x624b38); c.box(x,y+h+3,32,1,0x937354); }
+            }
+            for (int j=0;j<7;++j) {
+                const int f=(n+j*47)%157;
+                c.box(x+f%25,y+(f*7)%30,2.f+f%5,1+j%2,j%2?0x775d41:0x524334);
+            }
+            if (!cliff && !road && !junction && n%23==0) {
+                c.box(x+11,y+19,14,4,0x4a3c30);
+                c.box(x+12,y+16,8,5,0x927358); c.box(x+13,y+15,5,2,0xb08c66);
+                c.box(x+7,y+22,5,2,0x9a7755);
+            }
+            if (cliff) ridge(c,v.world,p,x,y,n);
         }
         if (!v.world.visible(v.side,p)) {
             c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
@@ -56,9 +112,13 @@ void terrain(Canvas& c,const View& v) {
             const int tier=amount>=40?2:amount>=20?1:0;
             if (!v.showArt || !v.art.show(c.r,count+tier,40,0,x+16,y+16,false,true)) {
                 for (int j=0;j<=tier;++j) {
-                    const float u=x+6+j*8,vv=y+11+(n+j*5)%8;
-                    c.box(u-2,vv+2,11,10,0x303538); c.box(u,vv,7,10,0x48849b);
-                    c.box(u+1,vv-4,5,8,light); c.box(u+2,vv-4,2,5,paper);
+                    const float u=x+4+j*8+(n+j)%3,vv=y+14+(n+j*5)%8;
+                    const int h=7+((n+7*j)%9);
+                    c.box(u-2,vv+1,12,5,0x293438);
+                    c.box(u,vv-h+4,8,float(h),0x23647c);
+                    c.box(u+2,vv-h,5,float(h+2),0x58b7d1);
+                    c.box(u+3,vv-h-2,3,5,0xcff4ec);
+                    c.line(u+3,vv-h+3,u+3,vv,0x94e5e1);
                 }
             }
         }

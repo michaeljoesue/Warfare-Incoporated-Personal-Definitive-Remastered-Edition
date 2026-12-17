@@ -61,6 +61,13 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
         if (!fs::is_directory(icons) && dir.filename()=="classic" &&
             dir.parent_path().filename()=="hd" && dir.parent_path().parent_path().filename()=="tools")
             icons=dir.parent_path().parent_path().parent_path()/"m"/"GobImages";
+        constexpr const char* terrain[]{"ground.png","road.png","ridge.png"};
+        for (int i=0;i<3;++i) {
+            Frame tileFrame;
+            tileFrame.w=tileFrame.h=tile;
+            if (texture(r,dir/"terrain"/terrain[i],tileFrame))
+                strips[code(count+4+i,40)].push_back(std::move(tileFrame));
+        }
         for (int k=0;k<=vacuum;++k) {
             if (k==marksman || k==scout) continue;
             const auto start=loaded;

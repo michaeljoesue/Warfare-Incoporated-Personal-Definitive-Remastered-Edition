@@ -122,6 +122,7 @@ int World::spawn(int side,int k,int pos) {
     if (side<0 || side>1 || !fits(k,pos) || serial>=10000000) return 0;
     for (auto& a:all) if (!a.alive()) {
         // Allocate only at stable indices so route requests survive births.
+        if (!requests.empty()) requests[&a-all.data()]={};
         a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp; a.oldDir=a.dir=side?6:2; a.born=ticks;
         return a.id;
     }
@@ -432,7 +433,7 @@ void World::act(Actor& a) {
     }
     if (a.action==travel) { move(a,a.goal,0); return; }
     if (a.kind==raider && a.action==attack) {
-        if (!b || !capturable(*b) || b->side==a.side) { stop(a); return; }
+        if (!b || !capturable(*b) || b->side==a.side || !seen(a.side,*b)) { stop(a); return; }
         if (b->distance(a.pos)>1) { move(a,b->pos,1,b->id); return; }
         retire(*b,true,a.side); a={}; return;
     }

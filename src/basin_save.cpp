@@ -52,8 +52,19 @@ bool sane(const World& w) {
     if (w.bases<0 || w.bases>3 || w.result<0 || w.result>3) return false;
     for (int v:w.sight) if (v<0 || v>15) return false;
     if (w.transit<0 || w.transit>legTicks || w.legs<0 || w.following<0 || w.yields<0 ||
+        w.legs>1000000000 || w.following>1000000000 || w.yields>1000000000 ||
         w.nextTicket<1 || w.nextTicket>100000000 || w.receipts<0 || w.receipts>100000000) return false;
     for (int p:w.escape.path) if (!valid(p)) return false;
+    if (!w.escape.path.empty()) {
+        const auto* a=w.get(w.escape.member);
+        if (a) {
+            int p=a->next>=0?a->next:a->pos;
+            for (auto it=w.escape.path.rbegin();it!=w.escape.path.rend();++it) {
+                if (std::abs(col(*it)-col(p))>1 || std::abs(row(*it)-row(p))>1) return false;
+                p=*it;
+            }
+        }
+    }
     if (w.ticks<0 || w.ticks>10000000 || w.serial<1 || w.serial>10000000 || w.regrowth<0 || w.regrowth>2) return false;
     for (const auto& b:w.team)
         if (b.credits<0 || b.credits>100000000 || b.tech<0 || b.tech>3 || b.delivered<0 || b.spent<0 ||
@@ -77,7 +88,8 @@ bool sane(const World& w) {
             a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=legTicks || (a.next<0 && a.progress) ||
             a.credit< -160 || a.credit>768 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
-            a.service<0 || a.service>100 || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
+            ((a.ticket || a.service) && (a.kind!=bullpup || a.action!=haul)) ||
+            a.service<0 || a.service>11 || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
             a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         for (int p:{a.next,a.goal,a.rally,a.aim}) if (p!=-1 && !valid(p)) return false;
