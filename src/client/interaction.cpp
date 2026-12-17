@@ -87,6 +87,10 @@ bool Scene::squadInput(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods) {
         const SDL_Keycode keys[] = {SDLK_LEFT,SDLK_RIGHT,SDLK_UP,SDLK_DOWN};
         for (unsigned i=0;i<4;++i) if (k==keys[i]) { arrows_[i]=down; return true; }
         if (!down || e.key.repeat) return true;
+        if (fleet() && (k==SDLK_F6 || k==SDLK_F9)) {
+            checkpoint(k==SDLK_F6,shift,now);
+            return true;
+        }
         if (k>=SDLK_0 && k<=SDLK_9) {
             const unsigned slot = k-SDLK_0;
             if (mods & SDL_KMOD_CTRL) {
@@ -140,7 +144,10 @@ bool Scene::squadInput(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods) {
         toggle_ = shift;
         double_ = e.button.clicks==2;
     } else if (e.button.button==SDL_BUTTON_RIGHT) {
-        if (const auto c = viewport::pick(presented.view,cursor)) order(*c,shift);
+        if (const auto c=viewport::pick(presented.view,cursor)) {
+            if (fleet() && (mods & SDL_KMOD_CTRL)) editBarrier(*c,now);
+            else order(*c,shift);
+        }
     }
     return true;
 }

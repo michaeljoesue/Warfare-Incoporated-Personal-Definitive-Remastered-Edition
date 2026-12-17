@@ -158,6 +158,12 @@ void mixed(const Grid& map) {
         peak=std::max(peak,d.lastSlice());
         if (planning && d.failed()) {
             ++failed;
+            for (unsigned k=0;k<4;++k) {
+                const auto& l=d.fleet().lane(k);
+                std::cout<<"Replay car "<<k<<" at "<<l.current.to.x<<","<<l.current.to.y;
+                for (auto c:l.orders) std::cout<<" ["<<c.x<<","<<c.y<<"]";
+                std::cout<<" retries="<<d.retries()<<" closed="<<d.fleet().closed()<<'\n';
+            }
             std::cout<<"T03.3 failure at tick "<<n<<" nodes="<<d.expanded()<<'\n';
         }
         const Fleet& f=d.fleet();
