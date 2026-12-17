@@ -4,7 +4,21 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## T05 待验收 · 山脊哨站
+## T06 待验收 · 铜河渡口
+
+[下载 Windows x64 试玩包与云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/35) · [中文操作](docs/T06-play.txt) · [设计及复验](docs/phase-a/T06.md)
+
+完整解压 **WI-T06-Windows-x64**，运行 **wi_front.exe**。选 **PLAY → SKIRMISH**。默认八方向，点击一次 **ROUTES** 可体验 **CONTINUOUS** 连续驾驶，然后选 **START**。我方在西侧，电脑在东侧。占领河上的两座油井能增加收入，摧毁敌方基地即可获胜。
+
+1. 暂停时按 C 开启自动生产，分别选上、下两辆车，右键点对应的油井。
+2. 空格开始。约 9 秒后按 A、F 发起进攻，新车出厂后可再次全选和进攻。
+3. F6 快存、F9 快读。Esc 打开局内菜单，选择三个存档位置或查看上一份备份。F5 重播指令。
+4. 主菜单通过 PLAY → STORY MISSION → STORY 进入 T05 四个任务。任务档和遭遇战档分开。
+5. Shift 加右键追加路点。OPTIONS 可改键、设置音量、预览窗口尺寸和全屏。T06.1 的有效存档仍可读取。
+
+![铜河渡口的连续驾驶和追加路点](docs/phase-a/T06-drive.png)
+
+## T05 已验收 · 山脊哨站
 
 [Windows x64 构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft05-1-relay-defense) · [试玩包与复验记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/34) · [中文按键](docs/T05-play.txt) · [验收报告](docs/phase-a/T05.md)
 
