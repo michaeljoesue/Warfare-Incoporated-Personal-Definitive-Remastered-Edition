@@ -63,6 +63,12 @@ void arena(Canvas& c,const Match& m,const Intel& info) {
             if (info.sight.visible(at)) continue;
             const auto u=left+i*tile,v=top+j*tile;
             const bool known=info.sight.explored(at);
+            if (known && !ground().open(i,j)) {
+                c.box(u,v,tile,tile,0x293139);
+                c.box(u+3,v+3,tile-6,tile-11,0x4b4640);
+                c.box(u+6,v+6,tile-12,6,0x695749);
+                continue;
+            }
             c.box(u,v,tile,tile,known?0x27363b:0x132329);
             c.box(u+1,v+1,tile-2,tile-2,known?0x2c3c40:0x17282f);
             if ((i+j)%3==0) c.box(u+20,v+20,2,2,known?0x486063:0x26404a);
@@ -231,7 +237,7 @@ void radar(Canvas& c,const Match& m,const Intel& info) {
         const Cell at{i,j};
         const bool live=info.sight.visible(at);
         Color tone=live?0x405451:info.sight.explored(at)?0x293d42:0x182b32;
-        if (live && !ground().open(i,j)) tone=0x996345;
+        if (info.sight.explored(at) && !ground().open(i,j)) tone=live?0x996345:0x514345;
         c.box(rx+i*10.f,ry+j*10.f,9,9,tone);
     }
     auto dot=[&](Cell p,Color color) { c.box(rx+p.x*10.f+1,ry+p.y*10.f+1,7,7,color); };
@@ -336,16 +342,31 @@ Frame draw(SDL_Renderer* r,SDL_Texture* infantry,const View& v) {
     std::string hint="Right-click ground to move or a raider to focus fire. Drag to select.";
     if (m.scenario()==Mode::manual && !m.wave() && !m.enabled()) hint="G toggles the signal. While offline no new wave can be planned.";
     if (v.paused) hint=m.commands().empty()?"D positions the squad at the line. Press SPACE to start.":"Orders set. Press SPACE to run.";
+    if (fog && !v.paused && !info.contacts && !info.repelled && m.clock()<800)
+        hint="Watch both passes. Tab changes speed. M switches radar and events.";
     if (beaconMode && !m.connected()) hint="D sets the line. B sends Guard 2 to link the beacon. SPACE runs.";
     if (v.original) hint="Replay in progress. F5 returns to your current mission.";
     if (SDL_GetTicks()<v.expires) hint=v.status;
     if (ended) {
         const bool win=m.outcome()==Outcome::won;
         const auto tone=win?mint:coral;
-        c.box(339,365,444,112,night);
+        c.box(339,365,444,fog?166.f:112.f,night);
         c.box(339,365,444,4,tone);
         c.label(374,391,win?"RELAY SECURE":m.timedOut()?"LINK FAILED":"RELAY LOST",tone,3);
         c.label(375,444,"TICK "+to_string(m.clock())+"    /    R TO RESTART",white);
+        if (fog) {
+            // Reveal the industrial audit only when play has stopped.
+            const auto& ai=m.commandPost();
+            int ore=0,charges=0;
+            for (const auto& row:ai.rear.log()) {
+                if (row.type==depot::Line::income) ore+=row.amount;
+                if (row.type==depot::Line::charge) charges+=row.amount;
+            }
+            c.box(374,464,372,1,edge);
+            c.label(375,478,"ENEMY   /   INCOME +"+to_string(ore)+"   SPENT "+to_string(charges),muted);
+            c.label(375,500,"BUILT "+to_string(ai.rear.produced())+"    SENT "+to_string(ai.used)+
+                "    GROUPS "+to_string(ai.divisions),gold);
+        }
         hint=win?"All waves repelled. F5 replays the mission. R starts over.":m.timedOut()?"Time ran out. Press R, then D and B before starting.":"The relay fell. Press R and move your squad forward with D.";
     }
     c.label(37,811,hint,white,2);

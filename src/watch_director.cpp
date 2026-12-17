@@ -14,7 +14,10 @@ void Commander::plan(Step now,const Operation& op) {
     using depot::Result;
     if (dispatch==now) {
         dispatch=0;
-        if (rear.send(order)==Result::ok) {
+        const bool redundant=(order.act==Act::grid && rear.gridOn()) ||
+            (order.act==Act::gate && !rear.gateClosed()) ||
+            (order.act==Act::dockGate && !rear.depot().plant(0).gateClosed);
+        if (!redundant && rear.send(order)==Result::ok) {
             ++issued;
             if (order.act==Act::train) ++queued;
         }
@@ -29,14 +32,27 @@ void Commander::plan(Step now,const Operation& op) {
     };
     // The same preview and debit path as human orders in T04. Do not
     // reserve production every tick or produce units from a negative balance.
-    if (request({Act::place,Product::generator,{2,11}})) return;
-    if (request({Act::place,Product::silo,{6,11}})) return;
-    if (request({Act::place,Product::factory,{15,11}})) return;
+    if (!rear.gridOn()) { request({Act::grid}); return; }
+    if (rear.depot().plant(0).gateClosed) { request({Act::dockGate}); return; }
+    for (int i=0;i<rear.depot().size();++i) {
+        if (rear.depot().truck(i).job!=depot::Job::stopped) continue;
+        request({Act::truck,Product::silo,{int(depot::Command::automatic),0},i});
+        return;
+    }
+    if (rear.gateClosed()) { request({Act::gate}); return; }
+    auto missing=[&](Product k) {
+        return std::none_of(rear.buildings().begin(),rear.buildings().end(),
+                            [k](const auto& t){ return t.kind==k; });
+    };
+    if (missing(Product::generator)) { request({Act::place,Product::generator,{2,11}}); return; }
+    if (missing(Product::silo)) { request({Act::place,Product::silo,{6,11}}); return; }
+    if (missing(Product::factory)) { request({Act::place,Product::factory,{15,11}}); return; }
     if (!rear.powered() || !rear.count(Product::factory)) return;
     if (rear.rally()!=Cell{23,12}) {
         request({Act::rally,Product::scout,{23,12}});
         return;
     }
+    queued=unsigned(rear.produced())+unsigned(rear.queue().size());
     if (queued>=unsigned(op.forces()) || rear.queue().size()>=2) return;
     const auto kind=queued%3==2?Product::tank:Product::scout;
     request({Act::train,kind,{},1});
@@ -56,6 +72,21 @@ void Match::vision() {
     if (linked) west.cast(outpost,8);
     for (int i=0;i<added;++i) if (pawns[i].alive())
         fog[i<guards?0:1].cast(pawns[i].at,i<guards?6:5);
+    // A wall blocks the ray to its own centre. Show its near face, but
+    // never use the revealed wall to extend a ray or reveal the next tile.
+    for (auto& view:fog) {
+        const auto visibleGround=view;
+        for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
+            if (ground().open(x,y)) continue;
+            for (const auto d:ux::compass) {
+                const Cell p{x+d.x,y+d.y};
+                if (visibleGround.visible(p) && ground().open(p.x,p.y)) {
+                    view.lit[y*width+x]=view.known[y*width+x]=true;
+                    break;
+                }
+            }
+        }
+    }
     for (int i=0;i<added;++i) {
         auto& a=pawns[i];
         if (!a.alive() || a.target<0 || a.target==tower) continue;

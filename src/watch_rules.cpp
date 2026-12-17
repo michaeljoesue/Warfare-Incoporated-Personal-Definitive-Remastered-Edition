@@ -57,10 +57,13 @@ std::string validate(const Operation& op) {
 }
 
 Actions Script::run(const Operation& op,const Facts& f,Step now,bool settlement) {
+    if (!now || op.rules.size()>16) throw std::invalid_argument("invalid script step");
     // Read the previous latch set once, so array order never chains actions.
     std::array<const Rule*,16> ready{};
     int n=0;
     for (const auto& r:op.rules) {
+        if (r.id<1 || r.id>16 || r.required<0 || r.required>16)
+            throw std::invalid_argument("invalid rule index");
         if (terminal(r.effect)!=settlement || done[r.id] || (r.required && !done[r.required])) continue;
         bool fire=false;
         switch (r.condition) {

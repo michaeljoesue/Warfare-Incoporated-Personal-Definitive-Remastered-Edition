@@ -4,13 +4,22 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## T05.1 开发中 · 山脊哨站
+## T05 待验收 · 山脊哨站
 
-在 [T05.1 构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft05-1-relay-defense)下载 **WI-T05.1-Windows-x64**。完整解压后运行 **wi_watch.exe**。按 **D** 布防，按空格开始。守住中继站，击退两波进攻。F2 切到手动模式，G 切换出兵开关，F6、F9 可对照存读档前后的事件。
+[Windows x64 构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft05-1-relay-defense) · [试玩包与复验记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/34) · [中文按键](docs/T05-play.txt) · [验收报告](docs/phase-a/T05.md)
 
-[中文试玩说明](docs/T05.1-play.txt) · [D03 任务与验证条件](docs/phase-a/T05.md)
+下载 **WI-T05-Windows-x64**，完整解压并运行 **wi_watch.exe**。开局暂停。
 
-![山脊哨站第一波交火](docs/phase-a/T05.1-contact.png)
+| 场景 | 快速开始 | 观察重点 |
+|---|---|---|
+| F3 双山口（默认） | D 布防，空格开始 | 电脑采矿、生产、集结后兵分两路。三波共 12 人。M 切换雷达和战报 |
+| F4 前哨争夺 | D 布防，B 派侦察兵，空格开始 | 在 18 秒内接通前哨，获得额外视野并守住中继站 |
+| F1 交货触发 | D 布防，空格开始 | T04 的首笔入账触发两波进攻 |
+| F2 手动开关 | 空格开始，G 切换 | 比较开关前后存读档，核对出兵时刻和数量 |
+
+左键点选或拖框，右键移动或集火。F5 重看本局，F6 保存，F9 读取。Tab 切换倍速，R 重开，N 更换种子。
+
+![前哨接通后的雷达与视野](docs/phase-a/T05-uplink.png)
 
 ## T04 已验收 · 矿车交货与基地生产
 

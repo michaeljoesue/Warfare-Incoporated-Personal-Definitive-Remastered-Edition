@@ -202,7 +202,8 @@ void patrol() {
     check(!m.sight(Side::west).explored({22,5}) && !m.sight(Side::east).visible(line),"initial fog");
     check(m.send({Verb::move,1,{13,4}}),"scout");
     advance(m,290);
-    check(m.sight(Side::west).visible({13,4}),"visibility");
+    check(m.sight(Side::west).visible({13,4}) && m.sight(Side::west).visible({12,2}) &&
+          !m.sight(Side::west).visible({17,6}),"visibility or rock occlusion");
     check(m.send({Verb::retreat,1}),"return scout");
     advance(m,560);
     check(!m.sight(Side::west).visible({13,4}) && m.sight(Side::west).explored({13,4}),"shroud memory");
@@ -257,24 +258,77 @@ void books(const Match& m) {
         check(u.parked() && u.id==m.unit(i).transport && serials.insert(u.id).second,"reused ride");
     }
 }
+void disruption() {
+    Commander ai;
+    auto& yard=ai.rear;
+    const auto& ops=operation(Mode::passes);
+    auto disrupt=[&](depot::Action action) {
+        check(yard.send(action)==depot::Result::ok,"inject disruption");
+    };
+    disrupt({depot::Act::grid});
+    disrupt({depot::Act::gate});
+    disrupt({depot::Act::dockGate});
+    disrupt({depot::Act::truck,depot::Product::silo,{int(depot::Command::stop),0},0});
+    bool canceled=false;
+    for (Step t=1;t<=4000;++t) {
+        ai.plan(t,ops);
+        if (t==1) { // Another subsystem restores power before the queued toggle.
+            check(!yard.gridOn() && ai.dispatch==2 && ai.issued==0,"early AI command");
+            disrupt({depot::Act::grid});
+        }
+        if (t==2) check(yard.gridOn() && ai.issued==0,"redundant grid toggle");
+        if (!canceled && yard.produced()==3 && !yard.queue().empty()) {
+            disrupt({depot::Act::cancelUnit,depot::Product::silo,{},yard.queue().front().id});
+            canceled=true;
+        }
+        yard.tick();
+        if (ai.ready(ops.forces())) break;
+    }
+    check(canceled && ai.ready(12) && ai.queued==12 && yard.queue().empty() &&
+          yard.produced()==12 && !yard.gateClosed() && !yard.depot().plant(0).gateClosed &&
+          yard.depot().truck(0).job!=depot::Job::stopped && yard.powered() &&
+          !yard.funds().reserved && !yard.funds().refundable,"industrial interruption");
+    std::cout<<"FRONT recovery="<<yard.depot().clock()<<" power=ok haul=ok gates=ok cancelled=ok\n";
+}
+// Digest all ordered combat events and production postings, not wall time.
+std::uint64_t fingerprint(const Match& m) {
+    std::uint64_t hash=14695981039346656037ull;
+    auto append=[&](std::uint64_t v) {
+        for (int j=0;j<8;++j,v>>=8) hash=(hash^(v&255))*1099511628211ull;
+    };
+    for (const auto& e:m.log()) {
+        append(e.tick); append(e.serial); append(int(e.event)); append(e.actor); append(e.value);
+    }
+    for (const auto& row:m.commandPost().rear.log()) {
+        append(row.tick); append(row.seq); append(int(row.type)); append(row.source);
+        append(row.amount); append(row.balance); append(row.reserved); append(row.refundable);
+    }
+    return hash;
+}
 void operations() {
+    disruption();
     ruleTests();
     patrol();
     Match loss(Mode::passes);
     run(loss,Outcome::lost);
     std::cout<<"FRONT unguarded="<<loss.clock()<<" deadline="<<operation(Mode::beacon).deadline<<"\n";
     for (Mode mode:{Mode::passes,Mode::beacon}) {
+        std::uint64_t flight=0;
+        std::set<std::uint64_t> variations;
         for (unsigned seed=1;seed<=32;++seed) {
             Match a(mode,seed),b(mode,seed);
             opening(a); opening(b);
             for (int j=0;j<5000 && a.outcome()==Outcome::active;++j) {
                 a.tick(); b.tick();
-                if (a.clock()%beat==1 || a.wave()!=b.wave()) audit(a);
+                if (a.clock()%beat==1 || (!a.log().empty() && a.log().back().tick==a.clock())) audit(a);
                 if (a.clock()%60==0) check(a==b,"campaign replay mismatch");
             }
             run(a,Outcome::won);
             check(a==b && a.intel()==b.intel(),"campaign end mismatch");
             books(a);
+            const auto signature=fingerprint(a);
+            flight=(flight*16777619u)^signature;
+            variations.insert(signature);
             if (mode==Mode::beacon) check(a.connected() && count(a,Event::linked)==1 &&
                 count(a,Event::report)==2,"station not connected");
             if (seed==1) {
@@ -286,6 +340,9 @@ void operations() {
                 std::cout<<"\n";
             }
         }
+        check(variations.size()>1,"seed never changed the route");
+        std::cout<<"FRONT mission="<<int(mode)<<" event_ledger_hash="<<flight
+                 <<" distinct="<<variations.size()<<"\n";
     }
     std::cout<<"FRONT repeat=64 ledger=ok fog=ok rules=ok\n";
 }

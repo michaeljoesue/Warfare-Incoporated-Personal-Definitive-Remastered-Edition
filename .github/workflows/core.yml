@@ -208,10 +208,6 @@ jobs:
           foreach ($tag in 'watch-wave','watch-contact','watch-victory','watch-fog','watch-radar','watch-beacon','watch-uplink','watch-timeout') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
           }
-          $contact = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'trial/watch-uplink.png').Path))
-          for ($i = 0; $i -lt $contact.Length; $i += 1536) {
-            Write-Host ("RIDGE_PIXEL " + $contact.Substring($i,[Math]::Min(1536,$contact.Length-$i)))
-          }
           Copy-Item -LiteralPath docs/T04.1-play.txt -Destination trial/T04.1.txt
           Copy-Item -LiteralPath docs/T03.34-play.txt -Destination trial/T03.34.txt
           foreach ($tag in 'depot-full','depot-split','yard-build','yard-rally') {
