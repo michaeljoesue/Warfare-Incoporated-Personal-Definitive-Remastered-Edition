@@ -365,6 +365,10 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(x+11,y+34,entry.detail,active?ink:lock?muted:gold);
         ++n;
     }
+    if (v.tab==0) {
+        c.label(1256,391,"BUILD NEAR BASE",muted);
+        c.label(1256,411,"5 TILE RADIUS",gold);
+    }
     if (v.tab==2) {
         c.label(1088,232,"RESEARCH",blue,2);
         c.label(1088,273,"HRC    TROOPER AND RAIDER",paper);
@@ -410,6 +414,11 @@ void control(Canvas& c,View& v,Actor* a) {
             constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE"};
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
+            if (a->kind==processor && w.docked(a->id)) {
+                const auto* truck=w.get(w.docked(a->id));
+                state=truck->service<6?"DOCKING":!truck->cargo?"DEPARTING":g.storage-s.credits<10?"STORAGE FULL":"UNLOADING";
+                state+="   LOAD "+to_string(truck->cargo)+"/100";
+            }
             if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
             else if (a->kind==bullpup && a->action==haul && a->service && s.credits>=g.storage) state="STORAGE FULL";
             else if (a->ticket) state="QUEUED";
@@ -509,6 +518,7 @@ void View::draw(SDL_Renderer* r) {
         }
     }
     if (SDL_GetTicks()<until) tip=message;
+    if (tip.size()>63) tip.resize(63);
     c.label(24,816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";
     c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY    F6 SAVE    F9 LOAD    F2 TEAM    CTRL + 0-9 GROUP    ESC BACK",muted);

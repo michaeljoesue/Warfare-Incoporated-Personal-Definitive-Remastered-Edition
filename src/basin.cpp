@@ -168,9 +168,9 @@ void World::book(int side,int amount,bool refund) {
 bool World::cancel(int id) {
     auto* a=get(id);
     if (!a || !a->n) return false;
+    a->repeat=-1;
     if (a->n>1) { a->queue[--a->n]=0; return true; }
     book(a->side,a->paid,true);
-    a->repeat=-1;
     if (auto* site=get(a->site)) *site={};
     finish(*a);
     return true;
@@ -179,6 +179,7 @@ void World::retire(Actor& a,bool take,int owner) {
     const int prev=a.side;
     if (a.builder) if (auto* b=get(a.builder)) finish(*b);
     if (auto* b=get(a.site)) *b={};
+    if (a.id==escape.member) escape={};
     if (a.ready() && capacity(a.kind)) {
         const int share=team[prev].credits/std::max(1,grid(prev).depots);
         team[prev].credits-=share;
@@ -278,6 +279,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         stop(*a); a->action=duplicate; a->target=b->id; return nullptr;
     }
     if (a->kind==bullpup) {
+        if (a->cargo && ore[dest] && a->cargo>90) { stop(*a); a->action=haul; return nullptr; }
         if (b && b->kind==processor && b->ready()) {
             stop(*a); a->home=b->id; a->action=a->cargo?haul:seek; return nullptr;
         }
@@ -359,7 +361,15 @@ void World::gather(Actor& a) {
     // Door opening, unloading (including storage backpressure), departure.
     if (a.service<6) { ++a.service; return; }
     if (!a.cargo) {
-        if (++a.service>=12) { a.action=seek; a.service=0; a.goal=-1; }
+        if (a.service<11) { ++a.service; return; }
+        // Empty trucks must vacate the bay even after the last seam runs
+        // dry. Keep the berth booked until an Atlas leg can be requested.
+        if (!transit) for (int i:{-1,1,0}) {
+            const int exit=offset(pad,i,i==0?1:0);
+            if (!fits(bullpup,exit)) continue;
+            a.action=seek; a.service=0; a.goal=-1;
+            move(a,exit,0); break;
+        }
         return;
     }
     auto& s=team[a.side];

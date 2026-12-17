@@ -141,6 +141,7 @@ void View::target(int p,bool more) {
 void View::command(int which) {
     auto* a=focus();
     const auto file=folder/"basin-v2.sav";
+    if (which==6 && !anchor) return;
     if (which==6) { tell(write(file,world)?"SANDBOX SAVED":"SAVE FAILED"); return; }
     if (which==7 || which==10) {
         if (!anchor) return;
@@ -165,6 +166,10 @@ void View::command(int which) {
         tell("STOP   /   GUARD IN PLACE");
     }
     if (which==1) {
+        if (selected.size()>1 && std::any_of(selected.begin(),selected.end(),[&](int id){
+                auto* u=world.get(id);
+                return u && portable(u->kind) && u->def().period;
+            })) { assault=true; tell("RIGHT CLICK THE DESTINATION"); return; }
         if (a->kind==dominion) tell(world.deploy(a->id)?"HQ DEPLOYED":"STOP ON CLEAR GROUND");
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {

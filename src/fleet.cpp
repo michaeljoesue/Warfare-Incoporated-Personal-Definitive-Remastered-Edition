@@ -157,7 +157,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         }
     }
     if (pullout.member>=0 && pullout.member<int(cars.size()) &&
-        live[pullout.member].goal>=0 && !pullout.path.empty()) {
+        live[pullout.member].goal>=0) {
         yielding=pullout.member; escape=pullout.path;
     }
     tick();
@@ -408,6 +408,14 @@ void Fleet::begin() {
                     any=shift(g,i) || any;
             }
             for (int i:priority) if (!cars[i].moving() && i!=yielding && advance(i)) any=true;
+            if (yielding>=0 && !live.empty() && any) {
+                // Once the oncoming column has cleared the recess a remote
+                // convoy should not force the yielding driver to wait.
+                bool near=false;
+                for (int j:priority) if (j!=yielding && cars[j].group!=cars[yielding].group &&
+                    separation(cars[j].start,cars[yielding].start)<=square(3*32)) near=true;
+                if (!near) { advance(yielding); yielding=-1; }
+            }
             if (!any && yielding>=0) {
                 any=advance(yielding);
                 yielding=-1;

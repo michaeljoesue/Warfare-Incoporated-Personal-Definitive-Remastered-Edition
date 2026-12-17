@@ -259,6 +259,21 @@ void crossing() {
     check(w.get(x)->pos==cell(21,20) && w.get(y)->pos==cell(3,20) && w.yields,"live passing");
     std::cout<<"FIELD single_lane=ok yields="<<w.yields<<"\n";
 }
+void finalDelivery() {
+    World w;
+    w.team[0].credits=0;
+    const int plant=w.spawn(0,processor,cell(4,4));
+    const int a=w.spawn(0,bullpup,cell(5,6)),b=w.spawn(0,bullpup,cell(5,8));
+    for (int id:{a,b}) {
+        w.get(id)->cargo=100;
+        check(!w.direct(id,cell(4,4)),"send home");
+    }
+    run(w,10);
+    check(w.docked(plant)==a && w.get(b)->ticket>0 && w.get(a)->cargo==92,"dock queue");
+    resume(w,140); run(w,240);
+    check(!w.docked(plant) && !w.at(cell(5,6)) && w.team[0].delivered==2000 && w.receipts==100,"dry mine release");
+    std::cout<<"FIELD dock=2 empty_field=ok credits=2000 receipts=100\n";
+}
 void liveLoad() {
     for (int n:{500,1000}) {
         World w;
@@ -275,6 +290,22 @@ void liveLoad() {
         check(decode(raw,next) && next==w,"large roster save");
         std::cout<<"FIELD load="<<n<<" ticks="<<w.ticks<<" legs="<<w.legs<<" follows="<<w.following<<" save=ok clearance=ok\n";
     }
+}
+void legacyField() {
+    // The 32x22 format stores 192 slots. This approved eastbound segment
+    // ends at (8,3) and still has the waypoint (8,4) after the resize.
+    std::string raw="7 2 0 5000 0 0 0 5000 0 0 0 ";
+    for (int p=0;p<32*22;++p) raw+=p==6*32+19?"50 50 0 ":"0 0 0 ";
+    raw+="1 0 6 103 125 1 104 0 0 0 0 104 96 2 0 -1 0 ";
+    raw+="0 0 0 0 0 -1 0 0 0 1 1 136 ";
+    for (int i=0;i<5+50+191;++i) raw+="0 ";
+    std::uint32_t hash=2166136261u;
+    for (unsigned char ch:raw) hash=(hash^ch)*16777619u;
+    World old;
+    check(decode("BASIN-1 "+std::to_string(hash)+"\n"+raw,old),"import basin 1");
+    check(old.ore[cell(19,6)]==50 && old.get(1) && old.get(1)->pos==cell(8,3),"rebase");
+    run(old,50); check(old.get(1)->pos==cell(8,4),"legacy waypoint");
+    std::cout<<"FIELD legacy=32x22 segment=ok waypoint=ok\n";
 }
 void saves() {
     auto w=World::start(1);
@@ -294,6 +325,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); duel(); integrated(); crossing(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); duel(); integrated(); crossing(); finalDelivery(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

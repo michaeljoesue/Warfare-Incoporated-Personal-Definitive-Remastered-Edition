@@ -462,12 +462,6 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
           }
-          foreach ($viewName in 'basin','research','spawn','basin-guide','unload') {
-            $raw = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/front-$viewName.png").Path))
-            for ($i=0;$i -lt $raw.Length;$i+=2048) {
-              Write-Host ("LAND_IMAGE_$viewName " + $raw.Substring($i,[Math]::Min(2048,$raw.Length-$i)))
-            }
-          }
           Write-Host 'Sandbox stage verified: seven clients, 87 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

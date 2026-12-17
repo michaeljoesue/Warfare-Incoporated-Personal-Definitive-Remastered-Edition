@@ -104,7 +104,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
         units.push_back(&a); batch.push_back(r);
     }
     fleet.dispatch(batch,retreat);
-    escape=retreat.member<0 || retreat.path.empty()?atlas::Pullout{}:
+    escape=retreat.member<0?atlas::Pullout{}:
         atlas::Pullout{units[retreat.member]->id,std::move(retreat.path)};
     following+=fleet.metrics().follows;
     yields+=fleet.metrics().yields;
