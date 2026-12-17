@@ -1,4 +1,4 @@
-#include "wi/counterflow.hpp"
+#include "wi/road_trial.hpp"
 #include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
@@ -17,16 +17,32 @@ void check(bool ok,const char* why) {
     if (!ok) throw std::logic_error(why);
 }
 
+enum class Run { single, reference, rolling, rapid };
+
+// Captured on the T03.21 run and checked against the same scheduled
+// closures and roster on the second pass.
+struct Baseline {
+    unsigned longest=0,p95=0;
+    std::array<p3::Direction,2> side{};
+};
+
 struct Works {
     unsigned mask=0,after=180,until=540;
     const std::vector<int>* baseline=nullptr;
     std::vector<int>* record=nullptr;
     bool inFlight=false;
+    Run run=Run::single;
+    std::array<Baseline,2>* previous=nullptr;
 };
 
 std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hold=false,Works job={}) {
     std::cout<<"P3 start "<<name<<std::endl;
     Crossing c(map,opts);
+    const bool series=job.run!=Run::single;
+    RoadPlan plan(job.run==Run::rolling?RoadPlan::Mode::scheduled:RoadPlan::Mode::off);
+    unsigned reopened[4]{},restarted[4]{},stamp[4]{},peakRestart[4]{};
+    unsigned lastOut[2]{},gap[2]{},firstOut[2]{},changes=0;
+    unsigned reclosed=0,activePeak=0;
     flow::Poses poses;
     poses.reset(c.members());
     const auto& s=c.stats();
@@ -34,6 +50,8 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     csv<<"tick,open,owner,draining,inside,turns,east_in,east_out,east_arrived,east_wait,east_head,"
           "west_in,west_out,west_arrived,west_wait,west_head,digest";
     if (opts.split) csv<<",blocks,road1,road2,road3,road4,changed,first_after_clear";
+    if (series) csv<<",phase,east_gap,west_gap,east_stop,west_stop,east_ticks_waiting,west_ticks_waiting,"
+                       "restart1,restart2,restart3,restart4,diverted_while_blocked";
     csv<<'\n';
     std::vector<int> path(count,-1);
     unsigned roads[4]{},first[4]{},changed=0,firstNew=0,during=0,detours=0,settled=0;
@@ -51,7 +69,11 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
     unsigned closedAt=0,stalled=0,inside=0,admitted[2]{},passed[2]{},done[2]{};
     int lane=-1;
     unsigned used=0,turns=0,head[2]{},peak[2]{},worst[2]{};
-    std::vector<unsigned> stationary(count);
+    std::array<Pace,count> pace{};
+    std::array<unsigned,count> edges{};
+    std::array<Pace,2> sums{};
+    std::vector<unsigned> stationary(count),maxStops(count),totals(count),ended(count);
+    std::vector<Cell> location(count);
     unsigned long long waited[2]{};
     const bool detailed=name=="balanced" || hold || opts.split;
     for (unsigned t=1;t<=26000 && !c.complete();++t) {
@@ -66,10 +88,33 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             job.after=t-1;
             job.until=job.after+200;
         }
-        const bool blocked=job.mask && t>job.after && t<=job.until;
-        if (opts.split && job.mask && (t==job.after+1 || t==job.until+1))
-            c.block(blocked?job.mask:0);
-        check(s.blocks==(blocked?job.mask:0u),"Incorrect barrier state");
+        const unsigned priorBlocks=s.blocks;
+        unsigned desired=t>job.after && t<=job.until?job.mask:0u;
+        if (job.run==Run::rolling) {
+            plan.apply(c);
+            for (auto event:works) if (event.after<t) desired=event.mask;
+        } else {
+            if (job.run==Run::rapid && t>90 && t<=810) {
+                constexpr unsigned cycle[]{1,2,4,8,3,12,15,0};
+                desired=cycle[((t-91)/5)%8];
+            }
+            if (desired!=priorBlocks) c.block(desired);
+        }
+        check(s.blocks==desired,"Incorrect barrier state");
+        const bool blocked=desired!=0;
+        if (desired!=priorBlocks) {
+            ++changes;
+            for (unsigned n=0;n<4;++n) {
+                const unsigned bit=1u<<n;
+                if (!((desired^priorBlocks)&bit)) continue;
+                if ((desired&bit) && stamp[n] && !first[n]) ++reclosed;
+                first[n]=stamp[n]=0;
+                if (!(desired&bit)) {
+                    stamp[n]=t-1;
+                    ++reopened[n];
+                }
+            }
+        }
         if (job.inFlight && t==job.after+1 && blocked)
             check(s.roads[0].clearing,"Lost committed crossing");
         const int previous=s.owner;
@@ -122,11 +167,14 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
                         ++roads[n];
                         if (job.baseline && path[i]!=(*job.baseline)[i]) {
                             ++changed;
-                            if (blocked) ++detours;
+                            if (desired&(1u<<(*job.baseline)[i])) ++detours;
                         }
-                        if (blocked && (job.mask&(3u<<(2*d)))) ++during;
-                        if ((job.mask&(1u<<n)) && t>job.until && !first[n]) {
-                            first[n]=t-job.until;
+                        if (desired&(3u<<(2*d))) ++during;
+                        if (stamp[n] && !first[n]) {
+                            first[n]=t-stamp[n];
+                            ++restarted[n];
+                            activePeak=std::max(activePeak,t-std::max(stamp[n],d?opts.delay:0u));
+                            peakRestart[n]=std::max(peakRestart[n],first[n]);
                             if (!firstNew) firstNew=first[n];
                         }
                     } else if (path[i]>=0) check(std::max(x,y)<reach,"Road visited twice");
@@ -146,12 +194,40 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             if (m.from.y==row && m.to.y!=row && m.part==m.duration) {
                 check(entered[i] && !left[i] && m.to==exitCell(d) && inside,"Bad pass");
                 --inside; ++passed[d]; left[i]=true;
+                if (!lastOut[d]) firstOut[d]=t;
+                else gap[d]=std::max(gap[d],t-lastOut[d]);
+                lastOut[d]=t;
             }
             check(entered[i]==u.assigned && left[i]==u.passed,"Pass accounting");
             if (u.arrived) check(left[i] && m.to==u.goal && u.exit.empty(),"Wrong bay");
+            // Reconstruct runs from completed edges, independently of the
+            // engine's launch counters. A diagonal also counts as one edge.
+            auto& pc=pace[i];
+            if (m.from!=m.to) {
+                if (m.part==1 && stationary[i] && edges[i]) {
+                    ++pc.restarts;
+                    if (stationary[i]<=2) ++pc.brief;
+                    edges[i]=0;
+                }
+                if (m.part==m.duration) {
+                    ++edges[i];
+                    check(m.duration==(m.from.x!=m.to.x && m.from.y!=m.to.y?4:3),"Changed travel speed");
+                }
+            } else if (!u.arrived && b.from!=b.to && edges[i]==1 && pc.restarts) ++pc.oneCell;
+            if (c.stop(i).yieldedAt==t) {
+                check(opts.adaptive && stationary[i] && m.from==m.to && !u.assigned && !u.arrived,
+                      "Spacing hold outside a stopped approach");
+                ++pc.spacing;
+            }
             if (m.from==m.to && !u.arrived && (!d || t>opts.delay)) {
                 ++waiting[d]; ++waited[d];
                 worst[d]=std::max(worst[d],++stationary[i]);
+                ++totals[i];
+                if (stationary[i]>maxStops[i]) {
+                    maxStops[i]=stationary[i];
+                    location[i]=m.to;
+                    ended[i]=t;
+                }
                 if (m.to==entry(d)) stopped[d]=true;
             } else stationary[i]=0;
             if (detailed) {
@@ -183,6 +259,8 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             const auto& v=s.side[d];
             check(v.admitted==admitted[d] && v.passed==passed[d] && v.arrived>=done[d] &&
                   v.arrived<=v.passed,"Direction totals");
+            check(gap[d]==v.maxGap && firstOut[d]==v.firstPass && lastOut[d]==v.lastPass,
+                  "Pass time or interval mismatch");
             done[d]=v.arrived;
             head[d]=stopped[d]?head[d]+1:0;
             peak[d]=std::max(peak[d],head[d]);
@@ -196,10 +274,20 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
             for (unsigned n=0;n<4;++n) {
                 check(s.roads[n].clearing==(clearing[n] && (s.blocks&(1u<<n))),
                       "Barrier dropped on moving unit");
-                check(s.roads[n].entered==roads[n] && s.roads[n].resumed==first[n],"Road tally");
+                const auto& road=s.roads[n];
+                const bool pending=stamp[n] && !first[n];
+                check(road.entered==roads[n] && road.resumed==first[n] && road.pending==pending &&
+                      road.reopened==reopened[n] && road.restarted==restarted[n] &&
+                      road.peakRestart==peakRestart[n],"Road tally");
                 csv<<','<<roads[n];
             }
             csv<<','<<changed<<','<<firstNew;
+            if (series) {
+                csv<<','<<changes<<','<<gap[0]<<','<<gap[1]<<','<<worst[0]<<','<<worst[1]
+                   <<','<<waited[0]<<','<<waited[1];
+                for (auto duration:first) csv<<','<<duration;
+                csv<<','<<detours;
+            }
         }
         csv<<'\n';
     }
@@ -210,18 +298,118 @@ std::uint64_t play(const Grid& map,const std::string& name,Options opts,bool hol
         check(u.arrived && u.passed && cells[id(u.motion.to)]<0,"Duplicate parking");
         cells[id(u.motion.to)]=1;
     }
+    for (unsigned i=0;i<count;++i) {
+        const auto& stop=c.stop(i);
+        check(stop.pace==pace[i] && stop.run==edges[i],"Incorrect restart history");
+        auto& sum=sums[c.side(i)];
+        sum.restarts+=pace[i].restarts;
+        sum.oneCell+=pace[i].oneCell;
+        sum.brief+=pace[i].brief;
+        sum.spacing+=pace[i].spacing;
+        check(stop.longest==maxStops[i] && stop.total==totals[i] && stop.end==ended[i] &&
+              location[i]==stop.cell,"Individual wait mismatch");
+    }
+    for (unsigned d:{0u,1u})
+        check(sums[d]==s.side[d].pace && (opts.adaptive || !sums[d].spacing),"Incorrect pace totals");
+    if (series) {
+        std::ofstream drive("p3-"+name+"-pace.csv");
+        drive<<"unit,direction,restarts,one_cell_stops,brief_stops,spacing_ticks\n";
+        for (unsigned i=0;i<count;++i) {
+            const auto& p=pace[i];
+            drive<<i+1<<','<<(c.side(i)?"west":"east")<<','<<p.restarts<<','<<p.oneCell
+                 <<','<<p.brief<<','<<p.spacing<<'\n';
+        }
+        drive.close(); check(bool(drive),"Pace CSV");
+        const auto& l=sums[0]; const auto& r=sums[1];
+        std::cout<<"P3 pace_"<<name<<" events="<<l.restarts+r.restarts<<" hops="<<l.oneCell+r.oneCell
+                 <<" brief="<<l.brief+r.brief<<" spacing="<<l.spacing+r.spacing<<" a="<<l.restarts
+                 <<" b="<<r.restarts<<" unit="<<paceUnit+1<<" uEvents="<<pace[paceUnit].restarts
+                 <<" uHops="<<pace[paceUnit].oneCell<<" uBrief="<<pace[paceUnit].brief
+                 <<" uSpacing="<<pace[paceUnit].spacing<<" uWait="<<c.stop(paceUnit).total<<" uPeak="<<c.stop(paceUnit).longest<<std::endl;
+        std::ofstream stops("p3-"+name+"-stops.csv");
+        stops<<"unit,direction,longest_ticks,start_tick,end_tick,x,y,total_wait_ticks\n";
+        for (unsigned i=0;i<count;++i) {
+            const auto& w=c.stop(i);
+            stops<<i+1<<','<<(c.side(i)?"west":"east")<<','<<w.longest<<','<<w.start()
+                 <<','<<w.end<<',';
+            if (w.longest) stops<<w.cell.x<<','<<w.cell.y;
+            else stops<<',';
+            stops<<','<<w.total<<'\n';
+        }
+        stops.close(); check(bool(stops),"Stop history CSV");
+        std::sort(maxStops.begin(),maxStops.end());
+        const auto tracked=probeUnit;
+        const auto& probe=c.stop(tracked);
+        std::cout<<"P3 stops_"<<name<<" p95="<<maxStops[474]<<" p99="<<maxStops[494]
+                 <<" over60="<<std::count_if(maxStops.begin(),maxStops.end(),[](unsigned n){return n>750;})
+                 <<" unit="<<tracked+1<<" peak="<<probe.longest<<" first="<<probe.start()
+                 <<" last="<<probe.end<<" x="<<probe.cell.x<<" y="<<probe.cell.y
+                 <<" total="<<probe.total<<std::endl;
+    }
     const auto& a=s.side[0]; const auto& b=s.side[1];
+    if (name=="old-f9") {
+        const auto& stop=c.stop(probeUnit);
+        check(stop.longest==1836 && stop.end==probeTick && stop.cell==Cell{45,23},
+              "Original wait no longer reproducible");
+    }
+    if (name=="f9" || name=="base-f9")
+        check(std::max(a.longest,b.longest)<=750 && maxStops[474]<=700 &&
+              a.finish<=3395 && b.finish<=2357 && b.maxGap<=147,"F9 delay regression");
     check(a.arrived==opts.east && b.arrived==count-opts.east,"Missing vehicles");
     if (name=="balanced") {
         check(s.ticks<=4000 && s.turns>0 && std::max(a.gatePeak,b.gatePeak)<=160 &&
               std::max(a.longest,b.longest)<=1250,"Default queue delay regression");
     }
     if (opts.split) {
-        if (job.record) {
-            *job.record=path;
+        if (job.record) *job.record=path;
+        if (job.record && !series) {
             for (auto n:roads) check(n>=80,"Unbalanced default road split");
             check(s.ticks<=4000 && std::max(a.longest,b.longest)<=1000,
                   "Default multi-road queue regression");
+        }
+        if (series) {
+            unsigned requests=0,starts=0,maxRestart=0,unused=0;
+            for (const auto& r:s.roads) {
+                requests+=r.reopened;
+                if (r.pending) ++unused;
+                starts+=r.restarted;
+                maxRestart=std::max(maxRestart,r.peakRestart);
+            }
+            check(requests==starts+reclosed+unused,"Lost reopening event");
+            if (job.previous && job.run==Run::rolling) {
+                check(requests==16 && starts==requests && s.ticks<=4000 &&
+                      std::max(a.maxGap,b.maxGap)<=250,"Rolling trial recovery regression");
+                // Each replay reads the preceding version, never its own first run.
+                const auto& old=(*job.previous)[opts.adaptive?1:0];
+                if (opts.fair) {
+                    if (!opts.adaptive) {
+                        check(maxStops.back()<old.longest && maxStops[474]<old.p95,
+                              "Longest stop or P95 did not improve");
+                    } else {
+                        const auto& x=old.side[0].pace;
+                        const auto& y=old.side[1].pace;
+                        check(a.pace.restarts+b.pace.restarts<x.restarts+y.restarts &&
+                              a.pace.oneCell+b.pace.oneCell<x.oneCell+y.oneCell,
+                              "No reduction in restarts or one-cell stops");
+                        check(maxStops.back()<=old.longest && maxStops[474]<=old.p95,
+                              "Longer stops than T03.22");
+                    }
+                    for (unsigned d=0;d<2;++d) {
+                        check(s.side[d].maxGap<=old.side[d].maxGap,"Wider passage gap");
+                        check(s.side[d].finish<=old.side[d].finish,"Slower directional finish");
+                    }
+                }
+                if (!opts.adaptive) (*job.previous)[opts.fair?1:0]={maxStops.back(),maxStops[474],s.side};
+            }
+            if (job.run==Run::rolling) check(!s.blocks && !plan.next() && changes==works.size() &&
+                                            plan.applied()==changes,"Missed road change");
+            if (job.run==Run::rapid) check(changes==144 && !s.blocks,"Rapid changes");
+            check(a.firstPass && b.firstPass>opts.delay && a.finish && b.finish,"Starved direction");
+            std::cout<<"P3 trial_"<<name<<" delay="<<opts.delay<<" steps="<<changes
+                     <<" requests="<<requests<<" starts="<<starts<<" peakRestart="<<maxRestart
+                     <<" activePeak="<<activePeak<<" reclosed="<<reclosed<<" unused="<<unused
+                     <<" aGap="<<gap[0]<<" bGap="<<gap[1]<<" aTotal="<<waited[0]
+                     <<" bTotal="<<waited[1]<<std::endl;
         }
         if (job.inFlight) check(job.mask && roads[0]>1,"No in-flight closure");
         if (job.mask==15) check(settled>0 && firstNew && firstNew<=8,"Failed full-stop restart");
@@ -271,6 +459,39 @@ int main(int argc,char** argv) try {
     play(map,"mixed",split,true,{10,120,660,&base});
     play(map,"early",split,false,{1,0,840,&base});
     play(map,"committed",split,false,{0,0,0,&base,nullptr,true});
+
+    std::array<std::array<Baseline,2>,4> previous{};
+    const auto compare=[&](const std::string& name,Options opts,unsigned version,std::array<Baseline,2>* old=nullptr) {
+        opts.fair=version>=22;
+        opts.adaptive=version==23;
+        const std::string prefix=version==21?"old-":version==22?"base-":"";
+        const std::string label=prefix+name;
+        std::vector<int> paths;
+        Works ref; ref.record=&paths; ref.run=Run::reference;
+        play(map,label+"Open",opts,false,ref);
+        Works work; work.baseline=&paths; work.run=Run::rolling; work.previous=old;
+        const auto hash=play(map,label,opts,false,work);
+        if (name=="f9" && opts.fair)
+            check(hash==play(map,label+"Replay",opts,false,work),"Unstable fair replay");
+        if (name=="f12") {
+            check(hash==play(map,label+"Replay",opts,false,work),"Unstable rolling replay");
+            work.run=Run::rapid;
+            play(map,prefix+"rapid",opts,false,work);
+        }
+    };
+    for (unsigned version:{21u,22u,23u}) {
+        compare("f9",roster(Trial::east),version,&previous[0]);
+        compare("f10",roster(Trial::west),version,&previous[1]);
+        compare("f11",roster(Trial::late),version,&previous[2]);
+        compare("f12",roster(Trial::combined),version,&previous[3]);
+        compare("thinWest",{450,16,360,0,true},version);
+        compare("thinEast",{50,16,0,0,true},version);
+        for (unsigned batch:{8u,32u,64u})
+            compare("quota"+std::to_string(batch),{350,batch,360,0,true},version);
+        compare("threeTwo",{300,16,0,0,true},version);
+        compare("offset",{225,16,175,0,true},version);
+        compare("fourOne",{400,16,180,0,true},version);
+    }
 } catch (const std::exception& e) {
     std::cerr<<"P3 failed: "<<e.what()<<std::endl;
     return 1;

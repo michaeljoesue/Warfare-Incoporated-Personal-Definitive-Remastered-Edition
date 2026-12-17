@@ -14,7 +14,8 @@ Crossing::Crossing(const Grid& grid,Options setup):grid_(&grid),options_(setup) 
         if (!grid.passable({x,row})) throw std::invalid_argument("P3 corridor blocked");
     const int n=grid.width()*grid.height();
     parent_.assign(n,-1); depth_.assign(n,-1);
-    claim_.resize(n); queued_.resize(n);
+    claim_.resize(n); queueSize_.resize(n);
+    if (options_.fair) oldestWait_.resize(n);
     origins_.resize(n); chain_.resize(count); rank_.resize(count);
     units_.resize(count); ready_.reserve(count);
     for (unsigned d:{0u,1u}) {
@@ -83,6 +84,7 @@ void Crossing::block(unsigned mask) {
         if (!(changed&bit)) continue;
         auto& lane=state_.roads[n];
         lane.pending=!(mask&bit);
+        if (lane.pending) ++lane.reopened;
         lane.openedAt=state_.ticks;
         lane.resumed=0;
         lane.clearing=false;
@@ -133,25 +135,37 @@ void Crossing::rebuildBank(unsigned d) {
     }
 }
 
-// Each stationary approach car represents itself and the uninterrupted
-// queue feeding it. ready_ runs nearest-first, so count in reverse.
+// Visit the outer cars first. A waiting car can pass a value to the
+// next merge only through a continuous line of cars ready on this tick.
+// A moving car, an empty cell or a closed road breaks the chain.
 void Crossing::reserveMerges() {
     std::fill(claim_.begin(),claim_.end(),-1);
-    std::fill(queued_.begin(),queued_.end(),0);
+    std::fill(queueSize_.begin(),queueSize_.end(),0);
+    std::fill(oldestWait_.begin(),oldestWait_.end(),0);
     for (auto it=ready_.rbegin();it!=ready_.rend();++it) {
         const auto& u=units_[*it];
         if (u.assigned) continue;
         const int k=id(u.motion.to);
         if (depth_[k]<=0) continue;
-        ++queued_[k];
-        queued_[parent_[k]]+=queued_[k];
+        const int next=parent_[k];
+        queueSize_[next]+=++queueSize_[k];
+        if (options_.fair) {
+            oldestWait_[k]=std::max(oldestWait_[k],u.wait);
+            oldestWait_[next]=std::max(oldestWait_[next],oldestWait_[k]);
+        }
     }
 
-    // Weight a wait by the number it holds up. A reserved turn survives
-    // the current tick even if an adjacent vehicle could cut in first.
-    const auto priority=[&](unsigned i) {
+    // At the final merge keep both feeder roads supplied under light
+    // pressure. A branch waiting eight game seconds gets precedence
+    // there too. Elsewhere the oldest waiting branch wins immediately.
+    // Equal scores keep ready_ order (leader wait, then stable unit ID).
+    constexpr unsigned inletWait=100; // 100 ticks at 80 ms each.
+    const auto priority=[&](unsigned i)->std::pair<bool,unsigned long long> {
         const auto& u=units_[i];
-        return static_cast<unsigned long long>(u.wait)*queued_[id(u.motion.to)];
+        const int k=id(u.motion.to);
+        if (options_.fair && (depth_[k]>1 || oldestWait_[k]>=inletWait))
+            return {true,oldestWait_[k]};
+        return {false,static_cast<unsigned long long>(u.wait)*queueSize_[k]};
     };
     for (unsigned i:ready_) {
         const auto& u=units_[i];
@@ -190,12 +204,48 @@ void Crossing::admit(unsigned i) {
     const auto d=side(i);
     auto& stream=state_.side[d];
     u.assigned=true;
+    // Consume the original ordinal even on a diversion. Every other
+    // vehicle still receives its usual bay in the admission sequence.
     u.bay=bays_[d].at(stream.admitted++);
+    for (auto& plan:rallies_) if (plan.members[i]) {
+        u.bay=id(plan.reserved.back());
+        plan.reserved.pop_back();
+        break;
+    }
     u.goal=cell(u.bay);
     for (int k=u.bay;k!=id(exitCell(d));k=parent_[k]) u.exit.push_back(k);
     ++state_.inside;
     ++state_.batchUsed;
     state_.peakInside=std::max(state_.peakInside,state_.inside);
+}
+
+// A legal first step can still put a stopped car immediately behind
+// another one. Check the second cell on the current approach tree.
+// Keep feeding the island. Never pause a committed move or a departure
+// from the central lane.
+bool Crossing::waitForSpace(unsigned i,Cell next) const {
+    const auto& car=units_[i];
+    const int k=id(next),from=id(car.motion.to);
+    if (!options_.adaptive || !options_.fair || !car.wait || depth_[k]<reach+1) return false;
+    const auto& team=state_.side[side(i)];
+    // Only the outer part of the larger column can hold a whole
+    // branch. Nearer the merge, only a lone car can yield briefly.
+    constexpr int outerDepth=22;
+    constexpr unsigned branchLimit=240,soloLimit=24; // 19.20 s and 1.92 s
+    if (team.total>count/2 && depth_[k]>=outerDepth) {
+        if (oldestWait_[from]>=branchLimit) return false;
+    } else if (car.wait>=soloLimit || queueSize_[from]!=1) return false;
+
+    // The leader may already have committed to the second cell during
+    // this tick, even though its origin is still the first cell.
+    const int ahead=parent_[k];
+    for (int j=origins_[k];j>=0;j=chain_[j])
+        if (id(units_[j].motion.to)==ahead) return true;
+    for (int j=origins_[ahead];j>=0;j=chain_[j]) {
+        const auto& m=units_[j].motion;
+        if (m.from==m.to) return true;
+    }
+    return false;
 }
 
 void Crossing::move(unsigned i) {
@@ -225,6 +275,10 @@ void Crossing::move(unsigned i) {
         if (p.x!=corner.x && p.y!=corner.y &&
             (!options_.split || (outside(p) && outside(corner))) && clear(i,corner)) q=corner;
         else if (!clear(i,q)) return;
+        if (waitForSpace(i,q)) {
+            stops_[i].yieldedAt=state_.ticks;
+            return;
+        }
     }
     if ((entering || u.assigned) && !clear(i,q)) return;
     if (options_.split && !u.assigned) {
@@ -234,6 +288,8 @@ void Crossing::move(unsigned i) {
             ++road.entered;
             if (road.pending) {
                 road.resumed=state_.ticks-road.openedAt;
+                ++road.restarted;
+                road.peakRestart=std::max(road.peakRestart,road.resumed);
                 road.pending=false;
             }
         }
@@ -267,7 +323,7 @@ void Crossing::tick(bool open) {
         if (!u.assigned && depth_[origin]<0) continue; // Both roads closed.
         if (!u.assigned && m.to==entry(d)) request[d]=true;
         // Leaders propose first. Followers may advance on a free straight
-        // line in the same tick. Oldest waiter wins an equal-depth merge.
+        // line in the same tick. reserveMerges resolves competing requests.
         rank_[i]=u.passed?-100-depth_[origin]:
                  u.assigned?-1-std::abs(m.to.x-mouth[d]):depth_[origin];
         ready_.push_back(i);
@@ -301,11 +357,36 @@ void Crossing::tick(bool open) {
         const auto d=side(i);
         auto& v=s.side[d];
         if (u.arrived || (d && s.ticks<=options_.delay)) continue;
+        auto& stop=stops_[i];
+        auto& pace=stop.pace;
         if (m.from==m.to) {
+            if (stop.yieldedAt==s.ticks) {
+                ++pace.spacing;
+                ++v.pace.spacing;
+            }
+            if (!u.wait && stop.run==1 && pace.restarts) {
+                ++pace.oneCell;
+                ++v.pace.oneCell;
+            }
             ++v.waitTicks; ++v.waiting;
             v.longest=std::max(v.longest,++u.wait);
+            ++stop.total;
+            if (u.wait>stop.longest) {
+                stop.longest=u.wait;
+                stop.end=s.ticks;
+                stop.cell=m.to;
+            }
             if (m.to==entry(d)) stopped[d]=true;
             continue;
+        }
+        if (m.part==1) {
+            if (u.wait && stop.run) {
+                ++pace.restarts;
+                ++v.pace.restarts;
+                if (u.wait<=2) { ++pace.brief; ++v.pace.brief; }
+                stop.run=0;
+            }
+            ++stop.run;
         }
         u.wait=0;
         if (m.part!=m.duration) continue;
@@ -313,6 +394,7 @@ void Crossing::tick(bool open) {
             u.passed=true;
             --s.inside;
             if (!v.passed++) v.firstPass=s.ticks;
+            else v.maxGap=std::max(v.maxGap,s.ticks-v.lastPass);
             v.lastPass=s.ticks;
         }
         if (u.passed && m.to==u.goal) {

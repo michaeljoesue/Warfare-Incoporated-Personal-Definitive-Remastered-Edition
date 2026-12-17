@@ -117,8 +117,11 @@ void Scene::stop() {
 }
 void Scene::checkpoint(bool save,bool previous,Nanoseconds now) {
     TrialView camera{view.origin,view.pixelsPerCell/(36*scale),smooth};
-    const auto result=save?QuickSave::write(saveDirectory,sim,*squad,camera)
-                          :QuickSave::read(saveDirectory,sim,*squad,camera,now,previous);
+    auto result=save?QuickSave::write(saveDirectory,sim,*squad,camera)
+                    :QuickSave::read(saveDirectory,sim,*squad,camera,now,previous);
+    // Read a previous trial when no new slot exists. Never rotate its files.
+    if (!save && result==SaveResult::missing && saveDirectory.filename()=="T03.30")
+        result=QuickSave::read(saveDirectory.parent_path()/"T03.7",sim,*squad,camera,now,previous);
     noticeUntil=now+2'500'000'000ULL;
     noticeError=result!=SaveResult::ok;
     if (noticeError) {
@@ -191,6 +194,28 @@ FrameStep Scene::update(Nanoseconds now) {
     return frame;
 }
 
+void Scene::editBarrier(std::optional<Cell> tile,Nanoseconds now) {
+    if (!fleet()) return;
+    noticeUntil=now+1'800'000'000;
+    noticeError=true;
+    if (tile) {
+        if (*tile==traffic::gate) { notice="G   TOGGLE PASS"; return; }
+        switch (squad->barrier(*tile)) {
+        case traffic::Edit::busy: notice="OCCUPIED OR CROSSING"; return;
+        case traffic::Edit::invalid: notice="USE EXPLORED OPEN GROUND"; return;
+        case traffic::Edit::removed: notice="BARRIER REMOVED"; break;
+        case traffic::Edit::placed: notice="BARRIER SET"; break;
+        }
+    } else {
+        if (!squad->clearBarriers()) { notice="NO BARRIERS"; return; }
+        notice="BARRIERS CLEARED";
+    }
+    noticeError=false;
+    rejected.reset();
+    if (squad->dispatch()->pending()) status="PLANNING";
+    else if (fleet()->state()==traffic::State::ready) status="READY";
+}
+
 void Scene::key(SDL_Keycode k, Nanoseconds now) {
     switch (k) {
     case SDLK_F2: switching = true; running = false; break;
@@ -202,6 +227,18 @@ void Scene::key(SDL_Keycode k, Nanoseconds now) {
         }
         break;
     case SDLK_X: if (fleet()) columnTrial(now); break;
+    case SDLK_BACKSPACE: editBarrier({},now); break;
+    case SDLK_Z:
+        if (fleet()) {
+            roster=traffic::size;
+            trial(true,false,now,false);
+            sim.clock.pause(false,now);
+            order(beaconA);
+            editBarrier(Cell{11,8},now);
+            editBarrier(Cell{13,8},now);
+            notice.clear();
+        }
+        break;
     case SDLK_W: if (fleet()) march(now); break;
     case SDLK_F7: if (fleet()) trial(true,false,now,!squad->infantry()); break;
     case SDLK_C:

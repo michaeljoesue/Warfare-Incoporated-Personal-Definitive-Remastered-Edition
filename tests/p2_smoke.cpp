@@ -1,4 +1,5 @@
 #include "p2_view.hpp"
+#include "pass_sample.hpp"
 #include <cstdio>
 
 namespace wi::client::pass {
@@ -99,10 +100,10 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     show("passage-detail.png");
     key(SDLK_SPACE);
     const auto t=v.column.stats().ticks;
-    const auto prior=v.column.members().front().motion;
+    const auto beforeComparison=v.column.members().front().motion;
     key(SDLK_V); advance(4);
     check(!v.smooth && v.column.stats().ticks==t && v.alpha==.25 &&
-          prior==v.column.members().front().motion,"Comparison changed simulation");
+          beforeComparison==v.column.members().front().motion,"Comparison changed simulation");
     drawPass(r,art,v);
     key(SDLK_V); check(v.smooth && v.column.stats().ticks==t,"Restore smooth");
     key(SDLK_SPACE); advance(p2::timeout);
@@ -380,6 +381,23 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     key(SDLK_R);
     check(v.column.repeat()==flow::Repeat::compact && v.priorBookings.none() &&
           !v.orderNodes && !v.orderSearches && !v.peakNodes && !v.peakStop && !v.column.stats().ticks,"Repeat reset");
+    const auto paintSample=[&](bool present) {
+        if (present) require(SDL_RenderPresent(r));
+        else drawPass(r,art,v);
+    };
+    const auto quiet=[](unsigned) { return false; };
+    key(SDLK_SPACE);
+    samplePass(v,"p2","idle",paintSample,quiet);
+    check(!v.column.stats().ticks,"P2 idle profile");
+    key(SDLK_SPACE);
+    samplePass(v,"p2","rolling",paintSample,quiet);
+    const auto priorOrder=v.column.serial();
+    samplePass(v,"p2","redirect",paintSample,[&](unsigned i) {
+        if (i%12) return false;
+        key(i%24?SDLK_N:SDLK_C);
+        return true;
+    });
+    check(v.column.serial()>priorOrder,"P2 profile did not redirect");
     key(SDLK_ESCAPE); check(!v.running,"Exit");
     std::puts("P2 SDL: 500 arrived, marquee, control groups, independent orders, rolling diversions, start times, queue presets, parking counters, repeat orders, search counters, rejoin and replay passed");
 }

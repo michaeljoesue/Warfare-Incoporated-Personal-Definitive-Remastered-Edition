@@ -41,6 +41,15 @@ bool Grid::passable(Cell c) const {
     return contains(c) && !walls_[id(c)];
 }
 
+Grid Grid::withBarriers(std::span<const Cell> cells) const {
+    auto copy=*this;
+    for (Cell p:cells) {
+        if (!copy.passable(p)) throw std::invalid_argument("Invalid barrier");
+        copy.walls_[id(p)]=1;
+    }
+    return copy;
+}
+
 std::vector<Cell> Grid::path(Cell start, Cell target) const {
     if (!passable(start) || !passable(target) || start == target) return {};
     // Uniform four-way cost. Discovery order is also the deterministic tie breaker.
