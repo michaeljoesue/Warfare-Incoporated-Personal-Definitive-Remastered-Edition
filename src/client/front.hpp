@@ -15,7 +15,7 @@ inline Cell at(float u,float v) {
     return {int((u-left)/tile),int((v-top)/tile)};
 }
 enum class Page { home,play,story,missions,custom,setup,options,loading,saving,
-                  pause,help,finished,quit,abandon,restart,video,sound,keys,moreKeys,confirm,combat,ridge };
+                  pause,help,finished,quit,abandon,restart,video,sound,keys,moreKeys,confirm,combat,ridge,inspection };
 enum Binding { train,automatic,attack,hold,cancel,selectAll,pause,rateKey,replayKey,saveKey,loadKey,bindCount };
 inline constexpr std::array<SDL_Keycode,bindCount> defaults{
     SDLK_T,SDLK_C,SDLK_F,SDLK_S,SDLK_X,SDLK_A,SDLK_SPACE,SDLK_TAB,SDLK_F5,SDLK_F6,SDLK_F9
@@ -52,6 +52,12 @@ struct Front {
     watch::ui::View ridge;
     Prefs prefs;
     GroundView ground;
+    static constexpr int previewX=80,previewY=120,zoom=128;
+    land::Window area{8,2,10,5};
+    Word inspectTick=0;
+    bool frozen=false,gridLines=false;
+    void inspectEvent(const SDL_Event& event);
+    void drawInspector(SDL_Renderer* renderer);
     std::string terrainLabel() const;
     void cycleTerrain();
     SDL_Window* window=nullptr;

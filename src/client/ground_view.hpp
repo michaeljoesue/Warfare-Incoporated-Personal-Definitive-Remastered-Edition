@@ -13,6 +13,8 @@ class GroundView {
     land::Layout layout;
     std::vector<land::Placement> cells;
     Pass pass;
+    land::Window shown{};
+    std::vector<land::Placement> clipped;
     SDL_Renderer* owner=nullptr;
     int current=-1;
     bool fallback=false;
@@ -21,7 +23,8 @@ public:
     GroundView();
     void reset();
     void draw(SDL_Renderer* r,const std::filesystem::path& root,land::Theme theme,
-              std::uint32_t tick,float x,float y,float scale);
+              std::uint32_t tick,float x,float y,float scale,land::Window area);
+    land::Key keyAt(int x,int y) const { return layout.at(x,y); }
     bool failed() const { return fallback; }
     std::size_t overrides() const { return pass.overlays.size(); }
     const char* status() const {

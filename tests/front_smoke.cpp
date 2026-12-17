@@ -26,6 +26,24 @@ void frame(Front& f,SDL_Renderer* r,SDL_Texture* t,const char* name) {
     check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
     check(before==f.game,"drawing changed simulation");
 }
+void testFrame(const std::filesystem::path& path,Uint32 color) {
+    // Deliberately span the neighbouring cell and use an off-centre pivot.
+    constexpr unsigned width=144,height=64;
+    std::vector<Uint32> d(32+width*height,color);
+    std::fill_n(d.begin(),32,0u);
+    d[0]=0x20534444; d[1]=124; d[2]=0x100f; d[3]=height; d[4]=width; d[5]=width*4;
+    d[7]=1; d[19]=32; d[20]=0x41; d[22]=32; d[23]=0xff0000; d[24]=0xff00;
+    d[25]=255; d[26]=0xff000000; d[27]=0x1000;
+    std::ofstream(path,std::ios::binary).write(reinterpret_cast<const char*>(d.data()),std::streamsize(d.size()*4));
+}
+Uint32 inspectPixel(Front& view,SDL_Renderer* r,SDL_Texture* t,int x,int y) {
+    view.draw(r,t);
+    SDL_Rect region{x,y,1,1};
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixel(SDL_RenderReadPixels(r,&region),SDL_DestroySurface);
+    Uint8 a=0,b=0,c=0,d=0;
+    check(pixel && SDL_ReadSurfacePixel(pixel.get(),0,0,&a,&b,&c,&d),"inspector readback");
+    return (Uint32(a)<<16)|(Uint32(b)<<8)|Uint32(c);
+}
 void advance(Front& f,Word tick) {
     while (f.rate() && f.game.world.tick<tick) f.tick();
     check(f.game.world.tick==tick,"unexpected end");
@@ -41,7 +59,41 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
         check(view.page==Page::setup && !view.ground.failed(),"preview");
         choose(view,3);
         check(Front(root).prefs.theme==land::Theme::snow,"saved theme");
-        choose(view,3); choose(view,3); choose(view,0);
+        choose(view,3); choose(view,3);
+        choose(view,4);
+        check(view.page==Page::inspection && view.rate()==1,"native inspector");
+        const auto snapshot=view.game;
+        const auto pack=root/"terrain"/"temperate";
+        std::filesystem::create_directories(pack);
+        frame(view,r,t,"front-native.png");
+        key(view,SDLK_LEFT); key(view,SDLK_UP);
+        check(view.area.x==7 && view.area.y==1,"inspect pan");
+        key(view,SDLK_RIGHT); key(view,SDLK_DOWN);
+        key(view,SDLK_G); check(view.gridLines,"grid"); key(view,SDLK_G);
+        std::ofstream(pack/"tiles.wi")<<"WI-TILES-1\nwater 1 0 6 8 0 a.dds b.dds\n";
+        testFrame(pack/"a.dds",0xffff00ff); testFrame(pack/"b.dds",0xff00ff00);
+        key(view,SDLK_R);
+        check(inspectPixel(view,r,t,588,136)==0xff00ff && view.ground.overrides()==1,"override pivot");
+        key(view,SDLK_SPACE);
+        for (int i=0;i<12;++i) view.tick();
+        check(view.inspectTick==0 && !view.rate(),"freeze");
+        key(view,SDLK_SPACE);
+        for (int i=0;i<6;++i) view.tick();
+        check(inspectPixel(view,r,t,639,136)==0x00ff00,"override animation");
+        for (int i=0;i<6;++i) view.tick();
+        check(inspectPixel(view,r,t,639,136)==0xff00ff,"override loop");
+        key(view,SDLK_RIGHT); // anchor to the left still contributes eight pixels
+        for (int i=0;i<4;++i) key(view,SDLK_RIGHT);
+        check(inspectPixel(view,r,t,83,136)==0xff00ff,"overhang clipping");
+        std::filesystem::remove(pack/"b.dds");
+        key(view,SDLK_R); view.draw(r,t);
+        check(view.ground.failed() && !view.ground.overrides(),"atomic fallback");
+        std::filesystem::remove(pack/"a.dds"); std::filesystem::remove(pack/"tiles.wi");
+        key(view,SDLK_R); view.draw(r,t);
+        check(!view.ground.failed() && view.game==snapshot,"reload recovery");
+        key(view,SDLK_ESCAPE);
+        check(view.page==Page::setup && view.focus==4,"inspector exit");
+        choose(view,0);
         const auto before=view.game;
         for (auto file:{"front-temperate.png","front-snow.png","front-desert.png"}) {
             frame(view,r,t,file);
@@ -50,14 +102,12 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
             key(view,SDLK_ESCAPE); key(view,SDLK_ESCAPE); key(view,SDLK_ESCAPE);
         }
         check(view.prefs.theme==land::Theme::temperate,"three theme cycle");
-        const auto pack=root/"terrain"/"temperate";
-        std::filesystem::create_directories(pack);
         std::ofstream(pack/"tiles.wi")<<"WI-TILES-1\nground 0 0 6 0 0 missing.dds\n";
         view.ground.reset(); view.draw(r,t);
         check(view.ground.failed() && !view.ground.overrides() && view.game==before,"fallback");
         std::filesystem::remove(pack/"tiles.wi"); std::filesystem::remove(pack);
         std::filesystem::remove(root/"terrain");
-        std::printf("TERRAIN UI preview=ok themes=3 prefs=ok corrupt=ok state=ok\n");
+        std::printf("TERRAIN UI dds_overlay=ok anchor=ok clock=ok crop=ok recovery=ok preview=ok themes=3 prefs=ok corrupt=ok state=ok\n");
     }
     {
         std::ofstream old(root/"front.ini");

@@ -83,8 +83,13 @@ Image paint(Theme theme,Key key,int frame) {
         int fine=int(hash(unsigned((y/2)*97+x/2))%15)-7;
         const int texture=field(x,y,8,9),slope=field(x,y,32,100);
         const int fade=std::min({x,y,127-x,127-y,24});
-        int light=(slope+texture)/2+(field(x,y,32,418+style)-128)*fade/48;
-        if (sand) light+=field(x,(y*4)%128,32,7)/6-21;
+        const int shape=field(x,y,32,418+style);
+        int light=(slope+texture)/2;
+        light+=(shape-light)*fade/26;
+        if (sand) {
+            const int ridge=(y*2+(x-64)*(x-64)/96+int(style))%64;
+            light+=(ridge-32)*fade/40;
+        } else if (snow) light=96+light/2;
         Pixel color=tint(blend(p.grass,p.lit,light),fine);
         if (key.kind==Kind::road) {
             int dist=std::max(std::abs(x-64),std::abs(y-64));
@@ -130,14 +135,33 @@ Image paint(Theme theme,Key key,int frame) {
             brush.oval(x,y,2+brush.roll(4),1,tint(p.grass,-24),76);
             brush.oval(x-1,y-2,2,1,p.lit,138);
         }
+        if (key.variant==1 && !snow) {
+            for (int q=0;q<7;++q) {
+                const int a=brush.roll(36),b=brush.roll(28);
+                brush.oval(65+a,70+b,3,2,sand?0xdba561:0xf6cf6c,185);
+            }
+        }
         if (key.variant==3 || key.variant==5) {
-            int x=28+brush.roll(60),y=28+brush.roll(60);
-            if (sand) brush.boulder(x,y,11,7,p);
-            else brush.shrub(x,y,11,p,snow);
-            brush.shrub(x+16,y+13,6,p,snow);
+            const int x=key.variant==3?32:80,y=key.variant==3?75:35;
+            if (sand) {
+                brush.boulder(x,y,11,7,p);
+                if (key.variant==3) brush.boulder(x+18,y+4,6,4,p);
+            } else if (snow) {
+                brush.oval(x+7,y+7,20,12,0x345c6d,90);
+                for (int n=0;n<5;++n) {
+                    int base=y+14-8*n,width=19-3*n;
+                    for (int j=0;j<19;++j) {
+                        int half=(19-j)*width/19;
+                        brush.oval(x,base-j,half,1,j<5?p.bush:j<10?0x6c9090:0xe4f4ff);
+                    }
+                }
+            } else {
+                brush.shrub(x,y,key.variant==3?15:10,p,false);
+                if (key.variant==3) brush.shrub(x+18,y+12,9,p,false);
+            }
             for (int j=0;j<6;++j) {
                 int a=x+brush.roll(26),b=y+brush.roll(24);
-                brush.oval(a,b,2,2,snow?0x3d6574:0xffcb66);
+                brush.oval(a,b,2,2,snow?0xffffff:sand?0x99622f:0xffcb66);
             }
         }
     } else if (key.kind==Kind::cliff) {

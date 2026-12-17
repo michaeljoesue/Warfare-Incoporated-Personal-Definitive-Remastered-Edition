@@ -44,7 +44,8 @@ Key Layout::at(int x,int y) const {
     const Kind k=kind(grid.at(y).at(x));
     if (k==Kind::ground) {
         const auto n=(std::uint32_t(x)*0x91e10da5u)^(std::uint32_t(y)*0x85ebca6bu);
-        return {k,0,int(((n^(n>>15))*0x9e3779b9u)>>29)};
+        const auto mixed=(n^(n>>15))*0x9e3779b9u;
+        return {k,0,int(((mixed^(mixed>>16))*0x7feb352du)>>29)};
     }
     // Sample the whole map, including across block and viewport boundaries.
     constexpr int dx[]{0,1,0,-1},dy[]{-1,0,1,0};

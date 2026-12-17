@@ -58,7 +58,7 @@ GroundView::Pass GroundView::build(SDL_Renderer* r,land::Theme theme,
     return result;
 }
 void GroundView::draw(SDL_Renderer* r,const std::filesystem::path& root,land::Theme theme,
-                      std::uint32_t tick,float x,float y,float scale) {
+                      std::uint32_t tick,float x,float y,float scale,land::Window area) {
     using client::require;
     if (!pass.texture || owner!=r || current!=int(theme)) {
         reset();
@@ -72,23 +72,28 @@ void GroundView::draw(SDL_Renderer* r,const std::filesystem::path& root,land::Th
         }
         owner=r; current=int(theme);
     }
+    if (shown.x!=area.x || shown.y!=area.y || shown.w!=area.w || shown.h!=area.h) {
+        clipped=layout.visible(area);
+        shown=area;
+    }
     auto drawFrame=[&](const land::Placement& cell,const land::Clip& clip) {
         const auto frame=clip.frame(tick);
         const SDL_FRect src{float(frame.x),float(frame.y),float(frame.w),float(frame.h)};
         const float ratio=scale/128.f;
-        SDL_FRect dest{x+cell.x*scale-clip.anchorX*ratio,y+cell.y*scale-clip.anchorY*ratio,
+        SDL_FRect dest{x+(cell.x-area.x)*scale-clip.anchorX*ratio,y+(cell.y-area.y)*scale-clip.anchorY*ratio,
                        frame.w*ratio,frame.h*ratio};
         // Intersect overhanging art with the logical map, before the SDL letterbox.
         auto crop=src;
         if (dest.x<x) { crop.x+=(x-dest.x)/ratio; dest.w-=x-dest.x; dest.x=x; }
         if (dest.y<y) { crop.y+=(y-dest.y)/ratio; dest.h-=y-dest.y; dest.y=y; }
-        dest.w=std::min(dest.w,x+cols*scale-dest.x);
-        dest.h=std::min(dest.h,y+rows*scale-dest.y);
+        dest.w=std::min(dest.w,x+area.w*scale-dest.x);
+        dest.h=std::min(dest.h,y+area.h*scale-dest.y);
         if (dest.w<=0 || dest.h<=0) return;
         crop.w=dest.w/ratio; crop.h=dest.h/ratio;
         require(SDL_RenderTexture(r,pass.texture.get(),&crop,&dest));
     };
-    for (const auto& cell:cells) drawFrame(cell,pass.base.at(cell.key));
+    for (const auto& cell:clipped) drawFrame(cell,pass.base.at(cell.key));
+    // Neighbouring anchors may extend into the cropped region.
     if (!pass.overlays.empty()) for (const auto& cell:cells) {
         auto found=pass.overlays.find(cell.key);
         if (found!=pass.overlays.end()) drawFrame(cell,found->second);

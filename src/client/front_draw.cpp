@@ -99,9 +99,18 @@ void panorama(Canvas& c) {
     for (int i=0;i<225;++i) c.box(646,i*4.f,143.f-std::min(121,i)*.95f,4,ink);
 }
 void menuDraw(Canvas& c,Front& f) {
-    panorama(c);
+    if (f.page==Page::setup || (f.page==Page::video && f.focus==5)) {
+        c.box(676,0,764,900,0x10242a);
+        for (int i=690;i<1440;i+=32) c.box(float(i),0,1,900,0x162e33);
+        for (int j=4;j<900;j+=32) c.box(676,float(j),764,1,0x162e33);
+        c.label(753,81,"FIELD SURVEY",ivory,3);
+        c.label(1167,87,"25 X 15",aqua,2);
+        c.label(753,616,"WEST HQ",aqua,2);
+        c.label(1248,616,"EAST HQ",red,2);
+        c.box(912,623,292,2,edge);
+    } else panorama(c);
     c.box(84,60,46,8,amber);
-    c.label(145,56,"SINGLE PLAYER    /    T06",muted,2);
+    c.label(145,56,"SINGLE PLAYER    /    T06.4A",muted,2);
     c.label(80,110,"COPPER",ivory,8);
     c.label(80,183,"CROSSING",amber,8);
     const auto p=f.page;
@@ -150,7 +159,7 @@ void menuDraw(Canvas& c,Front& f) {
         c.box(751,137,613,447,ink);
         c.box(751,137,613,4,amber);
         c.label(770,157,"COPPER FORD   /   PREVIEW",ivory,2);
-        f.ground.draw(c.r,f.folder,f.prefs.theme,0,770,193,23);
+        f.ground.draw(c.r,f.folder,f.prefs.theme,0,770,193,23,{0,0,cols,rows});
         c.label(770,552,f.ground.status(),f.ground.failed()?red:muted,2);
         info(f.terrainLabel(),"SAME ROUTES AND CROSSINGS.","CONTINUOUS ADDS TURN AND BRAKE.","TERRAIN IS A LOCAL DISPLAY OPTION.");
     }
@@ -167,7 +176,7 @@ void menuDraw(Canvas& c,Front& f) {
 void landscape(Canvas& c,Front& f) {
     const auto& w=f.game.world;
     c.box(left-3,top-3,cols*tile+6,rows*tile+6,edge);
-    f.ground.draw(c.r,f.folder,f.prefs.theme,w.tick,left,top,tile);
+    f.ground.draw(c.r,f.folder,f.prefs.theme,w.tick,left,top,tile,{0,0,cols,rows});
     for (int j=0;j<rows;++j) for (int i=0;i<cols;++i) {
         const auto u=left+tile*i,v=top+tile*j;
         if (!w.sees(0,{i,j})) {
@@ -257,6 +266,7 @@ void vehicles(Canvas& c,Front& f) {
         if (friendly && (f.highlight&(1u<<i)) && SDL_GetTicks()<f.pulse)
             c.mark(u,v,24+float((f.pulse-SDL_GetTicks())%320)/40,amber);
         if (selected) {
+            c.mark(u,v,18,ink); c.mark(u,v,20,ink);
             c.mark(u,v,19,color);
             if (a.job==Order::move) {
                 for (int n=1;n<18;++n)
@@ -294,6 +304,8 @@ void vehicles(Canvas& c,Front& f) {
     const auto cursor=at(f.mouse.x,f.mouse.y);
     if (!f.tape && !f.drag && g.selected && cursor!=off) {
         const bool legal=terrain().open(cursor.x,cursor.y) && cursor!=hq[0];
+        c.mark(x(cursor),y(cursor),18,ink);
+        c.mark(x(cursor),y(cursor),20,ink);
         c.mark(x(cursor),y(cursor),19,!legal?red:cursor==hq[1]?amber:ivory);
     }
     if (f.prefs.bigPointer && cursor!=off) {
@@ -361,7 +373,8 @@ void Front::draw(SDL_Renderer* r,SDL_Texture* infantry) {
     if (page==Page::ridge) { ridge.shown=watch::ui::draw(r,infantry,ridge); return; }
     Canvas c(r);
     c.color(ink); client::require(SDL_RenderClear(r));
-    if (page==Page::combat) board(c,*this);
+    if (page==Page::inspection) drawInspector(r);
+    else if (page==Page::combat) board(c,*this);
     else menuDraw(c,*this);
 }
 }

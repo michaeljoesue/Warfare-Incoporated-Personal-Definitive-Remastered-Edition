@@ -23,7 +23,8 @@ Menu Front::menu() const {
         case Page::setup:
             m.add("START   /   COPPER CROSSING");
             m.add(rule==Rule::drive?"ROUTES   /   CONTINUOUS":rule==Rule::octile?"ROUTES   /   8 DIRECTIONS":"ROUTES   /   4 DIRECTIONS");
-            m.add("SEED   /   "+to_string(seed)); m.add(terrainLabel()); break;
+            m.add("SEED   /   "+to_string(seed)); m.add(terrainLabel());
+            m.add("INSPECT TERRAIN   /   1:1"); break;
         case Page::options: case Page::sound: case Page::keys: case Page::moreKeys:
         case Page::video: case Page::confirm: settingsMenu(m); break;
         case Page::loading: case Page::saving:
@@ -107,7 +108,11 @@ void Front::choose(int i) {
             if (!i) begin();
             else if (i==1) rule=rule==Rule::octile?Rule::drive:rule==Rule::drive?Rule::cardinal:Rule::octile;
             else if (i==2) seed=seed%100+1;
-            else cycleTerrain();
+            else if (i==3) cycleTerrain();
+            else {
+                inspectTick=0; frozen=false; gridLines=false; area={8,2,10,5};
+                visit(Page::inspection);
+            }
             break;
         case Page::loading:
             if (i==3) { backup=!backup; preview(); }
@@ -165,6 +170,7 @@ void Front::replay() {
     page=Page::combat; paused=false; shown={}; drag=false; until=0;
 }
 void Front::tick() {
+    if (page==Page::inspection) { if (!frozen) ++inspectTick; return; }
     if (page==Page::ridge) { ridge.tick(); return; }
     if (page!=Page::combat || paused) return;
     previousTick=game.world.tick;
@@ -182,6 +188,7 @@ void Front::tick() {
     if (game.world.result!=Result::live) { paused=true; page=Page::finished; focus=0; drag=false; until=0; }
 }
 int Front::rate() const {
+    if (page==Page::inspection) return frozen?0:1;
     if (page==Page::ridge)
         return !ridge.paused && ridge.sim.outcome()==watch::Outcome::active?ridge.speed:0;
     return page==Page::combat && !paused?game.speed:0;
@@ -191,6 +198,7 @@ void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
         rebind=-1;
+        if (page==Page::inspection) frozen=true;
         if (page==Page::confirm) cancelPreview();
     }
     if (rebind>=0) {
@@ -214,6 +222,7 @@ void Front::event(const SDL_Event& e) {
     const SDL_Keycode k=key?e.key.key:0;
     if (motion) mouse={e.motion.x,e.motion.y};
     if (down || up) mouse={e.button.x,e.button.y};
+    if (page==Page::inspection) { inspectEvent(e); return; }
     if (page!=Page::combat) {
         const auto n=menu().size;
         if (k==SDLK_ESCAPE) {
