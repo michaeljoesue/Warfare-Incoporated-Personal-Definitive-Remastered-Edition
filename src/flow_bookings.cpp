@@ -12,30 +12,100 @@ int estimate(Cell a,Cell b) {
 }
 }
 
+bool Passage::carryRoute(int who) {
+    auto& s=*split_;
+    auto& u=team_[who];
+    if (u.bay>=0 || u.diverting || s.drained) return false;
+    const int from=id(u.motion.to);
+    const bool assigned=!u.exit.empty();
+    auto route=std::move(u.exit);
+    u.exit.clear();
+    if (assigned) s.preferred[route.front()]=-1;
+    else if (from==entry_ && taken_) {
+        const int bay=places_.at(taken_-1);
+        if (id(u.goal)!=rally_ || s.roads[bay] || s.solid[bay]>=0) return false;
+        for (int k=bay;k!=entry_;k=parent_[k]) route.push_back(k);
+    } else return false;
+    if (id(u.goal)!=rally_ || s.roads[route.front()]) return false;
+    Cell p=u.motion.to;
+    for (auto it=route.rbegin();it!=route.rend();++it) {
+        const Cell q=cell(*it);
+        if (!east_.reachable[*it] || s.solid[*it]>=0) return false;
+        if (p.x!=q.x && p.y!=q.y && (id(p)==entry_ ||
+            s.solid[id({p.x,q.y})]>=0 || s.solid[id({q.x,p.y})]>=0)) return false;
+        p=q;
+    }
+    s.destination=route.front();
+    if (!reserve(who,route,true)) {
+        s.destination=-1;
+        return false;
+    }
+    s.solid[from]=-1;
+    s.solid[s.destination]=who;
+    u.exit=std::move(route);
+    u.bay=s.destination;
+    if (assigned) ++stats_.inherited;
+    else ++stats_.continued;
+    s.destination=-1;
+    ++s.head;
+    return true;
+}
+
 void Passage::startRoute(int who) {
     auto& s=*split_;
     const auto& u=team_[who];
     const int from=id(u.motion.to);
     s.origin=from;
-    // Balance lateral alignment and depth in a parked block. Keep
-    // the original scoring while the entry queue is still feeding.
+    // A bystander only needs to open its aisle. Avoid sending it
+    // through the middle of the departing group to reach a deep bay.
+    const bool local=s.localParking && !s.reusing && from!=entry_;
+    const bool turning=local && s.turnColumn;
+    const bool yielding=local && ((!s.yielding.empty() && s.yielding[who]) ||
+                                  (turning && id(u.goal)!=east_.goal));
     const bool fanOut=from!=entry_ && s.work.size()+s.restarts.size()>=32;
     const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
     int best=std::numeric_limits<int>::max();
     for (int k:s.bays) {
-        if (s.solid[k]>=0) continue;
+        if (s.solid[k]>=0 || (!s.preferred.empty() && s.preferred[k]>=0)) continue;
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
-        if (fanOut) {
+        // A later subgroup may keep these appointments. Favor a compact
+        // perimeter at initial assignment, not by disturbing booked cars
+        // after a split. Keep distant bays legal when the lot is full.
+        if (parking_==Parking::nearby && repeat_==Repeat::compact && s.drained && !s.turnColumn) {
+            constexpr int radius=21;
+            score+=4*std::max(0,score-radius*radius);
+        }
+        if (yielding) {
+            score+=(s.drained?16:8)*estimate(u.motion.to,p);
+        } else if (fanOut) {
             const auto sign=[](int v){ return (v>0)-(v<0); };
-            const int lane=s.drained?16:8,depth=s.drained?12:8;
+            const bool deep=s.drained && !turning;
+            const int lane=deep?16:8,depth=deep?12:8;
             if (std::abs(dy)>=std::abs(dx)) score+=lane*std::abs(x-dx)+depth*sign(dy)*y;
             else score+=lane*std::abs(y-dy)+depth*sign(dx)*x;
+        }
+        // In a full lot, a nominally vacant bay may still have
+        // through-traffic. Limit the bias to eight straight moves so
+        // an older reservation cannot push parking arbitrarily far out.
+        if (local && s.drained) {
+            const auto eta=stats_.ticks+unsigned(estimate(u.motion.to,p));
+            if (s.last[k]>=eta) score+=3*int(std::min(24u,s.last[k]-eta+1));
         }
         // A rolling handoff cannot rely on waiting at a junction.
         // Favor a free approach to the bay over crossing a later booking.
         if (u.diverting && s.last[k]>=stats_.ticks+estimate(cell(from),p)) score+=64;
+        if (from==entry_ && !s.fallback.empty()) {
+            // When a downstream booking would idle the gate, try a
+            // nearby bay on the approach side. Prefer a free arrival
+            // window but retain a connected route even in a full lot.
+            const int travel=estimate(u.motion.to,p);
+            const auto eta=stats_.ticks+unsigned(travel);
+            score+=6*travel;
+            if (s.last[k]>=eta) score+=int(std::min(96u,s.last[k]-eta+1))*4;
+            if (k==s.fallback.front()) score+=32;
+        }
         if (score<best) { best=score; s.destination=k; }
     }
     if (s.destination<0) throw std::logic_error("Insufficient accessible group parking");
@@ -48,16 +118,23 @@ void Passage::beginSearch(int from) {
     auto& s=*split_;
     s.frontier={};
     s.searchTick=stats_.ticks;
+    s.searchNodes=0;
     s.travel[from]=0;
-    std::fill(s.cost.begin(),s.cost.end(),std::numeric_limits<long long>::max());
+    // The tree has settled every reachable cell. Later searches reset
+    // only cells actually written, including an abandoned frontier.
+    ++stats_.searches;
+    stats_.resetCells+=unsigned(s.order.size());
+    for (int k:s.order) s.cost[k]=std::numeric_limits<long long>::max();
+    s.order.clear();
+    s.order.push_back(from);
     s.cost[from]=0; s.parent[from]=from;
     const int h=estimate(cell(from),cell(s.destination));
     s.frontier.emplace(h,h,from);
 }
 
-// Extra filter for a rolling diversion. Travel is physical time, before
-// any congestion penalties. A conflict here lets A* try a different
-// edge instead of rejecting the entire route at the end of the search.
+// Travel is physical time, before congestion penalties. Rolling
+// diversions must pass this filter. Parking and gate alternatives
+// can also wait at their origin, so they use it for scoring only.
 bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const {
     const auto& s=*split_;
     const auto free=[&](int k) {
@@ -76,6 +153,17 @@ bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const
 
 void Passage::retryDiversion(int who) {
     auto& s=*split_;
+    ++stats_.retries;
+    stats_.retryNodes+=s.searchNodes;
+    const auto& u=team_[who];
+    if (s.compact && !u.exit.empty()) {
+        // While the current edge is in progress both the next junction
+        // and its earliest usable departure tick are unchanged. The
+        // following edge is committed after the planning loop, so sample
+        // its destination on the next tick.
+        if (s.retryAfter.empty()) s.retryAfter.resize(team_.size());
+        s.retryAfter[who]=stats_.ticks+unsigned(u.motion.duration-u.motion.part+2);
+    }
     // Keep the previous reservation intact, and let the other vehicles
     // try a junction before revisiting this one.
     s.frontier={};
@@ -93,6 +181,7 @@ void Passage::bookRoute(int who) {
         const auto [total,h,k]=s.frontier.top(); s.frontier.pop();
         if (s.cost[k]+h!=total) continue;
         ++stats_.nodes;
+        ++s.searchNodes;
         const auto p=cell(k);
         if (k==s.destination) {
             const int origin=id(u.motion.to);
@@ -100,6 +189,7 @@ void Passage::bookRoute(int who) {
             for (int at=k;at!=origin;at=s.parent[at]) route.push_back(at);
             if (!reserve(who,route)) {
                 if (u.diverting) retryDiversion(who);
+                else if (origin==entry_) startRoute(who);
                 else beginSearch(origin);
                 return;
             }
@@ -108,9 +198,9 @@ void Passage::bookRoute(int who) {
                 u.diverting=false;
                 if (u.diversionOrder==serial_) ++stats_.diverted;
             } else s.solid[origin]=-1;
-            s.solid[k]=who;
+            s.solid[s.destination]=who;
             u.exit=std::move(route);
-            u.bay=k;
+            u.bay=s.destination;
             s.destination=-1; s.frontier={}; ++s.head;
             return;
         }
@@ -122,31 +212,37 @@ void Passage::bookRoute(int who) {
             if (!east_.reachable[next] || s.solid[next]>=0) continue;
             if (x && y && (k==entry_ || s.solid[id({p.x,q.y})]>=0 ||
                                       s.solid[id({q.x,p.y})]>=0)) continue;
-            // Favor an open parallel lane over waiting behind a long
-            // reservation. This affects route choice only. The exact
-            // launch delay is checked against every overlapping motion.
-            const auto arrival=s.searchTick+s.cost[k]+(x && y?4:3);
-            const auto backlog=std::max(0LL,s.last[next]-arrival);
-            // Restarting parked cars can cut across the feeder. Prefer
-            // cells with no booking history in this split while the gate
-            // is active. Never change the actual duration of a move.
-            const bool crossing=s.reusing && !s.drained && id(u.motion.to)!=entry_ && s.last[next]!=0;
-            // Rolling diversions check actual passing times below. Apply
-            // only a light history bias instead of counting backlog twice.
-            const auto penalty=u.diverting ? (crossing?4LL:0LL)
-                : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
-            auto cost=arrival-s.searchTick+penalty;
-            if (!s.fallback.empty()) {
-                // A second search uses a direct travel-time estimate so a
-                // penalty on an earlier edge cannot hide a congested lane.
+            const int duration=x && y?4:3;
+            auto cost=s.cost[k]+duration;
+            if (cost>=s.cost[next]) continue;
+            const bool gateAlternative=s.origin==entry_ && !s.fallback.empty();
+            const bool parking=s.localParking && !s.reusing && s.origin!=entry_;
+            if (parking || gateAlternative) {
+                // Test the actual time window before adding a soft
+                // conflict penalty. Keep the only available path legal.
+                if (!canSplice(who,p,q,s.searchTick+s.travel[k],duration))
+                    cost+=gateAlternative?12:4;
+            } else {
+                // Restarting parked cars can cut across the feeder.
+                // Rolling diversions check actual clearance below, so
+                // give them only a light bias against busy crossings.
+                const bool crossing=s.reusing && !s.drained && s.origin!=entry_ && s.last[next]!=0;
+                const auto backlog=std::max(0LL,s.last[next]-(s.searchTick+cost));
+                // A rolling route must already pass the exact reservation
+                // check below. In a batch, charging it again for every
+                // previously visited cell biases it away from open aisles.
+                cost+=u.diverting ? (crossing && !s.compact?4LL:0LL)
+                    : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
+            }
+            if (!s.fallback.empty() && !gateAlternative) {
                 const auto eta=s.searchTick+estimate(cell(s.origin),q);
                 if (s.last[next]>=eta) cost+=4;
             }
             if (cost>=s.cost[next]) continue;
-            const int duration=x && y?4:3;
             if (u.diverting && !u.exit.empty() &&
                 !canSplice(who,p,q,s.searchTick+s.travel[k],duration)) continue;
             s.travel[next]=s.travel[k]+duration;
+            if (s.cost[next]==std::numeric_limits<long long>::max()) s.order.push_back(next);
             s.cost[next]=cost;
             s.parent[next]=k;
             const int remaining=estimate(q,cell(s.destination));
@@ -161,7 +257,7 @@ void Passage::bookRoute(int who) {
     throw std::logic_error("Disconnected group route");
 }
 
-bool Passage::reserve(int who,std::vector<int>& route) {
+bool Passage::reserve(int who,std::vector<int>& route,bool previous) {
     auto& s=*split_;
     auto& u=team_[who];
     // The current edge is immutable. On its final tick the earliest
@@ -188,7 +284,7 @@ bool Passage::reserve(int who,std::vector<int>& route) {
         }
         return path;
     };
-    const auto earliest=[&](const std::vector<traffic::Tick>& path) {
+    const auto earliest=[&](const std::vector<traffic::Tick>& path,int bay) {
         std::vector<unsigned char> forbidden;
         unsigned launch=now;
         for (unsigned i=0;i<path.size();++i) {
@@ -204,26 +300,39 @@ bool Passage::reserve(int who,std::vector<int>& route) {
                 }
             });
         }
-        const unsigned end=s.last[s.destination]+1;
+        const unsigned end=s.last[bay]+1;
         if (end>launch+path.size()) launch=end-unsigned(path.size());
         while (launch-now<forbidden.size() && forbidden[launch-now]) ++launch;
         return launch;
     };
     auto path=expandPath(route);
-    auto launch=earliest(path);
+    auto launch=earliest(path,s.destination);
+    // Accept a delay of at most one axial move for the old gate route.
+    if (previous && id(edge.to)==entry_ && launch>now+3) return false;
+    // Four axial travel intervals are just under a second in P2.
+    // Ignore short gaps to keep a flowing column on its original plan.
+    constexpr unsigned fourMoves=4*3;
+    const bool gateJam=s.denseHandoff && !previous && id(edge.to)==entry_ &&
+                       launch-now>fourMoves;
     if (!s.fallback.empty()) {
         // Time may have advanced during the second search. Re-evaluate
         // both candidates against the same calendar and departure tick.
         auto original=expandPath(s.fallback);
-        const auto prior=earliest(original);
+        const auto prior=earliest(original,s.fallback.front());
         if (launch>=prior || launch+path.size()>prior+original.size()) {
+            s.destination=s.fallback.front();
             route.swap(s.fallback);
             path.swap(original);
             launch=prior;
+        } else if (id(edge.to)==entry_) {
+            ++stats_.gateChanges;
         }
         s.fallback.clear();
-    } else if (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96) {
-        // At most one more search for this bay, under the same tick budget.
+    } else if (gateJam ||
+               (s.drained && !u.diverting && s.work.size()>=32 && launch>now+96)) {
+        // At most one alternative under the same tick budget. Keep the
+        // first path until the replacement wins on departure and arrival.
+        if (gateJam) ++stats_.gateTrials;
         s.fallback=std::move(route);
         return false;
     }
