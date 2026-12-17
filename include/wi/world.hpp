@@ -17,6 +17,8 @@ public:
     Cell start() const { return start_; }
     bool contains(Cell c) const;
     bool passable(Cell c) const;
+    // Return a navigation snapshot. The authored terrain stays immutable.
+    Grid withBarriers(std::span<const Cell> cells) const;
     // An empty path means no steps. Callers handle start == target separately.
     std::vector<Cell> path(Cell start, Cell target) const;
 

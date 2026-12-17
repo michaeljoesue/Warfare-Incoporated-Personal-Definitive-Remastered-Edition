@@ -1,25 +1,8 @@
 #include "wi/flow.hpp"
+#include "wi/edge_motion.hpp"
 #include <algorithm>
 
 namespace wi::flow {
-namespace {
-void advanceOrPark(traffic::Tick& m) {
-    if (m.part<m.duration) ++m.part;
-    else m={m.to,m.to,1,1};
-}
-
-// Check the whole commitment, even if the other vehicle stops at the
-// end of its edge. A following vehicle must always be able to stop too.
-bool compatible(traffic::Tick a,traffic::Tick b) {
-    while (true) {
-        if (!traffic::separated(a,b)) return false;
-        if (a.part==a.duration && b.part==b.duration) return true;
-        advanceOrPark(a);
-        advanceOrPark(b);
-    }
-}
-} // namespace
-
 bool Passage::clear(int who,const traffic::Tick& move) const {
     const Cell p=move.from,q=move.to;
     for (int y=std::max(0,p.y-2);y<=std::min(grid_.height()-1,p.y+2);++y)
@@ -37,7 +20,7 @@ bool Passage::clear(int who,const traffic::Tick& move) const {
     return true;
 }
 
-void Passage::chooseOctile(bool admit) {
+void Passage::chooseOctile(bool admit,unsigned budget) {
     // A diagonal can still be underway when a parallel straight edge has
     // finished. Advance each commitment separately, never on a shared phase.
     bool advancing=false;
@@ -45,9 +28,15 @@ void Passage::chooseOctile(bool admit) {
         advanceOrPark(u.motion);
         advancing|=u.motion.from!=u.motion.to;
     }
-    if (planning()) {
+    if (planning() && stage_!=Stage::redistribute) {
         if (!advancing) ++stats_.held;
         return;
+    }
+    if (split()) {
+        dispatchTeams(budget);
+        advancing|=std::any_of(team_.begin(),team_.end(),[](const Member& u){
+            return u.assigned && u.motion.from!=u.motion.to;
+        });
     }
     std::fill(occupant_.begin(),occupant_.end(),-1);
     std::fill(origins_.begin(),origins_.end(),-1);
@@ -63,8 +52,12 @@ void Passage::chooseOctile(bool admit) {
         origins_[from]=i;
         occupant_[here]=i;
         if (u.arrived || from!=here) continue;
+        if (split() && (here==entry_ || u.assigned)) continue;
+        if (redirected() && here==entry_) u.assigned=true;
+        if (u.assigned && planning()) continue;
         if (here==entry_ && !u.assigned) assign(u);
-        const int next=u.assigned?u.exit.back():parent_[here];
+        const int next=!u.assigned?parent_[here]:redirected()?outbound(here):u.exit.back();
+        if (next<0) continue;
         if (!admit && next==entry_) { ++stats_.blocked; continue; }
         // After six seconds let an aging diagonal claim compete for
         // clearance on both shoulders. Lower priority traffic may leave
@@ -100,7 +93,15 @@ void Passage::chooseOctile(bool admit) {
                     if (yield && duration==3) break;
                     continue;
                 }
-                depart(i,dest,duration);
+                if (redirected() && team_[i].assigned) {
+                    const int skip=shortcut(i,dest);
+                    consume(id(p),dest);
+                    if (skip>=0) {
+                        consume(dest,skip);
+                        occupant_[skip]=i;
+                        depart(i,skip,4);
+                    } else depart(i,dest,duration);
+                } else depart(i,dest,duration);
                 advancing=true;
                 if (winner_[id(p)]>=0) open_.push_back(id(p));
                 break;
@@ -111,5 +112,6 @@ void Passage::chooseOctile(bool admit) {
     // A courtesy hold must never be the sole cause of a global standstill.
     // A retry sees the same claims and still checks all swept distances.
     if (!advancing && admit) release(false);
+    if (planning() && !advancing) ++stats_.held;
 }
 } // namespace wi::flow
