@@ -1,6 +1,6 @@
 T06.5    BASIN    64 × 64 自由沙盒    Windows x64
 
-完整解压，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
+完整解压 WI-T06.5-Sandbox-Windows-x64，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
 默认进入暂停的 OUTPOSTS。F1 打开帮助，按任意键关闭。左上角返回箭头或 Esc 退出前需确认。
 没有战略 AI，没有计时胜负。两边由你指挥。武器仍会自动还击和索敌，矿车仍会自动工作。
 
@@ -77,3 +77,4 @@ F6 写入 %APPDATA%\WI\CopperCrossing\basin-v4.sav，F9 载入，Shift + F9 读�
 没有对应的 V4 档时，按顺序查找 V3、V2、V1。V3 保留行驶与路点。V2 恢复在途位置，V1 旧地图放在西北角。旧文件保留。
 读档后暂停，选区和临时编组清空。沙盒不会改写原来三个遭遇战存档。
 原有 SKIRMISH 和 STORY MISSION 仍从 PLAY 进入。遭遇战另见 T06.5-Skirmish.txt。
+旧试场、参考截图和采样文件单独存放在 WI-T06.5-Regression-Windows-x64。游玩无需下载该包。

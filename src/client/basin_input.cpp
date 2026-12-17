@@ -21,6 +21,18 @@ int View::pick(float u,float v) const {
     return building && !portable(building->kind)?building->id:0;
 }
 namespace {
+constexpr int saveVersion=4;
+std::filesystem::path slot(const std::filesystem::path& folder,int version,bool backup) {
+    return folder/("basin-v"+std::to_string(version)+(backup?".sav.bak":".sav"));
+}
+std::filesystem::path loadSlot(const std::filesystem::path& folder,bool backup) {
+    // Fall back only for missing files. A damaged newer save must stay visible.
+    for (int version=saveVersion;version>1;--version) {
+        auto path=slot(folder,version,backup);
+        if (std::filesystem::exists(path)) return path;
+    }
+    return slot(folder,1,backup);
+}
 bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
 }
 void View::present(float fraction) {
@@ -67,7 +79,7 @@ void View::reset(int layout) {
     leftCol=topRow=0; scrolling=false;
     preset=layout; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
-    directive=0; report=false; tool=-1; drag=assault=brush=help=leave=false; paused=true;
+    clearTool(); report=help=leave=false; paused=true;
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
@@ -101,8 +113,13 @@ std::vector<Item> View::items() {
     }
     return list;
 }
+void View::clearTool() {
+    directive=0;
+    tool=-1;
+    brush=assault=drag=false;
+}
 void View::choose(int k) {
-    directive=0; tool=-1; assault=false; drag=false; brush=false;
+    clearTool();
     if (tab==3 || (k>=addOre && k<=damage)) { brush=true; tool=k; return; }
     if (tab==4) {
         auto& b=world.team[side];
@@ -165,25 +182,18 @@ void View::target(int p,bool more) {
 }
 void View::command(int which) {
     auto* a=focus();
-    const auto file=folder/"basin-v4.sav";
-    if (which==6 && !anchor) return;
-    if (which==6) { tell(write(file,world)?"SANDBOX SAVED":"SAVE FAILED"); return; }
+    if (which==6) {
+        if (anchor) tell(write(slot(folder,saveVersion,false),world)?"SANDBOX SAVED":"SAVE FAILED");
+        return;
+    }
     if (which==7 || which==10) {
         if (!anchor) return;
-        auto source=file;
-        if (which==10) source+=".bak";
-        if (!std::filesystem::exists(source))
-            source=folder/(which==10?"basin-v3.sav.bak":"basin-v3.sav");
-        if (!std::filesystem::exists(source))
-            source=folder/(which==10?"basin-v2.sav.bak":"basin-v2.sav");
-        if (!std::filesystem::exists(source))
-            source=folder/(which==10?"basin-v1.sav.bak":"basin-v1.sav");
-        if (!read(source,world)) { tell("SLOT MISSING OR INVALID"); return; }
+        if (!read(loadSlot(folder,which==10),world)) { tell("SLOT MISSING OR INVALID"); return; }
         selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
-        directive=0; tool=-1; brush=assault=drag=false; recordFromHere();
+        clearTool(); recordFromHere();
         tell("SANDBOX RESTORED   /   PAUSED"); return;
     }
-    directive=0; tool=-1; brush=assault=drag=false;
+    clearTool();
     if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
@@ -307,7 +317,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (e.key.repeat) return;
         const bool shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;
         if (code==SDLK_ESCAPE) {
-            if (tool>=0 || directive || assault || drag) { directive=0; tool=-1; brush=assault=drag=false; until=0; }
+            if (tool>=0 || directive || assault || drag) { clearTool(); until=0; }
             else leave=true;
         }
         if (code==SDLK_SPACE) paused=!paused;
@@ -334,8 +344,8 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (code==SDLK_F7) { report=true; drag=scrolling=false; return; }
         if ((code==SDLK_G || code==SDLK_P) && focus()) {
+            clearTool();
             directive=code==SDLK_G?defend:patrol;
-            tool=-1; brush=assault=drag=false;
             tell(directive==patrol?"PATROL   /   CLICK OTHER END":"GUARD   /   CLICK GROUND OR AN ALLY");
         }
         if (code==SDLK_F1) command(9);

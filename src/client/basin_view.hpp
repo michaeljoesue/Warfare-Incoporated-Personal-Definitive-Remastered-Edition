@@ -10,7 +10,7 @@ constexpr int across=32,downMap=22,miniX=1081,miniY=448,miniScale=2;
 inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
-enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,foliage };
+enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol };
 struct Art {
     struct Layer {
         std::shared_ptr<SDL_Texture> image,opposing;
@@ -81,6 +81,7 @@ struct View {
     explicit View(const std::filesystem::path& where):folder(where) {}
     Actor* focus();
     std::vector<Item> items();
+    void clearTool();
     void choose(int k);
     void reset(int layout);
     void tell(std::string msg);

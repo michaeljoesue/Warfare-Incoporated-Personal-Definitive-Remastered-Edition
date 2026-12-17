@@ -252,6 +252,28 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
+    {
+        // Exercise filename precedence in the private test folder. The model
+        // tests separately cover decoding actual V1, V2 and V3 data.
+        namespace fs=std::filesystem;
+        const auto current=root/"basin-v4.sav",backup=root/"basin-v4.sav.bak";
+        const auto first=root/"basin-v1.sav",second=root/"basin-v2.sav.bak",third=root/"basin-v3.sav";
+        fs::rename(current,first);
+        fs::rename(backup,second);
+        fs::copy_file(second,third);
+        key(f,SDLK_F9); check(w==saved,"prefer V3 over V1 filename");
+        fs::remove(third);
+        key(f,SDLK_F9); check(w==later,"old primary filename");
+        key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved,"independent backup lookup");
+        std::ofstream(current)<<"broken";
+        key(f,SDLK_F9);
+        check(w==saved && v.message=="SLOT MISSING OR INVALID","never mask corrupt current save");
+        fs::remove(current);
+        fs::rename(first,current);
+        fs::rename(second,backup);
+        key(f,SDLK_F9); check(w==later && v.paused,"restore current slot");
+        std::printf("SLOTS precedence=ok backup=ok damaged=preserved\n");
+    }
     key(f,SDLK_F4); check(w.fog && !w.visible(0,b::cell(58,51)),"fog switch");
     key(f,SDLK_F4); check(!w.fog,"reveal switch");
     key(f,SDLK_F2); check(v.side==1,"swap side");
