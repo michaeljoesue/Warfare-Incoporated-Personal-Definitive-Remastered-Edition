@@ -1,5 +1,6 @@
 #include "wi/basin.hpp"
 #include <iostream>
+#include <algorithm>
 #include <stdexcept>
 #include <filesystem>
 using namespace wi::basin;
@@ -168,6 +169,18 @@ void exceptions() {
     check(!loss.get(leader)->n && loss.team[0].credits==balance,"foundation damage shouldn't debit storage");
     std::cout<<"BASIN manual=ok blackout=ok capture_dock=ok health=ok waypoints=ok\n";
 }
+void duel() {
+    World w;
+    const int a=w.spawn(0,cyclops,cell(8,9)),b=w.spawn(1,cyclops,cell(11,9));
+    w.get(a)->hp=w.get(b)->hp=24;
+    check(w.fireAt(a,cell(11,9)) && !w.direct(b,cell(8,9)),"duel orders");
+    run(w,2);
+    check(w.get(a) && w.get(b) && w.effects.size()==2,"flight");
+    resume(w,20);
+    run(w,3);
+    check(!w.get(a) && !w.get(b),"simultaneous impacts");
+    std::cout<<"FIELD ordnance=ok simultaneous=ok airsave=ok\n";
+}
 void integrated() {
     const auto p=cell(51,38);
     for (int k=guard;k<hrc;++k) {
@@ -191,9 +204,12 @@ void integrated() {
     run(w,6); check(w.safe() && w.legs,"unsealed"); resume(w,40);
     for (int i=0;i<180;++i) {
         run(w,16); check(w.safe(),"traffic collision");
-        if (w.legs && !w.transit) break;
+        if (w.legs && !w.transit && std::none_of(w.all.begin(),w.all.end(),[](auto& a){ return a.alive() && a.action!=idle; })) break;
     }
-    for (const auto& a:w.all) if (a.alive()) check(col(a.pos)>32 && a.action==idle,"formation arrival");
+    for (const auto& a:w.all) if (a.alive() && (col(a.pos)<=32 || a.action!=idle)) {
+        std::cerr<<"STRANDED "<<a.id<<" at "<<col(a.pos)<<","<<row(a.pos)<<" wait "<<a.wait<<"\n";
+        check(false,"formation arrival");
+    }
     check(w.following+w.yields>0,"no fleet interaction");
     std::cout<<"FIELD roles=12 gap=24 follow="<<w.following<<" yield="<<w.yields<<" legs="<<w.legs<<" resumed=ok\n";
     auto s=World::start();
@@ -232,6 +248,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); integrated(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); duel(); integrated(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

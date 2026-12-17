@@ -1,5 +1,6 @@
 #pragma once
 #include "wi/fleet.hpp"
+#include "wi/copper.hpp"
 #include "wi/watch_rules.hpp"
 #include <array>
 #include <filesystem>
@@ -55,7 +56,11 @@ constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) |
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
 constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
-enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding };
+enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage };
+struct Effect {
+    int kind,side,origin,dest,start,due,end,target,damage;
+    bool operator==(const Effect&) const=default;
+};
 struct Actor {
     int id=0,side=0,kind=0,pos=0,hp=0;
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
@@ -90,6 +95,8 @@ struct World {
     atlas::Pullout escape;
     bool fog=false;
     int bases=0,result=0;
+    std::vector<Effect> effects;
+    bool fireAt(int id,int dest);
     std::vector<int> sight=std::vector<int>(tiles);
     bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(4<<side))); }
     bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
@@ -134,6 +141,8 @@ private:
     void book(int side,int amount,bool refund);
     int refundable(int side) const;
     void act(Actor& a);
+    void fire(Actor& a,int pos,const Actor* enemy);
+    void impacts();
     int release(Actor& a,int kind);
 };
 std::string encode(const World& w);

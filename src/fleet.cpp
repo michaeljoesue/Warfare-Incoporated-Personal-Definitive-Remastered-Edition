@@ -134,11 +134,15 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
             o.bay.resize(w*h); o.step.resize(w*h); o.distance.resize(w*h);
         }
         orders[g].goal=r.goal; a.group=g; a.wait=r.waited;
-        if (r.goal<0) field.edit(a.start.x/32,a.start.y/32,true);
     }
     strength.assign(orders.size(),0);
     for (const auto& a:cars) ++strength[a.group];
+    // A stopped leader reserves its cell but the centre of its formation
+    // is still a valid search origin. Build surrounding bays before making
+    // parked bodies into hard walls for routing.
     buildBays();
+    for (const auto& a:cars) if (orders[a.group].goal<0)
+        field.edit(a.start.x/32,a.start.y/32,true);
     for (const auto& [key,g]:groups) {
         auto& o=orders[g];
         const auto [goal,r,bw,bh,side]=key;

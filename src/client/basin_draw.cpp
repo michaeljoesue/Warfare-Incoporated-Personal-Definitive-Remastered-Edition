@@ -281,7 +281,7 @@ void control(Canvas& c,View& v,Actor* a) {
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
-            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE"};
+            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE"};
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
             if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";

@@ -276,7 +276,15 @@ void View::event(const SDL_Event& e) {
         return;
     }
     const int p=locate(x,y);
-    if (down && e.button.button==SDL_BUTTON_RIGHT) { drag=false; target(p,shift); return; }
+    if (down && e.button.button==SDL_BUTTON_RIGHT) {
+        drag=false;
+        if (valid(p) && tool<0 && (SDL_GetModState()&SDL_KMOD_CTRL)) {
+            focus(); int accepted=0;
+            for (int id:selected) accepted+=int(world.fireAt(id,p));
+            tell(accepted?"FIRING AT GROUND":"NO ELIGIBLE WEAPONS"); return;
+        }
+        target(p,shift); return;
+    }
     if (left) {
         if (inside(x,y,1072,20,112,48)) { paused=!paused; return; }
         if (inside(x,y,1192,20,72,48)) { speed=speed==8?1:speed*2; return; }

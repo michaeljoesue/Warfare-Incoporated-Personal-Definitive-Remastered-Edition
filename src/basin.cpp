@@ -32,7 +32,7 @@ bool Actor::covers(int p) const {
     return x>=0 && y>=0 && x<def().w && y<def().h;
 }
 int Actor::distance(int p) const {
-    const int x=col(pos),y=row(pos);
+    const int x=col(location()),y=row(location());
     return sq(std::clamp(col(p),x,x+def().w-1)-col(p))+sq(std::clamp(row(p),y,y+def().h-1)-row(p));
 }
 int World::index(int id) const {
@@ -75,7 +75,7 @@ int World::research(int side) const {
 bool World::powered(const Actor& a) const {
     if (a.kind==replicator) return a.enabled!=0;
     if (a.kind==gatling || a.kind==rocket)
-        return (a.action==attack || first(a.side,radar)) && !grid(a.side).brownout();
+        return (a.action==attack || a.action==barrage || first(a.side,radar)) && !grid(a.side).brownout();
     if (factory(a.kind)) return research(a.side)!=a.kind && !grid(a.side).brownout();
     return (a.kind!=lab && a.kind!=radar) || !grid(a.side).brownout();
 }
@@ -367,6 +367,50 @@ void World::gather(Actor& a) {
     if (!payment) return;
     s.credits=bank.balance; s.delivered+=payment; a.receipt=++receipts;
 }
+bool World::fireAt(int id,int dest) {
+    auto* a=get(id);
+    if (!a || !valid(dest) || !a->ready() || !a->def().period ||
+        (!portable(a->kind) && dist(a->pos,dest)>sq(a->def().range))) return false;
+    stop(*a);
+    a->action=barrage; a->goal=dest;
+    return true;
+}
+
+void World::fire(Actor& a,int pos,const Actor* enemy) {
+    const auto& gun=a.def();
+    if (a.delay || !gun.period || !powered(a)) return;
+    a.aim=pos; a.flash=3; a.delay=gun.period;
+    // Small arms hit on this frame. Ordnance crossing more than two
+    // squares has real flight time and survives destruction of the shooter.
+    const bool shell=(a.kind==cyclops || a.kind==hydra || a.kind==rocket || a.kind==liberator);
+    const int delay=shell && dist(a.pos,pos)>4?4:0;
+    effects.push_back({a.kind,a.side,a.pos,pos,ticks,ticks+delay,ticks+delay+4,
+        enemy?enemy->id:0,1});
+}
+
+void World::impacts() {
+    std::erase_if(effects,[&](auto& e){return e.end<=ticks;});
+    copper::Volley<limit> damage;
+    for (auto& e:effects) if (e.damage && e.due==ticks) {
+        const int i=index(e.target?e.target:at(e.dest));
+        if (i<0 || all[i].side==e.side || all[i].kind==replicator) continue;
+        const auto& gun=spec[e.kind];
+        const int k=all[i].kind;
+        e.dest=all[i].location();
+        damage[i]+=k<eagle?gun.infantry:portable(k)?gun.vehicle:gun.building;
+    }
+    for (int i=0;i<limit;++i) if (damage[i] && all[i].alive()) {
+        auto& a=all[i];
+        const int left=damage.remaining(i,a.hp);
+        if (left) a.hp=left;
+        else {
+            effects.push_back({a.kind,a.side,a.location(),a.location(),ticks,ticks,
+                               ticks+(portable(a.kind)?10:18),0,0});
+            retire(a);
+        }
+    }
+}
+
 void World::act(Actor& a) {
     if (a.delay>0) --a.delay;
     if (a.flash>0) --a.flash;
@@ -403,6 +447,11 @@ void World::act(Actor& a) {
         retire(*b,true,a.side); a={}; return;
     }
     const auto& def=a.def();
+    if (a.action==barrage) {
+        if (dist(a.pos,a.goal)>sq(def.range)) move(a,a.goal,def.range);
+        else fire(a,a.goal,nullptr);
+        return;
+    }
     if (a.action==attack && (!b || b->side==a.side || !seen(a.side,*b))) { stop(a); b=nullptr; }
     if (!b && def.range && a.kind!=raider && a.action!=guarding &&
         ((a.kind!=gatling && a.kind!=rocket) || powered(a))) {
@@ -415,14 +464,11 @@ void World::act(Actor& a) {
     }
     if (!b) { if (a.action==sweep) move(a,a.goal,0); return; }
     if (b->distance(a.pos)>sq(def.range)) {
-        if (portable(a.kind)) move(a,b->pos,def.range,b->id);
+        if (portable(a.kind)) move(a,b->location(),def.range,b->id);
         else stop(a);
         return;
     }
-    if (a.delay || !def.period || !powered(a)) return;
-    a.aim=b->pos; a.flash=3; a.delay=def.period;
-    const int damage=b->kind<eagle?def.infantry:portable(b->kind)?def.vehicle:def.building;
-    if (b->hp<=damage) retire(*b); else b->hp-=damage;
+    fire(a,b->location(),b);
 }
 void World::step() {
     if (ticks>=10000000) return;
@@ -439,8 +485,10 @@ void World::step() {
     reveal();
     if (!transit) requests.resize(limit);
     const int before=serial;
+    // Production has priority over orders issued by this tick's new arrivals.
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) act(a);
+    impacts();
     if (!transit) { route(requests); requests.clear(); }
     settle();
 }
@@ -473,10 +521,11 @@ World World::start(int preset) {
             (sq(x-22)+sq(y-39)<20) || (sq(x-8)+sq(y-49)<14) ||
             (sq(x-19)+sq(y-58)<10)) pair(x,y,-1);
     }
-    for (const auto& [x,y]:{std::pair{8,3},{8,18},{21,6},{21,24},{5,38},{13,57},{29,34}})
+    for (const auto& [x,y]:{std::pair{8,3},{8,18},{21,6},{21,24},{5,38},{13,57},{26,35}})
         for (int j=-2;j<=2;++j) for (int i=-3;i<=3;++i)
             if (i*i+2*j*j<=7 && !w.rock[cell(x+i,y+j)]) pair(x+i,y+j,50);
-    if (preset==1) w.spawn(0,replicator,cell(30,29));
+    if (preset==1 && !w.spawn(0,replicator,cell(30,29)))
+        throw std::logic_error("Blocked central replicator");
     w.fog=preset==0;
     w.reveal(); w.settle();
     return w;

@@ -51,7 +51,7 @@ void World::settle() {
         {2,watch::When::cleared,watch::Effect::victory,0,0,10}}};
     watch::Script script;
     const auto events=script.run(duel,{0,0,false,!(live&1),!(live&2)},ticks,true);
-    if (events.count) result=!live?3:events.fired[0].effect==watch::Effect::victory?1:2;
+    if (events.count) result=int(copper::basesLeft((live&1)!=0,(live&2)!=0));
 }
 
 atlas::Kind World::body(int k) {

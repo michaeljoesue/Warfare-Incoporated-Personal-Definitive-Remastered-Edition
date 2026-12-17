@@ -18,6 +18,12 @@ template<class W,class F> void fields(W& w,F visit,bool legacy=false) {
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
     if (!legacy) {
         visit(w.fog,w.bases,w.result);
+        int effects=int(w.effects.size());
+        visit(effects);
+        if (effects<0 || effects>limit*4) return;
+        if constexpr (!std::is_const_v<W>) w.effects.resize(effects);
+        for (auto& e:w.effects)
+            visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage);
         for (auto& v:w.sight) visit(v);
         visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
         int n=int(w.escape.path.size());
@@ -56,12 +62,17 @@ bool sane(const World& w) {
         if (w.ore[p]<0 || w.ore[p]>w.vein[p] || w.vein[p]>50 || w.ore[p]%10 || w.vein[p]%10 ||
             (w.rock[p]!=0 && w.rock[p]!=1) || (w.rock[p] && w.vein[p])) return false;
     }
+    for (const auto& e:w.effects)
+        if (e.kind<0 || e.kind>=count || e.side<0 || e.side>1 || !valid(e.origin) ||
+            !valid(e.dest) || e.start<0 || e.start>w.ticks || e.due<e.start || e.due>e.start+4 ||
+            e.end<=w.ticks || e.end>e.start+18 || e.target<0 || e.target>=w.serial ||
+            (e.damage!=0 && e.damage!=1)) return false;
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             a.side<0 || a.side>1 || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
-            a.dir<0 || a.dir>7 || a.action<idle || a.action>guarding || a.n<0 || a.n>queueMax ||
+            a.dir<0 || a.dir>7 || a.action<idle || a.action>barrage || a.n<0 || a.n>queueMax ||
             a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 ||
             a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=legTicks || (a.next<0 && a.progress) ||
@@ -72,8 +83,9 @@ bool sane(const World& w) {
         for (int p:{a.next,a.goal,a.rally,a.aim}) if (p!=-1 && !valid(p)) return false;
         for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
         if ((a.action==travel || a.action==sweep) && !valid(a.goal)) return false;
-        if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding))) return false;
+        if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding && a.action!=barrage))) return false;
         if ((a.action==seek || a.action==haul) && a.kind!=bullpup) return false;
+        if (a.action==barrage && (!valid(a.goal) || !a.def().period)) return false;
         if (a.action==attack && !a.def().range) return false;
         for (int i=0;i<a.stops;++i) if (!valid(a.route[i])) return false;
         for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {

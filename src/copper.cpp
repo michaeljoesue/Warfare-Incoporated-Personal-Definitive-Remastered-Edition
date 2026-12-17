@@ -354,7 +354,7 @@ void World::drive() {
 void World::fight() {
     // Acquire and fire against one common snapshot. No side gets first damage.
     const auto cfg=config();
-    std::array<int,total+2> damage{};
+    Volley<total+2> damage;
     std::array<bool,total> drive{};
     for (auto& a:units) a.from=a.at;
     for (int i=0;i<total;++i) {
@@ -383,10 +383,10 @@ void World::fight() {
     }
     for (int i=0;i<total;++i) {
         auto& a=units[i];
-        if (damage[i]) { a.hp=std::max(0,a.hp-damage[i]); a.hit=tick; }
+        if (damage[i]) { a.hp=damage.remaining(i,a.hp); a.hit=tick; }
         if (!motorized(rule) && a.active() && drive[i]) a.at=firstStep(*this,i,a.target);
     }
-    for (int k=0;k<2;++k) base[k].hp=std::max(0,base[k].hp-damage[total+k]);
+    for (int k=0;k<2;++k) base[k].hp=damage.remaining(total+k,base[k].hp);
 }
 void World::step() {
     if (result!=Result::live) return;
@@ -398,7 +398,7 @@ void World::step() {
     else if (motorized(rule)) drive();
     capture();
     if (!base[0].hp || !base[1].hp)
-        result=base[0].hp==base[1].hp?Result::draw:base[1].hp?Result::defeat:Result::victory;
+        result=basesLeft(base[0].hp>0,base[1].hp>0);
     else if (tick>=limit) result=Result::draw;
 }
 Word Group::members(const World& w) const {
