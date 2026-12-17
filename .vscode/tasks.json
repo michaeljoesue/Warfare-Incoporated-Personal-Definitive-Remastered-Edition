@@ -48,15 +48,6 @@
         "isDefault": true
       },
       "problemMatcher": []
-    },
-    {
-      "label": "WI | Preview tests (Node)",
-      "type": "process",
-      "command": "node",
-      "args": [
-        "tests/preview.test.cjs"
-      ],
-      "problemMatcher": []
     }
   ]
 }

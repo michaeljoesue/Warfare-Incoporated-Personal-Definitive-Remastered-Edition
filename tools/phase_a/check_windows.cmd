@@ -14,8 +14,6 @@ echo VS Code
 where code.cmd 2>nul || echo Not on PATH
 echo Git
 where git.exe 2>nul || echo Not on PATH
-echo Node
-where node.exe 2>nul || echo Not on PATH
 echo Python ^(a WindowsApps alias alone does not confirm an interpreter^)
 where python.exe 2>nul || echo Not on PATH
 where py.exe 2>nul
