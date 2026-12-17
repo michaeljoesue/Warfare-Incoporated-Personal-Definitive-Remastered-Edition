@@ -72,7 +72,8 @@ void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
                      s.over(radar) || s.presented.pick(s.cursor)) c = point;
             else if (auto cell = viewport::pick(s.view,s.cursor)) {
                 const bool unknown = s.squad && s.squad->light(*cell)==ux::Light::unknown;
-                c = (unknown || s.sim.world().map().passable(*cell)) ? cross : blocked;
+                const auto& grid=s.fleet()?s.fleet()->navigation():s.sim.world().map();
+                c = (unknown || grid.passable(*cell)) ? cross : blocked;
             }
             if (c && SDL_GetCursor()!=c) SDL_SetCursor(c);
         }

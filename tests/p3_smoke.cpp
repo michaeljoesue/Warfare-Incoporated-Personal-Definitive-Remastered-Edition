@@ -1,4 +1,5 @@
 #include "p3_view.hpp"
+#include "pass_sample.hpp"
 #include <cstdio>
 #include <stdexcept>
 
@@ -922,6 +923,23 @@ void smoke(SDL_Renderer* r,const Art& art,View& v) {
     check(!lab.visible && s.ticks==460 && v.clock.paused() && v.orders.size()==1 &&
           v.trails.transit.cars==beforeLab.cars && pickSet.ids==firstTeam.ids,
           "Experiment changed group or simulation");
+    const auto paintSample=[&](bool present) {
+        if (present) require(SDL_RenderPresent(r));
+        else drawPass(r,art,v);
+    };
+    const auto quiet=[](unsigned) { return false; };
+    key(SDLK_Y);
+    const auto holdStep=s.ticks;
+    samplePass(v,"p3","idle",paintSample,quiet);
+    check(s.ticks==holdStep && v.orders.empty(),"Idle sample changed traffic");
+    samplePass(v,"p3","aim",paintSample,[&](unsigned i) {
+        hover(v.screenX(77.5+i%9),v.screenY(30.5+i%4));
+        return true;
+    });
+    check(s.ticks==holdStep && v.orders.empty(),"Preview profiling emitted commands");
+    key(SDLK_RETURN); key(SDLK_SPACE);
+    samplePass(v,"p3","rolling",paintSample,quiet);
+    check(s.ticks>holdStep && v.orders.size()==1,"Rolling sample did not execute order");
     key(SDLK_ESCAPE); check(!v.running,"Window exit");
     std::printf("P3 SDL: 500 parked at %u, %u switches, closure, controls and presets passed\n",
                 finish,classicTurns);

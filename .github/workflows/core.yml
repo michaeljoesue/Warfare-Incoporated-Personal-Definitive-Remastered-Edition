@@ -76,6 +76,18 @@ jobs:
             }
             if ($after.Maximum -ge $before.Maximum) { throw "Maximum stop did not improve for $case" }
           }
+          $checkpoints = @(Import-Csv -LiteralPath 'build/win-x64/t03-checkpoints.csv')
+          if ($checkpoints.Count -ne 100 -or $checkpoints[-1].restores -ne '120') { throw 'Incomplete T03 restore trace' }
+          for ($i=0; $i -lt 100; $i++) {
+            if ([int]$checkpoints[$i].tick -ne (100*($i+1)) -or !$checkpoints[$i].digest) { throw 'Invalid checkpoint' }
+          }
+          $drives = @(Import-Csv -LiteralPath 'build/win-x64/t03-drive.csv' | Group-Object profile,closures)
+          if ($drives.Count -ne 4) { throw 'Missing drive case' }
+          foreach ($drive in $drives) {
+            $finish = $drive.Group[-1]
+            if ($finish.parked -ne '24' -or [int]$finish.tick -ne $drive.Count) { throw 'Invalid drive trace' }
+          }
+          Write-Host 'T03 checked 100 checkpoints and four complete drive traces'
           Write-Host 'P3 replays, closure schedule and four per-car pace comparisons passed'
       - name: Preserve per-step P2 and P3 traces
         if: ${{ !cancelled() }}
@@ -169,12 +181,17 @@ jobs:
           Copy-Item -LiteralPath docs/T02.2-play.txt -Destination trial/T01.txt
           Copy-Item -LiteralPath build/win-x64/relay.png -Destination trial
           Copy-Item -LiteralPath build/win-x64/canyon.png -Destination trial
-          foreach ($tag in 'aim-full','drive','drive-end') {
-            $frame = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
-            for ($i=0; $i -lt $frame.Length; $i+=4096) {
-              Write-Host ("P3_FRAME_$tag " + $frame.Substring($i,[Math]::Min(4096,$frame.Length-$i)))
-            }
+          New-Item -ItemType Directory -Path trial/samples
+          foreach ($sample in 'p2-idle','p2-rolling','p2-redirect','p3-idle','p3-rolling','p3-aim') {
+            $file = "build/win-x64/$sample.csv"
+            $rows = @(Import-Csv -LiteralPath $file)
+            if ($rows.Count -ne 48 -or $rows[-1].frame -ne '48') { throw "Missing frames for $sample" }
+            $inputs = @($rows | Where-Object { [long]$_.input_to_present_ns -gt 0 })
+            if (($sample -eq 'p3-aim' -and $inputs.Count -ne 48) -or
+                ($sample -eq 'p2-redirect' -and $inputs.Count -ne 4)) { throw "Input markers for $sample" }
+            Copy-Item -LiteralPath $file -Destination trial/samples
           }
+          Write-Host 'T03 checked 288 software frames including 52 input samples'
           $license = Get-ChildItem -Path "$env:RUNNER_TEMP/sdl3" -Recurse -Filter LICENSE.txt | Select-Object -First 1
           if (-not $license) { throw 'SDL license missing' }
           Copy-Item -LiteralPath $license.FullName -Destination trial/SDL-LICENSE.txt
