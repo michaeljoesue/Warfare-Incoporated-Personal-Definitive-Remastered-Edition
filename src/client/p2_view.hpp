@@ -3,6 +3,7 @@
 #include "art.hpp"
 #include "wi/p2.hpp"
 #include "wi/response.hpp"
+#include "wi/queue_times.hpp"
 #include "wi/flow_pose.hpp"
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,7 @@ constexpr SDL_FRect field{0,60,960,600}, radar{1008,108,224,224};
 constexpr float centerX=480,centerY=360;
 constexpr unsigned rates[]{1,4,8,16};
 
+enum class Panel { selection,diagnostics,timing,queues,parking,orders,search };
 enum class Cue { quiet,changed,unchanged,invalid,baseline,empty,saved,missing };
 using Selection=std::bitset<p2::count>;
 
@@ -23,13 +25,17 @@ struct View {
     flow::Poses poses;
     StepClock clock;
     p2::Response response;
-    bool timing=false;
+    p2::QueueWatch queues;
+    Selection priorBookings;
+    unsigned orderNodes=0,orderSearches=0,peakStop=0,peakNodes=0;
+    Panel panel=Panel::selection;
     flow::Routes routes=flow::Routes::octile;
-    bool smooth=true,settling=false,settled=false,diagnostics=false;
+    bool smooth=true,settling=false,settled=false;
     Nanoseconds time=0,feedback=0;
     Cue cue=Cue::quiet;
     unsigned rate=2, budget=p2::sliced;
     flow::Merge merge=flow::Merge::pairs;
+    flow::Handoff handoff=flow::Handoff::carry;
     double alpha=0;
     float cx=64.5f,cy=64.5f,scale=10;
     Selection selected=Selection{}.set();
@@ -46,12 +52,17 @@ struct View {
         clock.clear(0);
     }
 
-    void reset() {
-        column=p2::approach(grid,merge);
+    void reset(flow::Parking parking=flow::Parking::nearby,
+               flow::Repeat repeat=flow::Repeat::compact) {
+        column=p2::approach(grid,merge,handoff,parking,repeat);
         column.order(p2::entry,p2::rally,routes);
         poses.reset(column);
         settling=settled=false;
         response={};
+        queues={};
+        priorBookings.reset();
+        orderNodes=orderSearches=peakStop=peakNodes=0;
+        panel=Panel::selection;
         cue=Cue::quiet;
         feedback=0;
         clock.clear(time);
@@ -60,6 +71,60 @@ struct View {
         open=true;
         dragging=boxing=shift=false;
         selected.set(); groups={}; active=-1;
+    }
+
+    void toggle(Panel value) {
+        panel=panel==value?Panel::selection:value;
+    }
+
+    // Stop before the player's command. F8 uses the fully settled
+    // formation instead of relying on a hard-coded arrival tick.
+    void prepareSplit(SDL_Keycode key,bool original,bool older) {
+        const bool again=key==SDLK_F9 || key==SDLK_F10 || key==SDLK_F11;
+        const bool parked=key==SDLK_F8 || key==SDLK_F9 || key==SDLK_F11;
+        const unsigned tick=parked?p2::timeout:key==SDLK_F6?900u:1400u;
+        routes=flow::Routes::octile;
+        merge=flow::Merge::pairs;
+        handoff=flow::Handoff::carry;
+        budget=p2::sliced;
+        const auto repeat=older && key==SDLK_F9?flow::Repeat::legacy:
+                          !original?flow::Repeat::compact:
+                          again?flow::Repeat::adaptive:flow::Repeat::legacy;
+        reset(original && !again?flow::Parking::original:flow::Parking::nearby,repeat);
+        rate=parked?0:2;
+        scale=parked?16.f:8.f;
+        if (parked) focus(104.5f,64.5f);
+        else focus(64.5f,64.5f);
+        while (column.stats().ticks<tick && !column.complete()) {
+            column.tick(budget);
+            poses.capture(column);
+        }
+        clock.pause(true,time);
+        selected.reset();
+        if (parked && column.complete()) {
+            poses.capture(column,true);
+            settled=true;
+        }
+        const unsigned stride=parked || again?2:5;
+        for (unsigned i=0;i<p2::count;i+=stride) selected.set(i);
+        panel=parked?Panel::parking:Panel::queues;
+        if (again) {
+            // Use the same recipients from either side of the gate.
+            // Finish the first interval with the regular simulation clock paused.
+            groups[0]=selected;
+            redirect(p2::north);
+            const unsigned gap=key==SDLK_F11?12u:90u;
+            for (unsigned n=0;n<gap && !column.complete();++n) step();
+            for (unsigned i=0;i<p2::count;++i) {
+                if (i%4==0) groups[1].set(i);
+                if (i%3==0) groups[2].set(i);
+            }
+            selected=groups[1]; active=1;
+            panel=key==SDLK_F9?Panel::orders:Panel::search;
+            cue=Cue::quiet; feedback=0;
+            scale=parked?12.f:9.f;
+            focus(parked?104.5f:80.5f,64.5f);
+        }
     }
 
     void selectAt(float x,float y) {
@@ -121,11 +186,44 @@ struct View {
         for (unsigned i=0;i<p2::count;++i) if (selected[i]) ids.push_back(i);
         p2::Response next;
         next.begin(column,ids,target);
+        Selection booked;
+        for (unsigned i=0;i<p2::count;++i) {
+            const auto& u=column.members()[i];
+            if (!next.delay[i] && u.bay>=0 && !u.arrived && !u.diverting) booked.set(i);
+        }
         if (!column.retarget(ids,target)) { cue=Cue::unchanged; return; }
+        priorBookings=booked;
+        orderNodes=column.stats().expanded;
+        orderSearches=column.stats().searches;
+        peakStop=peakNodes=0;
         response=std::move(next);
+        queues.begin(column);
         cue=Cue::changed;
         if (settled) poses.capture(column,true);
         settled=settling=false;
+    }
+
+    unsigned parkingRadius2() const {
+        unsigned farthest=0;
+        for (const auto& u:column.members()) {
+            if (!u.arrived) continue;
+            const int dx=u.motion.to.x-u.goal.x,dy=u.motion.to.y-u.goal.y;
+            farthest=std::max(farthest,unsigned(dx*dx+dy*dy));
+        }
+        return farthest;
+    }
+
+    void step() {
+        column.tick(budget,open);
+        response.sample(column);
+        queues.sample(column);
+        if (response.total) {
+            peakNodes=std::max(peakNodes,column.stats().nodes);
+            const unsigned elapsed=column.stats().ticks-response.issued;
+            for (const auto& u:column.members())
+                peakStop=std::max(peakStop,std::min(elapsed,u.wait));
+        }
+        poses.capture(column);
     }
 
     void update(Nanoseconds delta) {
@@ -135,9 +233,7 @@ struct View {
         const auto frame=clock.sample(time);
         for (unsigned n=0;n<frame.steps;++n) {
             if (!column.complete()) {
-                column.tick(budget,open);
-                response.sample(column);
-                poses.capture(column);
+                step();
             } else if (!settling) {
                 poses.capture(column,true);
                 settling=true;
@@ -192,12 +288,26 @@ struct View {
                 routes=routes==flow::Routes::octile?flow::Routes::axial:flow::Routes::octile;
                 reset(); break;
             case SDLK_V: smooth=!smooth; break;
-            case SDLK_I: timing=false; diagnostics=!diagnostics; break;
-            case SDLK_T: diagnostics=false; timing=!timing; break;
+            case SDLK_I: toggle(Panel::diagnostics); break;
+            case SDLK_T: toggle(Panel::timing); break;
+            case SDLK_Q: toggle(Panel::queues); break;
+            case SDLK_E: toggle(Panel::parking); break;
+            case SDLK_U: toggle(Panel::orders); break;
+            case SDLK_L: toggle(Panel::search); break;
+            case SDLK_F6:
+            case SDLK_F7:
+            case SDLK_F8:
+            case SDLK_F9:
+            case SDLK_F10:
+            case SDLK_F11: prepareSplit(e.key.key,shift,(e.key.mod&SDL_KMOD_CTRL)!=0); break;
             case SDLK_J: scale=32; focus(46.5f,64.5f); rate=0; break;
             case SDLK_G: open=!open; break;
             case SDLK_TAB: rate=(rate+1)%4; break;
             case SDLK_SPACE: clock.pause(!clock.paused(),time); break;
+            case SDLK_F2:
+                handoff=handoff==flow::Handoff::carry?flow::Handoff::rebuild:flow::Handoff::carry;
+                reset();
+                panel=Panel::diagnostics; break;
             case SDLK_M:
                 merge=merge==flow::Merge::pairs?flow::Merge::oldest:
                       merge==flow::Merge::oldest?flow::Merge::pressure:flow::Merge::pairs;
