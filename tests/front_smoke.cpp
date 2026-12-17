@@ -124,6 +124,66 @@ static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::pat
     }
     classicArtTest(r,t,root);
 }
+static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
+    namespace b=wi::basin;
+    Front f(root);
+    choose(f,0); choose(f,2);
+    check(f.page==Page::sandbox && f.field && !f.rate(),"sandbox menu");
+    auto& v=*f.field;
+    auto& w=v.world;
+    auto panelTab=[&](int n){ click(f,1090.f+n*69,103); };
+    auto item=[&](int n){ click(f,1135.f,158.f+39*n); };
+    auto point=[&](int x,int y,bool right=false){ click(f,40.f+x*32,108.f+y*32,right); };
+    auto image=[&](const char* path){
+        const auto before=w; v.until=0;
+        frame(f,r,t,path); check(w==before,"basin render");
+    };
+    image("front-basin.png");
+    check(w.grid(0).storage==8000 && w.grid(1).storage==8000 && w.first(0,b::replicator),"outposts");
+    panelTab(1); item(1);
+    check(!w.get(w.first(0,b::hrc))->n,"tech lock");
+    item(0); check(v.focus() && v.focus()->kind==b::hrc && v.focus()->n==1,"queue guard");
+    point(12,12,true); check(v.focus()->rally==b::cell(12,12),"rally");
+    panelTab(2); item(0);
+    check(v.focus()->kind==b::lab && v.focus()->n==1,"research");
+    key(f,SDLK_PERIOD); check(w.ticks==1,"single step");
+    key(f,SDLK_SPACE); for (int i=0;i<600;++i) f.tick();
+    key(f,SDLK_SPACE);
+    check(w.ticks==126 && v.focus()->paid==378 && !w.get(w.first(0,b::hrc))->work,"research clock");
+    image("front-research.png");
+    key(f,SDLK_F6); const auto saved=w;
+    key(f,SDLK_SPACE); for (int i=0;i<1800;++i) f.tick();
+    check(w.team[0].tech==1 && w.first(0,b::guard),"upgrade complete");
+    key(f,SDLK_F6); const auto later=w;
+    key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
+    key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
+    key(f,SDLK_F2); check(v.side==1,"swap side");
+    panelTab(3); item(7); point(20,16); point(20,16,true);
+    check(w.at(b::cell(20,16)) && w.get(w.at(b::cell(20,16)))->kind==b::hydra,"lab unit");
+    key(f,SDLK_1,SDL_KMOD_CTRL); key(f,SDLK_A); key(f,SDLK_1);
+    check(v.selected.size()==1 && v.focus()->kind==b::hydra,"lab group");
+    point(19,16,true);
+    check(v.focus()->action==b::travel,"lab move");
+    click(f,1350,556); click(f,1350,556); item(3); point(20,13); point(20,13,true);
+    check(w.first(1,b::gatling)!=0,"spawn page three");
+    image("front-spawn.png");
+    panelTab(4); item(7); key(f,SDLK_RETURN);
+    check(w.first(0,b::hq) && !w.first(0,b::generator) && !v.side,"HQ reset");
+    panelTab(0); item(0); point(1,6); check(w.get(w.first(0,b::hq))->site,"reserve");
+    key(f,SDLK_SPACE); for (int i=0;i<610;++i) f.tick(); key(f,SDLK_SPACE);
+    check(w.first(0,b::generator)!=0,"finish generator");
+    item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<1620;++i) f.tick(); key(f,SDLK_SPACE);
+    check(w.first(0,b::bullpup)!=0,"built miner");
+    panelTab(4); item(0); point(10,10); point(10,10,true);
+    check(w.ore[b::cell(10,10)]==50,"place ore");
+    key(f,SDLK_F1); image("front-basin-guide.png"); key(f,SDLK_F1);
+    item(9); key(f,SDLK_RETURN);
+    check(!w.first(0,b::hq) && !w.grid(1).mobiles,"empty reset");
+    key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
+    check(f.page==Page::play && !f.field,"exit");
+    for (auto name:{"basin-v1.sav","basin-v1.sav.bak"}) std::filesystem::remove(root/name);
+    std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
+}
 void smoke(SDL_Renderer* r,SDL_Texture* t) {
     const auto root=std::filesystem::path("copper-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
@@ -373,6 +433,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     std::printf("COPPER devices remap=ok groups=ok video=ok rollback=ok mixer=ok pan=ok drive=ok\n");
     for (auto file:{"crossing-2.sav","front.ini","crossing-1.sav","crossing-1.sav.bak"}) std::filesystem::remove(root/file);
     profilesUI(r,t,root);
+    sandboxCheck(r,t,root);
     std::filesystem::remove(root);
     std::printf("COPPER UI play=ok prefs=ok groups=ok backup=ok reload=ok win=%u replay=ok loss=ok quit=ok\n",victory.world.tick);
 }

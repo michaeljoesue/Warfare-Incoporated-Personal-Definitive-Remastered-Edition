@@ -1,0 +1,287 @@
+#include "basin_view.hpp"
+#include "atlas_view.hpp"
+#include <algorithm>
+#include <cmath>
+namespace wi::basin::ui {
+namespace {
+using atlas::ui::Canvas;
+using atlas::ui::Color;
+using std::to_string;
+constexpr Color ink=0x0c181f,slate=0x162c34,edge=0x29434a,muted=0x9eb9ba,
+    paper=0xf7eed5,gold=0xfeb55d,blue=0x63e4c6,red=0xff8172,light=0x6acbed;
+void outline(Canvas& c,float u,float v,float w,float h,Color color) {
+    c.line(u,v,u+w,v,color); c.line(u,v+h,u+w,v+h,color);
+    c.line(u,v,u,v+h,color); c.line(u+w,v,u+w,v+h,color);
+}
+void meter(Canvas& c,float x,float y,float w,int value,int top,Color color) {
+    c.box(x,y,w,5,ink);
+    if (top>0 && value>0) c.box(x,y,w*std::min(top,value)/top,5,color);
+}
+void button(Canvas& c,float x,float y,float w,float h,const std::string& label,Color bg,Color fg,int scale=1) {
+    c.box(x,y,w,h,bg);
+    c.label(x+w*.5f-float(label.size())*4*scale,y+h*.5f-4*scale,label,fg,scale);
+}
+std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TECH"; }
+std::string timeText(int t) {
+    t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
+}
+void terrain(Canvas& c,const View& v) {
+    c.box(ox-2,oy-2,width*tile+4,height*tile+4,edge);
+    for (int p=0;p<tiles;++p) {
+        const float x=float(px(p)),y=float(py(p));
+        const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
+        constexpr Color earth[]{0x584937,0x554936,0x594c39,0x574935,0x584938};
+        c.box(x,y,32,32,earth[n%5]);
+        for (int j=0;j<4;++j) {
+            const int f=(n+j*47)%157;
+            c.box(x+f%27,y+(f*7)%30,2+f%3,2,j%2?0x66533b:0x4a4033);
+        }
+        if (row(p)==10 || row(p)==11) {
+            c.box(x,y,32,32,0x66533c);
+            for (int h:{6,22}) { c.box(x,y+h,32,3,0x57432e); c.box(x,y+h+3,32,2,0x806647); }
+        }
+        if (v.world.rock[p]) {
+            c.box(x,y,32,32,0x332c2a); c.box(x+1,y+1,30,25,0x875543);
+            c.box(x+3,y+2,26,15,0xb47450); c.box(x+3,y+2,26,4,0xe39a65);
+            c.box(x+7+n%9,y+13,11,6,0x844836); c.box(x+9,y+24,12,4,0x543832);
+        }
+        if (const auto amount=v.world.ore[p]) {
+            const int tier=amount>=40?2:amount>=20?1:0;
+            if (!v.showArt || !v.art.show(c.r,count+tier,40,0,x+16,y+16,false,true)) {
+                for (int j=0;j<=tier;++j) {
+                    const float u=x+6+j*8,vv=y+11+(n+j*5)%8;
+                    c.box(u-2,vv+2,11,10,0x303538); c.box(u,vv,7,10,0x48849b);
+                    c.box(u+1,vv-4,5,8,light); c.box(u+2,vv-4,2,5,paper);
+                }
+            }
+        }
+    }
+}
+void fallback(Canvas& c,const Actor& a,float x,float y,Color color) {
+    const int k=a.kind;
+    const float w=32.f*a.def().w,h=32.f*a.def().h;
+    if (k<hrc) {
+        if (k<eagle) {
+            c.box(x+10,y+9,14,18,ink); c.box(x+12,y+10,10,14,color);
+            c.box(x+12,y+6,9,7,paper); c.box(x+9,y+16,14,4,slate);
+            c.label(x+13,y+15,k==raider?"R":k==guard?"G":k==trooper?"T":k==scout?"S":"M",paper);
+        } else {
+            c.box(x+2,y+6,28,22,ink); c.box(x+5,y+7,22,18,0x596b68);
+            c.box(x+6,y+8,20,4,color); c.box(x+6,y+20,20,4,color);
+            if (k==bullpup || k==dominion) {
+                c.box(x+8,y+9,15,14,ink); c.label(x+12,y+12,k==bullpup?"B":"D",gold);
+            } else {
+                float angle=(a.dir-2)*.785398163f;
+                if (valid(a.aim)) angle=std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos)));
+                for (int j=0;j<3;++j) c.line(x+16,y+15+j,x+16+17*std::cos(angle),y+15+j+17*std::sin(angle),j==1?paper:ink);
+                c.box(x+10,y+10,12,12,ink); c.label(x+12,y+12,std::string(1,a.def().name[0]),color);
+            }
+        }
+        return;
+    }
+    c.box(x+1,y+1,w-2,h-2,0x282827);
+    c.box(x+3,y+2,w-6,h-9,0x52646b);
+    c.box(x+3,y+2,w-6,4,color);
+    if (k==wall) { c.box(x+5,y+8,22,13,0x98a19c); return; }
+    for (int i=0;i<a.def().w;++i) {
+        const float u=x+32*i;
+        c.box(u+6,y+10,20,h-24,0x253c42);
+        for (float j=0;j<h-28;j+=6) c.box(u+7,y+11+j,18,3,0x708182);
+    }
+    if (k==gatling || k==rocket) {
+        c.box(x+9,y+7,14,16,ink); c.label(x+12,y+11,k==rocket?"R":"G",gold);
+    } else if (k==generator) {
+        for (int j:{0,1}) { c.box(x+9+j*25,y+7,19,20,0x586564); c.box(x+11+j*25,y+8,15,12,gold); }
+    }
+    if (k==hq || k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color); }
+}
+void drawActor(Canvas& c,const View& v,const Actor& a) {
+    float x=float(px(a.pos)),y=float(py(a.pos));
+    if (a.next>=0) {
+        const float t=float(a.progress)/((a.dir&1)?362:256);
+        x+=(px(a.next)-x)*t; y+=(py(a.next)-y)*t;
+    }
+    const auto& w=v.world;
+    const bool chosen=std::find(v.selected.begin(),v.selected.end(),a.id)!=v.selected.end();
+    const Color color=a.side?red:blue;
+    const float widthPx=a.def().w*32.f,heightPx=a.def().h*32.f;
+    const float mid=x+widthPx*.5f;
+    if (chosen) {
+        outline(c,x-1,y-1,widthPx+1,heightPx+1,paper);
+        int p=a.goal;
+        if (const auto* b=w.get(a.target)) p=b->pos;
+        if (a.action==haul && w.get(a.home)) p=w.get(a.home)->pos;
+        if (a.rally>=0) p=a.rally;
+        if (valid(p)) {
+            float u=mid,q=y+heightPx*.5f;
+            for (int j=0;j<=a.stops;++j) {
+                if (j) p=a.route[j-1];
+                const float endX=px(p)+16.f,endY=py(p)+16.f;
+                for (int i=0;i<24;++i) c.box(u+(endX-u)*i/24,q+(endY-q)*i/24,2,2,j?gold:paper);
+                outline(c,endX-5,endY-5,10,10,gold); u=endX; q=endY;
+            }
+        }
+    }
+    if (a.flash && a.aim>=0) c.line(mid,y+heightPx*.5f,px(a.aim)+16.f,py(a.aim)+16.f,gold);
+    if (!v.showArt || !v.art.draw(c.r,a,w,x,y)) fallback(c,a,x,y,color);
+    if (!portable(a.kind) && a.def().w>1) {
+        std::string label=a.def().name;
+        if (a.kind==radar) label="S.C.";
+        if (a.kind==generator) label="GEN";
+        if (a.kind==warehouse) label="STORE";
+        if (a.kind==command) label="CMD";
+        button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
+    }
+    meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
+    if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
+    if (a.n) meter(c,x+2,y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    if (!a.ready() || a.repair || !w.powered(a)) {
+        const char* state=!a.ready()?"SITE":a.repair?"+":"OFF";
+        button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+    }
+}
+void control(Canvas& c,View& v,Actor* a) {
+    const auto& w=v.world;
+    const auto g=w.grid(v.side);
+    const auto& s=w.team[v.side];
+    c.box(0,0,1440,77,slate);
+    button(c,24,20,40,48,"<",edge,paper,2);
+    c.label(83,19,"BASIN",paper,3);
+    c.label(84,52,"SANDBOX   /   NO AI",muted);
+    auto stat=[&](float x,const char* label,std::string value,Color tint) {
+        c.label(x,17,label,muted); c.label(x,39,value,tint,2);
+    };
+    stat(263,"CREDITS / STORAGE",to_string(s.credits)+"/"+to_string(g.storage),gold);
+    stat(507,"POWER / LOAD",to_string(g.power)+"/"+to_string(g.load),g.brownout()?red:blue);
+    stat(679,"UNITS / BASE",to_string(g.mobiles)+"/"+to_string(g.structures),paper);
+    stat(842,"GAME TIME",timeText(w.ticks),paper);
+    c.label(965,17,"TICK",muted); c.label(965,44,to_string(w.ticks),muted);
+    button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
+    button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
+    button(c,1272,20,144,48,v.side?"EAST F2":"WEST F2",v.side?red:blue,ink,2);
+    constexpr const char* titles[]{"BUILD","TRAIN","TECH","SPAWN","TOOLS"};
+    for (int j=0;j<5;++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    c.box(panel,144,344,437,slate);
+    int n=0;
+    for (const auto& entry:v.items()) {
+        const float y=144.f+n*39;
+        const bool active=entry.k==v.tool,hot=v.x>=panel && v.x<1416 && v.y>=y && v.y<y+39;
+        const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
+        c.box(panel,y,344,37,active?gold:hot?0x32535a:slate);
+        c.box(panel,y,4,37,active?paper:lock?edge:v.tab>=3?gold:blue);
+        const auto scale=entry.title.size()<=13?2:1;
+        c.label(panel+13,y+(scale==1?14:11),entry.title,active?ink:lock?muted:paper,scale);
+        c.label(1405.f-8*float(entry.detail.size()),y+14,entry.detail,active?ink:lock?muted:gold);
+        ++n;
+    }
+    if (v.tab==3) {
+        button(c,panel,540,169,42,"<  PREV",edge,paper);
+        button(c,panel+174,540,170,42,"NEXT  >   "+to_string(v.page+1)+"/3",edge,paper);
+    } else if (v.tab==2) {
+        c.label(1090,252,"RESEARCH PROGRAM",blue,2);
+        c.label(1090,299,"HRC   /   TROOPER AND RAIDER",paper);
+        c.label(1090,330,"VTS   /   HYDRA AND LIBERATOR",paper);
+        c.label(1090,350,"          CYCLOPS AND DOMINION",paper);
+        c.label(1090,397,"RESEARCH PAUSES THAT FACTORY TYPE.",muted);
+        c.label(1090,418,"RESTORE POWER TO CONTINUE.",muted);
+        c.label(1090,482,"MINED  +"+to_string(s.delivered),gold,2);
+    } else c.label(1086,553,v.tab==4?"RESET REQUIRES CONFIRMATION":v.tab?"RIGHT CLICK GROUND FOR RALLY POINT":"BUILD WITHIN 5 TILES OF YOUR BASE",muted);
+    c.box(panel,594,344,131,slate);
+    if (a) {
+        const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
+        c.label(1086,607,who,paper,2);
+        c.label(1086,637,"HP "+to_string(a->hp)+"/"+to_string(a->def().hp)+"  ID "+to_string(a->id)+
+                (a->repair?"  REPAIRING":""),a->side?red:blue);
+        const Actor* owner=a->builder?w.get(a->builder):a;
+        if (owner && owner->n) {
+            const int k=owner->queue[0];
+            std::string label=!w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+                s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
+            c.label(1086,663,label+"   Q "+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
+            meter(c,1086,690,315,owner->work,duration(k),gold);
+        } else {
+            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE"};
+            std::string state=action[a->action];
+            if (!w.powered(*a)) state="OFFLINE";
+            if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
+            else if (a->kind==bullpup && a->action==haul && s.credits>=g.storage) state="STORAGE FULL";
+            c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
+            const auto& d=a->def();
+            std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
+            if (portable(a->kind) || d.range) line="RNG "+to_string(d.range)+"  HIT "+to_string(d.infantry)+"/"+to_string(d.vehicle)+"/"+to_string(d.building)+"  MOVE "+to_string(d.speed);
+            c.label(1086,692,line,muted);
+        }
+    } else {
+        c.label(1087,613,"FIELD CONSOLE",paper,2); c.label(1087,654,"SELECT A UNIT OR STRUCTURE",muted);
+        c.label(1087,688,"F1   FIELD GUIDE",blue);
+    }
+    const char* commands[]{"S   STOP",a && a->kind==dominion?"D   DEPLOY":a && a->kind==bullpup?"M   MINE":"F   ADVANCE",
+        "R   REPAIR","SELL","X   CANCEL","H   FIRE MODE","F6  SAVE","F9  LOAD"};
+    for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
+}
+void overlay(Canvas& c,const View& v) {
+    if (!v.help && !v.leave && !v.confirm) return;
+    if (v.help) {
+        c.box(246,149,948,602,ink);
+        outline(c,246,149,948,602,blue);
+        c.label(286,185,"BASIN   /   FIELD GUIDE",gold,3);
+        const char* lines[]{
+            "SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM",
+            "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
+            "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
+            "BUILD FROM HQ    TRAIN VIA HRC / VTS    TECH VIA R&D",
+            "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
+            "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
+            "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
+            "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
+            "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
+            "F6 SAVE    F9 LOAD    SHIFT+F9 BACKUP    F3 ART",
+            "ESC CANCEL OR RETURN   /   ANY KEY CLOSES THIS PAGE"};
+        for (int j=0;j<11;++j) c.label(286,253+j*42.f,lines[j],j==10?blue:paper,2);
+    } else {
+        c.box(405,339,630,240,ink);
+        outline(c,405,339,630,240,gold);
+        c.label(453,384,v.leave?"LEAVE SANDBOX?":"REPLACE CURRENT MAP?",paper,2);
+        c.label(453,438,"UNSAVED CHANGES WILL BE LOST.",muted,2);
+        button(c,490,488,202,52,"ENTER   YES",gold,ink,2);
+        button(c,747,488,202,52,"ESC   BACK",edge,paper,2);
+    }
+}
+}
+void View::draw(SDL_Renderer* r) {
+    if (showArt) art.load(r,folder);
+    Canvas c(r);
+    c.color(ink); atlas::ui::require(SDL_RenderClear(r));
+    auto* a=focus();
+    const SDL_Rect clip{ox,oy,width*tile,height*tile};
+    atlas::ui::require(SDL_SetRenderClipRect(r,&clip));
+    terrain(c,*this);
+    for (int layer:{0,1}) for (const auto& b:world.all)
+        if (b.alive() && int(portable(b.kind))==layer) drawActor(c,*this,b);
+    if (drag) outline(c,startX,startY,x-startX,y-startY,blue);
+    const int p=locate(x,y);
+    if (valid(p)) {
+        if (tool>=0 && tool<count) {
+            const auto& d=spec[tool];
+            const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
+            const auto color=ok?blue:red;
+            outline(c,float(px(p)),float(py(p)),32.f*d.w-1,32.f*d.h-1,color);
+            if (factory(tool) || tool==processor) outline(c,float(px(p)),py(p)+32.f*d.h,32.f*d.w-1,31,gold);
+        } else outline(c,float(px(p)),float(py(p)),31,31,tool>=0?gold:paper);
+    }
+    atlas::ui::require(SDL_SetRenderClipRect(r,nullptr));
+    control(c,*this,a);
+    std::string tip=assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
+    if (valid(p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
+    if (auto* hover=world.get(world.at(p))) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
+        "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
+    if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
+        tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+    if (SDL_GetTicks()<until) tip=message;
+    c.label(24,816,tip,tool>=0?gold:paper,2);
+    const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";
+    c.label(24,863,"F3 ART   "+artLabel+"    F6 SAVE    F9 LOAD    F2 TEAM    CTRL + 0-9 GROUP    ESC BACK",muted);
+    button(c,884,850,164,36,"F1   GUIDE",slate,blue);
+    overlay(c,*this);
+}
+}

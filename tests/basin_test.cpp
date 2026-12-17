@@ -115,13 +115,14 @@ void combat() {
     }
     World w;
     int raid=w.spawn(0,raider,cell(1,8)),store=w.spawn(1,warehouse,cell(4,8));
-    w.spawn(1,processor,cell(14,8));
+    w.spawn(1,processor,cell(19,8));
     check(!w.direct(raid,cell(4,8)),"capture");
     run(w,90); check(!w.get(raid) && w.get(store)->side==0 && w.team[0].credits==7500,"transfer");
     int truck=w.spawn(0,dominion,cell(8,3));
     w.paint(cell(7,3),-1); check(!w.deploy(truck),"overlap");
     w.paint(cell(7,3),0); check(w.deploy(truck) && w.first(0,hq)==truck,"deploy");
     int gun=w.spawn(0,eagle,cell(11,4));
+    check(!w.spawn(0,replicator,cell(17,7)),"portal overlap");
     int portal=w.spawn(0,replicator,cell(10,7));
     check(!w.direct(gun,cell(12,7)) && portal,"replicate");
     run(w,150); check(w.at(cell(11,11))==gun && w.at(cell(13,11)) && w.team[0].credits==7400,"copy");

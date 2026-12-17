@@ -1,0 +1,53 @@
+#pragma once
+#include "wi/basin.hpp"
+#include <SDL3/SDL.h>
+#include <memory>
+#include <vector>
+#include <map>
+namespace wi::basin::ui {
+constexpr int ox=24,oy=92,tile=32,panel=1072;
+constexpr int px(int p) { return ox+tile*col(p); }
+constexpr int py(int p) { return oy+tile*row(p); }
+int locate(float x,float y);
+struct Art {
+    struct Frame {
+        std::shared_ptr<SDL_Texture> image;
+        int x=0,y=0,w=0,h=0,hold=1;
+    };
+    std::map<int,std::vector<Frame>> strips;
+    int loaded=0,missing=0,types=0;
+    bool tried=false;
+    void load(SDL_Renderer* r,const std::filesystem::path& folder);
+    bool draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const;
+    bool show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,bool east,
+              bool icon=false,int clock=-1) const;
+};
+enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap };
+struct Item { int k; std::string title,detail; };
+struct View {
+    World world=World::start(1);
+    Art art;
+    std::filesystem::path folder;
+    std::vector<int> selected;
+    std::array<std::array<std::vector<int>,10>,2> groups;
+    bool exitRequested=false;
+    bool paused=true,drag=false,brush=false,assault=false,help=false,leave=false,showArt=true;
+    int side=0,tab=0,page=0,speed=1,phase=0,tool=-1,preset=1,confirm=0;
+    float x=-1,y=-1,startX=0,startY=0;
+    std::string message;
+    Uint64 until=0;
+    explicit View(const std::filesystem::path& where):folder(where) {}
+    Actor* focus();
+    std::vector<Item> items();
+    void choose(int k);
+    void reset(int layout);
+    void tell(std::string msg);
+    void command(int which);
+    void apply(int p);
+    void target(int p,bool more);
+    void event(const SDL_Event& e);
+    void tick();
+    void draw(SDL_Renderer* r);
+    int rate() const { return paused || help || leave || confirm?0:speed; }
+};
+}
