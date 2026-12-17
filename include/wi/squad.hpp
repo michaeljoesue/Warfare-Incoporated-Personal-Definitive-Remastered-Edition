@@ -61,6 +61,8 @@ public:
     unsigned slots() const { return static_cast<unsigned>(rovers_.size()); }
     Mask activeMask() const { return (1u<<slots())-1; }
     bool gate();
+    traffic::Edit barrier(Cell cell);
+    bool clearBarriers();
     const traffic::Dispatch* dispatch() const { return dispatch_.get(); }
     const traffic::Fleet* fleet() const { return dispatch_ ? &dispatch_->fleet() : nullptr; }
     unsigned budget() const {

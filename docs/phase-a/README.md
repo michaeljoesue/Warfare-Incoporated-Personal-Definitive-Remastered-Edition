@@ -2,13 +2,15 @@
 
 **项目定位**　个人自用的传统 2D RTS。开发目标是让作者在 Windows 上独立游玩和制作任务。实时 3D、公开发行和商业化均不在计划内。
 
-**当前阶段**　已核对源码和参考实现，旧版在 Windows 测试机上经过构建适配后跑通隔离续局。[A05 流畅度与 PC 操作体验](A05.md) 已纳入开发顺序。T02.2 单车试玩已由作者验收。T02.3 四车操作试验已由作者验收。T03.1 四车通行已验收。T03.2 已收到作者确认。T03.3 收到作者确认。T03.4 行进中局部改令已由作者验收。T03.5 途中存档与恢复已由作者确认。T03.6 步兵移动已由作者确认。T03.7 的 24 人会车已由作者确认。T03.8 作为四方向基线保留，已按作者指示进入下一阶段。T03.9 已收到作者确认。T03.10 已收到作者确认。T03.14 和 T03.15 已完成云端构建。T03.16 东侧停车与发车已由作者验收。T03.17 已完成连续改令的云端测试。T03.18 寻路与停车范围已由作者验收。T03.19 双向通行、T03.20 四入口清障、T03.21 车数不均与连续封路已完成云端验证，待作者试玩。T03.22 长队等待已由作者验收。T03.23 反复起停已由作者验收。T03.24 单车跟踪与同刻回放已由作者验收。
+**当前阶段**　T03 已于 2026-12-17 经作者确认验收，收尾版本为 T03.34。阅读[开发日志与遗留课题](T03-devlog.md)、[验收报告](T03-modern.md)或[试玩说明](../T03.34-play.txt)。下一批次 T04 计划验证采集、交货、建造和生产。
+
+**早期记录**　已核对源码和参考实现，旧版在 Windows 测试机上经过构建适配后跑通隔离续局。[A05 流畅度与 PC 操作体验](A05.md) 已纳入开发顺序。T02.2 单车试玩已由作者验收。T02.3 四车操作试验已由作者验收。T03.1 四车通行已验收。T03.2 已收到作者确认。T03.3 收到作者确认。T03.4 行进中局部改令已由作者验收。T03.5 途中存档与恢复已由作者确认。T03.6 步兵移动已由作者确认。T03.7 的 24 人会车已由作者确认。T03.8 作为四方向基线保留，已按作者指示进入下一阶段。T03.9 已收到作者确认。T03.10 已收到作者确认。T03.14 和 T03.15 已完成云端构建。T03.16 东侧停车与发车已由作者验收。T03.17 已完成连续改令的云端测试。T03.18 寻路与停车范围已由作者验收。T03.19 双向通行、T03.20 四入口清障、T03.21 车数不均与连续封路已完成云端验证。T03.22 长队等待已由作者验收。T03.23 反复起停已由作者验收。T03.24 单车跟踪与同刻回放已由作者验收。T03.25 框选与编队召回已由作者验收。T03.26 和 T03.27 加入编队通行统计与集合点指令。T03.28 至 T03.30 形成[移动与指令基线](T03-acceptance.md)。
 
 | 工作项 | 完成的证据 | 未覆盖范围 |
 |---|---|---|
 | [A01 获取并分析现有代码](A01.md) | 两分支差异、关键函数、打包清单、用户测试包数据均已复核 | 静态分析不替代逐关游戏测试 |
 | [A02 确认现有游戏编译及运行环境](A02.md) | [校正后 Windows 构建及隔离重启通过](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49219147877)。本机缺项已定位 | 旧仓库原样编译有两类链接问题。旧版窗口与 M 编辑器仍需验证 |
-| [A03 对照分析 OpenD2K 与现有引擎](A03.md) | 固定 0.0.6 源码，逐模块分析并设计 D01–D04 差异实验 | 未运行第三方游戏，跨版本实验待实现 |
+| [A03 对照分析 OpenD2K 与现有引擎](A03.md) | 固定 0.0.6 源码，逐模块分析并设计 D01–D04 差异实验 | T03.31 开始隔离运行其原版寻路核心，未运行第三方战役 |
 | [A04 新引擎技术设计书](A04.md) | v1.2 设计基线，含依赖图、数据模型、指令时序、手册界面追踪、存档、性能预算和 T01–T08 验收条件 | 性能数字为目标。设计中标为候选的规则需试玩评审 |
 | [A05 游戏流畅度与 PC 操作体验](A05.md) | 12 项任务、对应批次、UX01 操作场景与实机采样方法已写入计划 | 单车插值和镜头操作已接入。四车操作已验收。硬件性能与后续通行规则需单独验证 |
 
@@ -169,7 +171,7 @@ F10 从过门中的队列开始，F9 和 F11 分别在停车区发车后 90 和 
 
 F9 的改道重试次数从 929 降至 241，最远车位由 24.02 格缩到 21.10 格。F10 累计寻路节点从 301,681 降至 157,228，尚未预约的车在前 48 步内有更多车辆改变了行驶时序。首次发车就使用极低预算时，北行到齐变慢。
 
-## T03.19　两边车队共用一条山口 · 待试玩
+## T03.19　两边车队共用一条山口 · 阶段记录
 
 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-19-two-way) · [试玩按键](../T03.19-play.txt) · [P3 近景](T03.19.png) · [对照记录](A02.md) · [通行规则](A04.md) · [试玩清单](A05.md)
 
@@ -177,7 +179,7 @@ F9 的改道重试次数从 929 降至 241，最远车位由 24.02 格缩到 21.
 
 默认每批 16 辆。双方入口都在排队时，上一批完全驶离才换向。支路按等候时间和排队车数决定先后，重点观察长队中是否仍有个别车辆长时间停住。默认回放中，500 辆车在 291.68 游戏秒内全部停稳，队首最长等待为 11.36 秒，单车最长连续停车为 88.56 秒。试场采用固定出发区和停车区，暂不支持手动改令或存档。
 
-## T03.20　四入口、临时封路与恢复 · 待试玩
+## T03.20　四入口、临时封路与恢复 · 阶段记录
 
 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-20-approaches) · [操作说明](../T03.20-play.txt) · [F7 近景](T03.20.png) · [实测对照](A02.md) · [通行规则](A04.md) · [试玩清单](A05.md)
 
@@ -185,7 +187,7 @@ F9 的改道重试次数从 929 降至 241，最远车位由 24.02 格缩到 21.
 
 两边各 250 辆。F7 有 16 辆车换了入口，其中 11 辆在封闭期间走了 2 号路，最终到齐用时与无障碍时相同。F8 中 500 辆同时静止 11.28 游戏秒，清障后四路首车均在 0.08 游戏秒内重新进入。路障位置仍限四处，重开计时只计算首车。
 
-## T03.21　车数不均、延迟出发与连续封路 · 待试玩
+## T03.21　车数不均、延迟出发与连续封路 · 阶段记录
 
 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-21-rolling-closures) · [操作说明](../T03.21-play.txt) · [试场画面](T03.21.png) · [数据对照](A02.md) · [时间表](A04.md) · [试玩清单](A05.md)
 
@@ -221,7 +223,38 @@ F9 至 F12 四组默认试场合计，重新起步由 67,523 次减至 59,734 �
 
 在 **wi_p3.exe** 里按 H 选中 209 号车，按 T 来回对照第 229.12 秒。也可以在 F9 至 F12 点选任意车辆，双击跟随，按 F 看全景。地图标出经过的路线和停车点。切换规则保留观察时刻及之前的手动操作，回放后暂停。F1 至 F8 也支持点选和跟随。
 
-**T03.25 建议**　先试验框选、多选和编队召回，检查密集车流中的选择是否准确。继续沿用现有通行规则。
+## T03.25　框选、多选与编队召回 · 已验收
+
+2026-12-16，作者确认本轮试玩通过。保留 [f7cda30 验收源码](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/f7cda30a815607a1a5703a5c7304a57747a16bf9) 和 [Windows 构建与编队测试](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49588858408)，供后续选择、编队和通行数据回归。
+
+[Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-25-control-groups) · [操作说明](../T03.25-play.txt) · [两组车示例](T03.25.png) · [拖框预览](T03.25-box.png) · [合并选择](T03.25-union.png) · [回归记录](A02.md) · [设计](A04.md) · [试玩清单](A05.md)
+
+运行 **wi_p3.exe**，按 M 进入暂停的 F9 示例。两组车已按位置选好。按 Shift + 2 合并，Ctrl + 3 保存，I 取消选择，再双击底部 3 号格定位。N 切换白框车，C 跟随，T 在两套规则间保留整组车号和观察时刻。也可在 F1 至 F12 自行框选、追加和保存十组车。选择和编队只用于观察。
+
+## T03.26　同一编队的等待和到达时间 · 阶段记录
+
+[Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-26-group-transit) · [读表说明](../T03.26-play.txt) · [途中](T03.26.png) · [完赛](T03.26-end.png) · [继续播放](T03.26-live.png) · [逐车数据](A02.md) · [统计方式](A04.md) · [试玩清单](A05.md)
+
+在 **wi_p3.exe** 按 P，查看两套通行规则下同一批车在第 1800 步的进度。按 Shift + P 直接看完赛。点第 1、2、3 格或自己框选另一批车，可随时改看同一刻的其他成员。按 T 切换地图所用的规则。按 U 显示或隐藏统计。
+
+## T03.27　给选中的车辆下达集合指令 · 阶段记录
+
+[Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-27-rally-orders) · [操作说明](../T03.27-play.txt) · [预留车位](T03.27.png) · [途中](T03.27-run.png) · [到齐](T03.27-end.png) · [逐车数据](A02.md) · [车位分配](A04.md) · [试玩清单](A05.md)
+
+在 **wi_p3.exe** 中按 D，观察第 1 组的 68 辆车如何从原车流中分出，停到紫旗周围。按空格继续，Shift + D 重开示例看最终结果。按 M 自己选组，右键点击主地图或小地图。只改变同向且尚未进山口的车辆。已进入山口的车辆沿用已分配的车位。
+
+## T03.28 至 T03.30　移动与指令 · 阶段记录
+
+[Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-28-movement-acceptance) · [中文说明](../T03.30-play.txt) · [整阶段验收记录](T03-acceptance.md) · [实测数据](A02.md) · [操作清单](A05.md)
+
+- **T03.28**　在 wi_p3.exe 按 Y 预览，移动鼠标可查看[候选车位](T03.28.png)或[车位不足](T03.28-full.png)。Enter 或右键确认。
+- **T03.29**　在 wi_client.exe 按 Z 查看[断路等待](T03.29.png)。Ctrl 加右键可在已勘察的空地设置或移除路障。[局部清障](T03.29-route.png)后车队保留原目标。存档同时保留路障与未完成的搜索。
+- **T03.30**　在 wi_p3.exe 按 E 进入[驾驶试验](T03.30.png)，两组参数分别控制车速变化和车距，按 T 切换当前画面。[收队结果](T03.30-end.png)同时显示在下方。再次按 E 返回，原试场保持进入前的进度。
+
+## T03.31 至 T03.34　通用地面寻路 · 已验收
+
+- 2026-12-17，作者确认本阶段完成。保留 [T03.34 源码](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/17c0050256dd3b631ae6b853a9166248979b10dc)和[验收构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/49998660843)为后续回归基线。
+- 现有试场的路线对照、混合车队和离屏负载测试已完成。[开发日志](T03-devlog.md)记录后续集成及复验条件。单车路线长度的结论限于固定样本。
 
 ## 操作体验如何分批验收
 
