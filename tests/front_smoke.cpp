@@ -82,14 +82,32 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     const auto icon=icons/"ShortRangeInfantry.png";
     const auto iconName=icon.u8string();
     check(SDL_SavePNG(png.get(),std::string(iconName.begin(),iconName.end()).c_str()),"editor PNG");
+    const auto smokeStrip=dir/"proc.anir.txt";
+    { std::ofstream out(smokeStrip);
+      out<<"strip 0 'test' frames 2 delay 0\n"
+         <<"  frame 0 bounds 0 0 14 12 hold 0 special 0 0\n"
+         <<"  frame 1 bounds 0 0 0 0 hold 5 special 0 0\n";
+    }
+    const auto firstPuff=dir/"proc.anir_0_0.png";
+    std::filesystem::copy_file(icon,firstPuff);
     b::ui::Art fieldArt;
     fieldArt.load(r,root);
-    check(fieldArt.types==3 && fieldArt.loaded==74,"sandbox frame inventory");
+    check(fieldArt.types==4 && fieldArt.loaded==75 && fieldArt.blanks==1,"sandbox frame inventory");
+    auto puffPixel=[&](int tick) {
+        check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r),"clear timed fixture");
+        check(fieldArt.show(r,b::processor,0,0,103,102,false,false,tick),"timed fixture");
+        const SDL_Rect rect{105,105,1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+        Uint8 red=0,green=0,blue=0,alpha=0;
+        check(sample && SDL_ReadSurfacePixel(sample.get(),0,0,&red,&green,&blue,&alpha),"blank sample");
+        return red;
+    };
+    check(puffPixel(0)!=7 && puffPixel(1)==7 && puffPixel(6)==7 && puffPixel(7)!=7,"timed blank");
     auto fieldWorld=b::World::start(1);
     const auto* tank=fieldWorld.get(fieldWorld.first(0,b::broadsword));
     check(tank && fieldArt.draw(r,*tank,fieldWorld,80,80) &&
           fieldArt.show(r,b::guard,40,0,115,115,false,true),"sandbox sprite draw");
-    fs::remove(icon); fs::remove(icons);
+    fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
     const auto before=app.game;
     app.art.reset();
     fs::remove(files.back());
@@ -100,7 +118,7 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     check(!app.art.active() && app.game==before,"invalid PNG");
     fieldArt={}; fieldArt.load(r,root);
     check(fieldArt.loaded==72 && fieldArt.missing && fieldArt.draw(r,*tank,fieldWorld,65,65),"sandbox per-frame fallback");
-    std::printf("BASIN art synthetic=74 editor=ok partial=72 recovery=ok\n");
+    std::printf("BASIN art synthetic=75 blank=ok editor=ok partial=72 recovery=ok\n");
     for (const auto& file:files) fs::remove(file);
     fs::remove(dir); fs::remove(link);
     std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");

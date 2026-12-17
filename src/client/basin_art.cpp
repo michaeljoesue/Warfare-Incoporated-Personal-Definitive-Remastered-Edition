@@ -83,8 +83,14 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
                         int index=-1,right=0,bottom=0,hold=0;
                         if (!(rowInfo>>word>>index>>word>>f.x>>f.y>>right>>bottom>>word>>hold) ||
                             index!=j || f.x< -256 || f.y< -256 || f.x>255 || f.y>255 ||
-                            right<=f.x || bottom<=f.y || right>256 || bottom>256 || hold<0 || hold>255) { ++missing; continue; }
-                        f.w=right-f.x; f.h=bottom-f.y; f.hold=1+hold+delay;
+                            right>256 || bottom>256 || hold<0 || hold>255) { ++missing; continue; }
+                        f.hold=1+hold+delay;
+                        // An empty frame is a timed pause, not a lost PNG.
+                        if (f.x==0 && f.y==0 && right==0 && bottom==0) {
+                            f.blank=true; ++blanks; continue;
+                        }
+                        if (right<=f.x || bottom<=f.y) { ++missing; continue; }
+                        f.w=right-f.x; f.h=bottom-f.y;
                         if (texture(r,dir/(stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png"),f)) ++loaded;
                         else ++missing;
                     }
@@ -111,6 +117,7 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,bool ea
         clock%=period; frame=0;
         while (clock>=seq[frame].hold) { clock-=seq[frame].hold; ++frame; }
     }
+    if (frame>=0 && frame<int(seq.size()) && seq[frame].blank) return true;
     const Frame& f=frame>=0 && frame<int(seq.size()) && seq[frame].image?seq[frame]:seq.front();
     if (!f.image) return false;
     SDL_FRect dst{x+f.x,y+f.y,float(f.w),float(f.h)};

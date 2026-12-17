@@ -13,9 +13,10 @@ struct Art {
     struct Frame {
         std::shared_ptr<SDL_Texture> image;
         int x=0,y=0,w=0,h=0,hold=1;
+        bool blank=false;
     };
     std::map<int,std::vector<Frame>> strips;
-    int loaded=0,missing=0,types=0;
+    int loaded=0,missing=0,types=0,blanks=0;
     bool tried=false;
     void load(SDL_Renderer* r,const std::filesystem::path& folder);
     bool draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const;
