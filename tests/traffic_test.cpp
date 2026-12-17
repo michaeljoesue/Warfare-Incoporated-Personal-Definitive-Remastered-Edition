@@ -154,6 +154,7 @@ void replay(const Grid& map) {
     }
     expect(accepted>=20,"Not enough valid replay samples");
     std::cout << "Traffic replay: 840 ticks, accepted=" << accepted << " unplanned=" << limited << '\n';
+    expect(limited==0,"Repeated commands exhausted the planner");
 }
 void corners(const Grid& map,const Grid& canyon) {
     expect(!legal(map,{13,8},{14,9},false),"Wall cut");

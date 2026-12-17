@@ -3,6 +3,8 @@
 #include "wi/squad.hpp"
 #include <SDL3/SDL.h>
 #include <string_view>
+#include <filesystem>
+#include <string>
 
 namespace wi::client {
 using viewport::Point;
@@ -19,6 +21,7 @@ struct Scene {
     std::optional<ux::Squad> squad;
     ux::PresentedFrame presented, pending;
     bool switching = false, selecting = false;
+    unsigned roster=traffic::convoy;
     Point anchor{};
     void presentedNow();
     void cancelInput();
@@ -33,6 +36,10 @@ struct Scene {
     Point cursor{-1,-1};
     std::string_view status = "READY";
     std::optional<Cell> rejected;
+    std::filesystem::path saveDirectory;
+    std::string notice;
+    bool noticeError=false;
+    Nanoseconds noticeUntil=0;
     unsigned completedMoves = 0;
 
     void resize(int logicalW, int logicalH, int pixelsW, int pixelsH, Nanoseconds now);
@@ -42,7 +49,10 @@ struct Scene {
     void event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods);
     FrameStep update(Nanoseconds now);
     void order(Cell target, bool append = false);
-    void trial(bool enabled,bool crossing,Nanoseconds now);
+    void editBarrier(std::optional<Cell> tile,Nanoseconds now);
+    void trial(bool enabled,bool crossing,Nanoseconds now,std::optional<bool> foot={});
+    void march(Nanoseconds now);
+    void columnTrial(Nanoseconds now);
     const traffic::Fleet* fleet() const { return squad ? squad->fleet() : nullptr; }
 private:
     Point grip_{}, velocity_{};
@@ -62,5 +72,6 @@ private:
     void zoom(Point at, double factor);
     void home();
     void stop();
+    void checkpoint(bool save,bool previous,Nanoseconds now);
 };
 } // namespace wi::client
