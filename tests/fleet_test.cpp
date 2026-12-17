@@ -59,6 +59,31 @@ std::uint64_t finish(Fleet& f,int budget,bool audit=true) {
     return history^f.hash();
 }
 
+void checkStrips() {
+    const auto t=landscape(48,32,1441);
+    unsigned seed=71293;
+    auto rnd=[&](int n){ seed=1664525u*seed+1013904223u; return int((seed>>8)%unsigned(n)); };
+    for (int trial=0;trial<40000;++trial) {
+        int r=1+rnd(15);
+        Point a{r+rnd(48*32-2*r+1),r+rnd(32*32-2*r+1)};
+        Point b{r+rnd(48*32-2*r+1),r+rnd(32*32-2*r+1)};
+        if (trial%4==0) a.x=b.x;
+        if (trial%5==0) a.y=b.y;
+        const int dx=b.x-a.x,dy=b.y-a.y;
+        const int bound=(16+r)*(std::abs(dx)+std::abs(dy));
+        bool clear=true;
+        for (int j=0;j<32 && clear;++j) for (int i=0;i<48 && clear;++i) {
+            if (t.open(i,j)) continue;
+            auto c=centre(i,j);
+            if (std::max(a.x,b.x)<=c.x-16-r || std::min(a.x,b.x)>=c.x+16+r ||
+                std::max(a.y,b.y)<=c.y-16-r || std::min(a.y,b.y)>=c.y+16+r) continue;
+            if (!bound || std::abs((c.x-a.x)*dy-(c.y-a.y)*dx)<bound) clear=false;
+        }
+        check(t.clear(a,b,r)==clear && t.clear(b,a,r)==clear,"strip versus projection");
+    }
+    std::cout<<"FLEET 40000 swept segments checked in both directions"<<std::endl;
+}
+
 void special() {
     Terrain diag({".#","#."});
     check(!diag.clear({16,16},{48,48}),"corner cut");
@@ -102,6 +127,28 @@ void special() {
     check(gates.metrics().moving>0,"no recovery");
     finish(gates,8000);
     check(gates.metrics().angled>0 && gates.metrics().follows>0,"mixed metrics");
+    Fleet step(Terrain({"......",".#....","......"}));
+    step.add(1,0,Kind::heavy); step.add(2,0,Kind::light);
+    const auto first=step.hash();
+    check(!step.translate(0,1) && step.hash()==first,"partial translation");
+    check(step.translate(1,0),"translate right");
+    check(!step.translate(-1,0) && !step.toggle(3,0),"active segment");
+    for (int tick=0;tick<24;++tick) step.tick();
+    check(step.units()[0].start==centre(2,0) && step.units()[1].start==centre(3,0),"offsets");
+    check(step.order(5,2),"new order");
+    step.tick();
+    step.stop(0);
+    for (int tick=0;tick<25;++tick) step.tick();
+    check(!step.travelling() && !step.metrics().ordered,"old order revived");
+
+    Fleet lost(Terrain({".#.","..."}));
+    lost.add(0,0,Kind::light); lost.order(2,0);
+    check(lost.toggle(2,0),"goal edit");
+    lost.tick(); check(lost.holding(),"blocked goal must hold");
+    check(lost.toggle(2,0),"goal clear");
+    finish(lost,1200);
+    check(lost.units()[0].start==centre(2,0),"restored goal");
+
     std::cout<<"FLEET gates=24 opposing=2 yields="<<pass.metrics().yields
              <<" angled="<<gates.metrics().angled<<" follows="<<gates.metrics().follows<<std::endl;
 }
@@ -123,7 +170,15 @@ std::pair<Tally,std::uint64_t> trial(int n,unsigned seed,bool audit) {
 }
 
 int main() try {
+    checkStrips();
     special();
+    for (int n:{100,500,1000}) {
+        Fleet trialScene=exercise(n);
+        auto key=finish(trialScene,24*(n*4+300),true);
+        std::cout<<"FLEET default="<<n<<" parked="<<trialScene.metrics().arrived
+                 <<" cycles="<<trialScene.metrics().cycles<<" longest="<<trialScene.metrics().longest
+                 <<" digest="<<key<<std::endl;
+    }
     std::ofstream csv("t03-fleet.csv");
     csv<<"seed,count,cycles,follows,yields,angled,longest_ticks,digest\n";
     for (int i=1;i<=102;++i) {

@@ -42,8 +42,7 @@ class Navigator {
     Terrain map;
     int margin;
     std::vector<Point> corners;
-    std::vector<std::vector<int>> links;
-    std::vector<bool> ready;
+    std::vector<std::vector<signed char>> links;
     Route dense(Point,Point) const;
 public:
     explicit Navigator(Terrain map,int radius=10);

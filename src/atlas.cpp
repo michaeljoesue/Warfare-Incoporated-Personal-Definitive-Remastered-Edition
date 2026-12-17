@@ -25,25 +25,23 @@ bool Terrain::edit(int x,int y,bool wall) {
 bool Terrain::clear(Point a,Point b,int r) const {
     if (r<1 || r>15 || std::min(a.x,b.x)<r || std::min(a.y,b.y)<r ||
         std::max(a.x,b.x)>32*w-r || std::max(a.y,b.y)>32*h-r) return false;
-    const int dx=b.x-a.x,dy=b.y-a.y;
-    const int extent=(16+r)*(std::abs(dx)+std::abs(dy));
-    // Every crossed tile lies within one neighbour of a sample (8+1+15 < 32).
-    // Samples only cull candidates. Test the entire segment against each
-    // inflated obstacle using both box axes and the normal of the segment.
-    const int n=std::max(std::abs(dx),std::abs(dy))/16+1;
-    int lastX=-3,lastY=-3;
-    for (int i=0;i<=n;++i) {
-        const int x=(a.x+dx*i/n)/32,y=(a.y+dy*i/n)/32;
-        if (x==lastX && y==lastY) continue;
-        for (int j=std::max(0,y-1);j<=std::min(y+1,h-1);++j)
-            for (int k=std::max(0,x-1);k<=std::min(x+1,w-1);++k) {
-                if ((std::abs(k-lastX)<=1 && std::abs(j-lastY)<=1) || open(k,j)) continue;
-                const auto p=centre(k,j);
-                if (std::max(a.x,b.x)<=p.x-16-r || std::min(a.x,b.x)>=p.x+16+r ||
-                    std::max(a.y,b.y)<=p.y-16-r || std::min(a.y,b.y)>=p.y+16+r) continue;
-                if (!extent || std::abs((p.x-a.x)*dy-(p.y-a.y)*dx)<extent) return false;
-            }
-        lastX=x; lastY=y;
+    // Select the major axis so each strip crosses only a few cells.
+    // Clip the segment to each column expanded by r. Project the clipped
+    // interval on the other axis using integer numerators. Both ends
+    // exclude tangency, just like the independent swept-box test.
+    const bool flip=std::abs(a.y-b.y)>std::abs(a.x-b.x);
+    if (flip) { std::swap(a.x,a.y); std::swap(b.x,b.y); }
+    if (a.x>b.x) std::swap(a,b);
+    const int span=std::max(1,b.x-a.x),slope=b.y-a.y;
+    const int first=(a.x-r)/32,last=(b.x+r-1)/32;
+    for (int k=first;k<=last;++k) {
+        int l=std::max(0,k*32-r-a.x);
+        int u=std::min(span,k*32+32+r-a.x);
+        int lo=l*slope,hi=u*slope;
+        if (lo>hi) std::swap(lo,hi);
+        int j=((a.y-r)*span+lo)/(32*span);
+        int end=((a.y+r)*span+hi-1)/(32*span);
+        for (;j<=end;++j) if ((flip?cells[k][j]:cells[j][k])!='.') return false;
     }
     return true;
 }
@@ -60,8 +58,7 @@ Navigator::Navigator(Terrain field,int r):map(std::move(field)),margin(r) {
             }
         if (count==1) corners.push_back(p);
     }
-    links.resize(corners.size());
-    ready.resize(corners.size());
+    if (corners.size()<=768) links.resize(corners.size());
 }
 
 namespace {
@@ -116,17 +113,38 @@ Route Navigator::plan(Point from,Point to) {
     if (map.clear(from,to,margin)) return {{from,to},0};
     if (corners.size()>768) return dense(from,to);
     int n=int(corners.size());
+    // An actual feasible path is an upper bound. Exclude every vertex
+    // outside the ellipse that could contain a shorter path. A failing
+    // estimate never eliminates candidates.
+    Route fallback;
+    double limit=std::numeric_limits<double>::infinity();
+    if (n>=96) {
+        fallback=dense(from,to);
+        if (fallback.found()) {
+            limit=1e-7;
+            for (std::size_t i=1;i<fallback.path.size();++i)
+                limit+=length(fallback.path[i-1],fallback.path[i]);
+        }
+    }
+    std::vector<double> ahead(n);
+    std::vector<int> active;
     std::vector<double> best(n+1,std::numeric_limits<double>::infinity());
     std::vector<int> parent(n+1,-1);
     Frontier queue;
     auto relax=[&](int u,int v,double d) {
         if (d>=best[v]) return;
         parent[v]=u; best[v]=d;
-        queue.emplace(d+(v==n?0:length(corners[v],to)),d,v);
+        queue.emplace(d+(v==n?0:ahead[v]),d,v);
     };
-    for (int i=0;i<n;++i)
-        if (map.clear(from,corners[i],margin)) relax(-1,i,length(from,corners[i]));
+    for (int i=0;i<n;++i) {
+        double start=length(from,corners[i]);
+        ahead[i]=length(corners[i],to);
+        if (start+ahead[i]>limit) continue;
+        active.push_back(i);
+        if (map.clear(from,corners[i],margin)) relax(-1,i,start);
+    }
     Route out;
+    out.expanded=fallback.expanded;
     while (!queue.empty()) {
         const auto [f,g,u]=queue.top(); queue.pop();
         if (best[u]<g) continue;
@@ -142,13 +160,20 @@ Route Navigator::plan(Point from,Point to) {
             relax(u,n,g+length(corners[u],to));
             continue;
         }
-        if (!ready[u]) {
-            for (int v=0;v<n;++v)
-                if (u!=v && map.clear(corners[u],corners[v],margin)) links[u].push_back(v);
-            ready[u]=true;
+        auto& row=links[u];
+        if (row.empty()) row.resize(n);
+        for (int v:active) {
+            if (best[v]<=g || row[v]<0) continue;
+            double d=g+length(corners[u],corners[v]);
+            if (d>=best[v] || d+ahead[v]>limit) continue;
+            if (row[v]==0) {
+                if (!links[v].empty() && links[v][u]) row[v]=links[v][u];
+                else row[v]=map.clear(corners[u],corners[v],margin)?1:-1;
+            }
+            if (row[v]>0) relax(u,v,d);
         }
-        for (int v:links[u]) relax(u,v,g+length(corners[u],corners[v]));
     }
-    return out;
+    fallback.expanded=out.expanded;
+    return fallback;
 }
 }
