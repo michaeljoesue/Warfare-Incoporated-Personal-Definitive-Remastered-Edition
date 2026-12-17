@@ -13,9 +13,14 @@ struct WorldTestAccess {
 }
 int main() {
     using namespace d2k::game;
+    // Even an empty map initializes build icons through the template table.
+    // No original data or unit definitions are needed by the static planner.
+    const auto empty=std::make_unique<d2k::formats::Templates>();
+    Rules rules{};
+    rules.templates=empty.get();
     int id, w, h, n;
     while (std::cin>>id>>w>>h>>n) {
-        auto world=std::make_unique<World>(w,h,Rules{});
+        auto world=std::make_unique<World>(w,h,rules);
         world->setModernMovement(true);
         for (int y=0;y<h;++y) {
             std::string row;
