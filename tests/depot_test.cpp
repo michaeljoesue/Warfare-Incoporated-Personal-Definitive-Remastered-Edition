@@ -178,7 +178,19 @@ void interruptions() {
     step(hand);
     check(hand.ledger().empty(),"stale credit");
     until(hand,[&]{return hand.truck(0).cargo==6;});
-    check(hand.ledger().back().plant==1,"manual destination lost");
+    // Both plants post on the same tick. The last receipt can belong to
+    // another truck, so match the entire batch by truck and destination.
+    int redirected=0,nearby=0;
+    for (const auto& r:hand.ledger()) {
+        if (r.truck==0) {
+            check(r.plant==1 && r.tick==hand.clock(),"manual destination lost");
+            redirected+=r.amount;
+        }
+        if (r.tick==hand.clock() && r.truck==2 && r.plant==0) nearby+=r.amount;
+    }
+    check(redirected==2 && nearby==2,"concurrent deposits");
+    std::cout<<"DEPOT simultaneous tick="<<hand.clock()<<" truck1-B="<<redirected
+             <<" truck3-A="<<nearby<<"\n";
     hand.setOnline(1,false);
     hand.order(1,Command::automatic);
     until(hand,[&]{return hand.done();});
