@@ -48,7 +48,12 @@ void View::reset(int layout) {
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
     tool=-1; drag=assault=brush=help=leave=false; paused=true;
     if (int id=world.first(side,hq)) selected.push_back(id);
-    until=0;
+    until=0; recordFromHere();
+}
+void View::recordFromHere() {
+    tape.clear(); overflow=replayOk=false;
+    anchor=std::make_unique<World>(world);
+    initialSelection=selected; initialSide=side; initialLeft=leftCol; initialTop=topRow;
 }
 std::vector<Item> View::items() {
     std::vector<Item> list;
@@ -135,18 +140,20 @@ void View::target(int p,bool more) {
 }
 void View::command(int which) {
     auto* a=focus();
-    tool=-1; brush=assault=drag=false;
     const auto file=folder/"basin-v2.sav";
     if (which==6) { tell(write(file,world)?"SANDBOX SAVED":"SAVE FAILED"); return; }
     if (which==7 || which==10) {
+        if (!anchor) return;
         auto source=file;
         if (which==10) source+=".bak";
         if (!std::filesystem::exists(source))
             source=folder/(which==10?"basin-v1.sav.bak":"basin-v1.sav");
         if (!read(source,world)) { tell("SLOT MISSING OR INVALID"); return; }
-        selected.clear(); groups={}; paused=true; phase=0; home();
+        selected.clear(); groups={}; paused=true; phase=tab=page=0; home();
+        tool=-1; brush=assault=drag=false; recordFromHere();
         tell("SANDBOX RESTORED   /   PAUSED"); return;
     }
+    tool=-1; brush=assault=drag=false;
     if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
@@ -186,9 +193,49 @@ void View::command(int which) {
 void View::tick() {
     if (!rate()) return;
     phase+=5;
-    if (phase>=24) { phase-=24; step(); }
+    if (phase>=24) { phase-=24; if (playback) replayTick(); else step(); }
+}
+void View::replayTick() {
+    auto& copy=*playback;
+    while (cursor<tape.size() && tape[cursor].time==copy.world.ticks) {
+        const auto& cmd=tape[cursor++];
+        copy.process(cmd.event,cmd.modifiers);
+    }
+    copy.paused=false; copy.speed=speed; copy.until=0;
+    if (copy.world.ticks<world.ticks) { copy.step(); return; }
+    replayOk=copy.world==world && cursor==tape.size();
+    playback.reset(); paused=true; phase=0;
+    tell(replayOk?"REPLAY VERIFIED   /   RETURNED TO LIVE GAME":"REPLAY MISMATCH   /   LIVE GAME PRESERVED");
 }
 void View::event(const SDL_Event& e) {
+    const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
+    if (playback) {
+        if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST || (key && (e.key.key==SDLK_ESCAPE || e.key.key==SDLK_F5))) {
+            playback.reset(); paused=true; phase=0; tell("REPLAY STOPPED");
+        } else if (key && e.key.key==SDLK_TAB) speed=speed==8?1:speed*2;
+        return;
+    }
+    if (key && e.key.key==SDLK_F5 && !help && !leave && !confirm) {
+        if (overflow || !anchor || anchor->ticks>=world.ticks) { tell("NO COMPLETE REPLAY"); return; }
+        playback=std::make_unique<View>(folder);
+        playback->world=*anchor; playback->side=initialSide; playback->preset=preset;
+        playback->leftCol=initialLeft; playback->topRow=initialTop;
+        playback->art=art; playback->showArt=showArt;
+        playback->selected=initialSelection;
+        cursor=0; phase=0; paused=true; replayOk=false; return;
+    }
+    const auto modifiers=SDL_GetModState();
+    const bool record=key || (e.type==SDL_EVENT_KEY_DOWN &&
+        (e.key.key==SDLK_LEFT || e.key.key==SDLK_RIGHT || e.key.key==SDLK_UP || e.key.key==SDLK_DOWN)) || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
+        (scrolling && e.type==SDL_EVENT_MOUSE_MOTION) || e.type==SDL_EVENT_MOUSE_WHEEL ||
+        e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
+    if (record && !(key && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
+        if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers});
+        else overflow=true;
+    }
+    process(e,modifiers);
+}
+void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; scrolling=drag=false; return; }
     const bool key=e.type==SDL_EVENT_KEY_DOWN;
     const auto code=key?e.key.key:0;
@@ -211,7 +258,7 @@ void View::event(const SDL_Event& e) {
     }
     if (e.type==SDL_EVENT_MOUSE_WHEEL) {
         int dy=int(e.wheel.y)*3;
-        if (SDL_GetModState()&SDL_KMOD_SHIFT) leftCol=std::clamp(leftCol-dy,0,width-across);
+        if (modifiers&SDL_KMOD_SHIFT) leftCol=std::clamp(leftCol-dy,0,width-across);
         else topRow=std::clamp(topRow-dy,0,height-downMap);
         drag=false; return;
     }
@@ -229,7 +276,7 @@ void View::event(const SDL_Event& e) {
         }
         if (code==SDLK_SPACE) paused=!paused;
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
-        if (code==SDLK_PERIOD && paused) step();
+        if (code==SDLK_PERIOD && paused && anchor) step();
         if (code==SDLK_HOME) home();
         if (code==SDLK_END && focus()) center(focus()->location());
         if (code==SDLK_F4) { world.reveal(); world.fog=!world.fog; tell(world.fog?"FOG OF WAR":"FULL MAP"); }
@@ -248,8 +295,8 @@ void View::event(const SDL_Event& e) {
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
         if (code==SDLK_F3) { showArt=!showArt; if (showArt) art=Art{}; }
-        if (code==SDLK_F6) command(6);
-        if (code==SDLK_F9) command(shift?10:7);
+        if (code==SDLK_F6 && anchor) command(6);
+        if (code==SDLK_F9 && anchor) command(shift?10:7);
         if (code==SDLK_S) command(0);
         if (code==SDLK_F || code==SDLK_D || code==SDLK_M) command(1);
         if (code==SDLK_R) command(2);
@@ -268,7 +315,7 @@ void View::event(const SDL_Event& e) {
         return;
     }
     if (!down && !up) return;
-    const bool shift=(SDL_GetModState()&SDL_KMOD_SHIFT)!=0;
+    const bool shift=(modifiers&SDL_KMOD_SHIFT)!=0;
     const int minimap=mapCell(x,y);
     if (valid(minimap) && down) {
         if (left) { center(minimap); scrolling=true; }
@@ -278,7 +325,7 @@ void View::event(const SDL_Event& e) {
     const int p=locate(x,y);
     if (down && e.button.button==SDL_BUTTON_RIGHT) {
         drag=false;
-        if (valid(p) && tool<0 && (SDL_GetModState()&SDL_KMOD_CTRL)) {
+        if (valid(p) && tool<0 && (modifiers&SDL_KMOD_CTRL)) {
             focus(); int accepted=0;
             for (int id:selected) accepted+=int(world.fireAt(id,p));
             tell(accepted?"FIRING AT GROUND":"NO ELIGIBLE WEAPONS"); return;

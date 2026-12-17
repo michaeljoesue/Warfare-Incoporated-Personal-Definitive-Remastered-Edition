@@ -40,6 +40,19 @@ struct View {
     std::filesystem::path folder;
     std::vector<int> selected;
     std::array<std::array<std::vector<int>,10>,2> groups;
+    // Playback uses a private view and the same input interpreter. It
+    // cannot write slots, restart the live field or advance its clock.
+    struct Input { int time; SDL_Event event; SDL_Keymod modifiers; };
+    std::vector<Input> tape;
+    std::unique_ptr<View> playback;
+    std::unique_ptr<World> anchor;
+    std::size_t cursor=0;
+    std::vector<int> initialSelection;
+    int initialSide=0,initialLeft=0,initialTop=0;
+    bool replayOk=false,overflow=false;
+    void recordFromHere();
+    void replayTick();
+    void process(const SDL_Event& e,SDL_Keymod modifiers);
     bool exitRequested=false;
     bool paused=true,drag=false,brush=false,assault=false,help=false,leave=false,showArt=true;
     int pressed=0,side=0,tab=0,page=0,speed=1,phase=0,tool=-1,preset=1,confirm=0;
@@ -58,6 +71,6 @@ struct View {
     void event(const SDL_Event& e);
     void tick();
     void draw(SDL_Renderer* r);
-    int rate() const { return paused || help || leave || confirm?0:speed; }
+    int rate() const { return playback?speed:paused || help || leave || confirm?0:speed; }
 };
 }

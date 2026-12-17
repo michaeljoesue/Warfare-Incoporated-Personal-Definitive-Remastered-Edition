@@ -191,6 +191,11 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_SPACE); for (int i=0;i<1800;++i) f.tick();
     check(w.team[0].tech==1 && w.first(0,b::guard),"upgrade complete");
     key(f,SDLK_F6); const auto later=w;
+    key(f,SDLK_F5);
+    check(bool(v.playback),"replay starts");
+    for (int i=0;i<3600 && v.playback;++i) f.tick();
+    check(v.paused && v.replayOk && !v.playback && w==later,"non-destructive replay");
+    std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
     key(f,SDLK_F4); check(w.fog && !w.visible(0,b::cell(58,51)),"fog switch");

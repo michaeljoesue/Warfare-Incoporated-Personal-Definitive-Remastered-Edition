@@ -222,13 +222,26 @@ void integrated() {
     check(!s.order(f,guard) && !s.direct(f,cell(13,10)),"rally");
     run(s,500);
     check(s.first(0,guard) && s.get(s.first(0,guard))->pos==cell(13,10) && s.receipts>0,"economy chain");
-    int e=s.first(1,hq);
-    auto* gun=s.get(s.spawn(0,cyclops,cell(55,51)));
-    s.reveal();
-    check(gun && !s.direct(gun->id,s.get(e)->pos),"assault");
-    run(s,520); check(!s.get(e) && s.result==1,"settlement");
+    // No direct placement, extra credits or map edits in this match.
+    auto make=[&](int builder,int k,int where=-1) {
+        for (int i=0;s.team[0].credits<cost(k) && i<2500;++i) s.step();
+        check(s.team[0].credits>=cost(k),"natural mining income");
+        check(!s.order(s.first(0,builder),k,where),"production requirement");
+        run(s,duration(k)+2);
+    };
+    make(hq,vts,cell(4,12));
+    make(hq,generator,cell(1,13));
+    make(hq,lab,cell(9,12));
+    make(lab,count+1);
+    make(vts,cyclops);
+    const int e=s.first(1,hq),gun=s.first(0,cyclops);
+    check(gun && !s.direct(gun,cell(56,51),false,true),"long advance");
+    run(s,125); resume(s,20);
+    for (int i=0;i<5000 && !s.result;++i) s.step();
+    if (!s.result) std::cerr<<"SIEGE stuck="<<s.get(gun)->pos<<" goal="<<s.get(gun)->goal<<"\n";
+    check(!s.get(e) && s.result==1,"settlement");
     resume(s,10);
-    std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok win=west receipts="<<s.receipts<<"\n";
+    std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok tech=ok spawn=0 grants=0 win=west receipts="<<s.receipts<<"\n";
 }
 void liveLoad() {
     for (int n:{500,1000}) {

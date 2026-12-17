@@ -384,7 +384,7 @@ void overlay(Canvas& c,const View& v) {
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
             "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
-            "F6 SAVE    F9 LOAD    SHIFT+F9 BACKUP    F3 ART",
+            "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "ARROWS PAN   HOME BASE   END UNIT   F4 FOG   ESC BACK",
             "C REPEAT   T REORDER   RIGHT CLICK MAP TO COMMAND"};
         for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
@@ -399,6 +399,12 @@ void overlay(Canvas& c,const View& v) {
 }
 }
 void View::draw(SDL_Renderer* r) {
+    if (playback) {
+        playback->draw(r);
+        Canvas badge(r);
+        button(badge,ox+310,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
+        return;
+    }
     if (showArt) art.load(r,folder);
     Canvas c(r);
     c.color(ink); atlas::ui::require(SDL_RenderClear(r));
@@ -445,7 +451,7 @@ void View::draw(SDL_Renderer* r) {
     if (SDL_GetTicks()<until) tip=message;
     c.label(24,816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";
-    c.label(24,863,"F3 ART   "+artLabel+"    F6 SAVE    F9 LOAD    F2 TEAM    CTRL + 0-9 GROUP    ESC BACK",muted);
+    c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY    F6 SAVE    F9 LOAD    F2 TEAM    CTRL + 0-9 GROUP    ESC BACK",muted);
     button(c,884,850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
 }

@@ -207,8 +207,17 @@ int Front::rate() const {
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
     if (page==Page::sandbox) {
-        if (e.type==SDL_EVENT_RENDER_DEVICE_RESET) field->art=basin::ui::Art{};
-        field->event(e);
+        if (e.type==SDL_EVENT_RENDER_DEVICE_RESET) {
+            field->art=basin::ui::Art{};
+            if (field->playback) field->playback->art=basin::ui::Art{};
+        }
+        SDL_Event input=e;
+        if (e.type==SDL_EVENT_KEY_DOWN) {
+            for (int i=0;i<bindCount;++i) if (prefs.key[i]==e.key.key) {
+                input.key.key=defaults[i]; break;
+            }
+        }
+        field->event(input);
         if (field->exitRequested) { field.reset(); back(); }
         return;
     }
