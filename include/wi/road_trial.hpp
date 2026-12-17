@@ -6,6 +6,8 @@ namespace wi::p3 {
 // replay. The movement scheduler has no knowledge of this selection.
 inline constexpr unsigned probeUnit=349-1;  // Display IDs start at 1.
 inline constexpr unsigned probeTick=1870;
+// Same F9 car and window on each side of the T03.23 comparison.
+inline constexpr unsigned paceUnit=209-1,paceTick=2864;
 
 // Use identical departure times and rosters with or without the roadworks.
 enum class Trial { none, east, west, late, combined };
@@ -13,6 +15,7 @@ inline constexpr Options roster(Trial trial) {
     Options opts;
     opts.split=true;
     opts.fair=trial!=Trial::none;
+    opts.adaptive=opts.fair;
     if (trial==Trial::east || trial==Trial::combined) opts.east=350;
     if (trial==Trial::west) opts.east=150;
     if (trial==Trial::late || trial==Trial::combined) opts.delay=360;

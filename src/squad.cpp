@@ -174,6 +174,23 @@ bool Squad::gate() {
     return true;
 }
 
+traffic::Edit Squad::barrier(Cell cell) {
+    if (!dispatch_ || light(cell)==Light::unknown) return traffic::Edit::invalid;
+    const auto result=dispatch_->toggleBarrier(cell);
+    if (result==traffic::Edit::placed || result==traffic::Edit::removed) {
+        cancelSplit();
+        syncFleet();
+    }
+    return result;
+}
+
+bool Squad::clearBarriers() {
+    if (!dispatch_ || !dispatch_->clearBarriers()) return false;
+    cancelSplit();
+    syncFleet();
+    return true;
+}
+
 Light Squad::light(Cell c) const {
     if (c.x<0 || c.x>=30 || c.y<0 || c.y>=17) return Light::unknown;
     return fog_[30*c.y+c.x];

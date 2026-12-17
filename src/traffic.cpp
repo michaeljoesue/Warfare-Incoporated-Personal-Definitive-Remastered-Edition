@@ -28,7 +28,7 @@ Cell endOf(const Lane& line) {
 
 // A dynamic barrier can disconnect otherwise legal destinations. Test that
 // separately so a closed gate never turns an order into a fallback goal.
-bool connected(const Grid& map,Cell start,Cell goal) {
+bool connected(const Grid& map,Cell start,Cell goal,bool closed) {
     std::array<bool,cellCount> seen{};
     std::vector<Cell> todo{start};
     seen[id(start)]=true;
@@ -37,7 +37,7 @@ bool connected(const Grid& map,Cell start,Cell goal) {
         if (p==goal) return true;
         for (Cell d : {Cell{1,0},Cell{-1,0},Cell{0,-1},Cell{0,1}}) {
             const Cell q{p.x+d.x,p.y+d.y};
-            if (!legal(map,p,q,true) || seen[id(q)]) continue;
+            if (!legal(map,p,q,closed) || seen[id(q)]) continue;
             seen[id(q)]=true;
             todo.push_back(q);
         }
@@ -315,7 +315,7 @@ struct Search {
 };
 } // namespace
 
-Fleet::Fleet(const Grid& map,std::span<const Cell> starts):map_(map) {
+Fleet::Fleet(const Grid& map,std::span<const Cell> starts):ground_(map),map_(map) {
     if (starts.empty() || starts.size()>column) throw std::invalid_argument("Invalid fleet size");
     lanes_.resize(starts.size());
     if (map.width()!=30 || map.height()!=17) throw std::invalid_argument("Traffic fixture must be 30x17");
@@ -360,9 +360,9 @@ struct PlanJob {
         return resume(budget,initial.size()>convoy?column:convoy);
     }
 
-    PlanJob(const Grid& map,bool closed,const Lanes& request,unsigned pinned=0,
+    PlanJob(const Fleet& fleet,const Lanes& request,unsigned pinned=0,
             unsigned ahead=0,unsigned spent=0)
-        :initial(request),expanded(spent),fixed(pinned),search{map,closed,expanded},startCost(spent) {
+        :initial(request),expanded(spent),fixed(pinned),search{fleet.navigation(),fleet.closed(),expanded},startCost(spent) {
         // The projected state is only a scratch copy. Never pop a live
         // waypoint or advance an actor merely to estimate a handover.
         for (unsigned t=0;t<ahead;++t) advanceRequest(initial,~pinned);
@@ -376,9 +376,13 @@ struct PlanJob {
             if (next.size()>convoy) retained[i]=covered(r);
             if (!retained[i]) keepCommitted(r);
             if (r.orders.empty()) fixed|=1u<<i;
-            // Do not search time layers for a route disconnected by the gate.
-            for (Cell goal:r.orders) {
-                if (closed && !connected(map,start,goal)) { fixed|=1u<<i; break; }
+            // A temporary cut is a hold, never a fallback or a discarded
+            // destination. Do not spend the time-search budget on it.
+            if (fleet.closed() || !fleet.barriers().empty()) for (Cell goal:r.orders) {
+                if (!connected(fleet.navigation(),start,goal,fleet.closed())) {
+                    fixed|=1u<<i;
+                    break;
+                }
                 start=goal;
             }
         }
@@ -439,7 +443,7 @@ struct PlanJob {
 };
 
 bool Fleet::rebuild(Lanes& next) {
-    PlanJob job(map_,closed_,next);
+    PlanJob job(*this,next);
     const bool ok=job.resume(searchBudget,searchBudget).value_or(false);
     expanded_=job.expanded;
     if (ok) next.swap(job.trial);
@@ -450,7 +454,9 @@ Result Fleet::prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& ch
     if (!map_.contains(target)) return Result::outside;
     if (!map_.passable(target) || (closed_ && target==gate)) return Result::blocked;
     if (!(mask & ((1u<<count())-1))) return Result::unreachable;
-    std::vector<Cell> taken;
+    // Resolve on static terrain so that a temporarily isolated bank
+    // remains the destination. Never assign a new slot on a barrier.
+    std::vector<Cell> taken=barriers_;
     for (unsigned i=0;i<count();++i) if (!(mask & (1u<<i)))
         taken.push_back(next[i].orders.empty()?next[i].current.to:next[i].orders.back());
     bool moved=false, first=true;
@@ -460,7 +466,7 @@ Result Fleet::prepare(Lanes& next,unsigned mask,Cell target,bool append,bool& ch
         auto& orders=line.orders;
         if (!append) orders.clear();
         const Cell from=orders.empty()?line.current.to:orders.back();
-        const auto dest=resolve(map_,from,target,taken);
+        const auto dest=resolve(ground_,from,target,taken);
         if (!dest) return Result::unreachable;
         if (first) { changed=*dest!=target; first=false; }
         if (*dest!=from) orders.push_back(*dest);
@@ -685,6 +691,42 @@ bool Dispatch::toggleGate() {
     return true;
 }
 
+// Invalidate a search before it can publish a route for the old map.
+// A safe edit away from every reservation need not stop a moving queue.
+bool Dispatch::replaceBarriers(std::vector<Cell> next) {
+    auto map=live_.ground_.withBarriers(next);
+    bool rebuild=pending() || live_.limited_;
+    const auto safe=[&](const Tick& m) { return legal(map,m.from,m.to,live_.closed_); };
+    for (const auto& lane:live_.lanes_) {
+        if (!safe(lane.current)) return false;
+        if (!lane.orders.empty() && (lane.future.empty() || endOf(lane)!=lane.orders.back()))
+            rebuild=true;
+        if (!std::all_of(lane.future.begin(),lane.future.end(),safe)) rebuild=true;
+    }
+    live_.map_=std::move(map);
+    live_.barriers_=std::move(next);
+    ++version_;
+    if (rebuild) interrupt(0);
+    return true;
+}
+
+Edit Dispatch::toggleBarrier(Cell cell) {
+    if (cell==gate || !live_.ground_.passable(cell)) return Edit::invalid;
+    auto next=live_.barriers_;
+    const auto at=std::lower_bound(next.begin(),next.end(),cell,[](Cell a,Cell b){
+        return id(a)<id(b);
+    });
+    const bool remove=at!=next.end() && *at==cell;
+    if (remove) next.erase(at);
+    else next.insert(at,cell);
+    if (!replaceBarriers(std::move(next))) return Edit::busy;
+    return remove?Edit::removed:Edit::placed;
+}
+
+bool Dispatch::clearBarriers() {
+    return !live_.barriers_.empty() && replaceBarriers({});
+}
+
 void Dispatch::beginJob() {
     const unsigned full=(1u<<live_.count())-1;
     if (rolling_) {
@@ -710,7 +752,7 @@ void Dispatch::beginJob() {
         if (!longest) rolling_=false;
     }
     const auto pinned=rolling_?full & ~affected_:0u;
-    job_=std::make_unique<PlanJob>(live_.map_,live_.closed_,intent_,pinned,lead_,expanded_);
+    job_=std::make_unique<PlanJob>(live_,intent_,pinned,lead_,expanded_);
 }
 
 void Dispatch::proceed() {
@@ -736,7 +778,7 @@ bool Dispatch::rebuildJob(unsigned spent,std::span<const unsigned> history) {
     // The live draft has already consumed the elapsed prefix. Project only
     // the remaining lead to recreate exactly the original handover state.
     const auto pinned=rolling_?((1u<<live_.count())-1)&~affected_:0u;
-    job_=std::make_unique<PlanJob>(live_.map_,live_.closed_,intent_,pinned,lead_,spent);
+    job_=std::make_unique<PlanJob>(live_,intent_,pinned,lead_,spent);
     std::optional<bool> result;
     for (const auto budget:history) {
         if (result || !budget || budget>searchBudget) return false;
