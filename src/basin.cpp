@@ -5,9 +5,8 @@
 
 namespace wi::basin {
 namespace {
-constexpr int dx[]{0,1,1,1,0,-1,-1,-1},dy[]{-1,-1,0,1,1,1,0,-1};
 constexpr int sq(int v) { return v*v; }
-int dist(int a,int b) { return sq(col(a)-col(b))+sq(row(a)-row(b)); }
+int dist(int a,int b) { return atlas::square(col(a)-col(b))+atlas::square(row(a)-row(b)); }
 bool capturable(const Actor& a) {
     return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=replicator && a.kind!=gatling && a.kind!=rocket;
 }
@@ -102,8 +101,9 @@ bool World::fits(int k,int p,int ignore) const {
     for (int y=0;y<reserved(k);++y) for (int x=0;x<spec[k].w;++x) {
         const int q=offset(p,x,y);
         if (!valid(q) || rock[q] || (!portable(k) && ore[q])) return false;
+        if (protectedCell(q,ignore)) return false;
         for (const auto& a:all) if (a.alive() && a.id!=ignore) {
-            if (a.covers(q) || a.next==q) return false;
+            if (a.covers(q)) return false;
             if (!portable(k) && row(q)==row(a.pos)+a.def().h && reserved(a.kind)>a.def().h &&
                 col(q)>=col(a.pos) && col(q)<col(a.pos)+a.def().w) return false;
         }
@@ -120,13 +120,14 @@ bool World::near(int side,int pos,int k) const {
 int World::spawn(int side,int k,int pos) {
     if (side<0 || side>1 || !fits(k,pos) || serial>=10000000) return 0;
     for (auto& a:all) if (!a.alive()) {
-        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp; a.dir=side?6:2;
+        // Allocate only at stable indices so route requests survive births.
+        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp; a.oldDir=a.dir=side?6:2; a.born=ticks;
         return a.id;
     }
     return 0;
 }
 bool World::paint(int p,int amount) {
-    if (!valid(p) || amount< -1 || amount>50 || amount%10>0 || at(p)) return false;
+    if (!valid(p) || amount< -1 || amount>50 || amount%10>0 || at(p) || protectedCell(p)) return false;
     for (const auto& a:all) if (a.alive() && (a.next==p ||
         (reserved(a.kind)>a.def().h && row(p)==row(a.pos)+a.def().h &&
          col(p)>=col(a.pos) && col(p)<col(a.pos)+a.def().w))) return false;
@@ -275,41 +276,13 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     stop(*a); a->action=attackMove?sweep:travel; a->goal=dest;
     return nullptr;
 }
-// Find a free perimeter cell with a legal first edge. Both ends stay
-// reserved while a unit traverses the edge, including while turning.
 void World::move(Actor& a,int to,int range,int object) {
-    if (!valid(to)) return;
-    if (a.wait>0 && a.wait%5) { ++a.wait; return; }
-    std::array<bool,tiles> closed{};
-    for (int p=0;p<tiles;++p) closed[p]=rock[p]!=0;
-    for (const auto& b:all) if (b.alive() && b.id!=a.id) {
-        for (int y=0;y<b.def().h;++y) for (int x=0;x<b.def().w;++x) closed[offset(b.pos,x,y)]=true;
-        if (b.next>=0) closed[b.next]=true;
+    if (!valid(to) || transit) return;
+    auto& request=requests[&a-all.data()];
+    request.goal=to; request.reach=range;
+    if (auto* b=get(object)) {
+        request.width=b->def().w; request.height=b->def().h;
     }
-    const Actor* target=get(object);
-    auto distance=[&](int p){ return target?target->distance(p):dist(p,to); };
-    std::array<int,tiles> todo{},firstDir{};
-    todo[0]=a.pos; closed[a.pos]=true;
-    int tail=1,dir=-1,nearest=distance(a.pos);
-    for (int n=0;n<tail && nearest>range*range;++n) {
-        const int p=todo[n];
-        for (int j=0;j<8;++j) {
-            const int d=(j*2+j/4)%8,q=offset(p,dx[d],dy[d]);
-            if (q<0 || closed[q]) continue;
-            if ((d&1) && (closed[offset(p,dx[d],0)] || closed[offset(p,0,dy[d])])) continue;
-            closed[q]=true;
-            firstDir[q]=n?firstDir[p]:d;
-            todo[tail++]=q;
-            const int r=distance(q);
-            if (r<nearest) { nearest=r; dir=firstDir[q]; }
-            if (r<=range*range) break;
-        }
-    }
-    if (dir<0) { ++a.wait; return; }
-    a.wait=0;
-    const int turn=(dir-a.dir+8)%8;
-    if (turn) { a.dir=(a.dir+(turn<=4?1:7))%8; return; }
-    a.next=offset(a.pos,dx[dir],dy[dir]); a.progress=0;
 }
 void World::gather(Actor& a) {
     if (a.action==seek && a.cargo==100) a.action=haul;
@@ -360,13 +333,7 @@ void World::gather(Actor& a) {
 void World::act(Actor& a) {
     if (a.delay>0) --a.delay;
     if (a.flash>0) --a.flash;
-    if (a.next>=0) {
-        a.progress+=a.def().speed;
-        if (a.progress>=((a.dir&1)?362:256)) {
-            a.pos=a.next; a.next=-1; a.progress=0;
-        }
-        return;
-    }
+    if (a.next>=0) return;
     if (a.action==seek || a.action==haul) { gather(a); return; }
     auto* b=get(a.target);
     if (a.action==duplicate) {
@@ -425,38 +392,52 @@ void World::step() {
     ++ticks;
     if (regrowth && ticks%(regrowth==1?1250:2500)==0)
         for (int p=0;p<tiles;++p) if (ore[p]<vein[p] && !rock[p] && !at(p)) ore[p]+=10;
+    if (transit) {
+        --transit;
+        for (auto& a:all) if (a.alive() && a.next>=0) {
+            if (transit) ++a.progress;
+            else { a.pos=a.next; a.next=-1; a.progress=0; a.oldDir=a.dir; }
+        }
+    }
+    if (!transit) requests.resize(limit);
     const int before=serial;
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) act(a);
+    if (!transit) { route(requests); requests.clear(); }
 }
 World World::start(int preset) {
     World w;
     if (preset==2) return w;
     for (int s=0;s<2;++s) {
-        const int x=s?26:3;
-        w.spawn(s,hq,cell(x,9));
-        for (int j=0;j<3;++j) for (int i=0;i<5;++i) {
-            w.paint(cell((s?21:6)+i,2+j),50);
-            w.paint(cell((s?21:6)+i,17+j),50);
-        }
+        auto tile=[s](int x,int y,int size=1) { return cell(s?width-size-x:x,s?y+42:y); };
+        auto build=[&](int k,int x,int y){ return w.spawn(s,k,tile(x,y,spec[k].w)); };
+        build(hq,3,9);
         if (preset==1) {
-            for (int y:{1,4,13}) w.spawn(s,generator,cell(s?29:1,y));
-            w.spawn(s,processor,cell(s?25:4,6));
-            w.spawn(s,hrc,cell(s?21:8,8));
-            w.spawn(s,vts,cell(s?25:4,12));
-            w.spawn(s,lab,cell(s?21:9,12));
-            w.spawn(s,radar,cell(s?21:9,5));
-            w.spawn(s,warehouse,cell(s?28:2,17));
-            w.spawn(s,broadsword,cell(s?19:12,9));
-            const int id=w.spawn(s,bullpup,cell(x+1,8));
-            if (auto* a=w.get(id)) a->action=seek;
+            for (int y:{1,4,13}) build(generator,1,y);
+            build(processor,4,6); build(hrc,8,8); build(vts,4,12);
+            build(lab,9,12); build(radar,9,5); build(warehouse,2,17);
+            build(broadsword,12,9);
+            if (auto* a=w.get(build(bullpup,5,8))) a->action=seek;
             w.team[s].credits=4500;
         }
     }
-    for (int y:{0,1,2,7,14,19,20,21}) {
-        w.paint(cell(15,y),-1); w.paint(cell(16,y),-1);
+    // Twin basins. The west and east players have equal ore and mirrored
+    // passes, including a single-file notch and two wide flanking roads.
+    auto pair=[&](int x,int y,int material) {
+        w.paint(cell(x,y),material); w.paint(cell(63-x,63-y),material);
+    };
+    for (int x=0;x<32;++x) for (int y=0;y<64;++y) {
+        const int bend=(y/6)%3;
+        if ((x>=26+bend && x<=29+bend && y>1 && y<29 && (y<8 || y>12) && y!=21) ||
+            (x>=14 && x<=17 && y>3 && y<28 && (y<7 || y>13) && (y<16 || y>19)) ||
+            (x<20 && x>1 && y>=28+x%2 && y<=30 && (x<6 || x>10)) ||
+            (sq(x-22)+sq(y-39)<20) || (sq(x-8)+sq(y-49)<14) ||
+            (sq(x-19)+sq(y-58)<10)) pair(x,y,-1);
     }
-    if (preset==1) w.spawn(0,replicator,cell(14,9));
+    for (const auto& [x,y]:{std::pair{8,3},{8,18},{21,6},{21,24},{5,38},{13,57},{29,34}})
+        for (int j=-2;j<=2;++j) for (int i=-3;i<=3;++i)
+            if (i*i+2*j*j<=7 && !w.rock[cell(x+i,y+j)]) pair(x+i,y+j,50);
+    if (preset==1) w.spawn(0,replicator,cell(30,29));
     return w;
 }
 }

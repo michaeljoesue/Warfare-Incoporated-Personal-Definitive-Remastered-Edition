@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Sandbox gameplay and save integrity
         run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/basin.cpp src/basin_save.cpp tests/basin_test.cpp -o basin
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp tests/basin_test.cpp -o basin
           ./basin
       - name: Check T06 production, combat, replay and save recovery
         run: |

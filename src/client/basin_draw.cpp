@@ -151,7 +151,7 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color) {
 void drawActor(Canvas& c,const View& v,const Actor& a) {
     float x=float(px(a.pos)),y=float(py(a.pos));
     if (a.next>=0) {
-        const float t=float(a.progress)/((a.dir&1)?362:256);
+        const float t=float(fraction(a.progress));
         x+=(px(a.next)-x)*t; y+=(py(a.next)-y)*t;
     }
     const auto& w=v.world;

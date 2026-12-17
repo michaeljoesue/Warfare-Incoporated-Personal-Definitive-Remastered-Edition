@@ -7,27 +7,43 @@
 
 namespace wi::basin {
 namespace {
-constexpr int byteLimit=512*1024;
+constexpr int byteLimit=2048*1024;
 std::uint32_t digest(const std::string& s) {
     std::uint32_t v=2166136261u;
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit) {
+template<class W,class F> void fields(W& w,F visit,bool legacy=false) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
-    for (int i=0;i<tiles;++i) visit(w.ore[i],w.vein[i],w.rock[i]);
-    for (auto& a:w.all) {
+    if (!legacy) {
+        visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
+        int n=int(w.escape.path.size());
+        visit(n);
+        if (n<0 || n>tiles) return;
+        if constexpr (!std::is_const_v<W>) w.escape.path.resize(n);
+        for (auto& v:w.escape.path) visit(v);
+    }
+    for (int i=0;i<(legacy?704:tiles);++i) {
+        int p=legacy?cell(i%32,i/32):i;
+        visit(w.ore[p],w.vein[p],w.rock[p]);
+    }
+    for (int i=0;i<(legacy?192:limit);++i) {
+        auto& a=w.all[i];
         visit(a.id);
         if (!a.id) continue;
         visit(a.side,a.kind,a.pos,a.hp,a.action,a.goal,a.target,a.cargo,a.timer,a.home,
               a.next,a.progress,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,a.site,
               a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
+        if (!legacy) visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
     }
 }
 bool sane(const World& w) {
+    if (w.transit<0 || w.transit>legTicks || w.legs<0 || w.following<0 || w.yields<0 ||
+        w.nextTicket<1 || w.nextTicket>100000000 || w.receipts<0 || w.receipts>100000000) return false;
+    for (int p:w.escape.path) if (!valid(p)) return false;
     if (w.ticks<0 || w.ticks>10000000 || w.serial<1 || w.serial>10000000 || w.regrowth<0 || w.regrowth>2) return false;
     for (const auto& b:w.team)
         if (b.credits<0 || b.credits>100000000 || b.tech<0 || b.tech>3 || b.delivered<0 || b.spent<0 ||
@@ -44,7 +60,9 @@ bool sane(const World& w) {
             a.dir<0 || a.dir>7 || a.action<idle || a.action>guarding || a.n<0 || a.n>queueMax ||
             a.stops<0 || a.stops>6 || a.cargo<0 || a.cargo>100 || a.cargo%2 ||
             a.timer<0 || a.timer>7 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
-            a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=362 ||
+            a.flash<0 || a.flash>3 || a.progress<0 || a.progress>=legTicks || (a.next<0 && a.progress) ||
+            a.credit< -160 || a.credit>768 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
+            a.service<0 || a.service>100 || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
             a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         for (int p:{a.next,a.goal,a.rally,a.aim}) if (p!=-1 && !valid(p)) return false;
@@ -58,11 +76,6 @@ bool sane(const World& w) {
             int p=offset(a.pos,x,y);
             if (!valid(p) || used[p] || w.rock[p]) return false;
             used[p]=true;
-        }
-        if (a.next>=0) {
-            if (used[a.next] || w.rock[a.next] || std::abs(row(a.next)-row(a.pos))>1 ||
-                std::abs(col(a.next)-col(a.pos))>1) return false;
-            used[a.next]=true;
         }
         if (a.n) {
             if (a.builder || (a.n>1 && !factory(a.kind))) return false;
@@ -87,7 +100,7 @@ bool sane(const World& w) {
             if (!b || b->builder!=a.id || a.queue[0]!=b->kind) return false;
         }
     }
-    return true;
+    return w.safe();
 }
 }
 std::string encode(const World& w) {
@@ -95,18 +108,37 @@ std::string encode(const World& w) {
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
     const auto data=out.str();
-    return "BASIN-1 "+std::to_string(digest(data))+"\n"+data;
+    return "BASIN-2 "+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
-    if (bytes.substr(0,pos)!="BASIN-1 "+std::to_string(digest(data))) return false;
+    const auto hash=std::to_string(digest(data));
+    const bool old=bytes.substr(0,pos)=="BASIN-1 "+hash;
+    if (!old && bytes.substr(0,pos)!="BASIN-2 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
-    fields(w,[&](auto&... x){ ((in>>x),...); });
-    if (!in || !sane(w) || encode(w)!=bytes) return false;
+    fields(w,[&](auto&... x){ ((in>>x),...); },old);
+    if (!in) return false;
+    if (old) {
+        std::ostringstream check;
+        check.imbue(std::locale::classic());
+        fields(w,[&](auto... x){ ((check<<x<<' '),...); },true);
+        if (check.str()!=data) return false;
+        // V1 stored 32-column indices and independent, exclusive edges.
+        // Complete each committed edge before the first Atlas leg.
+        auto rebase=[](int p){return p<0 || p>=704?-1:cell(p%32,p/32);};
+        for (auto& a:w.all) if (a.id) {
+            if (a.next>=0 && !valid(rebase(a.next))) return false;
+            a.pos=rebase(a.next>=0?a.next:a.pos); a.next=-1;
+            a.progress=0; a.oldDir=a.dir;
+            a.goal=rebase(a.goal); a.rally=rebase(a.rally); a.aim=rebase(a.aim);
+            for (int& p:a.route) p=rebase(p);
+        }
+    }
+    if (!sane(w) || (!old && encode(w)!=bytes)) return false;
     out=w; return true;
 }
 bool read(const std::filesystem::path& file,World& w) {

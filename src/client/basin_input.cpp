@@ -5,7 +5,7 @@ namespace wi::basin::ui {
 namespace {
 int visibleUnit(const World& w,float x,float y) {
     for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
-        const float f=a.next<0?0.f:float(a.progress)/((a.dir&1)?362:256);
+        const float f=a.next<0?0.f:float(fraction(a.progress));
         const float u=px(a.pos)+16.f+(a.next<0?0.f:(px(a.next)-px(a.pos))*f);
         const float v=py(a.pos)+16.f+(a.next<0?0.f:(py(a.next)-py(a.pos))*f);
         if (std::abs(u-x)<16 && std::abs(v-y)<16) return a.id;
@@ -101,24 +101,10 @@ void View::target(int p,bool more) {
     if (!focus() || !valid(p)) { tell("SELECT A UNIT OR FACTORY"); return; }
     auto* b=world.get(visibleUnit(world,x,y));
     if (b && portable(b->kind) && b->side!=side) p=b->pos;
-    std::array<bool,tiles> assigned{};
     const char* error=nullptr;
     int accepted=0;
     for (int id:selected) {
-        auto* a=world.get(id);
-        int dest=p;
-        if (!b && !world.rock[p] && !world.ore[p] && portable(a->kind) && selected.size()>1) {
-            int best=100000000;
-            for (int j=0;j<tiles;++j) {
-                const int dx=col(j)-col(p),dy=row(j)-row(p);
-                const int travelX=col(j)-col(a->pos),travelY=row(j)-row(a->pos);
-                const int rank=(dx*dx+dy*dy)*2048+travelX*travelX+travelY*travelY;
-                if (rank>=best || assigned[j] || !world.fits(a->kind,j,id)) continue;
-                best=rank; dest=j;
-            }
-            assigned[dest]=true;
-        }
-        if (const auto* e=world.direct(id,dest,more,assault)) error=e; else ++accepted;
+        if (const auto* e=world.direct(id,p,more,assault)) error=e; else ++accepted;
     }
     if (!accepted && error) tell(error); else if (error) tell("PARTIAL ORDER   /   "+std::string(error));
     else if (factory(focus()->kind)) tell("RALLY POINT SET");

@@ -25,6 +25,18 @@ struct Tally {
     std::uint64_t ticks=0;
 };
 
+// An RTS order may name a point or the perimeter of a target footprint.
+// budget is measured in 1/256 cells. The caller retains unused travel.
+struct Request {
+    bool operator==(const Request&) const=default;
+    int goal=-1, reach=0, width=1, height=1, budget=0, waited=0, team=0;
+};
+struct Pullout {
+    int member=-1;
+    std::vector<int> path;
+    bool operator==(const Pullout&) const=default;
+};
+double ease(double fraction);
 bool safePair(const Body& a,const Body& b);
 class Fleet {
     Terrain field;
@@ -35,7 +47,10 @@ class Fleet {
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
     };
-    std::array<Order,2> orders;
+    std::vector<Order> orders=std::vector<Order>(2);
+    std::vector<Request> live;
+    std::vector<int> strength;
+    bool steer(int car);
     std::vector<int> owner,queue,priority;
     std::vector<unsigned char> taken;
     Tally stats;
@@ -64,6 +79,10 @@ public:
     // Shift a stopped formation one short leg, preserving relative offsets.
     bool translate(int dx,int dy,int group=0);
     bool travelling() const { return duration!=0; }
+    // Schedule one synchronized leg on a fresh roster. Use the same
+    // waves, turn order, reservations, passing and settling as tick().
+    void dispatch(const std::vector<Request>& batch,Pullout& pullout);
+    bool parked(int i) const;
     void tick();
     Pose pose(int index) const;
     const Terrain& terrain() const { return field; }

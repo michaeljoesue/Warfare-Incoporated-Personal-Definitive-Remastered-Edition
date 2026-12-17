@@ -26,7 +26,7 @@ endif()
 add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/drive.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
-add_library(wi_copper src/copper.cpp src/copper_save.cpp src/basin.cpp src/basin_save.cpp)
+add_library(wi_copper src/copper.cpp src/copper_save.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp)
 target_link_libraries(wi_copper PUBLIC wi_navigation)
 if(MSVC)
   target_compile_options(wi_copper PRIVATE /W4 /permissive- /utf-8)

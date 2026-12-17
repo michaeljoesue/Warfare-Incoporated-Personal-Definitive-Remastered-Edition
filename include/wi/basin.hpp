@@ -1,16 +1,20 @@
 #pragma once
+#include "wi/fleet.hpp"
+#include "wi/watch_rules.hpp"
 #include <array>
 #include <filesystem>
 #include <string>
 #include <cstdint>
 
 namespace wi::basin {
-constexpr int width=32,height=22,tiles=width*height,limit=192,queueMax=50;
+constexpr int width=64,height=64,tiles=width*height,limit=1100,queueMax=50;
 constexpr int cell(int x,int y) { return x>=0 && x<width && y>=0 && y<height?y*width+x:-1; }
 constexpr bool valid(int p) { return p>=0 && p<tiles; }
 constexpr int col(int p) { return p%width; }
 constexpr int row(int p) { return p/width; }
 constexpr int offset(int p,int x,int y) { return cell(col(p)+x,row(p)+y); }
+constexpr int legTicks=16;
+inline double fraction(int progress) { return atlas::ease(double(progress)/legTicks); }
 enum Kind { guard,trooper,raider,scout,marksman,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
     hrc,processor,generator,hq,radar,lab,vts,warehouse,wall,command,replicator,gatling,rocket,count };
 struct Spec {
@@ -58,6 +62,8 @@ struct Actor {
     int next=-1,progress=0,dir=2,delay=0,aim=-1,flash=0;
     int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
     int wait=0,stops=0,enabled=1;
+    int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
+    int location() const { return next>=0 && progress>=10?next:pos; }
     std::array<int,6> route{};
     std::array<int,queueMax> queue{};
     bool alive() const { return id>0 && hp>0; }
@@ -77,8 +83,15 @@ struct Grid { int power=0,load=0,storage=0,depots=0,mobiles=0,structures=0;
 struct World {
     int ticks=0,serial=1,regrowth=0;
     std::array<Faction,2> team{};
-    std::array<int,tiles> ore{},rock{},vein{};
-    std::array<Actor,limit> all{};
+    std::vector<int> ore=std::vector<int>(tiles),rock=ore,vein=ore;
+    std::vector<Actor> all=std::vector<Actor>(limit);
+    int transit=0,legs=0,following=0,yields=0;
+    atlas::Pullout escape;
+    int nextTicket=1,receipts=0;
+    bool protectedCell(int p,int ignore=0) const;
+    bool safe() const;
+    void route(const std::vector<atlas::Request>& intents);
+    static atlas::Kind body(int k);
     static World start(int preset=0);
     int index(int id) const;
     Actor* get(int id);
@@ -106,6 +119,7 @@ private:
     void retire(Actor& a,bool take=false,int owner=0);
     void produce(Actor& a);
     void move(Actor& a,int to,int range,int object=0);
+    std::vector<atlas::Request> requests;
     void gather(Actor& a);
     void act(Actor& a);
     int release(Actor& a,int kind);

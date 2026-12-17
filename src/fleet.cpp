@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <tuple>
+#include <map>
 #include <stdexcept>
 
 namespace wi::atlas {
@@ -114,6 +115,56 @@ bool Fleet::toggle(int x,int y) {
     return true;
 }
 
+void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
+    if (stats.ticks || batch.size()!=cars.size() || !live.empty())
+        throw std::logic_error("Atlas dispatch requires a fresh roster");
+    using Key=std::tuple<int,int,int,int,int>;
+    std::map<Key,int> groups;
+    live=batch;
+    for (int i=0;i<int(cars.size());++i) {
+        auto& a=cars[i];
+        const auto& r=live[i];
+        if (r.goal< -1 || r.goal>=w*h || r.reach<0 || r.reach>16 ||
+            r.width<1 || r.width>w || r.height<1 || r.height>h)
+            throw std::invalid_argument("Atlas order");
+        Key key{r.goal,r.reach,r.width,r.height,r.team};
+        const int g=groups.emplace(key,int(groups.size())).first->second;
+        if (g>=int(orders.size())) {
+            auto& o=orders.emplace_back();
+            o.bay.resize(w*h); o.step.resize(w*h); o.distance.resize(w*h);
+        }
+        orders[g].goal=r.goal; a.group=g; a.wait=r.waited;
+        if (r.goal<0) field.edit(a.start.x/32,a.start.y/32,true);
+    }
+    strength.assign(orders.size(),0);
+    for (const auto& a:cars) ++strength[a.group];
+    buildBays();
+    for (const auto& [key,g]:groups) {
+        auto& o=orders[g];
+        const auto [goal,r,bw,bh,side]=key;
+        if (!r || goal<0) continue;
+        // All valid firing, harvesting or capture positions are equivalent.
+        std::fill(o.bay.begin(),o.bay.end(),0);
+        const int x=goal%w,y=goal/w;
+        for (int j=y-r;j<y+bh+r;++j) for (int i=x-r;i<x+bw+r;++i) {
+            if (!field.open(i,j)) continue;
+            if (square(i-std::clamp(i,x,x+bw-1))+square(j-std::clamp(j,y,y+bh-1))<=r*r)
+                o.bay[j*w+i]=1;
+        }
+    }
+    if (pullout.member>=0 && pullout.member<int(cars.size()) &&
+        live[pullout.member].goal>=0 && !pullout.path.empty()) {
+        yielding=pullout.member; escape=pullout.path;
+    }
+    tick();
+    pullout={yielding,escape};
+}
+
+bool Fleet::parked(int i) const {
+    const auto& a=cars.at(i);
+    return !a.moving() && orders[a.group].bay[id(a.start)]!=0;
+}
+
 void Fleet::buildBays() {
     dirty=false; escape.clear(); yielding=-1;
     single.clear(); current=-1;
@@ -123,7 +174,7 @@ void Fleet::buildBays() {
         if (orders[car.group].goal<0) taken[id(car.start)]=1;
         else ++stats.ordered;
     }
-    for (int g=0;g<2;++g) {
+    for (int g=0;g<int(orders.size());++g) {
         auto& o=orders[g];
         std::fill(o.bay.begin(),o.bay.end(),0);
         if (o.goal<0 || !field.open(o.goal%w,o.goal/w)) continue;
@@ -141,7 +192,7 @@ void Fleet::buildBays() {
             });
         }
     }
-    if (cars.size()==1 && stats.ordered) {
+    if (live.empty() && cars.size()==1 && stats.ordered) {
         const auto& a=cars[0];
         single=Navigator(field,a.radius()).plan(a.start,target(a.group)).path;
         current=1;
@@ -171,6 +222,8 @@ void Fleet::wave(Order& o) {
 bool Fleet::reserve(int i,int k) {
     Body& a=cars[i];
     if (a.start==pos(k) || taken[k] || !field.clear(a.start,pos(k),a.radius())) return false;
+    if (!live.empty() && (live[i].goal<0 ||
+        int(std::lround(length(a.start,pos(k))*8))>live[i].budget+160)) return false;
     a.end=pos(k);
     const int x=a.start.x/32,y=a.start.y/32;
     // Both endpoints can move six tiles along either axis. Index every
@@ -187,12 +240,33 @@ bool Fleet::reserve(int i,int k) {
     return true;
 }
 
+// Preserve Navigator's first clear run wherever the fleet can reserve it.
+// A moving neighbour may force the usual shared descent instead.
+bool Fleet::steer(int i) {
+    const auto& a=cars[i];
+    const auto& o=orders[a.group];
+    if (strength[a.group]!=1 || live[i].reach || !o.bay[o.goal]) return false;
+    auto plan=Navigator(field,a.radius()).plan(a.start,pos(o.goal));
+    if (plan.path.size()<2) return false;
+    const auto end=plan.path[1];
+    const double span=length(a.start,end);
+    for (int n=std::min(a.range(),int(std::ceil(span/32)));n>0;--n) {
+        double f=std::min(1.,32*n/span);
+        int x=int(a.start.x+(end.x-a.start.x)*f)/32;
+        int y=int(a.start.y+(end.y-a.start.y)*f)/32;
+        int k=y*w+x;
+        if (o.distance[k]<o.distance[id(a.start)] && reserve(i,k)) return true;
+    }
+    return false;
+}
+
 bool Fleet::advance(int i) {
     const auto& a=cars[i];
     const auto& o=orders[a.group];
     int start=id(a.start),k=start;
     const int d=o.distance[k];
     if (d==inf || d==0) return false;
+    if (!live.empty() && steer(i)) return true;
     int path[6],count=0;
     while (count<a.range() && o.distance[k]) {
         k=o.step[k];
@@ -243,7 +317,7 @@ bool Fleet::passing() {
         escape.clear();
     }
     yielding=-1;
-    if (orders[0].goal<0 || orders[1].goal<0) return false;
+    if (live.empty() && (orders[0].goal<0 || orders[1].goal<0)) return false;
     std::vector<unsigned char> lane(w*h);
     std::vector<int> back(w*h);
     for (int i:priority) {
@@ -256,7 +330,7 @@ bool Fleet::passing() {
         for (;;) {
             lane[k]=1;
             int j=owner[k];
-            if (j>=0 && cars[j].group!=a.group && blocker<0) blocker=j;
+            if (j>=0 && cars[j].group!=a.group && blocker<0 && orders[cars[j].group].goal>=0) blocker=j;
             if (o.distance[k]==0) break;
             k=o.step[k];
         }
@@ -285,7 +359,7 @@ void Fleet::count() {
     stats.arrived=0;
     for (const auto& a:cars) {
         const auto& o=orders[a.group];
-        if (o.goal>=0 && !a.moving() && (cars.size()==1 ? a.start==pos(o.goal):o.bay[id(a.start)]!=0))
+        if (o.goal>=0 && !a.moving() && (live.empty() && cars.size()==1 ? a.start==pos(o.goal):o.bay[id(a.start)]!=0))
             ++stats.arrived;
     }
 }
@@ -296,7 +370,7 @@ void Fleet::begin() {
     stats.unreachable=0;
     if (!stats.ordered || stats.arrived==stats.ordered) { idle=true; return; }
     ++stats.cycles;
-    if (cars.size()==1) {
+    if (live.empty() && cars.size()==1) {
         if (current<0 || current>=int(single.size())) { stats.unreachable=1; idle=true; return; }
         cars[0].end=single[current++];
     } else {
@@ -334,7 +408,12 @@ void Fleet::begin() {
                 any=advance(yielding);
                 yielding=-1;
             }
-            if (!any) any=shift(0) || shift(1) || passing();
+            if (!any && live.empty()) any=shift(0) || shift(1) || passing();
+            if (!any && !live.empty()) {
+                for (int g=0;g<int(orders.size()) && !any;++g)
+                    if (strength[g]>1) any=shift(g);
+                if (!any) any=passing();
+            }
         }
         if (!any) { idle=true; return; }
     }
@@ -373,6 +452,10 @@ void Fleet::tick() {
     idle=!dirty && stats.arrived==stats.ordered;
 }
 
+double ease(double fraction) {
+    const double u=std::clamp((fraction*24.-5.)/19.,0.,1.);
+    return u*u*(3-2*u);
+}
 Pose Fleet::pose(int i) const {
     const auto& a=cars.at(i);
     if (!a.moving()) return {double(a.start.x),double(a.start.y),a.facing};
