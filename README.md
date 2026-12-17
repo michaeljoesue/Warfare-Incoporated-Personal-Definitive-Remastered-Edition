@@ -4,6 +4,22 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
+## T03 移动与指令 · 验收候选 T03.30
+
+从 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-28-movement-acceptance) 的最新成功运行下载 **WI-T03.30-Windows-x64**，完整解压。包内 README.txt 是本轮中文操作说明。以下三项可单独试玩。
+
+| 入口 | 操作 | 观察重点 |
+|---|---|---|
+| **wi_p3.exe** | **Y** 预览 68 辆车的车位，**Enter** 确认，**空格**继续。也可右键主地图或小地图 | 空框表示候选位置。紫旗出现后指令生效。车位不足时保留原令 |
+| **wi_client.exe** | **Z** 试验断路，按住 **Ctrl** 右键移除右边的路障 | 车队绕开剩余障碍，沿原目标前进。可用 F6 保存、F9 读取 |
+| **wi_p3.exe** | **E** 进入 24 车驾驶试验，**T** 切换参数，**G** 控制放行，再按 **E** 返回 | 加速、过弯、停车和跟车距离。两套参数同时运行，原 500 车试场暂时冻结 |
+
+| 预览集合点 | 清障后绕行 | 驾驶试验 |
+|---|---|---|
+| ![第 1 组的车位预览](docs/phase-a/T03.28.png) | ![四辆车绕过剩下的一处路障](docs/phase-a/T03.29-route.png) | ![两队交替通过单车道](docs/phase-a/T03.30.png) |
+
+[整阶段验收记录与范围](docs/phase-a/T03-acceptance.md) · [按键说明](docs/T03.30-play.txt) · [实现与约束](docs/phase-a/A04.md) · [原有 500 车单向试场](docs/T03.18-play.txt)
+
 ## 试玩 T03.27 · 指挥编队到集合点停车
 
 在 [Windows 构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft03-27-rally-orders) 中打开最新成功运行，下载 **WI-T03.27-Windows-x64**。完整解压后运行 **wi_p3.exe**。
