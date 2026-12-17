@@ -11,7 +11,11 @@ else()
   target_compile_options(wi_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
+add_library(wi_navigation src/atlas.cpp src/fleet.cpp)
+target_compile_features(wi_navigation PUBLIC cxx_std_20)
+target_include_directories(wi_navigation PUBLIC include)
+
+add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/drive.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
 add_executable(wi_t01 src/scenario.cpp)
@@ -85,6 +89,29 @@ if(BUILD_TESTING)
   target_link_libraries(wi_crossing_tests PRIVATE wi_session)
   add_test(NAME crossing_500 COMMAND wi_crossing_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
   set_tests_properties(crossing_500 PROPERTIES TIMEOUT 120)
+  add_executable(wi_rally_tests tests/rally_test.cpp)
+  target_link_libraries(wi_rally_tests PRIVATE wi_session)
+  add_test(NAME crossing_rally COMMAND wi_rally_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
+  set_tests_properties(crossing_rally PROPERTIES TIMEOUT 45)
+
+  add_executable(wi_fleet_tests tests/fleet_test.cpp)
+  target_link_libraries(wi_fleet_tests PRIVATE wi_navigation)
+  add_test(NAME atlas_traffic COMMAND wi_fleet_tests)
+  set_tests_properties(atlas_traffic PROPERTIES TIMEOUT 120)
+
+  add_executable(wi_atlas_routes tests/atlas_routes.cpp)
+  target_link_libraries(wi_atlas_routes PRIVATE wi_navigation)
+
+  add_executable(wi_t03_tests tests/t03_acceptance.cpp)
+  target_link_libraries(wi_t03_tests PRIVATE wi_session)
+  add_test(NAME t03_acceptance COMMAND wi_t03_tests "${CMAKE_CURRENT_BINARY_DIR}/T01.map"
+    "${CMAKE_CURRENT_BINARY_DIR}/UX01.map")
+  set_tests_properties(t03_acceptance PROPERTIES TIMEOUT 60)
+
+  add_executable(wi_drive_tests tests/drive_test.cpp)
+  target_link_libraries(wi_drive_tests PRIVATE wi_session)
+  add_test(NAME t03_drive COMMAND wi_drive_tests "${CMAKE_CURRENT_BINARY_DIR}/P2.map")
+  set_tests_properties(t03_drive PROPERTIES TIMEOUT 30)
 
   # Independent reverse-distance oracle. Test the real command-line protocol.
   add_executable(wi_reference tests/reference.cpp)
@@ -100,6 +127,26 @@ endif()
 option(WI_BUILD_CLIENT "Build the optional native T01 client" OFF)
 if(WI_BUILD_CLIENT)
   find_package(SDL3 3.4.22 EXACT CONFIG REQUIRED)
+  add_executable(wi_atlas WIN32 src/client/atlas_main.cpp)
+  target_link_libraries(wi_atlas PRIVATE wi_navigation SDL3::SDL3)
+  target_include_directories(wi_atlas PRIVATE src/client)
+  if(MSVC)
+    target_compile_options(wi_atlas PRIVATE /W4 /permissive- /utf-8)
+  endif()
+  add_custom_command(TARGET wi_atlas POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/atlas.map"
+      "$<TARGET_FILE_DIR:wi_atlas>/atlas.map" VERBATIM)
+  if(WIN32 AND TARGET SDL3::SDL3-shared)
+    add_custom_command(TARGET wi_atlas POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
+        "$<TARGET_FILE_DIR:wi_atlas>" VERBATIM)
+  endif()
+  if(BUILD_TESTING)
+    target_sources(wi_atlas PRIVATE tests/atlas_load.cpp)
+    target_compile_definitions(wi_atlas PRIVATE WI_WITH_SMOKE)
+    add_test(NAME atlas_window COMMAND wi_atlas --smoke)
+    set_tests_properties(atlas_window PROPERTIES TIMEOUT 60 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+  endif()
   add_executable(wi_client WIN32 src/client/interaction.cpp
     src/client/main.cpp src/client/scene.cpp src/client/art.cpp src/client/scout.cpp src/client/draw.cpp)
   target_include_directories(wi_client PRIVATE src/client)
