@@ -210,18 +210,21 @@ bool Fleet::advance(int i) {
 
 // Move an internal vacancy through a chain of settled allies. In a shared
 // order the slots are interchangeable. Every hop descends toward the hole.
-bool Fleet::shift(int g) {
+bool Fleet::shift(int g,int car) {
     const auto& o=orders[g];
-    int best=inf,car=-1;
-    for (int i:priority) {
-        auto& a=cars[i];
-        int k=id(a.start);
-        if (a.group==g && !o.bay[k] && o.distance[k]<best) { best=o.distance[k]; car=i; }
+    const bool independent=car>=0;
+    if (!independent) {
+        for (int i:priority) if (cars[i].group==g) { car=i; break; }
     }
     if (car<0) return false;
     int k=id(cars[car].start);
     std::vector<int> chain;
-    while (o.distance[k]) { chain.push_back(k); k=o.step[k]; }
+    while (o.distance[k]) {
+        if (independent && (taken[k] || owner[k]<0 || cars[owner[k]].moving() || cars[owner[k]].group!=g))
+            return false;
+        chain.push_back(k); k=o.step[k];
+    }
+    if (independent && (taken[k] || owner[k]>=0)) return false;
     bool moved=false;
     for (auto it=chain.rbegin();it!=chain.rend();++it) {
         int j=owner[*it];
@@ -316,15 +319,15 @@ void Fleet::begin() {
         if (!escape.empty()) any=passing();
         else {
             // Do not wait for the whole map to stall before freeing the
-            // front row. Pass one vacancy out through parked allies while
-            // the distant approach is still in motion.
-            for (int g=0;g<2;++g) for (int i:priority) {
-                if (cars[i].group!=g) continue;
+            // front row. Slide disjoint chains in parallel. A shared
+            // interior car or claimed vacancy belongs to the first chain.
+            for (int i:priority) {
+                if (i==yielding || cars[i].moving()) continue;
+                const int g=cars[i].group;
                 auto& o=orders[g];
                 int next=o.step[id(cars[i].start)];
                 if (o.bay[next] && owner[next]>=0 && cars[owner[next]].group==g)
-                    any=shift(g) || any;
-                break;
+                    any=shift(g,i) || any;
             }
             for (int i:priority) if (!cars[i].moving() && i!=yielding && advance(i)) any=true;
             if (!any && yielding>=0) {

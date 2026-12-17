@@ -51,7 +51,7 @@ class Fleet {
     void wave(Order&);
     bool reserve(int car,int target);
     bool advance(int car);
-    bool shift(int group);
+    bool shift(int group,int car=-1);
     bool passing();
     void begin();
     void count();

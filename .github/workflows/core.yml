@@ -244,6 +244,10 @@ jobs:
           foreach ($tag in 'atlas-route','atlas-gate','atlas-500','atlas-1000') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
             Write-Host "ATLAS $tag frame blob $(git hash-object trial/$tag.png)"
+            $bytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/$tag.png").Path))
+            for ($i=0; $i -lt $bytes.Length; $i+=3000) {
+              Write-Host ("ATLAS_FRAME_" + $tag + " " + $bytes.Substring($i,[Math]::Min(3000,$bytes.Length-$i)))
+            }
           }
           Write-Host "ATLAS executable $(git hash-object trial/wi_atlas.exe)"
           Copy-Item -LiteralPath docs/T03.27-play.txt -Destination trial/T03.27.txt
