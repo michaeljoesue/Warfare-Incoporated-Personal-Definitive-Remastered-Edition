@@ -49,6 +49,7 @@ struct Scene {
     void event(const SDL_Event& e, Nanoseconds now, SDL_Keymod mods);
     FrameStep update(Nanoseconds now);
     void order(Cell target, bool append = false);
+    void editBarrier(std::optional<Cell> tile,Nanoseconds now);
     void trial(bool enabled,bool crossing,Nanoseconds now,std::optional<bool> foot={});
     void march(Nanoseconds now);
     void columnTrial(Nanoseconds now);

@@ -57,7 +57,7 @@ struct Trial {
     std::uint64_t hash=14695981039346656037ULL;
 
     Trial(const Grid& map,const std::string& name,flow::Handoff policy=flow::Handoff::carry,
-          flow::Repeat repeat=flow::Repeat::adaptive):
+          flow::Repeat repeat=flow::Repeat::compact):
         group(p2::approach(map,flow::Merge::pairs,policy,flow::Parking::nearby,repeat)),
         bucket(map.width()*map.height()),link(p2::count),
         crossed(p2::count),parked(p2::count),trace("p2-change-"+name+".csv") {
@@ -186,7 +186,7 @@ struct Trial {
 // Count a delay as a trajectory change even if the eventual bay matches.
 std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
                           unsigned stride=2,unsigned firstAt=1977,unsigned budget=p2::sliced,
-                          flow::Repeat repeat=flow::Repeat::adaptive) {
+                          flow::Repeat repeat=flow::Repeat::compact) {
     using namespace wi::p2;
     Trial t(grid,"repeat-"+name,flow::Handoff::carry,repeat);
     auto& run=t.group;
@@ -201,7 +201,7 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     for (unsigned j=0;j<gap;++j) t.tick(sliced);
     check(!run.complete(),"Missing active order");
     auto control=run;
-    const auto initialNodes=s.expanded;
+    const auto initialNodes=s.expanded,initialSearches=s.searches;
     Response starts;
     starts.begin(run,second,south);
     t.select(second,south);
@@ -241,7 +241,7 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     }
     check(run.complete() && control.complete() && starts.started==second.size(),"Repeat stranded");
     std::ofstream out("p2-repeat-"+name+".csv");
-    out<<"id,selected,start,wait,peak,booked,early,changed,extra_stop,radius_squared\n";
+    out<<"id,selected,start,wait,peak,booked,early,changed,extra_stop,radius_squared,goal_x,goal_y,park_x,park_y\n";
     unsigned early=0,changed=0,extraStop=0,booked=0,lost=0,longest=0,radius=0,wait=0;
     for (unsigned i=0;i<count;++i) {
         const auto& r=log[i];
@@ -253,7 +253,8 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
         early+=r.early; changed+=r.changed; extraStop+=r.extraStop;
         booked+=r.booked; lost+=r.booked && r.changed; wait+=r.wait;
         out<<i<<','<<(starts.delay[i]!=0)<<','<<starts.delay[i]<<','<<r.wait<<','<<r.peak
-           <<','<<r.booked<<','<<r.early<<','<<r.changed<<','<<r.extraStop<<','<<rr<<'\n';
+           <<','<<r.booked<<','<<r.early<<','<<r.changed<<','<<r.extraStop<<','<<rr<<','
+           <<u.goal.x<<','<<u.goal.y<<','<<u.motion.to.x<<','<<u.motion.to.y<<'\n';
     }
     const auto elapsed=s.ticks-starts.issued;
     check(radius<=25*25 && s.arrived==count && s.passed==count,"Bad repeat arrival");
@@ -264,7 +265,8 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
     if (name=="quarter" || name=="slow" || name=="sixth")
         check(booked && !changed && !extraStop,"Another column was interrupted");
     if (name=="quarter")
-        check(booked==141 && starts.last<585 && elapsed<799 && s.expanded-initialNodes<232917,
+        check(booked==141 && starts.last<=497 && elapsed<=747 && s.expanded-initialNodes<60000 &&
+              radius<=22*22 && s.retries<320 && s.retryNodes<30000,
               "Partial repeat regression");
     if (name=="reverse")
         check(extraStop<24 && starts.last<489 && elapsed<666 && s.expanded-initialNodes<310888,
@@ -273,10 +275,20 @@ std::uint64_t repeatOrder(const Grid& grid,const std::string& name,unsigned gap,
         check(extraStop<159 && starts.last<612 && elapsed<866 && s.expanded-initialNodes<382721,
               "Overlapping repeat regression");
     if (name=="mix")
-        check(booked==118 && !lost && elapsed<1091 && s.expanded-initialNodes<310000,
+        check(booked==118 && !lost && elapsed<=770 && s.expanded-initialNodes<170000 &&
+              radius<=18*18 && s.retries<199 && s.retryNodes<40000,
               "Gate repeat regression");
+    if (name=="pending")
+        check(booked==76 && !lost && elapsed<=979 && s.expanded-initialNodes<300000 &&
+              s.retries<250 && s.retryNodes<60000,"Short interval repeat regression");
+    if (name=="slow")
+        check(peak<=512 && s.expanded-initialNodes<70000 && radius<=22*22 &&
+              elapsed<=808,"Low-budget repeat regression");
     out.close(); check(bool(out),"Repeat summary");
     t.trace.close(); check(bool(t.trace),"Repeat trace");
+    check(s.retryNodes<=s.expanded-initialNodes && peak<=budget,"Bad retry accounting");
+    std::cout<<"P2 effort_"<<name<<" retry="<<s.retries<<" waste="<<s.retryNodes
+             <<" searches="<<s.searches-initialSearches<<" rerouted="<<s.diverted<<std::endl;
     std::cout<<"P2 repeat_"<<name<<" n="<<second.size()<<" at="<<starts.issued
              <<" half="<<starts.half<<" last="<<starts.last<<" early="<<early
              <<" changed="<<changed<<" extra="<<extraStop<<" booked="<<booked<<" lost="<<lost
@@ -419,7 +431,7 @@ std::uint64_t groups(const Grid& grid,const std::string& tag,unsigned at,
         check(std::abs(p.x-p2::north.x)+std::abs(p.y-p2::north.y)<=3,"Single-unit accuracy");
     }
     if (tag=="parked") check(s.longest<1000,"Dense departure stalled");
-    if (tag=="parked" || tag=="south") check(radius2<=25*25,"Overly dispersed parking");
+    if (tag=="parked" || tag=="south") check(radius2<=22*22,"Overly dispersed parking");
     if (tag=="cross") check(s.ticks<=2769 && s.longest<=535,"Early multi-order queue regressed");
     t.trace.close(); check(bool(t.trace),"Group trace");
     return t.hash;
@@ -526,6 +538,17 @@ int main(int argc,char** argv) {
         repeatOrder(map,"sixth",135,6);
         repeatOrder(map,"slow",90,4,1977,512);
         repeatOrder(map,"earlyMix",48,4,900);
+        repeatOrder(map,"oldQuarter",90,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldMix",90,4,1400,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldPending",12,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldSlow",90,4,1977,512,flow::Repeat::adaptive);
+        repeatOrder(map,"oldEarlyMix",48,4,900,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"oldSixth",135,6,1977,sliced,flow::Repeat::adaptive);
+        // Additional timings not used in selecting the search and bay rules.
+        repeatOrder(map,"short",30,4);
+        repeatOrder(map,"oldShort",30,4,1977,sliced,flow::Repeat::adaptive);
+        repeatOrder(map,"midGate",72,4,1200);
+        repeatOrder(map,"oldMidGate",72,4,1200,sliced,flow::Repeat::adaptive);
         supersedeBatch(map);
         return 0;
     }

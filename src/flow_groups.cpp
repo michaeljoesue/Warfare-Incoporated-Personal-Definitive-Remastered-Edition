@@ -36,12 +36,17 @@ bool Passage::retarget(std::span<const unsigned> ids,Cell goal) {
                         stage_==Stage::ready && stats_.passed<team_.size();
     ++serial_;
     stats_.retained=stats_.diverted=0;
+    stats_.retries=stats_.retryNodes=0;
     // Preserve existing departures when at least as many active units
     // are keeping their goals. A mass turn otherwise queues hundreds of
     // competing splice searches behind routes that are being abandoned.
-    const bool adaptive=split() && repeat_==Repeat::adaptive;
+    const bool adaptive=split() && repeat_!=Repeat::legacy;
     const bool keepQueue=adaptive && continuing>=changed;
     if (split() && amendSplit(selected,goal,keepQueue)) {
+        // Only charge work since this order, even when an unselected
+        // vehicle's search was already in progress.
+        split_->searchNodes=0;
+        split_->compact=repeat_==Repeat::compact && keepQueue && changed>=32;
         east_.goal=id(goal);
         return true;
     }
@@ -137,6 +142,7 @@ bool Passage::amendSplit(std::span<const unsigned char> selected,Cell goal,bool 
         u.goal=goal;
         if (!u.arrived) {
             if (!u.assigned) continue;
+            if (!s.retryAfter.empty()) s.retryAfter[i]=0;
             // Replacing a pending order invalidates both search candidates,
             // never a committed edge or the unit's existing queue entry.
             if (s.head<s.work.size() && s.work[s.head]==i) {
@@ -316,12 +322,23 @@ void Passage::dispatchTeams(unsigned budget) {
         // Serve an incoming gate request first. While the gate is still
         // feeding, admit one parked restart per tick instead of placing
         // the entire batch in front of the next arrival.
-        auto allowance=s.drained?s.restarts.size():std::size_t{1};
+        auto scan=s.restarts.size();
+        auto allowance=s.drained?scan:std::size_t{1};
         while (stats_.nodes<budget) {
             if (s.head==s.work.size()) {
                 if (s.restarts.empty() || !allowance) break;
-                s.work.push_back(s.restarts.front());
+                const bool defer=s.compact && !s.retryAfter.empty();
+                if (defer && !scan) break;
+                // Scan the queue at most once. Deferred requests cost no
+                // search budget and cannot block a ready request behind them.
+                if (scan) --scan;
+                const auto next=s.restarts.front();
                 s.restarts.pop_front();
+                if (defer && s.retryAfter[next]>stats_.ticks) {
+                    s.restarts.push_back(next);
+                    continue;
+                }
+                s.work.push_back(next);
                 --allowance;
             }
             const int who=s.work[s.head];

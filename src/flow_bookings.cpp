@@ -70,6 +70,13 @@ void Passage::startRoute(int who) {
         const auto p=cell(k);
         const int x=p.x-u.goal.x,y=p.y-u.goal.y;
         int score=x*x+y*y;
+        // A later subgroup may keep these appointments. Favor a compact
+        // perimeter at initial assignment, not by disturbing booked cars
+        // after a split. Keep distant bays legal when the lot is full.
+        if (parking_==Parking::nearby && repeat_==Repeat::compact && s.drained && !s.turnColumn) {
+            constexpr int radius=21;
+            score+=4*std::max(0,score-radius*radius);
+        }
         if (yielding) {
             score+=(s.drained?16:8)*estimate(u.motion.to,p);
         } else if (fanOut) {
@@ -111,6 +118,7 @@ void Passage::beginSearch(int from) {
     auto& s=*split_;
     s.frontier={};
     s.searchTick=stats_.ticks;
+    s.searchNodes=0;
     s.travel[from]=0;
     // The tree has settled every reachable cell. Later searches reset
     // only cells actually written, including an abandoned frontier.
@@ -145,6 +153,17 @@ bool Passage::canSplice(int who,Cell a,Cell b,unsigned start,int duration) const
 
 void Passage::retryDiversion(int who) {
     auto& s=*split_;
+    ++stats_.retries;
+    stats_.retryNodes+=s.searchNodes;
+    const auto& u=team_[who];
+    if (s.compact && !u.exit.empty()) {
+        // While the current edge is in progress both the next junction
+        // and its earliest usable departure tick are unchanged. The
+        // following edge is committed after the planning loop, so sample
+        // its destination on the next tick.
+        if (s.retryAfter.empty()) s.retryAfter.resize(team_.size());
+        s.retryAfter[who]=stats_.ticks+unsigned(u.motion.duration-u.motion.part+2);
+    }
     // Keep the previous reservation intact, and let the other vehicles
     // try a junction before revisiting this one.
     s.frontier={};
@@ -162,6 +181,7 @@ void Passage::bookRoute(int who) {
         const auto [total,h,k]=s.frontier.top(); s.frontier.pop();
         if (s.cost[k]+h!=total) continue;
         ++stats_.nodes;
+        ++s.searchNodes;
         const auto p=cell(k);
         if (k==s.destination) {
             const int origin=id(u.motion.to);
@@ -208,7 +228,10 @@ void Passage::bookRoute(int who) {
                 // give them only a light bias against busy crossings.
                 const bool crossing=s.reusing && !s.drained && s.origin!=entry_ && s.last[next]!=0;
                 const auto backlog=std::max(0LL,s.last[next]-(s.searchTick+cost));
-                cost+=u.diverting ? (crossing?4LL:0LL)
+                // A rolling route must already pass the exact reservation
+                // check below. In a batch, charging it again for every
+                // previously visited cell biases it away from open aisles.
+                cost+=u.diverting ? (crossing && !s.compact?4LL:0LL)
                     : std::min(24LL,(backlog+1)/2)+(crossing?12:0);
             }
             if (!s.fallback.empty() && !gateAlternative) {

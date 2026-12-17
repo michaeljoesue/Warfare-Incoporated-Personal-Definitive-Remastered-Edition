@@ -51,6 +51,7 @@ bool Passage::retarget(Cell goal) {
     pending_=-1;
     split_.reset();
     stats_.retained=stats_.diverted=0;
+    stats_.retries=stats_.retryNodes=0;
     stats_.candidates=stats_.inherited=stats_.continued=0;
     ++serial_; ++builds_;
     east_.goal=id(goal);
