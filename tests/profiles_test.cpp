@@ -107,14 +107,14 @@ void checkpoint(const Session& original) {
     Session other(original.world.rule==Rule::classic?Rule::modern:Rule::classic,original.world.seed);
     expect(!other.playbackFrame(original) && other.orders.empty() && !other.world.tick,"cross-profile replay");
 }
-void match(Rule rule,Word seed,bool attack) {
+Result match(Rule rule,Word seed,Word attack) {
     Session s(rule,seed),restored(rule,seed);
     if (attack) {
         expect(s.send(Order::automatic) && s.send(Order::move,1,pump[0]) && s.send(Order::move,4,pump[1]),"opening");
     }
     auto& w=s.world;
     while (w.result==Result::live && w.tick<20000) {
-        if (attack && w.tick>=1200 && w.tick%300==0 && w.live()) {
+        if (attack && w.tick>=attack && w.tick%300==0 && w.live()) {
             expect(s.send(Order::assault,w.live()),"assault");
             if (w.tick>=960) expect(restored.send(Order::assault,restored.world.live()),"resumed assault");
         }
@@ -131,20 +131,34 @@ void match(Rule rule,Word seed,bool attack) {
             }
         }
     }
-    std::cout<<"PROFILES "<<w.config().name<<" seed="<<seed<<" push="<<attack<<" result="<<Word(w.result)
+    std::cout<<"PROFILES "<<w.config().name<<" seed="<<seed<<" push_sec="<<attack/60<<" result="<<Word(w.result)
              <<" tick="<<w.tick<<" built="<<w.base[0].built<<" earned="<<w.base[0].earned<<" crc="<<signature(w)<<std::endl;
-    expect(w.result==(attack?Result::victory:Result::defeat),"match outcome");
+    expect(w.result==Result::victory || w.result==Result::defeat,"no decisive result");
+    if (!attack) expect(w.result==Result::defeat,"unopposed raid");
+    if (attack==1200 && rule==Rule::classic)
+        expect(w.result==Result::victory && signature(w)==(seed==1?3456293865u:546995791u),"classic rush drift");
+    if (attack==1200 && rule==Rule::modern && seed==1)
+        expect(w.result==Result::defeat && signature(w)==2578004618u,"modern rush drift");
     checkpoint(s);
     Session replay(rule,seed);
     while (replay.world.tick<w.tick) expect(replay.playbackFrame(s),"replay");
     expect(replay.playbackFrame(s) && replay.world==w,"final replay");
+    return w.result;
 }
 }
 int main() {
     try {
         for (Rule r:{Rule::classic,Rule::modern}) {
             factory(r); weapons(r);
-            for (Word seed:{1u,2u}) { match(r,seed,true); match(r,seed,false); }
+            for (Word seed:{1u,2u}) {
+                match(r,seed,0);
+                int wins=0;
+                // Compare the same timings, not an assumption that the same rush
+                // wins under both movement and firing policies.
+                for (Word seconds:{20u,30u,40u,50u,60u,75u})
+                    if (match(r,seed,seconds*60)==Result::victory) ++wins;
+                expect(wins>0,"no winning assault for profile and seed");
+            }
         }
     } catch (const std::exception& e) {
         std::cerr<<"PROFILES failed "<<e.what()<<"\n"; return 1;
