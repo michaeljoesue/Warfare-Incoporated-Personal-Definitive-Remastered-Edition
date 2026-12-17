@@ -4,13 +4,11 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## T04.1 开发中 · 矿车采集与交货
+## T04 · 矿车交货与基地生产
 
-首批试场入口为 **wi_depot.exe**。F1 看两车共用一厂，仓满时按 E 扩容。F2 切到双厂，在暂停状态右键点 B 厂，再按空格，对比 3 号车自动回近厂和手动改派的去向。建造与生产留给后续批次。
+Windows 试玩包 **WI-T04-Windows-x64** 完整解压后打开 **wi_depot.exe**。在 F3 按 D、W 依次放置发电机和仓库，按 B 在下方琥珀色地块放工厂。完工后右键点蓝色集结区，Shift + T 下五辆侦察车。F1、F2 保留两车单厂和双厂改派场景。
 
-[试场与验证条件](docs/phase-a/T04.md) · [操作说明](docs/T04.1-play.txt) · [分支构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft04-1-ore-delivery)
-
-Windows 试玩包由窗口测试与异目录复验成功后生成，名称为 **WI-T04.1-Windows-x64**。开发分支尚待原生验证。
+[中文操作说明](docs/T04-play.txt) · [验证条件](docs/phase-a/T04.md) · [构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft04-1-ore-delivery)
 
 ## T03 已验收 · Atlas 通用地面移动
 
@@ -330,7 +328,7 @@ T02.3 给每辆车分配独立落点，途中允许重叠，可用来对比 T03.
 
 ## Phase A · 源码、构建与技术设计
 
-[开发总表与阶段记录](docs/phase-a/README.md)　新旧两版单独构建。T03.34 完成当前试场验收，T04.1 正在验证采集和交货，建造与生产待接入。
+[开发总表与阶段记录](docs/phase-a/README.md)　新旧两版单独构建。T03.34 完成当前试场验收，T04 正在验证采集交货、建造、供电、生产和集合。
 
 | 编号 | 交付物 | 2026-12-14 结果 |
 |---|---|---|

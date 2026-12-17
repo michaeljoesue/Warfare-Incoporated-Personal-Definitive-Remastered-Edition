@@ -20,6 +20,12 @@ bool Depot::advance(int i) {
     auto& a=trucks[i];
     const auto goal=target(i);
     auto field=site();
+    // Truck access ends at the fenced factory district. The stock T04.1
+    // sites continue to use the full map.
+    if (industrial) {
+        for (int y=0;y<16;++y) for (int x=0;x<30;++x)
+            if (y>=11 || (x>=20 && y>=6)) field.edit(x,y,true);
+    }
     auto block=[&](Cell c) {
         if (c!=a.at) field.edit(c.x,c.y,true);
     };

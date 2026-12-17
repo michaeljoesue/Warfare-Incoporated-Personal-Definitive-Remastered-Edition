@@ -70,7 +70,7 @@ void field(Canvas& c,const Depot& d) {
     }
 }
 void station(Canvas& c,const View& v,int p) {
-    const auto& d=v.sim;
+    const auto& d=v.base?v.yard.depot():v.sim;
     const auto& s=d.plant(p);
     const auto pad=dock(p);
     const float u=x(pad),b=y(pad);
@@ -102,7 +102,7 @@ void station(Canvas& c,const View& v,int p) {
         c.mark(u+34,b,53,d.preview(v.selected,Command::deliver,p)==Answer::accepted?teal:red);
 }
 void vehicle(Canvas& c,const View& v,int i) {
-    const auto& d=v.sim;
+    const auto& d=v.base?v.yard.depot():v.sim;
     const auto& a=d.truck(i);
     const auto [u,b]=position(d,i);
     const auto tag=tags[i];
@@ -129,7 +129,7 @@ void vehicle(Canvas& c,const View& v,int i) {
 }
 
 void sidebar(Canvas& c,const View& v) {
-    const auto& d=v.sim;
+    const auto& d=v.base?v.yard.depot():v.sim;
     c.box(1080,110,324,576,panel);
     c.label(1098,126,"DISPATCH    /    "+to_string(d.size())+" HAULERS",fog);
     for (int i=0;i<d.size();++i) {
@@ -158,14 +158,185 @@ void sidebar(Canvas& c,const View& v) {
         c.label(1338,b,to_string(a.balance),paper);
     }
 }
+void drawYard(Canvas& c,const View& v) {
+    const auto& yrd=v.yard;
+    const auto& d=yrd.depot();
+    const auto& bank=yrd.funds();
+    const auto& q=yrd.queue();
+    const auto num=[](auto n) { return std::to_string(n); };
+    c.box(0,0,width,90,panel);
+    c.box(36,20,6,48,amber);
+    c.label(56,20,"FOUNDRY",paper,3);
+    c.label(57,56,"T04    /    INDUSTRIAL DISTRICT",fog);
+    auto meter=[&](float u,const char* title,std::string value,Color tone) {
+        c.label(u,21,title,fog);
+        c.label(u,45,value,tone,2);
+    };
+    meter(354,"BANK / CAPACITY",num(bank.balance)+" / "+num(bank.capacity),paper);
+    meter(563,"AVAILABLE",num(bank.available()),green);
+    meter(720,"HELD / PAID",num(bank.reserved)+" / "+num(bank.refundable),amber);
+    meter(896,"POWER / NEED",num(yrd.supply())+" / "+num(yrd.demand()),yrd.powered()?teal:red);
+    meter(1070,"DEPLOYED",num(yrd.produced()),paper);
+    meter(1210,"CLOCK",v.paused?"PAUSED":num(d.clock()/60)+"s  "+num(v.speed)+"X",v.paused?amber:teal);
+    c.label(left,110,"F3   /   IRON BASIN",paper,2);
+    for (int i=0;i<2;++i) {
+        const auto& a=d.truck(i);
+        c.label(436+214.f*i,114,"0"+num(i+1)+"  "+status(a)+"  "+num(a.cargo)+"/8",tags[i]);
+    }
+    c.label(867,114,"ORE SALES   +"+num(192-d.truck(0).ore-d.truck(1).ore-d.truck(0).cargo-d.truck(1).cargo),green);
+    field(c,d);
+    station(c,v,0);
+    for (int i=0;i<d.size();++i) vehicle(c,v,i);
+
+    auto grid=[&](int ox,int oy,int w,int h,Color shade) {
+        for (int i=ox;i<ox+w;++i) for (int j=oy;j<oy+h;++j)
+            c.box(x({i,j})-17,y({i,j})-17,33,33,shade);
+    };
+    c.box(left,top+11*tile,20*tile,5*tile,0x172933);
+    c.box(left+20*tile,top+6*tile,10*tile,10*tile,0x142735);
+    grid(1,11,13,4,0x304549);
+    grid(15,11,3,4,0x57483c);
+    grid(21,7,9,9,0x23465a);
+    c.label(left+18,top+15*tile+10,"UTILITIES   /   D  GENERATOR      W  SILO",fog);
+    c.label(left+15*tile,top+15*tile+10,"B  FACTORY",amber);
+    c.label(left+21*tile,top+6*tile+12,"RALLY FIELD   /   RIGHT CLICK",0x9ecfee);
+    const auto door=yrd.door();
+    c.box(x(door)-17,y(door)-13,96,26,0x49575a);
+    for (int i=0;i<6;++i) c.box(x(door)-13+16.f*i,y(door)-1,8,2,amber);
+    if (yrd.gateClosed()) {
+        for (int i=-2;i<=2;++i) c.box(x(door)-4,y(door)+i*7.f,9,7,i%2?paper:red);
+        c.label(x(door)-12,y(door)-29,"STOP",red);
+    }
+    auto footprint=[&](Cell cell,Product k,Color color) {
+        const float u=x(cell)-16,b=y(cell)-16,w=spec(k).width*tile-2;
+        c.box(u,b,w,2,color); c.box(u,b+64,w,2,color);
+        c.box(u,b,2,66,color); c.box(u+w-2,b,2,66,color);
+    };
+    for (const auto& t:yrd.buildings()) {
+        const float u=x(t.cell)-16,b=y(t.cell)-16,w=spec(t.kind).width*tile-2;
+        Color tone=t.kind==Product::silo?teal:t.kind==Product::factory?amber:green;
+        c.box(u,b,w,66,ink);
+        footprint(t.cell,t.kind,tone);
+        if (!t.ready()) {
+            for (float z=7;z<w-5;z+=10) c.box(u+z,b+7,2,34,rule);
+            c.box(u+6,b+51,(w-12)*t.progress/spec(t.kind).ticks,7,tone);
+            c.label(u+8,b+24,num(t.progress*100/spec(t.kind).ticks)+"%",paper);
+        } else {
+            c.box(u+5,b+5,w-10,38,0x425860);
+            if (t.kind==Product::silo) {
+                for (int j=0;j<3;++j) {
+                    c.box(u+8+17.f*j,b+9,15,29,0x779698);
+                    c.box(u+8+17.f*j,b+9,15,4,paper);
+                    c.box(u+8+17.f*j,b+27,15,4,teal);
+                }
+            } else if (t.kind==Product::factory) {
+                for (int j=0;j<5;++j) c.box(u+9+11.f*j,b+10,8,28,0x9b7955);
+                c.box(u+65,b+10,23,30,ink);
+                c.box(u+69,b+13,15,5,yrd.powered()?green:red);
+            } else {
+                for (int j=0;j<5;++j) c.box(u+10,b+10+6.f*j,46,3,0x1c3134);
+                c.line(u+38,b+6,u+23,b+25,green);
+                c.line(u+23,b+25,u+39,b+20,green);
+                c.line(u+39,b+20,u+27,b+42,green);
+            }
+            c.label(u+7,b+49,t.kind==Product::silo?"SILO":t.kind==Product::factory?"FACTORY":"POWER",tone);
+        }
+    }
+    if (v.placing) {
+        const bool factory=*v.placing==Product::factory;
+        const float u=left+(factory?15:1)*tile;
+        const float w=(factory?3:13)*tile;
+        for (int j=0;j<2;++j) {
+            c.box(u,top+(11+4*j)*tile,w,2,amber);
+            c.box(u+w*j,top+11*tile,2,4*tile,amber);
+        }
+        if (v.cursor.x>=0 && v.cursor.x+spec(*v.placing).width<=30 && v.cursor.y>=0 && v.cursor.y<=14)
+            footprint(v.cursor,*v.placing,yrd.preview({Act::place,*v.placing,v.cursor})==Result::ok?green:red);
+    }
+    if (yrd.count(Product::factory)) {
+        const auto f=yrd.rally();
+        c.mark(x(f),y(f),15,teal);
+        c.line(x(f),y(f),x(f),y(f)-17,paper);
+        c.box(x(f)+1,y(f)-17,13,8,teal);
+    }
+    for (const auto& a:yrd.vehicles()) {
+        const auto start=a.at();
+        const auto end=a.parked()?start:a.path[a.elapsed/a.interval()+1];
+        const float k=float(a.elapsed%a.interval())/a.interval();
+        const float u=x(start)+(x(end)-x(start))*k,b=y(start)+(y(end)-y(start))*k;
+        const bool tank=a.kind==Product::tank;
+        const auto tone=tank?amber:teal;
+        const float r=tank?11.f:8.f;
+        c.box(u-r-1,b-r-1,2*r+2,2*r+3,ink);
+        c.box(u-r,b-r,r*2,2*r,tone);
+        c.box(u-r+3,b-r+3,r*2-6,2*r-6,0x23393f);
+        c.box(u-3,b-3,6,6,tone);
+        if (tank) c.box(u,b-1,15,3,paper);
+    }
+    c.box(1080,110,324,576,panel);
+    c.label(1096,126,"ASSEMBLY   /   "+num(q.size())+" OF 50",fog);
+    c.label(1096,155,q.empty()?"IDLE":q.front().kind==Product::scout?"SCOUT":"TANK",paper,2);
+    c.label(1280,159,yrd.repeating()?"LOOP ON":"LOOP OFF",yrd.repeating()?green:fog);
+    c.box(1096,190,290,8,rule);
+    if (!q.empty()) c.box(1096,190,290.f*q.front().progress/spec(q.front().kind).ticks,8,amber);
+    c.label(1096,218,!yrd.gridOn()?"BLACKOUT  /  P TO RECONNECT":!yrd.powered()?"LOW POWER  /  BUILD GENERATOR":
+            yrd.gateClosed()?"EXIT BLOCKED  /  G TO CLEAR":!q.empty() && q.front().ready()?"WAITING FOR FREE SPACE":
+            yrd.repeating() && q.empty()?"WAITING FOR CREDITS":"SHIFT + ORDER   /   5 UNITS",amber);
+    for (int j=0;j<int(q.size());++j)
+        c.box(1096+5.7f*j,246,4,10,q[j].kind==Product::scout?teal:amber);
+    for (int i=0;i<7;++i) {
+        const float b=buttonTop+i*buttonStep;
+        bool active=v.placing && ((i==0 && *v.placing==Product::generator) ||
+            (i==1 && *v.placing==Product::silo) || (i==2 && *v.placing==Product::factory));
+        c.box(1090,b,304,47,active?0x355d5d:0x203b43);
+        c.label(1102,b+15,buttons[i],i>=5?fog:active?green:paper,2);
+    }
+    c.label(1097,656,"V LOOP   L LEDGER   F6 SAVE  F9 LOAD",fog);
+    if (v.showLog) {
+        constexpr const char* names[]{"HOLD","CHARGE","REFUND","RELEASE","CREDIT","COMMIT"};
+        const auto& rows=yrd.log();
+        c.box(45,150,616,324,ink);
+        c.box(45,150,616,3,teal);
+        c.label(65,168,"CASH JOURNAL    /    L TO CLOSE",paper,2);
+        c.label(65,207,"TICK        ITEM          ID      CHANGE      BANK      HELD      PAID",fog);
+        int row=0;
+        for (auto i=rows.size()>10?rows.size()-10:0;i<rows.size();++i) {
+            const auto& line=rows[i];
+            const float b=232+23.f*row++;
+            c.label(65,b,num(line.tick),fog);
+            c.label(161,b,names[int(line.type)],paper);
+            c.label(273,b,num(line.source),fog);
+            const int delta=line.type==Line::charge?-line.amount:
+                line.type==Line::refund || line.type==Line::income?line.amount:0;
+            c.label(337,b,delta>0?"+"+num(delta):num(delta),delta<0?red:delta?green:fog);
+            c.label(433,b,num(line.balance),paper);
+            c.label(513,b,num(line.reserved),amber);
+            c.label(593,b,num(line.refundable),teal);
+        }
+    }
+    std::string hint="D + click lower plots to build a generator. Add W silo and B factory.";
+    if (yrd.count(Product::factory)) hint="Right-click blue field for rally. Shift + T builds five scouts.";
+    if (yrd.complete()) hint="Objective complete. The yard remains open for more orders.";
+    if (!yrd.powered()) hint=yrd.gridOn()?"Demand exceeds supply. Build a generator with D.":"Blackout. Press P to restore power.";
+    if (yrd.gateClosed()) hint="Production exit blocked. G reopens it. X cancels the first order.";
+    if (yrd.gridOn() && d.plant(0).gateClosed) hint="Processor exit blocked. H reopens it.";
+    if (v.placing) hint=*v.placing==Product::factory?"Click the left edge of the amber pad. Right-click cancels.":
+        "Click a green 2 x 2 outline in the utility area. Right-click cancels.";
+    if (SDL_GetTicks()<v.expires) hint=v.message;
+    c.box(36,714,1368,55,panel);
+    c.label(54,733,hint,teal,2);
+    c.label(36,795,"F1 SHARED   F2 DUAL   F3 BASE    G EXIT   H DOCK   P GRID   S STOP   A AUTO",paper,2);
+    c.label(36,849,"SPACE PAUSE    TAB SPEED    R RESET    ESC EXIT       GOAL  3 BUILDINGS + 5 UNITS",fog,2);
+}
 }
 
 void draw(SDL_Renderer* r,const View& v) {
     Canvas c(r);
-    const auto& d=v.sim;
+    const auto& d=v.base?v.yard.depot():v.sim;
     const auto& a=d.account();
     c.color(ink);
     atlas::ui::require(SDL_RenderClear(r));
+    if (v.base) { drawYard(c,v); return; }
     c.box(0,0,width,89,panel);
     c.box(36,21,6,49,amber);
     c.label(57,21,"ORE RUN",paper,3);
@@ -200,6 +371,6 @@ void draw(SDL_Renderer* r,const View& v) {
     c.box(36,714,1368,55,panel);
     c.label(54,733,hint,full?amber:teal,2);
     c.label(36,796,"1-3 SELECT    S STOP    A AUTO    E EXPAND    G GATE A    P PLANT A",paper,2);
-    c.label(36,848,"F1 SHARED    F2 D02    SPACE PAUSE    TAB SPEED    R RESET    ESC EXIT",fog,2);
+    c.label(36,848,"F1 SHARED    F2 D02    F3 BASE    SPACE PAUSE    TAB SPEED    R RESET    ESC EXIT",fog,2);
 }
 }

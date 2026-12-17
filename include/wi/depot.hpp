@@ -45,15 +45,17 @@ struct Receipt {
     bool operator==(const Receipt&) const=default;
 };
 struct Account {
-    int capacity=111, balance=openingBalance, reserved=0;
+    int capacity=111, balance=openingBalance, reserved=0, refundable=0;
     int available() const { return balance-reserved; }
-    int room() const { return capacity-balance; }
+    int room() const { return capacity-balance-refundable; }
     bool operator==(const Account&) const=default;
 };
 
 // One simulation thread. Commands are applied in input order between ticks.
 // A cancelled leg keeps just its swept space until the next cell centre.
 class Depot {
+    friend class Yard;
+    bool industrial=false;
     std::array<Hauler,3> trucks{};
     std::array<Plant,2> plants{};
     Account funds;

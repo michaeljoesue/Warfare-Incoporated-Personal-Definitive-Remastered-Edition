@@ -24,6 +24,8 @@ void View::tell(std::string text) {
 }
 
 void View::reset(Trial trial) {
+    base=false;
+    placing.reset();
     mode=trial;
     sim=Depot(mode);
     paused=mode==Trial::d02;
@@ -44,6 +46,7 @@ int View::station(float mx,float my) const {
 void View::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) running=false;
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) paused=true;
+    if (base && baseEvent(e)) return;
     if (e.type==SDL_EVENT_MOUSE_MOTION) hover=station(e.motion.x,e.motion.y);
     if (e.type==SDL_EVENT_MOUSE_BUTTON_DOWN) {
         const float mx=e.button.x,my=e.button.y;
@@ -68,6 +71,7 @@ void View::event(const SDL_Event& e) {
     if (key==SDLK_R) reset(mode);
     if (key==SDLK_F1) reset(Trial::shared);
     if (key==SDLK_F2) reset(Trial::d02);
+    if (key==SDLK_F3) startBase();
     if (key==SDLK_ESCAPE) running=false;
     if (key==SDLK_E) tell(sim.expand()?"STORAGE +32":"ENOUGH STORAGE");
     if (key==SDLK_G) {
@@ -87,7 +91,7 @@ void View::event(const SDL_Event& e) {
 int run(bool test) {
     using Window=std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)>;
     using Render=std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)>;
-    Window w(SDL_CreateWindow("WI / Ore Run - T04.1",test?width:1280,test?height:800,test?SDL_WINDOW_HIDDEN:
+    Window w(SDL_CreateWindow("WI / Foundry - T04",test?width:1280,test?height:800,test?SDL_WINDOW_HIDDEN:
         SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     if (!w) throw std::runtime_error(SDL_GetError());
     Render r(SDL_CreateRenderer(w.get(),test?"software":nullptr),SDL_DestroyRenderer);
@@ -99,11 +103,12 @@ int run(bool test) {
     SDL_SetWindowMinimumSize(w.get(),960,600);
     const bool vsync=SDL_SetRenderVSync(r.get(),1);
     View v;
+    v.startBase();
     Uint64 last=SDL_GetTicksNS(),debt=0;
     while (v.running) {
         const Uint64 now=SDL_GetTicksNS();
         const bool paused=v.paused;
-        const auto prior=v.sim.clock();
+        const auto prior=v.clock();
         SDL_Event e{};
         while (SDL_PollEvent(&e)) {
             if ((e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_MOTION) &&
@@ -113,11 +118,11 @@ int run(bool test) {
         if (SDL_GetWindowFlags(w.get())&SDL_WINDOW_MINIMIZED) {
             last=now; debt=0; SDL_Delay(40); continue;
         }
-        if (v.paused || paused || v.sim.clock()!=prior || v.sim.done()) debt=0;
+        if (v.paused || paused || v.clock()!=prior || v.finished()) debt=0;
         else debt+=std::min<Uint64>(now-last,250000000)*60*v.speed;
         last=now;
-        while (debt>=1000000000 && !v.sim.done()) {
-            v.sim.tick();
+        while (debt>=1000000000 && !v.finished()) {
+            v.update();
             debt-=1000000000;
         }
         draw(r.get(),v);

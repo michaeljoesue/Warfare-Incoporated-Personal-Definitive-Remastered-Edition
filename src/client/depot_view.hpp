@@ -1,5 +1,6 @@
 #pragma once
-#include "wi/depot.hpp"
+#include "wi/yard.hpp"
+#include <optional>
 #include <SDL3/SDL.h>
 #include <string>
 
@@ -16,6 +17,17 @@ inline SDL_FPoint position(const Depot& d,int i) {
 struct View {
     Trial mode=Trial::shared;
     Depot sim;
+    Yard yard;
+    bool base=false,showLog=false;
+    std::optional<Product> placing;
+    Product chosen=Product::scout;
+    Cell cursor{-1,-1};
+    void startBase();
+    bool baseEvent(const SDL_Event& e);
+    void submit(Action a);
+    void update() { if (base) yard.tick(); else sim.tick(); }
+    bool finished() const { return !base && sim.done(); }
+    Step clock() const { return base?yard.depot().clock():sim.clock(); }
     int selected=0,speed=1,hover=-1;
     bool paused=false,running=true;
     std::string message;
@@ -25,6 +37,10 @@ struct View {
     void tell(std::string text);
     int station(float mx,float my) const;
 };
+constexpr float buttonTop=275,buttonStep=52;
+inline constexpr const char* buttons[]{"D   GENERATOR   16","W   STORAGE     12","B   FACTORY     32",
+                                        "T   SCOUT        4","Y   TANK         8","X   CANCEL UNIT","C   CANCEL BUILD"};
+const char* describe(Result r);
 const char* feedback(Answer result);
 void draw(SDL_Renderer* r,const View& v);
 #ifdef WI_WITH_SMOKE
