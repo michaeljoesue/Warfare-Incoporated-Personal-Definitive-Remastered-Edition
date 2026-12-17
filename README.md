@@ -4,7 +4,15 @@
 
 旧版保留为操作、任务和资源表现的对照版本。新引擎独立实现，运行时不依赖旧版或参考游戏的数据。
 
-## T06 待验收 · 铜河渡口
+## T06.5 · 铜河渡口规则对照
+
+[Windows x64 试玩包与云测](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/37) · [中文操作](docs/T06.5-play.txt) · [规则与复验](docs/phase-a/T06.5.md)
+
+运行 **wi_front.exe**，进入 **PLAY → SKIRMISH**。默认 **CLASSIC**，点一次 **RULES** 切为 **MODERN**。同一种子、同一地图、同一辆 T-29，可以比较转向、绕行、移动射击与生产队列。
+
+**CLASSIC ART** 单独切换本机画面。显示 **73 FRAMES** 时可预览原版轻坦及总部。程序只读本机指定的 PNG 与动画说明，公开包使用内置图形兜底。T06.4 已搁置，本分支从 T06 直接开始。
+
+## T06 · 铜河渡口（历史版本）
 
 [下载 Windows x64 试玩包与云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/35) · [中文操作](docs/T06-play.txt) · [设计及复验](docs/phase-a/T06.md)
 

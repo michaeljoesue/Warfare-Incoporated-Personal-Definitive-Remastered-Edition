@@ -36,6 +36,20 @@ jobs:
           cd compatibility
           ../previous_copper --write
           ../copper --legacy
+      - name: Check independent T06 drive saves and backups
+        uses: actions/checkout@v6
+        with:
+          ref: b9ae0eb91e48f3ff3b2f2f42999d70c44cfe1dca
+          path: t06-writer
+          persist-credentials: false
+      - name: Verify T06 sessions including continuous movement
+        run: |
+          g++ -std=c++20 -O2 -It06-writer/include t06-writer/src/atlas.cpp t06-writer/src/copper.cpp t06-writer/src/copper_save.cpp t06-writer/tests/copper_test.cpp -o t06_slots
+          mkdir -p t06-compat
+          cd t06-compat
+          ../t06_slots --write
+          ../copper --read
+          echo 'UPGRADE original=T06 slots=24 backups=24 all=ok'
       - name: Exercise D03, combat, gait and checkpoint replay with sanitizers
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test
@@ -224,7 +238,7 @@ jobs:
           foreach ($item in 'wi_front.exe','wi_watch.exe','wi_depot.exe','wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T06-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T06.5-play.txt -Destination trial/README.txt
           Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/T05.txt
           foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
@@ -442,12 +456,6 @@ jobs:
           foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
-          }
-          foreach ($viewName in 'profiles','classic','modern') {
-            $raw = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/front-$viewName.png").Path))
-            for ($i=0;$i -lt $raw.Length;$i+=2048) {
-              Write-Host ("LAND_IMAGE_$viewName " + $raw.Substring($i,[Math]::Min(2048,$raw.Length-$i)))
-            }
           }
           Write-Host 'T06.5 stage verified: seven clients, 82 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -70,10 +70,20 @@ void weapons(Rule rule) {
     for (int i=0;i<76;++i) motion.step();
     if (rule==Rule::classic) expect(motion.units[0].motor.distance==960,"classic cadence");
     motion.step();
+    if (rule==Rule::modern) {
+        // Fourteen ticks to cruise. 14*77 - (1+...+13) = 987.
+        expect(motion.units[0].motor.distance==987 && motion.units[0].motor.speed==14,"acceleration");
+        motion.step(); motion.step();
+        expect(motion.units[0].motor.distance==1015,"pre-arrival");
+        motion.step();
+    }
     expect(motion.units[0].at==wi::Cell{5,4},"movement rate");
     expect(!motion.issue(0,Order::move,1,{12,7}),"river");
     std::cout<<"PROFILES "<<w.config().name<<" price=450 build=960 range=3 reload=90 cap="
              <<w.config().queueMax<<" accounts=ok stall=ok movement=ok combat=ok\n";
+}
+void setWord(std::string& bytes,std::size_t offset,Word n) {
+    for (int i=0;i<4;++i) bytes.at(offset+i)=char((n>>(8*i))&255);
 }
 void checkpoint(const Session& original) {
     Session next;
@@ -83,7 +93,17 @@ void checkpoint(const Session& original) {
     expect(!unpack(bytes,next).empty() && next==original,"format downgrade");
     bytes[8]=3;
     bytes[40]^=1;
-    expect(!unpack(bytes,next).empty() && next==original,"revision corruption");
+    expect(unpack(bytes,next)=="BAD CHECKSUM" && next==original,"revision corruption");
+    // Also reject an unknown revision inside a correctly checksummed block.
+    Word length=0;
+    for (int i=0;i<4;++i) length|=Word(static_cast<unsigned char>(bytes[16+i]))<<(i*8);
+    Word crc=~Word{};
+    for (Word k=0;k<length;++k) {
+        crc^=static_cast<unsigned char>(bytes.at(24+k));
+        for (int bit=0;bit<8;++bit) crc=(crc>>1)^(0xedb88320u*(crc&1u));
+    }
+    setWord(bytes,20,~crc);
+    expect(unpack(bytes,next)=="UNSUPPORTED RULE REVISION" && next==original,"unknown revision");
     Session other(original.world.rule==Rule::classic?Rule::modern:Rule::classic,original.world.seed);
     expect(!other.playbackFrame(original) && other.orders.empty() && !other.world.tick,"cross-profile replay");
 }

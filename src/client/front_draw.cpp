@@ -239,9 +239,11 @@ void landscape(Canvas& c,const World& w,const ClassicArt& art) {
         c.box(a-12,b-13,25,25,ink);
         c.box(a-8,b-10,16,19,tone);
         c.box(a-8,b-5,16,3,edge); c.box(a-8,b+3,16,3,edge);
-        c.box(a-34,b-51,68,27,ink);
-        c.label(a-27,b-46,std::string(k?"SOUTH +":"NORTH +")+to_string(cfg.well),tone);
-        bar(c,a-31,b-34,62,std::abs(w.control[k]),90,w.control[k]<0?red:aqua);
+        const auto caption=std::string(k?"SOUTH +":"NORTH +")+to_string(cfg.well);
+        const float half=float(caption.size())*4;
+        c.box(a-half-5,b-51,half*2+10,27,ink);
+        c.label(a-half,b-46,caption,tone);
+        bar(c,a-half,b-34,half*2,std::abs(w.control[k]),90,w.control[k]<0?red:aqua);
     }
 }
 // Render poses and picking share this interpolation. No samples feed back
@@ -369,7 +371,10 @@ void board(Canvas& c,Front& f) {
     c.box(0,0,1440,94,slate);
     c.box(35,24,6,48,amber);
     c.label(57,25,"COPPER FORD",ivory,3);
-    c.label(57,62,f.tape?"REPLAY   /   "+f.hot(replayKey)+" RETURN":profiled(w.rule)?std::string(cfg.name)+"   /   WEST   /   "+(f.art.active()?"CLASSIC ART":"BUILT-IN"):w.rule==Rule::drive?"CONTINUOUS   /   WEST":"SKIRMISH   /   WEST COMPANY",f.tape?amber:muted);
+    std::string status=w.rule==Rule::drive?"CONTINUOUS   /   WEST":"SKIRMISH   /   WEST COMPANY";
+    if (profiled(w.rule)) status=std::string(cfg.name)+"   /   WEST   /   "+(f.art.active()?"CLASSIC ART":"BUILT-IN");
+    if (f.tape) status="REPLAY   /   "+f.hot(replayKey)+" RETURN";
+    c.label(57,62,status,f.tape?amber:muted);
     metric(365,"WEST HQ",to_string(b.hp)+"/"+to_string(cfg.baseHP),aqua);
     metric(553,"CREDITS",to_string(b.credits),amber);
     metric(705,"VEHICLES",to_string(std::popcount(w.live()))+"/12",ivory);
