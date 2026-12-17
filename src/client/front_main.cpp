@@ -62,9 +62,7 @@ int run(bool test) {
         if (speed<=0 || front.rate()!=speed) debt=0;
         else debt+=std::min<Uint64>(now-previous,250000000)*60*speed;
         previous=now;
-        for (int k=0;k<6 && front.rate() && debt>=1000000000;++k) {
-            front.tick(); audio.observe(front); debt-=1000000000;
-        }
+        for (int k=0;k<6 && front.consumeTime(debt);++k) audio.observe(front);
         audio.observe(front);
         audio.pump(front.prefs);
         front.fraction=std::min(1.f,float(debt)/1000000000.f);

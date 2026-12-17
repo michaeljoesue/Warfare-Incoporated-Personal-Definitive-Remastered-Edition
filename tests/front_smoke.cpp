@@ -239,15 +239,20 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_SPACE);
     float previous=0;
     int samples=0,pixels=0;
+    // Deliberately offset frames from the simulation by half a 60 Hz tick.
+    Uint64 debt=500000000;
     for (int frameNo=1;frameNo<=215;++frameNo) {
-        f.tick();
+        debt+=1000000000;
+        while (f.consumeTime(debt)) {}
         if (!w.ticks) continue;
-        f.fraction=.5f;
+        f.fraction=float(debt)/1000000000.f;
         const auto* unit=w.get(runner);
         if (!(frameNo%12)) f.draw(r,t); else v.present(f.fraction);
         const auto pos=v.point(*unit);
         if (previous) {
             check(pos.x>previous && pos.x-previous<.46f,"frame stall or jump");
+            if (frameNo>=16)
+                check(std::abs((pos.x-previous)-5.f/12)<.0001f,"uneven frame pacing");
             ++samples;
         }
         previous=pos.x;

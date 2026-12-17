@@ -75,7 +75,7 @@ struct View {
     void apply(int p);
     void target(int p,bool more);
     void event(const SDL_Event& e);
-    void tick();
+    void tick(int pulses=5);
     void draw(SDL_Renderer* r);
     int rate() const { return playback?speed:paused || help || leave || confirm?0:speed; }
 };

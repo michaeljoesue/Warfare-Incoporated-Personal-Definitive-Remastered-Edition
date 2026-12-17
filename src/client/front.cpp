@@ -179,6 +179,25 @@ void Front::replay() {
     game=Session(tape->world.rule,tape->world.seed); game.speed=tape->speed;
     page=Page::combat; paused=false; shown={}; drag=false; until=0;
 }
+bool Front::consumeTime(Uint64& debt) {
+    if (!rate()) return false;
+    // The accumulator counts elapsed nanoseconds times 60. Five pulses
+    // span one 60 Hz tick and 24 span one 80 ms sandbox update. Consume
+    // fractional ticks too, so interpolation never runs past a step and
+    // then snaps forward on the following frame.
+    if (page==Page::sandbox) {
+        constexpr Uint64 pulseCost=200000000;
+        const int n=int(std::min<Uint64>(5,debt/pulseCost));
+        if (!n) return false;
+        field->tick(n);
+        debt-=n*pulseCost;
+    } else {
+        if (debt<1000000000) return false;
+        tick();
+        debt-=1000000000;
+    }
+    return true;
+}
 void Front::tick() {
     if (page==Page::sandbox) { field->tick(); return; }
     if (page==Page::ridge) { ridge.tick(); return; }

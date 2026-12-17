@@ -218,9 +218,9 @@ void View::command(int which) {
         tell(hold?"HOLD FIRE":"WEAPONS FREE");
     }
 }
-void View::tick() {
+void View::tick(int pulses) {
     if (!rate()) return;
-    phase+=5;
+    phase+=pulses;
     if (phase>=24) { phase-=24; if (playback) replayTick(); else step(); }
 }
 void View::replayTick() {

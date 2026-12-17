@@ -91,6 +91,7 @@ struct Front {
     void action(int which);
     void replay();
     void tick();
+    bool consumeTime(Uint64& debt);
     int rate() const;
     void draw(SDL_Renderer* r,SDL_Texture* infantry);
 };
