@@ -294,7 +294,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     return nullptr;
 }
 void World::move(Actor& a,int to,int range,int object) {
-    if (!valid(to) || transit) return;
+    if (!valid(to)) return;
     auto& request=requests[&a-all.data()];
     request.goal=to; request.reach=range;
     if (auto* b=get(object)) {
@@ -364,7 +364,7 @@ void World::gather(Actor& a) {
         if (a.service<11) { ++a.service; return; }
         // Empty trucks must vacate the bay even after the last seam runs
         // dry. Keep the berth booked until an Atlas leg can be requested.
-        if (!transit) for (int i:{-1,1,0}) {
+        for (int i:{-1,1,0}) {
             const int exit=offset(pad,i,i==0?1:0);
             if (!fits(bullpup,exit)) continue;
             a.action=seek; a.service=0; a.goal=-1;
@@ -476,21 +476,27 @@ void World::step() {
     ++ticks;
     if (regrowth && ticks%(regrowth==1?1250:2500)==0)
         for (int p=0;p<tiles;++p) if (ore[p]<vein[p] && !rock[p] && !at(p)) ore[p]+=10;
-    if (transit) {
-        --transit;
-        for (auto& a:all) if (a.alive() && a.next>=0) {
-            if (transit) ++a.progress;
-            else { a.pos=a.next; a.next=-1; a.progress=0; a.oldDir=a.dir; }
-        }
+    transit=0;
+    for (auto& a:all) if (a.alive() && a.next>=0) {
+        ++a.motion.elapsed;
+        if (!a.motion.remaining()) {
+            a.pos=a.next; a.next=-1; a.oldDir=a.dir;
+            if ((a.action==travel || a.action==sweep) && a.stops && a.goal==a.pos) {
+                a.goal=a.route[0];
+                for (int j=1;j<a.stops;++j) a.route[j-1]=a.route[j];
+                a.route[--a.stops]=0;
+            }
+        } else transit=std::max(transit,a.motion.remaining());
     }
     reveal();
-    if (!transit) requests.resize(limit);
+    requests.resize(limit);
     const int before=serial;
     // Production has priority over orders issued by this tick's new arrivals.
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) act(a);
     impacts();
-    if (!transit) { route(requests); requests.clear(); }
+    route(requests); requests.clear();
+    for (auto& a:all) if (a.next<0) { a.motion={}; a.credit=0; }
     settle();
 }
 World World::start(int preset) {

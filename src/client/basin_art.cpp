@@ -143,12 +143,12 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,bool ea
 bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const {
     const int k=a.kind;
     const bool east=a.side!=0;
-    const bool walking=a.next>=0 && a.progress>3;
-    const float stride=walking && k<eagle?float((a.progress/2)%2)*2:0;
+    const bool walking=a.next>=0;
+    const float stride=walking && k<eagle?float((w.ticks/2)%2)*2:0;
     if (show(r,k,40,0,x+a.def().w*16.f,y+a.def().h*16.f-stride,east,true)) return true;
     if (k==scout || k==marksman) return false;
     const int delta=(a.dir-a.oldDir+12)%8-4;
-    const int dir=(a.next>=0 && a.progress<4)?(a.oldDir+8+delta*a.progress/4)%8:a.dir;
+    const int dir=(a.next>=0 && a.motion.elapsed<4)?(a.oldDir+8+delta*a.motion.elapsed/4)%8:a.dir;
     int gun=dir*2;
     if (valid(a.aim) && (a.delay || a.action==attack || a.action==barrage)) {
         const auto angle=std::atan2(float(row(a.aim)-row(a.pos)),float(col(a.aim)-col(a.pos)));
@@ -174,12 +174,12 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
         x+=16; y+=16;
         if (k<eagle) {
             if (a.flash && barrel(8+((gun+1)/2)%8,x,y)) return true;
-            return show(r,k,dir,0,x,y,east,false,walking?a.progress:0);
+            return show(r,k,dir,0,x,y,east,false,walking?w.ticks:0);
         }
         if (k==cyclops) {
             if (!walking && (a.delay || a.action==attack || a.action==barrage))
                 return barrel(((gun+1)/2)%8,x,y);
-            return show(r,k,8+dir,0,x,y,east,false,walking?a.progress:0);
+            return show(r,k,8+dir,0,x,y,east,false,walking?w.ticks:0);
         }
         int chassis=dir;
         if (k==bullpup && a.timer && valid(a.goal)) {
@@ -187,7 +187,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
             chassis=(int(std::lround(face*4.f/3.14159265f))+10)%8;
             show(r,vacuum,chassis,0,x,y,east,false,a.timer);
         }
-        if (!show(r,k,chassis,0,x,y,east,false,walking?a.progress:0)) return false;
+        if (!show(r,k,chassis,0,x,y,east,false,walking?w.ticks:0)) return false;
         if (k>=eagle && k<=liberator) barrel(8+gun,x,y);
         return true;
     }

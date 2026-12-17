@@ -14,8 +14,7 @@ constexpr bool valid(int p) { return p>=0 && p<tiles; }
 constexpr int col(int p) { return p%width; }
 constexpr int row(int p) { return p/width; }
 constexpr int offset(int p,int x,int y) { return cell(col(p)+x,row(p)+y); }
-constexpr int legTicks=16;
-inline double fraction(int progress) { return atlas::ease(double(progress)/legTicks); }
+constexpr int legacyLeg=16;
 enum Kind { guard,trooper,raider,scout,marksman,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
     hrc,processor,generator,hq,radar,lab,vts,warehouse,wall,command,replicator,gatling,rocket,count };
 struct Spec {
@@ -64,12 +63,13 @@ struct Effect {
 struct Actor {
     int id=0,side=0,kind=0,pos=0,hp=0;
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
-    int next=-1,progress=0,dir=2,delay=0,aim=-1,flash=0;
+    atlas::Timing motion{};
+    int next=-1,dir=2,delay=0,aim=-1,flash=0;
     int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
-    int location() const { return next>=0 && progress>=10?next:pos; }
+    int location() const { return next>=0 && motion.fraction()>=.5?next:pos; }
     std::array<int,6> route{};
     std::array<int,queueMax> queue{};
     bool alive() const { return id>0 && hp>0; }

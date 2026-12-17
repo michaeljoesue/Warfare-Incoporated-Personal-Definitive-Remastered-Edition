@@ -76,8 +76,9 @@ bool World::safe() const {
     for (const auto& a:all) if (a.alive() && portable(a.kind)) {
         auto start=centreOf(a.pos),end=a.next<0?start:centreOf(a.next);
         atlas::Body car{start,end,body(a.kind),0};
+        car.motion=a.motion;
         if (!map.clear(start,end,car.radius())) return false;
-        if (a.next>=0 && (!transit || a.progress!=legTicks-transit || start==end ||
+        if (a.next>=0 && (a.motion.remaining()<=0 || a.motion.remaining()>transit || start==end ||
             atlas::separation(start,end)>atlas::square(32*car.range()))) return false;
         for (const auto& b:bodies) if (!atlas::safePair(car,b)) return false;
         bodies.push_back(car);
@@ -87,7 +88,8 @@ bool World::safe() const {
 
 void World::route(const std::vector<atlas::Request>& intents) {
     if (std::none_of(intents.begin(),intents.end(),[](auto r){return r.goal>=0;})) {
-        escape={}; return;
+        if (!transit) escape={};
+        return;
     }
     atlas::Fleet fleet(ground(*this));
     std::vector<Actor*> units;
@@ -100,7 +102,13 @@ void World::route(const std::vector<atlas::Request>& intents) {
         auto r=intents[&a-all.data()];
         if (a.id==escape.member) retreat={int(units.size()),escape.path};
         r.waited=a.wait; r.team=a.side;
-        r.budget=std::min(768,a.credit+legTicks*a.def().speed);
+        r.speed=a.def().speed; r.carry=a.credit;
+        r.heading=a.motion.duration?a.dir:-1;
+        r.waypoint=a.stops>0;
+        if (a.next>=0) {
+            r.committed=a.next; r.motion=a.motion;
+            if (a.action==travel || a.action==sweep) r.goal=a.goal;
+        }
         units.push_back(&a); batch.push_back(r);
     }
     fleet.dispatch(batch,retreat);
@@ -118,7 +126,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
     for (int i=0;i<int(units.size());++i) {
         auto& a=*units[i];
         const auto& b=fleet.units()[i];
-        if (batch[i].goal<0) { a.credit=0; continue; }
+        if (a.next>=0 || batch[i].goal<0) continue;
         if (!b.moving()) {
             if (fleet.parked(i) && (a.action==travel || a.action==sweep)) {
                 a.wait=0;
@@ -129,19 +137,20 @@ void World::route(const std::vector<atlas::Request>& intents) {
                         a.route[--a.stops]=0;
                     } else { a.action=idle; a.goal=-1; }
                 }
-            } else a.wait=std::min(10000000,a.wait+(fleet.travelling()?legTicks:1));
-            // With no committed legs we retry on the next update, not
-            // sixteen updates later. Credit only the time that will pass.
-            const int elapsed=fleet.travelling()?legTicks:1;
-            a.credit=std::min(210,a.credit+elapsed*a.def().speed);
+            } else a.wait=std::min(10000000,a.wait+1);
             continue;
         }
         a.next=cell(b.end.x/32,b.end.y/32);
-        a.credit=batch[i].budget-int(std::lround(atlas::length(b.start,b.end)*8));
+        a.motion=b.motion;
+        const int cruise=a.motion.duration-a.motion.entry-a.motion.exit;
+        const int distance=int(std::lround(atlas::length(b.start,b.end)*8));
+        // Carry only sub-tick rounding. Queuing behind a slower leader
+        // must never build up a burst of free movement.
+        a.credit=std::clamp(a.credit+cruise*a.def().speed-distance,0,a.def().speed-1);
         a.oldDir=a.dir;
         a.dir=(10+int(std::lround(b.turn*4/std::numbers::pi)))%8;
-        a.progress=a.wait=0;
-        ++legs; transit=legTicks;
+        a.wait=0;
+        ++legs; transit=std::max(transit,a.motion.duration);
     }
 }
 }

@@ -6,12 +6,21 @@
 
 namespace wi::atlas {
 enum class Kind { infantry, light, heavy, miner };
+// Sandbox segments have independent clocks. Zero duration retains the
+// common progress contract of the original Atlas exercises.
+struct Timing {
+    int duration=0,elapsed=0,entry=0,exit=0;
+    int remaining() const { return duration-elapsed; }
+    double fraction(double offset=0) const;
+    bool operator==(const Timing&) const=default;
+};
 struct Body {
     Point start, end;
     Kind kind;
     int group;
     int wait=0, longest=0;
     double facing=0, turn=0;
+    Timing motion{};
     bool moving() const { return start!=end; }
     int radius() const { return std::array{6,8,10,9}[int(kind)]; }
     int range() const { return std::array{3,6,4,5}[int(kind)]; }
@@ -26,10 +35,13 @@ struct Tally {
 };
 
 // An RTS order may name a point or the perimeter of a target footprint.
-// budget is measured in 1/256 cells. The caller retains unused travel.
+// speed and the remainder carried between legs are in 1/256 cells.
 struct Request {
     bool operator==(const Request&) const=default;
-    int goal=-1, reach=0, width=1, height=1, budget=0, waited=0, team=0;
+    int goal=-1, reach=0, width=1, height=1, waited=0, team=0;
+    int speed=16,carry=0,heading=-1,committed=-1;
+    bool waypoint=false;
+    Timing motion{};
 };
 struct Pullout {
     int member=-1;

@@ -7,14 +7,25 @@ int visibleUnit(const View& view,float x,float y) {
     if (!valid(view.locate(x,y))) return 0;
     const auto& w=view.world;
     for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
-        const float f=a.next<0?0.f:float(fraction(a.progress));
-        const float u=view.px(a.pos)+16.f+(a.next<0?0.f:(view.px(a.next)-view.px(a.pos))*f);
-        const float v=view.py(a.pos)+16.f+(a.next<0?0.f:(view.py(a.next)-view.py(a.pos))*f);
-        if (std::abs(u-x)<16 && std::abs(v-y)<16) return a.id;
+        const auto here=view.point(a);
+        if (std::abs(here.x-x)<16 && std::abs(here.y-y)<16) return a.id;
     }
     return w.at(view.locate(x,y));
 }
 bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
+}
+void View::present(float fraction) {
+    if (!rate()) return;
+    auto& display=playback?*playback:*this;
+    display.subTick=std::clamp((phase+5.f*fraction)/24.f,0.f,1.f);
+}
+SDL_FPoint View::point(const Actor& a) const {
+    SDL_FPoint p{px(a.pos)+16.f,py(a.pos)+16.f};
+    if (a.next>=0) {
+        const float t=float(a.motion.fraction(subTick));
+        p.x+=(px(a.next)-px(a.pos))*t; p.y+=(py(a.next)-py(a.pos))*t;
+    }
+    return p;
 }
 int View::locate(float u,float v) const {
     return inside(u,v,ox,oy,across*tile,downMap*tile)?
@@ -31,6 +42,7 @@ void View::home() {
     else if (auto* a=focus()) center(a->pos);
 }
 void View::step() {
+    subTick=0;
     const int prior=world.result;
     world.step();
     if (!prior && world.result) {
@@ -48,7 +60,7 @@ void View::reset(int layout) {
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
     tool=-1; drag=assault=brush=help=leave=false; paused=true;
     if (int id=world.first(side,hq)) selected.push_back(id);
-    until=0; recordFromHere();
+    subTick=0; until=0; recordFromHere();
 }
 void View::recordFromHere() {
     tape.clear(); overflow=replayOk=false;
@@ -140,7 +152,7 @@ void View::target(int p,bool more) {
 }
 void View::command(int which) {
     auto* a=focus();
-    const auto file=folder/"basin-v2.sav";
+    const auto file=folder/"basin-v3.sav";
     if (which==6 && !anchor) return;
     if (which==6) { tell(write(file,world)?"SANDBOX SAVED":"SAVE FAILED"); return; }
     if (which==7 || which==10) {
@@ -148,9 +160,11 @@ void View::command(int which) {
         auto source=file;
         if (which==10) source+=".bak";
         if (!std::filesystem::exists(source))
+            source=folder/(which==10?"basin-v2.sav.bak":"basin-v2.sav");
+        if (!std::filesystem::exists(source))
             source=folder/(which==10?"basin-v1.sav.bak":"basin-v1.sav");
         if (!read(source,world)) { tell("SLOT MISSING OR INVALID"); return; }
-        selected.clear(); groups={}; paused=true; phase=tab=page=0; home();
+        selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
         tool=-1; brush=assault=drag=false; recordFromHere();
         tell("SANDBOX RESTORED   /   PAUSED"); return;
     }
@@ -204,6 +218,7 @@ void View::replayTick() {
     auto& copy=*playback;
     while (cursor<tape.size() && tape[cursor].time==copy.world.ticks) {
         const auto& cmd=tape[cursor++];
+        copy.subTick=cmd.subTick;
         copy.process(cmd.event,cmd.modifiers);
     }
     copy.paused=false; copy.speed=speed; copy.until=0;
@@ -235,7 +250,7 @@ void View::event(const SDL_Event& e) {
         (scrolling && e.type==SDL_EVENT_MOUSE_MOTION) || e.type==SDL_EVENT_MOUSE_WHEEL ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
     if (record && !(key && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
-        if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers});
+        if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers,subTick});
         else overflow=true;
     }
     process(e,modifiers);
@@ -372,9 +387,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             if (click) {
                 if (!hit || hit->side!=side || (hit->id!=a.id && (e.button.clicks!=2 || a.kind!=hit->kind))) continue;
             } else {
-                const float t=float(fraction(a.progress));
-                const float u=px(a.pos)+16+(a.next<0?0:(px(a.next)-px(a.pos))*t);
-                const float v=py(a.pos)+16+(a.next<0?0:(py(a.next)-py(a.pos))*t);
+                const auto [u,v]=point(a);
                 if (!portable(a.kind) || u<std::min(x,startX) || u>std::max(x,startX) ||
                     v<std::min(y,startY) || v>std::max(y,startY)) continue;
             }

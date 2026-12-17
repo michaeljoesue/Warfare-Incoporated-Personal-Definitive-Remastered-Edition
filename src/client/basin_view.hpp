@@ -36,13 +36,18 @@ struct View {
     void center(int p);
     void home();
     void step();
+    // Offset into the already reserved update, used for both picking
+    // and rendering. Neither input nor rendering advances the world.
+    float subTick=0;
+    void present(float fraction);
+    SDL_FPoint point(const Actor& a) const;
     Art art;
     std::filesystem::path folder;
     std::vector<int> selected;
     std::array<std::array<std::vector<int>,10>,2> groups;
     // Playback uses a private view and the same input interpreter. It
     // cannot write slots, restart the live field or advance its clock.
-    struct Input { int time; SDL_Event event; SDL_Keymod modifiers; };
+    struct Input { int time; SDL_Event event; SDL_Keymod modifiers; float subTick; };
     std::vector<Input> tape;
     std::unique_ptr<View> playback;
     std::unique_ptr<World> anchor;

@@ -1,6 +1,7 @@
 #include "wi/basin.hpp"
 #include <iostream>
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <filesystem>
 using namespace wi::basin;
@@ -274,13 +275,44 @@ void finalDelivery() {
     check(!w.docked(plant) && !w.at(cell(5,6)) && w.team[0].delivered==2000 && w.receipts==100,"dry mine release");
     std::cout<<"FIELD dock=2 empty_field=ok credits=2000 receipts=100\n";
 }
+double axis(const Actor& a,bool vertical=false,double offset=0) {
+    auto coordinate=[&](int p){return vertical?row(p):col(p);};
+    const int x=coordinate(a.pos);
+    return x+(a.next<0?0.:(coordinate(a.next)-x)*a.motion.fraction(offset));
+}
+void cruise() {
+    int cases=0,steps=0;
+    for (int k=guard;k<hrc;++k) for (int diagonal:{0,1}) {
+        World w;
+        const int id=w.spawn(0,k,cell(3,4)),goal=cell(23,4+20*diagonal);
+        check(id && !w.direct(id,goal),"straight order");
+        w.step();
+        const auto* a=w.get(id);
+        const int travelTime=(20*(diagonal?362:256)+spec[k].speed-1)/spec[k].speed;
+        double last=axis(*a);
+        for (int t=0;t<travelTime+6 && a->pos!=goal;++t) {
+            check(a->next>=0,"cruise broke reservation");
+            const bool middle=t>=2 && t<travelTime;
+            const double before=axis(*a,false,1.);
+            w.step();
+            const double x=axis(*a),distance=(x-last)*(diagonal?362:256);
+            check(distance>0 && std::abs(x-before)<1.e-8,"stall or jump");
+            if (middle) check(std::abs(distance-spec[k].speed)<spec[k].speed*.12,"cruise speed");
+            if (diagonal) check(std::abs(axis(*a,true)-x-1)<1.e-8,"diagonal drift");
+            last=x; ++steps;
+        }
+        check(a->pos==goal && a->action==idle && w.ticks==travelTime+3,"arrival cadence");
+        ++cases;
+    }
+    std::cout<<"CRUISE straight="<<cases<<" samples="<<steps<<" stalls=0 jumps=0\n";
+}
 void pace() {
     World slow;
     const int id=slow.spawn(0,raider,cell(4,20));
     check(id && !slow.direct(id,cell(24,20)),"pace order");
     while (slow.ticks<550 && slow.get(id)->action!=idle) slow.step();
     const int ideal=20*256/spec[raider].speed;
-    check(slow.get(id)->pos==cell(24,20) && std::abs(slow.ticks-ideal)<=legTicks,"solo travel credit");
+    check(slow.get(id)->pos==cell(24,20) && std::abs(slow.ticks-ideal)<=3,"solo travel credit");
     std::cout<<"FIELD pace=20 expected="<<ideal<<" ticks="<<slow.ticks<<"\n";
 }
 void liveLoad() {
@@ -291,7 +323,7 @@ void liveLoad() {
             check(id && !w.direct(id,cell(49,31)),"large roster order");
         }
         for (int i=0;i<5;++i) {
-            run(w,legTicks);
+            run(w,16);
             check(w.safe() && w.legs,"large roster swept clearance");
         }
         auto raw=encode(w);
@@ -334,6 +366,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); cruise(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

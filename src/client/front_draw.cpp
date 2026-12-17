@@ -421,7 +421,7 @@ void board(Canvas& c,Front& f) {
 }
 }
 void Front::draw(SDL_Renderer* r,SDL_Texture* infantry) {
-    if (page==Page::sandbox) { field->draw(r); return; }
+    if (page==Page::sandbox) { field->present(fraction); field->draw(r); return; }
     if (page==Page::ridge) { ridge.shown=watch::ui::draw(r,infantry,ridge); return; }
     if (page==Page::setup || page==Page::combat) art.ensure(r,folder);
     Canvas c(r);

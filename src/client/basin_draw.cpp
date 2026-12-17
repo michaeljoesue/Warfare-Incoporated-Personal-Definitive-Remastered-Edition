@@ -95,7 +95,7 @@ void terrain(Canvas& c,const View& v) {
             }
             for (int j=0;j<7;++j) {
                 const int f=(n+j*47)%157;
-                c.box(x+f%25,y+(f*7)%30,2.f+f%5,1+j%2,j%2?0x775d41:0x524334);
+                c.box(x+f%25,y+(f*7)%30,2.f+f%5,1.f+j%2,j%2?0x775d41:0x524334);
             }
             if (!cliff && !road && !junction && n%23==0) {
                 c.box(x+11,y+19,14,4,0x4a3c30);
@@ -216,11 +216,8 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color) {
     }
 }
 void drawActor(Canvas& c,const View& v,const Actor& a) {
-    float x=float(v.px(a.pos)),y=float(v.py(a.pos));
-    if (a.next>=0) {
-        const float t=float(fraction(a.progress));
-        x+=(v.px(a.next)-x)*t; y+=(v.py(a.next)-y)*t;
-    }
+    const auto center=v.point(a);
+    float x=center.x-16,y=center.y-16;
     if (x<ox-225 || x>=ox+across*32+64 || y<oy-195 || y>=oy+downMap*32+64) return;
     const auto& w=v.world;
     const bool chosen=std::find(v.selected.begin(),v.selected.end(),a.id)!=v.selected.end();
@@ -245,8 +242,8 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     }
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
     if (!local) fallback(c,a,x,y,color);
-    if (a.next>=0 && a.progress>=4 && a.kind<eagle) {
-        const int leg=(a.progress/2)%2;
+    if (a.next>=0 && a.kind<eagle) {
+        const int leg=(w.ticks/2)%2;
         c.box(x+10,y+23+leg*2,5,4,ink); c.box(x+18,y+25-leg*2,5,4,ink);
     }
     if (a.kind==processor && a.ready() && !local) {
