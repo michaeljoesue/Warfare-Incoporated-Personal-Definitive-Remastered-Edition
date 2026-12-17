@@ -15,11 +15,16 @@ void check(bool ok,const char* why) {
 void inspect(const Fleet& f) {
     auto& cars=f.units();
     std::set<std::pair<int,int>> slots;
+    const int stride=f.terrain().width()/14+1;
+    std::vector<std::vector<int>> bins(stride*(f.terrain().height()/14+1));
     for (int i=0;i<int(cars.size());++i) {
         auto& a=cars[i];
         check(f.terrain().clear(a.start,a.end,a.radius()),"wall");
         check(slots.emplace(a.end.x,a.end.y).second,"duplicate");
-        for (int j=0;j<i;++j) {
+        const int bx=a.start.x/(14*32),by=a.start.y/(14*32);
+        for (int yy=std::max(by-1,0);yy<=std::min(f.terrain().height()/14,by+1);++yy)
+          for (int xx=std::max(bx-1,0);xx<=std::min(stride-1,bx+1);++xx)
+          for (int j:bins[yy*stride+xx]) {
             auto& b=cars[j];
             // Independent closest approach over the whole swept segment.
             if (std::abs(a.start.x-b.start.x)>430 || std::abs(a.start.y-b.start.y)>430) continue;
@@ -29,6 +34,7 @@ void inspect(const Fleet& f) {
             double t=den?std::clamp(-(x*u+y*v)/den,0.,1.):0.;
             check(std::hypot(x+t*u,y+t*v)>=a.radius()+b.radius()+.999,"separation");
         }
+        bins[by*stride+bx].push_back(i);
     }
 }
 

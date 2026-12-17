@@ -282,7 +282,18 @@ void Fleet::begin() {
         bool any=false;
         if (!escape.empty()) any=passing();
         else {
-            for (int i:priority) if (i!=yielding && advance(i)) any=true;
+            // Do not wait for the whole map to stall before freeing the
+            // front row. Pass one vacancy out through parked allies while
+            // the distant approach is still in motion.
+            for (int g=0;g<2;++g) for (int i:priority) {
+                if (cars[i].group!=g) continue;
+                auto& o=orders[g];
+                int next=o.step[id(cars[i].start)];
+                if (o.bay[next] && owner[next]>=0 && cars[owner[next]].group==g)
+                    any=shift(g) || any;
+                break;
+            }
+            for (int i:priority) if (!cars[i].moving() && i!=yielding && advance(i)) any=true;
             if (!any && yielding>=0) {
                 any=advance(yielding);
                 yielding=-1;
