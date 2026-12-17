@@ -74,6 +74,23 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(Front(root).prefs.video==3 && f.page==Page::video,"display confirmed");
     choose(f,0); choose(f,1); key(f,SDLK_ESCAPE);
     check(f.prefs.video==3 && f.pendingMode==3 && f.page==Page::video,"display rollback");
+    // Hit the same well after a resize, including side bars on wide displays.
+    for (int mode:{0,5,2}) {
+        check(f.setVideo(mode) && SDL_SyncWindow(f.window),"resize");
+        std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> screen(
+            SDL_CreateRenderer(f.window,"software"),SDL_DestroyRenderer);
+        check(screen && SDL_SetRenderLogicalPresentation(screen.get(),1440,900,SDL_LOGICAL_PRESENTATION_LETTERBOX) &&
+            SDL_GetWindowSize(f.window,&width,&height),"display mapping");
+        const float scale=std::min(width/1440.f,height/900.f);
+        for (Cell target:{pump[0],pump[1],Cell{4,4},Cell{24,14}}) {
+            SDL_Event e{};
+            e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.x=width*.5f+(x(target)-720)*scale;
+            e.button.y=height*.5f+(y(target)-450)*scale;
+            check(SDL_ConvertEventToRenderCoordinates(screen.get(),&e) && at(e.button.x,e.button.y)==target,
+                  "resized pointer hit");
+        }
+    }
     f.window=nullptr;
     key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
     Mixer mix;
@@ -209,6 +226,50 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     const auto live=next.game;
     choose(next,2);
     check(next.page==Page::loading && live==next.game,"failed load lost session");
+    const auto damaged=root/"crossing-3.sav";
+    { std::ofstream bad(damaged,std::ios::binary); bad<<"unreadable"; }
+    next.preview();
+    check(next.slots[2]=="NOT A COPPER SAVE","corruption preview");
+    choose(next,2);
+    check(next.page==Page::loading && next.game==live,"corrupt slot replaced game");
+    check(!save(damaged,live).empty() && std::filesystem::file_size(damaged)==10,"corrupt slot overwritten");
+    std::filesystem::remove(damaged);
+    Front full(root);
+    choose(full,0); choose(full,0); choose(full,1); choose(full,0);
+    key(full,SDLK_C);
+    full.draw(r,t);
+    for (int i:{0,2}) {
+        const auto p=full.shown[i].p;
+        click(full,p.x,p.y);
+        click(full,x(pump[i/2]),y(pump[i/2]),true);
+    }
+    key(full,SDLK_SPACE); advance(full,87);
+    key(full,SDLK_ESCAPE); choose(full,1); choose(full,2);
+    Front loaded(root);
+    choose(loaded,1); choose(loaded,2);
+    check(loaded.game==full.game && loaded.slot==2 && loaded.paused,"load engagement");
+    choose(full,0);
+    key(loaded,SDLK_SPACE);
+    for (int i=0;i<4000 && full.rate();++i) {
+        const auto tick=full.game.world.tick;
+        if (tick>=540 && tick%180==0) {
+            for (auto player:{&full,&loaded}) {
+                key(*player,SDLK_A); key(*player,SDLK_F);
+            }
+        }
+        full.tick(); loaded.tick();
+        check(full.game==loaded.game,"saved drive battle diverged");
+    }
+    check(loaded.page==Page::finished && loaded.game.world.result==Result::victory,"drive outcome");
+    const auto end=loaded.game;
+    key(loaded,SDLK_F5);
+    for (int i=0;i<4000 && loaded.tape;++i) loaded.tick();
+    check(!loaded.tape && loaded.game==end && loaded.note=="REPLAY VERIFIED","drive replay");
+    choose(loaded,0);
+    check(loaded.game.world.rule==Rule::drive && !loaded.game.world.tick && loaded.paused,"drive restart");
+    std::filesystem::remove(damaged);
+    std::printf("COPPER drive window restored=87 win=%u replay=ok restart=ok\n",end.world.tick);
+    std::printf("COPPER display mapping=ok damaged=preserved reloads=10 selection=ok\n");
     std::printf("COPPER devices remap=ok groups=ok video=ok rollback=ok mixer=ok pan=ok drive=ok\n");
     for (auto file:{"crossing-2.sav","front.ini","crossing-1.sav","crossing-1.sav.bak"}) std::filesystem::remove(root/file);
     std::filesystem::remove(root);

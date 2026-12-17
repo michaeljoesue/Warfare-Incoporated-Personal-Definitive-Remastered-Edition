@@ -134,6 +134,7 @@ void Front::choose(int i) {
 }
 void Front::action(int which) {
     if (tape) return;
+    if (game.orders.size()>=maxOrders) { tell("ORDER LIMIT REACHED"); return; }
     const auto mask=game.selected;
     bool ok=false;
     switch (which) {
@@ -274,6 +275,13 @@ void Front::event(const SDL_Event& e) {
             if (aim==off) return;
             if (aim==hq[1]) { action(2); return; }
             const bool more=(SDL_GetModState()&SDL_KMOD_SHIFT)!=0;
+            if (game.orders.size()>=maxOrders) { tell("ORDER LIMIT REACHED"); return; }
+            if (more) for (int i=0;i<capacity;++i) {
+                const auto& a=game.world.units[i];
+                if ((game.selected&(1u<<i)) && a.pending==int(a.route.size())) {
+                    tell("WAYPOINT QUEUE FULL"); return;
+                }
+            }
             if (!game.send(more?Order::append:Order::move,game.selected,aim))
                 tell(game.selected?"UNREACHABLE TILE":"SELECT VEHICLES FIRST");
             else tell(more?"WAYPOINT ADDED":"MOVE ORDERED");

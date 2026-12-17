@@ -183,6 +183,11 @@ void driving() {
 void playtests() {
     driving();
     for (auto rule:{Rule::cardinal,Rule::octile,Rule::drive}) {
+        Session withRoute(rule,1);
+        require(withRoute.send(Order::move,1,{8,4}) && withRoute.send(Order::append,1,{12,4}),"new file");
+        for (int i=0;i<36;++i) withRoute.advance();
+        require(withRoute.world.units[0].pending==1 && pack(withRoute)[8]==2,"extended format");
+        checkSave(withRoute);
         Session idle(rule,1);
         play(idle,10000);
         std::cout<<"COPPER idle rule="<<int(rule)<<" result="<<int(idle.world.result)<<" end="<<idle.world.tick<<"\n";

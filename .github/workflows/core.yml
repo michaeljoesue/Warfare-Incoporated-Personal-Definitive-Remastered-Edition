@@ -222,7 +222,7 @@ jobs:
           foreach ($item in 'wi_front.exe','wi_watch.exe','wi_depot.exe','wi_atlas.exe','atlas.map','wi_client.exe','wi_p2.exe','wi_p3.exe','SDL3.dll','T01.map','UX01.map','P2.map') {
             Copy-Item -LiteralPath "build/win-x64/Release/$item" -Destination trial
           }
-          Copy-Item -LiteralPath docs/T06.1-play.txt -Destination trial/README.txt
+          Copy-Item -LiteralPath docs/T06-play.txt -Destination trial/README.txt
           Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/T05.txt
           foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
@@ -441,16 +441,10 @@ jobs:
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
           }
-          foreach ($frameName in 'keys','audio','drive') {
-            $raw = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path "trial/front-$frameName.png").Path))
-            for ($i = 0; $i -lt $raw.Length; $i += 1536) {
-              Write-Host ("COPPER_PIXEL_$frameName " + $raw.Substring($i,[Math]::Min(1536,$raw.Length-$i)))
-            }
-          }
           Write-Host 'T06 stage verified: seven clients, 79 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T06.1-Windows-x64
+          name: WI-T06-Windows-x64
           path: trial/
           if-no-files-found: error
           retention-days: 14

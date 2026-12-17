@@ -55,11 +55,11 @@ void Mixer::mix(const Prefs& p,float* out,int frames) {
     constexpr float tau=6.283185307f;
     constexpr float score[]{110,164.81f,220,146.83f,130.81f,196,164.81f,123.47f};
     for (int i=0;i<frames;++i,++phase) {
-        const auto beat=phase/(sampleRate/2);
+        const auto musicStep=phase/(sampleRate/2);
         const float t=float(phase%(sampleRate/2))/sampleRate;
-        const float base=score[(beat/4)%8];
+        const float base=score[(musicStep/4)%8];
         const float bed=.023f*std::sin(tau*t)*(std::sin(tau*base*t)+
-                        .45f*std::sin(tau*score[beat%8]*t*2));
+                        .45f*std::sin(tau*score[musicStep%8]*t*2));
         float l=bed*p.gain[5]/100.f,r=l;
         for (auto& v:voices) {
             if (v.age>=v.duration) continue;
