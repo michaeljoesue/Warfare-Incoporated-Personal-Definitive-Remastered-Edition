@@ -27,7 +27,7 @@ public:
             SDL_SetWindowTitle(window,"WI / Cannot create frame log in game folder");
             return;
         }
-        out << "frame,interval_ns,simulation_ns,texture_setup_ns,draw_ns,present_ns,steps,pending,tick,alpha,request,gate_version,planning,plan_budget,frame_nodes,request_nodes,plan_slices,local_plan,affected_mask,reforecasts\n";
+        out << "frame,interval_ns,simulation_ns,texture_setup_ns,draw_ns,present_ns,steps,pending,tick,alpha,request,gate_version,planning,plan_budget,frame_nodes,request_nodes,plan_slices,local_plan,affected_mask,reforecasts,units,passed,queued,max_wait\n";
         SDL_SetWindowTitle(window,"WI / Recording frame times [F3 to finish]");
     }
     void write(Nanoseconds start, Nanoseconds last, Nanoseconds sim, Nanoseconds setup,
@@ -42,6 +42,11 @@ public:
                     << ',' << work->expanded() << ',' << work->slices()
                     << ',' << work->rolling() << ',' << work->affected() << ',' << work->retries();
             else out << ",0,0,0,0,0,0,0,0,0,0";
+            if (scene.squad) {
+                const auto& team=*scene.squad;
+                out << ',' << team.slots() << ',' << team.crossed() << ',' << team.queued()
+                    << ',' << team.longestWait();
+            } else out << ",0,0,0,0";
             out << '\n';
         }
     }
@@ -67,7 +72,8 @@ void play(SDL_Window* w, SDL_Renderer* r, Scene& scene, Art& art,
                      s.over(radar) || s.presented.pick(s.cursor)) c = point;
             else if (auto cell = viewport::pick(s.view,s.cursor)) {
                 const bool unknown = s.squad && s.squad->light(*cell)==ux::Light::unknown;
-                c = (unknown || s.sim.world().map().passable(*cell)) ? cross : blocked;
+                const auto& grid=s.fleet()?s.fleet()->navigation():s.sim.world().map();
+                c = (unknown || grid.passable(*cell)) ? cross : blocked;
             }
             if (c && SDL_GetCursor()!=c) SDL_SetCursor(c);
         }
@@ -133,7 +139,7 @@ std::filesystem::path trialDirectory() {
     const char* local=SDL_getenv("LOCALAPPDATA");
     if (!local || !*local) return {};
     const std::string_view path(local);
-    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.5";
+    return std::filesystem::path(std::u8string(path.begin(),path.end()))/"WIEngine"/"T03.30";
 }
 
 int run(bool test,bool resume) {
@@ -158,11 +164,13 @@ int run(bool test,bool resume) {
         if (!input) throw std::runtime_error(std::string(file)+" missing. Extract the full trial folder.");
         Scene scene{Grid(input),multi};
         if (multi) scene.saveDirectory=test?std::filesystem::current_path()/"test-save":trialDirectory();
-        if (multi && !test) scene.trial(true,false,SDL_GetTicksNS());
-        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - Vehicle Trials":"WI / T01 - Canyon Pass");
+        if (multi && !test) scene.columnTrial(SDL_GetTicksNS());
+        SDL_SetWindowTitle(window.get(),multi?"WI / Relay Pass - T03.30 Movement Trial":"WI / T01 - Canyon Pass");
         Art art(renderer.get(),scene.sim.world().map());
 #ifdef WI_WITH_SMOKE
         if (test) {
+            if (multi) columnSmoke(renderer.get(),scene,art,resume);
+            if (multi) infantrySmoke(renderer.get(),scene,art,resume);
             if (resume) return resumeSmoke(renderer.get(),scene,art);
             if (multi) {
                 const int rc=squadSmoke(renderer.get(),scene,art);
