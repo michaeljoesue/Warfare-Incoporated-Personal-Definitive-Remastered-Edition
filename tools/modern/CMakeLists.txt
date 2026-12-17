@@ -16,3 +16,5 @@ add_library(reference_core STATIC ${files} "${root}/third_party/lzma/LzmaDec.c" 
 target_include_directories(reference_core PUBLIC "${root}/src" PRIVATE "${root}/third_party/lzma" "${root}/third_party/blast")
 add_executable(reference reference.cpp)
 target_link_libraries(reference PRIVATE reference_core)
+add_executable(convoy_reference convoy_reference.cpp)
+target_link_libraries(convoy_reference PRIVATE reference_core)

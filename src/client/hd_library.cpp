@@ -223,7 +223,7 @@ SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery) {
     return slot.get();
 }
 bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,float x,float y,
-                     int livery,bool damaged,bool closing,float fitW,float fitH) {
+                     int livery,bool damaged,bool closing,float fitW,float fitH,bool glow) {
     const auto it=strips.find(code);
     if (it==strips.end()) return false;
     auto& s=it->second;
@@ -245,7 +245,7 @@ bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,
         const float k=std::min(fitW/dst.w,fitH/dst.h);
         dst={x-dst.w*k*.5f,y-dst.h*k*.5f,dst.w*k,dst.h*k};
     }
-    client::require(SDL_RenderTexture(r,texture,nullptr,&dst));
+    glowing(r,texture,dst,glow);
     return true;
 }
 }

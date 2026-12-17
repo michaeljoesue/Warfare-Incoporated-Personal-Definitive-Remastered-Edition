@@ -34,7 +34,7 @@ struct Art {
     bool sharp=true;
     // Set per object while drawing. beat is the part of the current update.
     mutable float beat=0;
-    mutable bool harmed=false,closing=false;
+    mutable bool harmed=false,closing=false,glow=false;
     int length(int kind,int strip) const;
     SDL_FPoint mount(int kind,int strip,int frame=0) const;
     // Offset of the barrel from the middle of a unit's or tower's cell.
@@ -96,6 +96,8 @@ struct View {
     // was attacked. Neither belongs to the simulation.
     mutable std::vector<std::string> voices;
     int trouble=-1,troubleTick=-100000;
+    // The object an order was just aimed at lights up for a moment.
+    int struck=0; Uint64 struckUntil=0;
     void say(std::string name) { if (voices.size()<8) voices.push_back(std::move(name)); }
     void respond(const Actor& a,const char* what);
     void watch();

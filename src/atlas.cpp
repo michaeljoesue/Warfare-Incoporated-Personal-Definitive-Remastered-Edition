@@ -50,13 +50,13 @@ Navigator::Navigator(Terrain field,int r):map(std::move(field)),margin(r) {
     if (r<1 || r>15) throw std::invalid_argument("Invalid radius");
     for (int y=1;y<map.height();++y) for (int x=1;x<map.width();++x) {
         int count=0;
-        Point p;
+        Point p,q;
         for (int i:{-1,1}) for (int j:{-1,1})
             if (!map.open(x-(i<0),y-(j<0))) {
                 ++count;
-                p={32*x-i*(r+1),32*y-j*(r+1)};
+                p={32*x-i*(r+1),32*y-j*(r+1)}; q={i,j};
             }
-        if (count==1) corners.push_back(p);
+        if (count==1) { corners.push_back(p); walls.push_back(q); }
     }
     if (corners.size()<=768) links.resize(corners.size());
 }
@@ -141,8 +141,9 @@ Route Navigator::plan(Point from,Point to) {
         ahead[i]=length(corners[i],to);
         if (start+ahead[i]>limit) continue;
         active.push_back(i);
-        if (map.clear(from,corners[i],margin)) relax(-1,i,start);
+        if (taut(i,from) && map.clear(from,corners[i],margin)) relax(-1,i,start);
     }
+    std::vector<int> sift(active.size()+1);
     Route out;
     out.expanded=fallback.expanded;
     while (!queue.empty()) {
@@ -156,14 +157,32 @@ Route Navigator::plan(Point from,Point to) {
             std::reverse(out.path.begin(),out.path.end());
             return out;
         }
-        if (map.clear(corners[u],to,margin)) {
+        if (taut(u,to) && map.clear(corners[u],to,margin)) {
             relax(u,n,g+length(corners[u],to));
             continue;
         }
+        // Leaving a corner the route must also turn towards its wall.
+        const Point at=corners[u],wall=walls[u],before=parent[u]<0?from:corners[parent[u]];
+        const int ix=at.x-before.x,iy=at.y-before.y,side=ix*wall.y-iy*wall.x;
         auto& row=links[u];
         if (row.empty()) row.resize(n);
-        for (int v:active) {
-            if (best[v]<=g || row[v]<0) continue;
+        // A shortest path only bends round a wall it touches. Any pair that
+        // would cut across a corner, or turn away from one, can be skipped
+        // unmeasured. Most are, so sift them without branching.
+        int some=0,open=0;
+        for (const int v:active) {
+            const Point p=corners[v],q=walls[v];
+            const int dx=p.x-at.x,dy=p.y-at.y;
+            const int turn=ix*dy-iy*dx;
+            sift[some]=v;
+            some+=(best[v]>g) & (row[v]>=0) & (dx*wall.x*(dy*wall.y)<=0) & (dx*q.x*(dy*q.y)<=0) &
+                !((side>0) & (turn<0)) & !((side<0) & (turn>0));
+            active[open]=v;
+            open+=v!=u;
+        }
+        active.resize(open);
+        for (int i=0;i<some;++i) {
+            const int v=sift[i];
             double d=g+length(corners[u],corners[v]);
             if (d>=best[v] || d+ahead[v]>limit) continue;
             if (row[v]==0) {

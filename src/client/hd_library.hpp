@@ -20,6 +20,8 @@ inline constexpr std::array<std::array<Shade,5>,liveries> ramps{{
     {{{0,116,232},{0,96,196},{0,64,120},{0,48,92},{0,32,64}}},
     {{{232,32,0},{196,28,0},{120,8,0},{92,8,0},{64,8,0}}},
     {{{76,76,76},{72,72,72},{68,68,68},{64,64,64},{60,60,60}}}}};
+// Draws a picture, or adds it to itself as a brief flare.
+void glowing(SDL_Renderer*,SDL_Texture*,const SDL_FRect& where,bool glow);
 class HdLibrary {
     struct Pack { std::string bytes; };
     struct Picture {
@@ -50,7 +52,7 @@ public:
     // frame is the classic frame with the part already elapsed, out of count.
     // clock drives pictures that loop on their own. fit draws a menu icon.
     bool draw(SDL_Renderer*,int code,float frame,int count,float clock,float x,float y,
-              int livery,bool damaged=false,bool closing=false,float fitW=0,float fitH=0);
+              int livery,bool damaged=false,bool closing=false,float fitW=0,float fitH=0,bool glow=false);
     template<class F> void each(F visit) const { for (const auto& [code,s]:strips) visit(code,s.hidden?0:int(s.pictures[0].size())); }
 };
 }

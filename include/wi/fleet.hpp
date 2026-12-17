@@ -64,7 +64,14 @@ class Fleet {
         int goal=-1;
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
+        // A crowd fills its formation from the far side, so nobody parks in
+        // the doorway. rest prices a free place by how near the door it is.
+        bool crowd=false;
+        std::vector<int> rest;
     };
+    // Already in place, with nothing better left further in.
+    bool settled(int car) const;
+    static bool deeper(const Order&,int from,int to);
     std::vector<Order> orders=std::vector<Order>(2);
     std::vector<Request> live;
     std::vector<int> strength;

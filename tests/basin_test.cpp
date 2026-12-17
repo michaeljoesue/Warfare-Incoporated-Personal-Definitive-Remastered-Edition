@@ -430,7 +430,7 @@ void legacyTransit() {
     resume(old,24);
     run(old,240);
     check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
-    std::cout<<"CRUISE legacy=V2 moving=ok resave=V4 continuation=ok\n";
+    std::cout<<"CRUISE legacy=V2 moving=ok resave=V5 continuation=ok\n";
     v3+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
     v3+="0 0 0 0 0 -1 0 0 0 1 1 16 0 0 0 2 0 0 0 -1 0 -1 276 ";
     for (int i=0;i<5+queueMax+limit-1;++i) v3+="0 ";
@@ -440,7 +440,7 @@ void legacyTransit() {
     check(old.get(1)->orders[0]==travel && old.get(1)->motion.elapsed==8,"old untyped waypoint");
     resume(old,35); run(old,275);
     check(old.get(1)->pos==cell(20,4) && old.get(1)->action==idle,"v3 continuation");
-    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V4\n";
+    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V5\n";
 }
 void commandChain() {
     World w;
@@ -556,6 +556,24 @@ void columns() {
     }
     std::cout<<"JAM layouts=35 units=72 arrived=all slowest="<<worst<<"\n";
 }
+// A column spreads out before a gate, then fills its formation from the far
+// side. It used to file round one corner and park in its own doorway.
+void parade() {
+    for (auto [gap,n,limit_]:{std::tuple{1,12,740},{3,48,840},{6,24,700}}) {
+        World w;
+        for (int y=0;y<height;++y) if (y<30 || y>=30+gap) w.rock[cell(32,y)]=1;
+        std::vector<int> ids;
+        for (int i=0;i<n;++i) {
+            ids.push_back(w.spawn(0,broadsword,cell(18+i%6,26+i/6)));
+            check(ids.back() && !w.direct(ids.back(),cell(50,30)),"parade order");
+        }
+        auto left=[&]{ return std::count_if(ids.begin(),ids.end(),[&](int id){ return w.get(id)->action!=idle; }); };
+        while (left() && w.ticks<limit_) { w.step(); if (w.ticks%8==0) check(w.safe(),"parade clearance"); }
+        if (left()) std::cerr<<"SLOW gap="<<gap<<" n="<<n<<" left="<<left()<<"\n";
+        check(!left(),"parade time");
+        std::cout<<"PARADE gap="<<gap<<" n="<<n<<" ticks="<<w.ticks<<"\n";
+    }
+}
 // A parked platoon in a pass opens up for its own side, and never for the other.
 void standAside() {
     for (int side:{0,1}) {
@@ -639,13 +657,23 @@ void originalRules() {
     std::cout<<"RULES range=ok power=ok reach=ok targets=ok response=ok heal=ok settle=ok fog=ok sale=ok\n";
 }
 }
-int main() {
+int main(int argc,char** argv) {
+    if (argc==3 && std::string(argv[1])=="--import") {
+        World w,again;
+        if (!read(argv[2],w) || w.ticks!=333) { std::cerr<<"BASIN import refused\n"; return 1; }
+        const int car=w.first(0,eagle);
+        if (!decode(encode(w),again) || !(again==w)) return 1;
+        for (int t=0;t<1500;++t) { w.step(); if (t%8==0 && !w.safe()) return 1; }
+        if (w.get(car)->pos!=cell(22,24) || w.team[0].delivered<1000) return 1;
+        std::cout<<"UPGRADE original=V4 waypoints=ok mining=ok resave=V5\n";
+        return 0;
+    }
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
         CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),CASE(legacyField),
         CASE(legacyTransit),CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
-        CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns)
+        CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
 #undef CASE
     };
     int failed=0;

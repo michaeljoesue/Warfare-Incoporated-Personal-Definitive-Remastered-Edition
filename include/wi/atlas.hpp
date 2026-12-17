@@ -42,6 +42,12 @@ class Navigator {
     Terrain map;
     int margin;
     std::vector<Point> corners;
+    // Signs towards the wall each corner goes round.
+    std::vector<Point> walls;
+    bool taut(int corner,Point other) const {
+        const Point p=corners[corner],q=walls[corner];
+        return (other.x-p.x)*q.x*((other.y-p.y)*q.y)<=0;
+    }
     std::vector<std::vector<signed char>> links;
     Route dense(Point,Point) const;
 public:

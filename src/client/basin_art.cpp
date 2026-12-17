@@ -268,6 +268,15 @@ int Art::length(int k,int strip) const {
     if (it!=strips.end()) for (const auto& f:it->second) total+=f.hold;
     return total;
 }
+void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool glow) {
+    // Added over itself the picture flares up in its own shape.
+    SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
+    if (glow) client::require(SDL_GetTextureBlendMode(texture,&plain) && SDL_SetTextureBlendMode(texture,
+        plain==SDL_BLENDMODE_BLEND?SDL_BLENDMODE_ADD:SDL_BLENDMODE_ADD_PREMULTIPLIED));
+    const bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
+    if (glow) client::require(SDL_SetTextureBlendMode(texture,plain));
+    client::require(drawn);
+}
 SDL_FPoint Art::mount(int k,int strip,int frame) const {
     const auto it=strips.find(code(k,strip));
     return it==strips.end() || frame<0 || frame>=int(it->second.size())?SDL_FPoint{}:it->second[frame].mount;
@@ -306,16 +315,16 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
         const float scale=std::min(w/f.w,h/f.h);
         dst={x-scale*f.w*.5f,y-scale*f.h*.5f,scale*f.w,scale*f.h};
     }
-    if (!icon && f.shade) client::require(SDL_RenderTexture(r,f.shade.get(),nullptr,&dst));
-    if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h)) return true;
+    if (!icon && !glow && f.shade) client::require(SDL_RenderTexture(r,f.shade.get(),nullptr,&dst));
+    if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
     auto dye=[&](const auto& layer) {
         return (side==eastPaint && layer.opposing?layer.opposing:side==sitePaint && layer.site?layer.site:layer.image).get();
     };
-    client::require(SDL_RenderTexture(r,dye(f),nullptr,&dst));
+    glowing(r,dye(f),dst,glow);
     if (!icon) for (const auto& layer:f.overlays) {
         const SDL_FRect bounds{x+layer.x*f.zoom,y+layer.y*f.zoom,layer.w*f.zoom,layer.h*f.zoom};
-        if (layer.shade) client::require(SDL_RenderTexture(r,layer.shade.get(),nullptr,&bounds));
-        client::require(SDL_RenderTexture(r,dye(layer),nullptr,&bounds));
+        if (layer.shade && !glow) client::require(SDL_RenderTexture(r,layer.shade.get(),nullptr,&bounds));
+        glowing(r,dye(layer),bounds,glow);
     }
     return true;
 }

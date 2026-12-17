@@ -208,6 +208,7 @@ void View::target(int p,bool more) {
     else tell(assault?"ATTACK MOVE":"ORDER ACCEPTED");
     if (accepted) if (const auto* lead=focus();lead && portable(lead->kind)) {
         const bool hostile=b && b->side!=side && b->kind!=replicator;
+        if (b) { struck=b->id; struckUntil=SDL_GetTicks()+160; }
         if (lead->kind==bullpup && lead->action==haul) say("GalaxMinerDeliver");
         else if (lead->kind==bullpup && lead->action==seek) say("GalaxMinerMine");
         else respond(*lead,hostile?"Attack":"Move");

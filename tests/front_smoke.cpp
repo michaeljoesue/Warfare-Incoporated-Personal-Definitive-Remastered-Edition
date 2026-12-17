@@ -531,7 +531,7 @@ static void gallery(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& 
         const int id=w.spawn(s,mixed[i%8],b::cell(s?26-i/8*2:4+i/8*2,4+(i%8)*2));
         if (id) w.direct(id,b::cell(s?4:26,4+(i%8)*2),false,true);
     }
-    for (int n:{40,70,110}) {
+    for (int n:{70,130,170,230}) {
         while (w.ticks<n) w.step();
         shot("gallery-battle-"+std::to_string(n),0,0);
     }

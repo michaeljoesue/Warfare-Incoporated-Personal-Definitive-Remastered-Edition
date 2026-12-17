@@ -210,6 +210,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     for (const auto& [key,g]:groups) {
         auto& o=orders[g];
         const auto [goal,r,bw,bh,side,tiles]=key;
+        o.crowd=!r && goal>=0 && strength[g]>1;
         if (!r || goal<0) continue;
         // All valid firing, harvesting or capture positions are equivalent.
         std::fill(o.bay.begin(),o.bay.end(),0);
@@ -226,6 +227,18 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     }
     tick();
     pullout={yielding,escape};
+}
+
+// Places are only ever traded inwards. A driver who has come in never has
+// to leave again, so the number still outside cannot go up and down.
+bool Fleet::deeper(const Order& o,int from,int to) {
+    return !o.crowd || !o.bay[from] || (o.bay[to] && o.rest[to]<o.rest[from]);
+}
+
+bool Fleet::settled(int i) const {
+    const auto& o=orders[cars[i].group];
+    const int k=id(cars[i].start);
+    return o.bay[k] && (!o.crowd || o.rest[k]<=o.distance[k] || !deeper(o,k,o.step[k]));
 }
 
 bool Fleet::parked(int i) const {
@@ -275,7 +288,8 @@ void Fleet::wave(Order& o) {
         // meeting in a wide pass peel into lanes instead of locking bumpers.
         // Resting allies are a last resort. They have to be asked to move.
         std::fill(o.distance.begin(),o.distance.end(),inf);
-        constexpr int span=16;
+        // A straight step costs five and a diagonal one seven.
+        constexpr int span=64;
         std::array<std::vector<int>,span> ring;
         int left=0;
         auto toll=[&](int k) {
@@ -283,20 +297,50 @@ void Fleet::wave(Order& o) {
             if (j<0 || cars[j].moving() || &orders[cars[j].group]==&o) return 1;
             return orders[cars[j].group].goal<0?9:3;
         };
+        if (o.crowd) {
+            // Depth is the walk from the nearest driver still outside.
+            o.rest.assign(w*h,0);
+            std::vector<int> depth(w*h,-1);
+            queue.clear();
+            for (const auto& a:cars) {
+                const int k=id(a.end);
+                if (&orders[a.group]==&o && !o.bay[k] && depth[k]<0) { depth[k]=0; queue.push_back(k); }
+            }
+            int places=strength[&o-orders.data()],deepest=0;
+            for (std::size_t i=0;i<queue.size() && places;++i) {
+                const int k=queue[i];
+                if (o.bay[k]) { --places; deepest=depth[k]; }
+                adjacent(field,k,[&](int v){ if (depth[v]<0) { depth[v]=depth[k]+1; queue.push_back(v); } });
+            }
+            for (int k=0;k<w*h;++k) if (o.bay[k] && depth[k]>=0) o.rest[k]=10*(deepest-depth[k]);
+        }
+        std::vector<std::pair<int,int>> free;
         for (int k=0;k<w*h;++k)
             if (o.bay[k] && (owner[k]<0 || &orders[cars[owner[k]].group]!=&o)) {
-                ring[0].push_back(k); o.step[k]=k; o.distance[k]=0; ++left;
+                free.push_back({o.crowd?std::max(0,o.rest[k]):0,k}); ++left;
             }
+        std::sort(free.begin(),free.end());
+        std::size_t opened=0;
         for (int d=0;left;++d) {
             auto& now=ring[d%span];
+            for (;opened<free.size() && free[opened].first==d;++opened) {
+                const int k=free[opened].second;
+                if (d<o.distance[k]) { o.step[k]=k; o.distance[k]=d; now.push_back(k); } else --left;
+            }
             for (std::size_t i=0;i<now.size();++i,--left) {
                 const int k=now[i];
                 if (o.distance[k]!=d) continue;
-                const int next=d+toll(k);
+                const int rate=toll(k);
                 adjacent(field,k,[&](int v) {
+                    const bool slant=k%w!=v%w && k/w!=v/w;
+                    const int next=d+rate*(slant?7:5);
                     if (next<o.distance[v]) {
                         o.distance[v]=next; o.step[v]=k;
                         ring[next%span].push_back(v); ++left;
+                    } else if (slant && next==o.distance[v] && o.step[v]!=v) {
+                        // Change lanes at once, side by side, rather than one
+                        // after another at the corner.
+                        o.step[v]=k;
                     }
                 });
             }
@@ -337,7 +381,7 @@ bool Fleet::reserve(int i,int k) {
         const int bearing=(10+int(std::lround(direction*8/tau)))%8;
         const int turn=std::abs(bearing-r.heading);
         const int entry=r.heading<0 || std::min(turn,8-turn)>=2;
-        const int exit=orders[a.group].bay[k] && !r.waypoint;
+        const int exit=orders[a.group].bay[k] && orders[a.group].step[k]==k && !r.waypoint;
         int duration=std::max(4,(units-r.carry+r.speed-1)/r.speed+entry+exit);
         // A follower can enter a vacated cell on the same tick as its
         // leader, but never before the old logical occupant has left.
@@ -386,19 +430,19 @@ bool Fleet::advance(int i) {
     const auto& o=orders[a.group];
     int start=id(a.start),k=start;
     const int d=o.distance[k];
-    if (d==inf || d==0) return false;
+    if (d==inf || o.step[k]==k) return false;
     if (!live.empty() && steer(i)) return true;
     int path[6],count=0;
-    while (count<a.range() && o.distance[k]) {
+    while (count<a.range() && o.step[k]!=k) {
         k=o.step[k];
         if (separation(a.start,pos(k))>square(a.range()*32)) break;
         path[count++]=k;
     }
-    while (count) if (reserve(i,path[--count])) return true;
+    while (count) if (--count,deeper(o,start,path[count]) && reserve(i,path[count])) return true;
     // A different downhill neighbour can bypass a queue.
     bool found=false;
     adjacent(field,start,[&](int v) {
-        if (!found && o.distance[v]<d && reserve(i,v)) found=true;
+        if (!found && o.distance[v]<d && deeper(o,start,v) && reserve(i,v)) found=true;
     });
     return found;
 }
@@ -414,9 +458,10 @@ bool Fleet::shift(int g,int car) {
     if (car<0) return false;
     int k=id(cars[car].start);
     std::vector<int> chain;
-    while (o.distance[k]) {
+    while (o.step[k]!=k) {
         if (independent && (taken[k] || owner[k]<0 || cars[owner[k]].moving() || cars[owner[k]].group!=g))
             return false;
+        if (!deeper(o,k,o.step[k])) return false;
         chain.push_back(k); k=o.step[k];
     }
     if (independent && (taken[k] || owner[k]>=0)) return false;
@@ -452,7 +497,7 @@ bool Fleet::passing() {
             lane[k]=1;
             int j=owner[k];
             if (j>=0 && !cars[j].moving() && cars[j].group!=a.group && blocker<0 && orders[cars[j].group].goal>=0) blocker=j;
-            if (o.distance[k]==0) break;
+            if (o.step[k]==k) break;
             k=o.step[k];
         }
         if (blocker<0) continue;
@@ -495,7 +540,7 @@ void Fleet::claimLanes() {
         const int g=cars[i].group;
         const auto& o=orders[g];
         int k=id(cars[i].start);
-        for (int n=0;n<lane && o.distance[k];++n) {
+        for (int n=0;n<lane && o.step[k]!=k;++n) {
             k=o.step[k];
             if (claim[k]<0 || senior(g,claim[k])) claim[k]=g;
         }
@@ -507,7 +552,7 @@ bool Fleet::push(int i) {
     const int g=a.group;
     const auto& o=orders[g];
     const int start=id(a.start);
-    if (o.distance[start]==inf || !o.distance[start]) return false;
+    if (o.distance[start]==inf || o.step[start]==start) return false;
     const int next=o.step[start],j=owner[next];
     if (j<0 || cars[j].moving()) return false;
     if (cars[j].group==g) {
@@ -573,7 +618,7 @@ void Fleet::begin() {
         for (int i=0;i<int(cars.size());++i) {
             const auto& a=cars[i];
             const auto& o=orders[a.group];
-            if (a.moving() || o.goal<0 || o.bay[id(a.start)]) continue;
+            if (a.moving() || o.goal<0 || settled(i)) continue;
             if (o.distance[id(a.start)]==inf) ++stats.unreachable;
             else priority.push_back(i);
         }

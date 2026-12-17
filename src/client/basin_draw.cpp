@@ -280,6 +280,9 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     }
     v.art.beat=v.subTick;
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
+    if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
+        v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
+    }
     if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
     if (a.kind==processor && a.ready() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
