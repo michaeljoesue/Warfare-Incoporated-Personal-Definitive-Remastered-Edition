@@ -1,5 +1,6 @@
 #pragma once
-#include "wi/depot.hpp"
+#include "wi/yard.hpp"
+#include "wi/watch_rules.hpp"
 #include "wi/gait.hpp"
 #include <array>
 #include <cstdint>
@@ -7,15 +8,10 @@
 #include <vector>
 
 namespace wi::watch {
-inline constexpr int width=25,height=13,beat=18,guards=3,maximum=10;
 inline constexpr int tower=maximum,guardHP=90,raiderHP=40,towerHP=100;
-inline constexpr Cell relay{4,6},line{9,6};
 inline constexpr unsigned squad=7;
-using Step=std::uint64_t;
-enum class Mode { delivery, manual };
-enum class Outcome { active, won, lost };
 enum class Verb { move, hold, attack, retreat, toggle };
-enum class Event { open, close, decide, deploy, shot, down, won, lost };
+enum class Event { open, close, decide, deploy, shot, down, won, lost, linked, report, group, delayed, timeout, blocked };
 struct Command {
     Verb verb;
     unsigned mask=0;
@@ -35,7 +31,10 @@ struct Record {
     int actor,value;
     bool operator==(const Record&) const=default;
 };
+enum class State { idle, moving, engaging, blocked, disabled };
 struct Pawn {
+    int lane=0,transport=0;
+    bool waiting=false,armored=false;
     int hp=0,target=-1,reload=0;
     Cell at{},next{},goal{};
     Verb order=Verb::hold;
@@ -44,17 +43,53 @@ struct Pawn {
     Cell aim{};
     bool alive() const { return hp>0; }
     bool moving() const { return at!=next; }
+    State state() const {
+        if (!alive()) return State::disabled;
+        if (moving()) return State::moving;
+        if (waiting) return State::blocked;
+        return reload || order==Verb::attack?State::engaging:State::idle;
+    }
     bool operator==(const Pawn&) const=default;
 };
 
 const atlas::Terrain& ground();
 bool clearShot(Cell from,Cell to,int range);
 
+// Only filtered contacts are passed to hit testing, radar and drawing.
+struct Intel {
+    Sight sight;
+    std::array<Pawn,maximum> units{};
+    std::array<Record,6> feed{};
+    int contacts=0,lines=0;
+    bool operator==(const Intel&) const=default;
+};
+struct Commander {
+    depot::Yard rear;
+    depot::Action order{};
+    Step dispatch=0,nextReview=1;
+    unsigned issued=0,queued=0,divisions=0;
+    int used=0;
+    bool operator==(const Commander&) const=default;
+    bool ready(int count) const;
+    void plan(Step now,const Operation& op);
+};
 class Match {
     Mode mode;
     unsigned initial;
     std::uint32_t random;
     depot::Depot economy;
+    Commander cpu;
+    Script script;
+    Step held=0;
+    bool linked=false,expired=false;
+    std::array<Sight,2> fog{};
+    std::vector<Record> feed;
+    void vision();
+    void execute(bool settlement);
+    void expose(const Record& e);
+    bool apply(Side side,Command c);
+    void assignGroup(unsigned mask,int lane);
+    void march(int id);
     std::array<Pawn,maximum> pawns{};
     std::vector<Input> tape;
     std::vector<Record> events;
@@ -73,7 +108,16 @@ class Match {
     void engage();
 public:
     explicit Match(Mode m=Mode::delivery,unsigned seed=1);
-    bool accepts(Command c) const;
+    const Operation& rules() const { return operation(mode); }
+    const Commander& commandPost() const { return cpu; }
+    bool connected() const { return linked; }
+    bool timedOut() const { return expired; }
+    Step progress() const { return held; }
+    const Sight& sight(Side side) const { return fog[static_cast<int>(side)]; }
+    bool spotted(Side side,int id) const;
+    Intel intel() const;
+    bool accepts(Side side,Command c) const;
+    bool accepts(Command c) const { return accepts(Side::west,c); }
     bool send(Command c);
     void tick();
     Mode scenario() const { return mode; }

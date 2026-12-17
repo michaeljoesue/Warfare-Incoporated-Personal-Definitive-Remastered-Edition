@@ -26,7 +26,7 @@ endif()
 add_library(wi_session src/session.cpp src/squad.cpp src/navigation.cpp src/flow.cpp src/flow_octile.cpp src/flow_retarget.cpp src/flow_groups.cpp src/flow_bookings.cpp src/counterflow.cpp src/rally.cpp src/drive.cpp src/flow_pose.cpp src/traffic.cpp src/quicksave.cpp src/gait.cpp)
 target_link_libraries(wi_session PUBLIC wi_core)
 
-add_library(wi_mission src/watch.cpp src/watch_save.cpp)
+add_library(wi_mission src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp)
 target_link_libraries(wi_mission PUBLIC wi_economy wi_session)
 if(MSVC)
   target_compile_options(wi_mission PRIVATE /W4 /permissive- /utf-8)

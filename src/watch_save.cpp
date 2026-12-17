@@ -18,7 +18,7 @@ std::string Match::save() const {
     if (clock()>limit || tape.size()>entries) return {};
     std::ostringstream s;
     s.imbue(std::locale::classic());
-    s<<"WI-WATCH-1 "<<int(mode)<<" "<<initial<<" "<<clock()<<" "<<tape.size()<<"\n";
+    s<<(rules().industrial?"WI-WATCH-2 ":"WI-WATCH-1 ")<<int(mode)<<" "<<initial<<" "<<clock()<<" "<<tape.size()<<"\n";
     for (const auto& r:tape) {
         const auto& c=r.command;
         s<<r.tick<<" "<<int(c.verb)<<" "<<c.mask<<" "<<c.cell.x<<" "<<c.cell.y<<" "<<c.target<<"\n";
@@ -40,7 +40,8 @@ bool Match::restore(const std::string& bytes) {
     Step time;
     int m;
     std::size_t count;
-    if (!(in>>magic>>m>>seed>>time>>count) || magic!="WI-WATCH-1" || m<0 || m>1 ||
+    if (!(in>>magic>>m>>seed>>time>>count) || m<0 || m>int(Mode::beacon) ||
+        magic!=(m>=2?"WI-WATCH-2":"WI-WATCH-1") ||
         !seed || time>limit || count>entries) return false;
     Match fresh{Mode(m),seed};
     auto advance=[&](Step target) {

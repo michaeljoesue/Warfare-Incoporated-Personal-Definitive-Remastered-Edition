@@ -1,6 +1,7 @@
 #include "wi/watch.hpp"
 #include "wi/fleet.hpp"
 #include <fstream>
+#include <set>
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
@@ -77,7 +78,7 @@ void delivery() {
     check(m.wave()==1 && m.enemies()==3 && m.log().size()==3,"initial deployment");
     check(m.log()[0].tick==337 && m.log()[1].tick==338 && m.log()[2].tick==339,"D03 event timing");
     run(m,Outcome::won);
-    check(m.size()==maximum && count(m,Event::deploy)==2 && count(m,Event::decide)==2 &&
+    check(m.size()==guards+m.rules().forces() && count(m,Event::deploy)==2 && count(m,Event::decide)==2 &&
           count(m,Event::open)==1 && m.baseHP()>0 && m.credits()>=108,"mission goals");
     Match loss;
     run(loss,Outcome::lost);
@@ -169,7 +170,157 @@ void replay() {
     std::cout<<"WATCH repeated_seeds=32 manual_checkpoints=6\n";
 }
 
+void ruleTests() {
+    auto op=operation(Mode::beacon);
+    check(validate(op).empty(),"invalid shipped rules");
+    auto bad=op;
+    bad.rules[0].required=16;
+    check(!validate(bad).empty(),"missing dependency");
+    bad=op; bad.rules[1].required=3;
+    check(!validate(bad).empty(),"recursive action");
+    bad=op; bad.rules[0].effect=Effect(77);
+    check(!validate(bad).empty(),"unknown effect");
+    bad=op; bad.rules[0].id=bad.rules[1].id;
+    check(!validate(bad).empty(),"duplicate action");
+    Script script;
+    auto finish=script.run(op,{110,0,true,true,true},1,true);
+    check(finish.count==1 && finish.fired[0].effect==Effect::defeat,"terminal order");
+    op.rules.clear();
+    for (int i=1;i<=8;++i) op.rules.push_back({i,When::timer,Effect::report,2,0,i});
+    check(validate(op).empty(),"test limits");
+    Script a;
+    const auto batch=a.run(op,{},2,false);
+    check(batch.count==4 && batch.delayed && batch.fired[0].id==8 && a.overloads==1,"budget");
+    check(a.run(op,{},3,false).count==4 && !a.run(op,{},4,false).count,"deferred rules");
+}
+void opening(Match& m) {
+    defend(m);
+    if (m.scenario()==Mode::beacon) check(m.send({Verb::move,2,outpost}),"send scout");
+}
+void patrol() {
+    Match m(Mode::passes);
+    check(!m.sight(Side::west).explored({22,5}) && !m.sight(Side::east).visible(line),"initial fog");
+    check(m.send({Verb::move,1,{13,4}}),"scout");
+    advance(m,290);
+    check(m.sight(Side::west).visible({13,4}),"visibility");
+    check(m.send({Verb::retreat,1}),"return scout");
+    advance(m,560);
+    check(!m.sight(Side::west).visible({13,4}) && m.sight(Side::west).explored({13,4}),"shroud memory");
+    defend(m);
+    while (!m.wave() && m.clock()<1600) m.tick();
+    const auto snapshot=m.intel();
+    check(m.wave()==1 && m.enemies()==3 && !snapshot.contacts &&
+          !snapshot.units[guards].alive() && !m.spotted(Side::east,0),"hidden snapshot");
+    for (int j=0;j<snapshot.lines;++j)
+        check(snapshot.feed[j].event!=Event::deploy && snapshot.feed[j].event!=Event::group &&
+              snapshot.feed[j].event!=Event::decide,"fog event leak");
+    check(!m.send({Verb::attack,squad,{},guards}) &&
+          !m.accepts(Side::east,{Verb::attack,1u<<guards,{},0}) &&
+          !m.accepts(Side::east,{Verb::move,1,line}) &&
+          !m.accepts({Verb::move,1u<<guards,line}),"unauthorized target");
+    while (m.clock()<1700 && !m.intel().contacts) m.tick();
+    check(m.intel().contacts>0,"no contact");
+    for (int i=guards;i<m.size();++i) if (m.spotted(Side::west,i)) {
+        check(m.send({Verb::attack,1,{},i}),"visible attack");
+        break;
+    }
+    Match scout(Mode::beacon);
+    opening(scout);
+    advance(scout,250);
+    check(scout.progress()>0 && !scout.connected(),"capture progress");
+    check(scout.send({Verb::retreat,2}),"break capture");
+    advance(scout,310);
+    check(scout.progress()==0,"uncontested time reset");
+    Match timeout(Mode::beacon);
+    defend(timeout);
+    run(timeout,Outcome::lost);
+    check(timeout.clock()==timeout.rules().deadline && timeout.timedOut() && timeout.baseHP()>0,"missed deadline");
+}
+void books(const Match& m) {
+    const auto& ai=m.commandPost();
+    const auto& yard=ai.rear;
+    const auto& bank=yard.funds();
+    int income=0,expense=0;
+    for (const auto& r:yard.depot().ledger()) income+=r.amount;
+    for (const auto& p:yard.log()) {
+        if (p.type==depot::Line::charge) expense+=p.amount;
+        check(p.balance>=p.reserved && p.reserved>=0 && p.refundable>=0,"credit underflow");
+    }
+    check(bank.balance==100+income-expense && !bank.reserved && !bank.refundable &&
+          income>0 && expense==124 && yard.powered() && yard.queue().empty(),"ledger mismatch");
+    check(ai.queued==12 && ai.used==12 && ai.divisions==6 && yard.produced()==12 &&
+          m.size()==maximum && m.wave()==3 && count(m,Event::deploy)==3 &&
+          count(m,Event::group)==6 && !count(m,Event::delayed),"incorrect transport release");
+    std::set<int> serials;
+    for (int i=guards;i<m.size();++i) {
+        const auto& u=yard.vehicles()[i-guards];
+        check(u.parked() && u.id==m.unit(i).transport && serials.insert(u.id).second,"reused ride");
+    }
+}
+void operations() {
+    ruleTests();
+    patrol();
+    Match loss(Mode::passes);
+    run(loss,Outcome::lost);
+    std::cout<<"FRONT unguarded="<<loss.clock()<<" deadline="<<operation(Mode::beacon).deadline<<"\n";
+    for (Mode mode:{Mode::passes,Mode::beacon}) {
+        for (unsigned seed=1;seed<=32;++seed) {
+            Match a(mode,seed),b(mode,seed);
+            opening(a); opening(b);
+            for (int j=0;j<5000 && a.outcome()==Outcome::active;++j) {
+                a.tick(); b.tick();
+                if (a.clock()%beat==1 || a.wave()!=b.wave()) audit(a);
+                if (a.clock()%60==0) check(a==b,"campaign replay mismatch");
+            }
+            run(a,Outcome::won);
+            check(a==b && a.intel()==b.intel(),"campaign end mismatch");
+            books(a);
+            if (mode==Mode::beacon) check(a.connected() && count(a,Event::linked)==1 &&
+                count(a,Event::report)==2,"station not connected");
+            if (seed==1) {
+                std::cout<<"FRONT mission="<<int(mode)<<" win="<<a.clock()<<" hp="<<a.baseHP()
+                         <<" used="<<a.commandPost().used<<" orders="<<a.commandPost().issued
+                         <<" groups="<<a.commandPost().divisions<<" events="<<a.log().size();
+                for (const auto& e:a.log()) if (e.event==Event::deploy || e.event==Event::linked)
+                    std::cout<<(e.event==Event::deploy?" wave=":" link=")<<e.tick;
+                std::cout<<"\n";
+            }
+        }
+    }
+    std::cout<<"FRONT repeat=64 ledger=ok fog=ok rules=ok\n";
+}
+void campaignDisk(bool write) {
+    int n=0;
+    for (Mode mode:{Mode::passes,Mode::beacon}) {
+        Match original(mode,17);
+        opening(original);
+        for (Step t:{1,2,49,159,240,336,359,360,361,560,800,1130,1740,2230}) {
+            advance(original,t);
+            auto bytes=original.save();
+            auto path=std::string("front-")+std::to_string(++n)+".sav";
+            if (write) {
+                std::ofstream out(path,std::ios::binary|std::ios::trunc);
+                out<<bytes;
+                out.close();
+                check(bool(out),"save front");
+            } else {
+                std::ifstream in(path,std::ios::binary);
+                const std::string disk{std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+                Match restored;
+                check(restored.restore(disk) && restored==original && disk==bytes &&
+                      restored.intel()==original.intel(),"restore rear or intel");
+                Match a=original;
+                while (a.outcome()==Outcome::active && a.clock()<5000) { a.tick(); restored.tick(); }
+                check(restored==a && a.outcome()==Outcome::won,"campaign resume");
+                books(restored);
+            }
+        }
+    }
+    if (!write) std::cout<<"FRONT cross_process="<<n<<"\n";
+}
+
 void disk(bool write) {
+    campaignDisk(write);
     Match reference;
     defend(reference);
     for (Step t:{335,336,337,338,339,605}) {
@@ -204,6 +355,7 @@ int main(int argc,char** argv) {
             switches();
             commands();
             replay();
+            operations();
             std::cout<<"WATCH fixtures passed\n";
         }
     } catch (const std::exception& e) {

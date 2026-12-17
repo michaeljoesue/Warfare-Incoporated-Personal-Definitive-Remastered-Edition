@@ -36,8 +36,9 @@ bool clearShot(Cell a,Cell b,int range) {
 }
 
 Match::Match(Mode m,unsigned seed):mode(m),initial(seed),random(seed) {
-    if (!seed || (m!=Mode::delivery && m!=Mode::manual)) throw std::invalid_argument("watch setup");
+    if (!seed || (m<Mode::delivery || m>Mode::beacon)) throw std::invalid_argument("watch setup");
     for (int i=0;i<guards;++i) create(i,home(i));
+    vision();
 }
 void Match::create(int i,Cell c) {
     auto& a=pawns[i];
@@ -63,23 +64,28 @@ unsigned Match::living() const {
 
 void Match::record(Event e,int actor,int value) {
     events.push_back({clock(),unsigned(events.size())+1,e,actor,value});
+    expose(events.back());
 }
 bool Match::legal(int i,int t) const {
     if (i<0 || i>=added || !pawns[i].alive()) return false;
     if (t==tower) return i>=guards && health>0;
-    return t>=0 && t<added && pawns[t].alive() && (i<guards)!=(t<guards);
+    return t>=0 && t<added && pawns[t].alive() && (i<guards)!=(t<guards) &&
+           spotted(i<guards?Side::west:Side::east,t);
 }
-bool Match::accepts(Command c) const {
+bool Match::accepts(Side side,Command c) const {
     if (result!=Outcome::active) return false;
     if (c.verb==Verb::toggle)
-        return mode==Mode::manual && !pending && c.mask==0 && c.target==-1 && c.cell==Cell{};
-    if (!c.mask || (c.mask&~living())) return false;
+        return side==Side::west && mode==Mode::manual && !pending && c.mask==0 && c.target==-1 && c.cell==Cell{};
+    unsigned allowed=0;
+    for (int i=0;i<added;++i) if ((i<guards)==(side==Side::west) && pawns[i].alive()) allowed|=1u<<i;
+    if (!c.mask || (c.mask&~allowed)) return false;
+    if (c.verb==Verb::retreat && side==Side::east) return false;
     switch (c.verb) {
         case Verb::move: return ground().open(c.cell.x,c.cell.y) && c.cell!=relay && c.target==-1;
         case Verb::hold: case Verb::retreat: return c.target==-1 && c.cell==Cell{};
         case Verb::attack:
             if (c.cell!=Cell{}) return false;
-            for (int i=0;i<guards;++i) if ((c.mask&(1u<<i)) && !legal(i,c.target)) return false;
+            for (int i=0;i<added;++i) if ((c.mask&(1u<<i)) && !legal(i,c.target)) return false;
             return true;
         default: return false;
     }
@@ -109,25 +115,35 @@ Cell Match::formation(unsigned mask,int i,Cell target) const {
 }
 
 bool Match::send(Command c) {
-    if (!accepts(c)) return false;
+    if (!apply(Side::west,c)) return false;
     tape.push_back({clock(),c});
+    return true;
+}
+bool Match::apply(Side side,Command c) {
+    if (!accepts(side,c)) return false;
     if (c.verb==Verb::toggle) { pending=true; return true; }
-    for (int i=0;i<guards;++i) if (c.mask&(1u<<i)) {
+    for (int i=0;i<added;++i) if (c.mask&(1u<<i)) {
         auto& a=pawns[i];
+        a.waiting=false;
         a.order=c.verb;
         a.target=c.target;
-        a.goal=c.verb==Verb::move?formation(c.mask,i,c.cell):c.verb==Verb::retreat?home(i):a.next;
+        a.goal=a.next;
+        if (c.verb==Verb::move) a.goal=i<guards?formation(c.mask,i,c.cell):c.cell;
+        if (c.verb==Verb::retreat) a.goal=home(i);
     }
     return true;
 }
 
 void Match::deploy() {
-    const int count=waves?4:3;
+    const auto& op=rules();
+    const int count=op.groups[waves];
+    unsigned north=0,south=0;
     ++waves;
     arrival=0;
     record(Event::deploy,waves,count);
     for (int k=0;k<count;++k) {
         int row=2+3*k;
+        if (op.industrial) row=(k%2?9:3)+(k/2-1);
         if (flank) row=height-1-row;
         // The player may already be at the entry point. Keep both ends
         // of each in-flight leg reserved when introducing new units.
@@ -136,10 +152,23 @@ void Match::deploy() {
             bool ok=true;
             for (int n=0;n<added;++n)
                 if (pawns[n].alive() && (pawns[n].at==p || pawns[n].next==p)) ok=false;
-            if (ok) { create(added++,p); break; }
+            if (!ok) continue;
+            const int id=added++;
+            create(id,p);
+            if (op.industrial) {
+                const auto& ride=cpu.rear.vehicles().at(cpu.used++);
+                auto& soldier=pawns[id];
+                soldier.transport=ride.id;
+                soldier.armored=ride.kind==depot::Product::tank;
+                if (soldier.armored) soldier.hp+=10;
+                (row<6?north:south)|=1u<<id;
+            }
+            break;
         }
     }
-    second=waves==1?clock()+720:0;
+    assignGroup(north,4);
+    assignGroup(south,8);
+    second=waves<op.rounds()?clock()+op.interval:0;
 }
 
 // Called before the depot settles this step. Event timestamps denote
@@ -148,20 +177,31 @@ void Match::triggers() {
     const Step now=clock()+1;
     auto edge=[&](Event e,int actor,int value) {
         events.push_back({now,unsigned(events.size())+1,e,actor,value});
+        expose(events.back());
     };
-    if (pending || (mode==Mode::delivery && !gate && credits()>=102)) {
+    const auto& op=rules();
+    execute(false);
+    if (op.industrial) cpu.plan(now,op);
+    if (pending) {
         pending=false;
         gate=!gate;
         edge(gate?Event::open:Event::close,0,credits());
         if (!gate) decision=0;
     }
-    if (!gate || waves>=2 || arrival) return;
+    if (!gate || waves>=op.rounds() || arrival) return;
+    if (op.industrial && !cpu.ready(op.groups[waves])) return;
     if (!decision && (!waves || now>=second)) decision=now+1;
     if (decision && now>=decision) {
         decision=0;
         if (!first) first=now;
         random^=random<<13; random^=random>>17; random^=random<<5;
         flank=int(random&1u);
+        if (op.industrial) {
+            int pressure=0;
+            for (int i=0;i<guards;++i) if (spotted(Side::east,i))
+                pressure+=pawns[i].at.y<6?1:-1;
+            if (pressure) flank=pressure>0?1:0;
+        }
         edge(Event::decide,waves+1,flank);
         arrival=now+1;
     }
@@ -226,8 +266,16 @@ void Match::engage() {
         auto& a=pawns[i];
         if (!a.alive()) continue;
         if (a.reload) --a.reload;
+        const bool blocked=a.waiting;
+        a.waiting=false;
+        auto walk=[&](Cell goal) {
+            advance(i,goal);
+            a.waiting=!a.moving();
+            if (a.waiting && !blocked && rules().industrial) record(Event::blocked,i,0);
+        };
+        if (i>=guards && rules().industrial) march(i);
         if (a.order==Verb::move || a.order==Verb::retreat) {
-            if (a.at!=a.goal) { advance(i,a.goal); continue; }
+            if (a.at!=a.goal) { walk(a.goal); continue; }
             a.order=Verb::hold;
         }
         const bool enemy=i>=guards;
@@ -245,7 +293,7 @@ void Match::engage() {
         if (!legal(i,target)) continue;
         const auto aim=target==tower?relay:pawns[target].at;
         if (!clearShot(a.at,aim,range)) {
-            advance(i,aim);
+            walk(aim);
             continue;
         }
         a.gait.facing=face(a.at,aim);
@@ -280,9 +328,13 @@ void Match::engage() {
 
 void Match::tick() {
     if (result!=Outcome::active) return;
+    const bool wasLinked=linked;
     triggers();
     economy.tick();
-    if (arrival==clock()) deploy();
+    if (rules().industrial) cpu.rear.tick();
+    const bool incoming=arrival==clock();
+    if (incoming) deploy();
+    if (incoming || wasLinked!=linked) vision();
     const int part=int((clock()-1)%beat)+1;
     if (part==1) engage();
     for (int i=0;i<added;++i) {
@@ -293,8 +345,18 @@ void Match::tick() {
             if (part==beat) a.at=a.next;
         } else a.gait.rest(a.reload || a.order!=Verb::hold);
     }
-    if (!health) result=Outcome::lost;
-    else if (waves==2 && !enemies() && credits()>=108) result=Outcome::won;
-    if (result!=Outcome::active) record(result==Outcome::won?Event::won:Event::lost,0,health);
+    if (part==beat || part==1) vision();
+    if (rules().hold && !linked) {
+        bool present=false;
+        for (int i=0;i<guards;++i) {
+            const auto& a=pawns[i];
+            if (a.alive() && !a.moving() && dist(a.at,outpost)<=1) present=true;
+        }
+        for (int i=guards;i<added;++i)
+            if (pawns[i].alive() && dist(pawns[i].at,outpost)<=1) present=false;
+        held=present?held+1:0;
+        // Capture is observed by the task script on the following step.
+    }
+    execute(true);
 }
 }

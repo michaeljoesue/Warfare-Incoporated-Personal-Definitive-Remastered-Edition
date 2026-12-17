@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Exercise D03, combat, gait and checkpoint replay with sanitizers
         run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test
           ./watch_test
           ./watch_test --write
           ./watch_test --read
