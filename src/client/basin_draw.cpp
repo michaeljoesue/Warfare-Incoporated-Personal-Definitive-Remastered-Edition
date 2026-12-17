@@ -108,9 +108,15 @@ void terrain(Canvas& c,const View& v) {
             c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
             continue;
         }
+        if (v.showArt && !textured && !road && !junction && !v.world.ore[p]) {
+            if (cliff && n%5==1) v.art.show(c.r,symbol,7,0,x+16,y+17,false,true);
+            else if (!cliff && n%43==0) v.art.show(c.r,symbol,8+(n/43)%8,0,x+16,y+14,false,true);
+            else if (!cliff && n%19==0) v.art.show(c.r,symbol,16+(n/19)%6,0,x+16,y+16,false,true);
+        }
         if (const auto amount=v.world.ore[p]) {
             const int tier=amount>=40?2:amount>=20?1:0;
-            if (!v.showArt || !v.art.show(c.r,count+tier,40,0,x+16,y+16,false,true)) {
+            const int vein=v.art.has(count+tier,40+n%3)?40+n%3:40;
+            if (!v.showArt || !v.art.show(c.r,count+tier,vein,0,x+16,y+16,false,true)) {
                 for (int j=0;j<=tier;++j) {
                     const float u=x+4+j*8+(n+j)%3,vv=y+14+(n+j*5)%8;
                     const int h=7+((n+7*j)%9);
@@ -239,13 +245,15 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
                 }
                 const float endX=v.px(p)+16.f,endY=v.py(p)+16.f;
                 for (int i=0;i<24;++i) c.box(u+(endX-u)*i/24,q+(endY-q)*i/24,2,2,j?gold:paper);
-                outline(c,endX-5,endY-5,10,10,gold); u=endX; q=endY;
+                if (!v.showArt || !v.art.show(c.r,targetRing,0,0,endX,endY,false,false,w.ticks/2))
+                    outline(c,endX-5,endY-5,10,10,gold);
+                u=endX; q=endY;
             }
         }
     }
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
     if (!local) fallback(c,a,x,y,color);
-    if (a.next>=0 && a.kind<eagle) {
+    if (a.next>=0 && a.kind<eagle && (!local || !v.art.has(a.kind,16))) {
         const int leg=(w.ticks/2)%2;
         c.box(x+10,y+23+leg*2,5,4,ink); c.box(x+18,y+25-leg*2,5,4,ink);
     }
@@ -274,7 +282,8 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     } else if (factory(a.kind) && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
-    if (a.ready() && a.hp*3<a.def().hp && !portable(a.kind)) {
+    if (a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall &&
+        (!v.showArt || !v.art.show(c.r,plume,(a.hp*3<a.def().hp?0:2)+a.id%2,0,mid,y+12,false,false,w.ticks+a.id))) {
         for (int i=0;i<3;++i) {
             float t=float((w.ticks+i*7)%21);
             c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
@@ -295,9 +304,13 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     }
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
     if (a.n) meter(c,x+2,y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
-    if (!a.ready() || a.repair || !w.powered(a)) {
-        const char* state=!a.ready()?"SITE":a.repair?"+":"OFF";
-        button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+    const bool broke=(a.repair || a.n) && w.team[a.side].credits==0;
+    if (!a.ready() || a.repair || !w.powered(a) || broke) {
+        const int icon=!w.powered(a)?0:broke?1:2;
+        if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,mid,y+13,false)) {
+            const char* state=!a.ready()?"SITE":broke?"CR":a.repair?"+":"OFF";
+            button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+        }
     }
 }
 void effects(Canvas& c,const View& v) {
@@ -318,15 +331,28 @@ void effects(Canvas& c,const View& v) {
             c.label(x-12,y-31-pulse,label[e.damage-built],tint);
             continue;
         }
+        const int sprite=e.kind==rocket || e.kind==hydra?missile:e.kind==cyclops?shell:
+                         e.kind==liberator || e.kind==broadsword?slug:sparks;
         if (time<e.due || (e.damage && e.start==time)) {
             if (!v.world.visible(v.side,e.origin)) continue;
-            if (e.due==time) c.line(x,y,u,t,gold);
+            if (e.due==time) {
+                if (!v.showArt || !v.art.show(c.r,sprite,0,0,x+(u-x)*.65f,y+(t-y)*.65f,false))
+                    c.line(x,y,u,t,gold);
+            }
             else {
-                const float f=(time-e.start+.5f)/(e.due-e.start);
+                const float f=(time-e.start+v.subTick)/(e.due-e.start);
                 const float h=e.kind==cyclops?100*f*(1-f):0;
-                c.line(x+(u-x)*(f-.12f),y+(t-y)*(f-.12f)-h,x+(u-x)*f,y+(t-y)*f-h,gold);
-                c.box(x+(u-x)*f-2,y+(t-y)*f-h-2,5,5,paper);
-                c.box(x+(u-x)*f,y+(t-y)*f+4,4,2,ink);
+                const float xx=x+(u-x)*f,yy=y+(t-y)*f;
+                const int facing=(10+int(std::lround(std::atan2(t-y,u-x)*4/3.14159265f)))%8;
+                if (v.showArt && sprite==missile)
+                    for (int i=1;i<=3;++i) if (f>i*.08f)
+                        v.art.show(c.r,missile,2,i,xx-(u-x)*i*.08f,yy-(t-y)*i*.08f,false);
+                if (!v.showArt || !v.art.show(c.r,sprite,0,sprite==missile?facing:0,xx,yy-h,false,false,
+                                                sprite==missile?-1:time-e.start)) {
+                    c.line(x+(u-x)*(f-.12f),y+(t-y)*(f-.12f)-h,xx,yy-h,gold);
+                    c.box(xx-2,yy-h-2,5,5,paper);
+                }
+                c.box(xx,yy+4,4,2,ink);
             }
             c.box(x-3,y-3,6,6,paper); continue;
         }
@@ -336,6 +362,16 @@ void effects(Canvas& c,const View& v) {
         const float cx=u+(e.damage?0:(spec[e.kind].w-1)*16),cy=t+(e.damage?0:(spec[e.kind].h-1)*16);
         if (!e.damage && !portable(e.kind) && age<.65f && e.kind!=wall && v.showArt)
             v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side!=0);
+        if (v.showArt) {
+            const int clip=e.damage?sprite:e.kind<eagle?e.kind:portable(e.kind)?burst:blast;
+            const int strip=e.damage?1:e.kind<eagle?24:0;
+            const int dt=time-e.due,span=e.end-e.due;
+            if (!e.damage && e.kind>=eagle)
+                v.art.show(c.r,symbol,portable(e.kind)?5:6,0,cx,cy,false);
+            if (e.damage && sprite==sparks && e.dest%3)
+                if (v.art.once(c.r,dust,e.dest%3,cx,cy,false,dt,span)) continue;
+            if (v.art.once(c.r,clip,strip,cx,cy,!e.damage && e.side!=0,dt,span)) continue;
+        }
         for (int j=0;j<12;++j) {
             const float d=r*(age+.16f)*(j%2?.72f:1.18f);
             const float size=2+(1-age)*r*.32f;
@@ -373,9 +409,11 @@ void control(Canvas& c,View& v,Actor* a) {
         const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
         c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
         c.box(x,y,3,54,active?paper:lock?muted:v.tab>=3?gold:blue);
-        const int scale=entry.title.size()<=9?2:1;
-        c.label(x+11,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);
-        c.label(x+11,y+34,entry.detail,active?ink:lock?muted:gold);
+        const bool image=v.showArt && v.tab<4 && v.art.portrait(c.r,entry.k,x+20,y+26,v.side!=0);
+        const int scale=entry.title.size()<=(image?7u:9u)?2:1;
+        const float left=x+(image?37:11);
+        c.label(left,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);
+        c.label(left,y+34,entry.detail,active?ink:lock?muted:gold);
         ++n;
     }
     if (v.tab==0) {
@@ -556,7 +594,7 @@ void View::draw(SDL_Renderer* r) {
     if (tip.size()>63) tip.resize(63);
     c.label(24,816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/23 LOCAL":"BUILT-IN";
-    c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY    F6 SAVE    F9 LOAD    F2 TEAM    CTRL + 0-9 GROUP    ESC BACK",muted);
+    c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   F2 TEAM   CTRL + 0-9 GROUP    ESC BACK",muted);
     button(c,884,850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
 }

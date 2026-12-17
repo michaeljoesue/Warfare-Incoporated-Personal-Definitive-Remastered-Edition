@@ -10,14 +10,25 @@ constexpr int across=32,downMap=22,miniX=1081,miniY=448,miniScale=2;
 inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
+enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,foliage };
 struct Art {
+    struct Layer {
+        std::shared_ptr<SDL_Texture> image;
+        int x=0,y=0,w=0,h=0;
+    };
     struct Frame {
         std::shared_ptr<SDL_Texture> image;
         int x=0,y=0,w=0,h=0,hold=1;
         bool blank=false;
+        std::vector<Layer> overlays;
     };
     std::map<int,std::vector<Frame>> strips;
-    int loaded=0,missing=0,types=0,blanks=0;
+    int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
+    std::filesystem::path audio;
+    bool has(int kind,int strip) const { return strips.contains(kind*64+strip); }
+    bool portrait(SDL_Renderer*,int kind,float x,float y,bool east) const;
+    bool once(SDL_Renderer*,int kind,int strip,float x,float y,bool east,int age,int duration) const;
+    void sequences(SDL_Renderer*,const std::filesystem::path&);
     bool tried=false;
     void load(SDL_Renderer* r,const std::filesystem::path& folder);
     bool draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const;

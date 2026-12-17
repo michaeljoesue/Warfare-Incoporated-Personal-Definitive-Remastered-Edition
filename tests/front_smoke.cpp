@@ -107,6 +107,39 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
     const auto* tank=fieldWorld.get(fieldWorld.first(0,b::broadsword));
     check(tank && fieldArt.draw(r,*tank,fieldWorld,80,80) &&
           fieldArt.show(r,b::guard,40,0,115,115,false,true),"sandbox sprite draw");
+    const auto docs=dir/"sequences",parts=docs/"sri",bitmap=parts/"piece.png";
+    check(fs::create_directories(parts),"sequence directory");
+    fs::copy_file(icon,bitmap);
+    const auto doc=docs/"sri.amx";
+    auto fixture=[&](const char* name) {
+        std::ofstream out(doc);
+        out<<R"(<a1:StripSet id="ref-1"><_x0030_ href="#ref-2"/></a1:StripSet>
+<a1:Strip id="ref-2"><Name id="ref-9">jog 2</Name><DefHoldCount>1</DefHoldCount><FrameCount>1</FrameCount><_x0030_ href="#ref-3"/></a1:Strip>
+<a1:Frame id="ref-3"><BitmapPlacers href="#ref-4"/><HoldCount>2</HoldCount></a1:Frame>
+<a1:BitmapPlacerList id="ref-4"><_x0030_ href="#ref-5"/><_x0031_ href="#ref-6"/></a1:BitmapPlacerList>
+<a1:BitmapPlacer id="ref-5"><Point><x>7</x><y>6</y></Point><XBitmap href="#ref-7"/></a1:BitmapPlacer>
+<a1:BitmapPlacer id="ref-6"><Point><x>-9</x><y>6</y></Point><XBitmap href="#ref-7"/></a1:BitmapPlacer>
+<a1:XBitmap id="ref-7"><FileName id="ref-8">sri\)"<<name<<"</FileName></a1:XBitmap>";
+    };
+    fixture("piece.png");
+    b::ui::Art multi;
+    multi.sequences(r,docs);
+    check(multi.documents==1 && multi.images==1 && multi.frames==1 && multi.has(b::guard,18),"sequence references");
+    const auto& layers=multi.strips.at(18).front();
+    check(layers.x==-7 && layers.hold==4 && layers.overlays.size()==1 && layers.overlays.front().x==9,"layers and timing");
+    check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r) &&
+          multi.show(r,b::guard,18,0,120,116,false,false,3),"composed image");
+    for (int sx:{115,131}) {
+        const SDL_Rect rect{sx,112,1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> snap(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
+        Uint8 red=0,g=0,b0=0,alpha=0;
+        check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&red,&g,&b0,&alpha) && red!=7,"layer pixels");
+    }
+    fixture("../piece.png"); multi.sequences(r,docs);
+    fixture("missing.png"); multi.sequences(r,docs);
+    check(multi.documents==1 && multi.rejected==2 && multi.has(b::guard,18),"keep last complete sequence");
+    fs::remove(bitmap); fs::remove(parts); fs::remove(doc); fs::remove(docs);
+    std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok\n");
     fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
     const auto before=app.game;
     app.art.reset();
@@ -283,6 +316,17 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     for (int i=0;i<300 && v.playback;++i) f.tick();
     check(!v.playback && v.replayOk,"sub-tick pick in replay");
     std::printf("CRUISE UI frames=%d pixels=%d pause=ok pick=ok replay=ok\n",samples,pixels);
+    key(f,SDLK_G); point(13,8);
+    check(car->action==b::defend,"guard tool");
+    key(f,SDLK_P); point(19,8);
+    check(car->action==b::patrol,"patrol tool");
+    key(f,SDLK_SPACE); key(f,SDLK_F7);
+    const auto frozen=w.ticks;
+    f.draw(r,t); f.tick();
+    check(v.report && !v.rate() && w.ticks==frozen,"report frozen");
+    key(f,SDLK_F7); check(!v.report && v.rate(),"return from report");
+    key(f,SDLK_SPACE);
+    std::printf("PLAY UI guard=ok patrol=ok report=ok\n");
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
     for (auto name:{"basin-v4.sav","basin-v4.sav.bak"}) std::filesystem::remove(root/name);

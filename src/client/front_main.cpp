@@ -6,7 +6,7 @@
 #include <memory>
 #include <string_view>
 namespace wi::copper::ui {
-int run(bool test) {
+int run(bool test,bool audit) {
     using client::require;
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("WI  /  Copper Crossing    T06.5",test?1440:1280,test?900:800,
@@ -19,7 +19,7 @@ int run(bool test) {
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
     auto infantry=client::infantryAtlas(r.get());
 #ifdef WI_FRONT_TEST
-    if (test) { smoke(r.get(),infantry.get()); return 0; }
+    if (test && !audit) { smoke(r.get(),infantry.get()); return 0; }
 #endif
     require(SDL_SetWindowMinimumSize(window.get(),960,600));
     const bool synced=SDL_SetRenderVSync(r.get(),1);
@@ -27,6 +27,43 @@ int run(bool test) {
     require(bool(root));
     const std::string dir(root.get());
     Front front{std::filesystem::path(std::u8string(dir.begin(),dir.end()))};
+    if (audit) {
+        namespace b=wi::basin;
+        front.field=std::make_unique<b::ui::View>(front.folder);
+        auto& v=*front.field; front.page=Page::sandbox;
+        auto& art=v.art;
+        art.load(r.get(),front.folder);
+        int sampled=0,bad=0;
+        for (const auto& [id,seq]:art.strips) {
+            for (int i=0;i<int(seq.size());++i) {
+                if (!art.show(r.get(),id/64,id%64,i,400,300,false)) ++bad;
+                else ++sampled;
+            }
+        }
+        Mixer mixer;
+        v.reset(2);
+        auto& w=v.world;
+        int id=w.spawn(0,b::guard,b::cell(4,10));
+        w.spawn(1,b::guard,b::cell(6,10));
+        w.spawn(0,b::processor,b::cell(12,3));
+        int miner=w.spawn(0,b::bullpup,b::cell(13,5));
+        w.team[0].credits=0; w.get(miner)->cargo=100;
+        w.direct(miner,b::cell(12,3)); w.direct(id,b::cell(6,10));
+        w.spawn(0,b::replicator,b::cell(18,9));
+        mixer.observe(front);
+        for (int i=0;i<75;++i) {
+            v.step(); mixer.observe(front);
+            front.draw(r.get(),infantry.get());
+            require(SDL_RenderPresent(r.get()));
+            float pcm[960];
+            mixer.mix(front.prefs,pcm,480);
+        }
+        std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d sounds=%u delivered=%d safe=%d\n",
+            art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
+            art.rejected,bad,mixer.filePlays,w.team[0].delivered,int(w.safe()));
+        return art.types>=23 && art.documents>=15 && !bad && !art.rejected && !art.missing &&
+            mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
+    }
     front.window=window.get();
     if (!front.setVideo(front.prefs.video)) {
         front.prefs.video=front.pendingMode=2;
@@ -77,7 +114,8 @@ int main(int argc,char** argv) {
     int code=1;
     try {
         wi::client::require(SDL_Init(SDL_INIT_VIDEO));
-        code=wi::copper::ui::run(argc==2 && std::string_view(argv[1])=="--smoke");
+        const bool audit=argc==2 && std::string_view(argv[1])=="--check-library";
+        code=wi::copper::ui::run(audit || (argc==2 && std::string_view(argv[1])=="--smoke"),audit);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"COPPER error %s\n",e.what());
         if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);
