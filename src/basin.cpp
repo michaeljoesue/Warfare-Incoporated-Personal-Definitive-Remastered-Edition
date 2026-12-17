@@ -292,6 +292,11 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     if (dest==a->pos && a->next<0 && !append && !ore[dest]) { stop(*a); return nullptr; }
     auto* b=get(at(dest));
     if (b==a) b=nullptr;
+    if (!b && portable(a->kind) && !attackMove) {
+        const auto* gate=get(at(offset(dest,0,1)));
+        if (gate && gate->kind==replicator && dest==offset(gate->pos,2,-1) && seen(a->side,*gate))
+            b=get(gate->id);
+    }
     auto give=[&](int mode,int ref=0)->const char* {
         if (append && portable(a->kind) && (a->action==travel || a->action==sweep || a->action==attack)) {
             if (a->stops>=int(a->route.size())) return "ROUTE FULL";
@@ -375,6 +380,15 @@ void World::gather(Actor& a) {
                 if (a.cargo) a.action=haul;
                 return;
             }
+        }
+        if (a.pos==a.goal) {
+            for (int d:{1,-1,width,-width}) {
+                const int edge=a.pos+d;
+                if (valid(edge) && dist(a.pos,edge)==1 && fits(bullpup,edge)) {
+                    move(a,edge,0); return;
+                }
+            }
+            ++a.wait; return;
         }
         if (dist(a.pos,a.goal)>2) { move(a,a.goal,1); return; }
         if (++a.timer<7) return;
@@ -487,11 +501,37 @@ void World::act(Actor& a) {
         if (a.pos!=entry) { move(a,entry,0); return; }
         const int fee=a.def().price/3;
         auto& s=team[a.side];
-        if (!b->enabled || s.credits<fee || !fits(a.kind,out) || !fits(a.kind,copy)) return;
+        if (!b->enabled || s.credits<fee) return;
+        // Only move our own idle units out of the exits. Never push
+        // an opponent, cancel someone's order or teleport an obstruction.
+        if (!fits(a.kind,out) || !fits(a.kind,copy)) {
+            for (int p:{out,copy}) {
+                auto* blocker=get(at(p));
+                if (!blocker || blocker->side!=a.side || blocker->action!=idle ||
+                    !portable(blocker->kind) || blocker->next>=0) continue;
+                const int sign=p==out?-1:1;
+                for (int d:{sign,0,-sign}) {
+                    const int clear=offset(p,d,1);
+                    if (!fits(blocker->kind,clear)) continue;
+                    blocker->action=travel; blocker->goal=clear;
+                    move(*blocker,clear,0);
+                    break;
+                }
+            }
+            return;
+        }
         const int twin=spawn(a.side,a.kind,copy);
         if (!twin) return;
         s.credits-=fee; s.spent+=fee; get(twin)->hp=a.hp;
-        a.pos=out; a.cargo=0; ++s.copies; signal(*b,copied); a.onward(); return;
+        a.pos=out; a.cargo=0; ++s.copies; signal(*b,copied); a.onward();
+        for (auto* unit:{&a,get(twin)}) if (unit->action==idle) {
+            const int outside=unit==&a?-1:1;
+            for (int dx:{outside,0}) {
+                const int clear=offset(unit->pos,dx,1);
+                if (fits(unit->kind,clear)) { unit->goal=clear; unit->action=travel; break; }
+            }
+        }
+        return;
     }
     if (a.action==travel) { move(a,a.goal,0); return; }
     if (a.action==defend || a.action==escort) {
@@ -504,11 +544,11 @@ void World::act(Actor& a) {
         int rank=100000;
         const int reach=a.def().range;
         for (const auto& e:all) if (e.alive() && e.side!=a.side && e.kind!=wall &&
-            e.kind!=replicator && e.distance(anchor)<=sq(reach+2) && seen(a.side,e)) {
+            e.kind!=replicator && e.distance(anchor)<=sq(5) && seen(a.side,e)) {
             const int score=e.distance(a.pos)+(portable(e.kind)?0:100);
             if (score<rank) { rank=score; threat=&e; }
         }
-        if (threat && dist(a.pos,anchor)<=sq(reach+3)) {
+        if (threat && dist(a.pos,anchor)<=sq(8)) {
             if (threat->distance(a.pos)<=sq(reach)) fire(a,threat->location(),threat);
             else move(a,threat->location(),reach,threat->id);
         } else if (b?b->distance(a.pos)>4:dist(a.pos,anchor)>1)

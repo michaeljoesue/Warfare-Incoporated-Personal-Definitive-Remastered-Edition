@@ -245,7 +245,7 @@ jobs:
           Copy-Item -LiteralPath docs/T06.5-Sandbox-play.txt -Destination trial/README.txt
           Copy-Item -LiteralPath docs/T06.5-play.txt -Destination trial/T06.5-Skirmish.txt
           Copy-Item -LiteralPath docs/T05-play.txt -Destination trial/T05.txt
-          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern','front-basin','front-research','front-spawn','front-basin-guide','front-unload') {
+          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern','front-basin','front-research','front-spawn','front-basin-guide','front-unload','front-field-win','front-field-report') {
             Copy-Item -LiteralPath "build/win-x64/$tag.png" -Destination trial
           }
           Copy-Item -LiteralPath docs/T04-play.txt -Destination trial/T04.txt
@@ -458,11 +458,11 @@ jobs:
           $game = Start-Process -FilePath $front -ArgumentList '--smoke' -WorkingDirectory $outside.FullName -WindowStyle Hidden -PassThru
           if (-not $game.WaitForExit(60000)) { throw 'Staged front end timed out' }
           if ($game.ExitCode -ne 0) { throw "Front end returned $($game.ExitCode)" }
-          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern','front-basin','front-research','front-spawn','front-basin-guide','front-unload') {
+          foreach ($tag in 'front-menu','front-deploy','front-slots','front-crossing','front-win','front-keys','front-audio','front-drive','front-profiles','front-classic','front-modern','front-basin','front-research','front-spawn','front-basin-guide','front-unload','front-field-win','front-field-report') {
             if ((Get-FileHash -LiteralPath (Join-Path $outside.FullName "$tag.png")).Hash -ne
                 (Get-FileHash -LiteralPath "trial/$tag.png").Hash) { throw "T06 screenshot mismatch for $tag" }
           }
-          Write-Host 'Sandbox stage verified: seven clients, 87 images, two traces'
+          Write-Host 'Sandbox stage verified: seven clients, 89 images, two traces'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WI-T06.5-Sandbox-Windows-x64

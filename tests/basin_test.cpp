@@ -395,6 +395,7 @@ void legacyTransit() {
     for (int i=0;i<tiles;++i) raw+="0 ";
     raw+="8 1 0 0 1 0 -1 0 ";
     for (int i=0;i<tiles;++i) raw+="0 0 0 ";
+    std::string v3=raw;
     raw+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
     raw+="0 0 0 0 0 -1 0 0 0 0 1 0 2 0 0 0 -1 0 -1 ";
     for (int i=0;i<6+queueMax+limit-1;++i) raw+="0 ";
@@ -408,6 +409,16 @@ void legacyTransit() {
     run(old,240);
     check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
     std::cout<<"CRUISE legacy=V2 moving=ok resave=V4 continuation=ok\n";
+    v3+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
+    v3+="0 0 0 0 0 -1 0 0 0 1 1 16 0 0 0 2 0 0 0 -1 0 -1 276 ";
+    for (int i=0;i<5+queueMax+limit-1;++i) v3+="0 ";
+    hash=2166136261u;
+    for (unsigned char ch:v3) hash=(hash^ch)*16777619u;
+    check(decode("BASIN-3 "+std::to_string(hash)+"\n"+v3,old),"import basin 3");
+    check(old.get(1)->orders[0]==travel && old.get(1)->motion.elapsed==8,"old untyped waypoint");
+    resume(old,35); run(old,275);
+    check(old.get(1)->pos==cell(20,4) && old.get(1)->action==idle,"v3 continuation");
+    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V4\n";
 }
 void commandChain() {
     World w;
@@ -462,6 +473,22 @@ void assignedMine() {
     check(w.ore[cell(14,6)]<50 && w.ore[cell(3,6)]==50 && w.safe(),"return to assigned patch");
     std::cout<<"PLAY assigned_mine=ok unload=ok return=ok\n";
 }
+void replicatorLane() {
+    World w;
+    const int gate=w.spawn(0,replicator,cell(12,10));
+    const int car=w.spawn(0,eagle,cell(14,7)),out=w.spawn(0,guard,cell(13,14));
+    check(gate && car && out && !w.direct(car,cell(14,9)) && w.get(car)->action==duplicate,"entry pad");
+    w.team[0].credits=99;
+    run(w,60);
+    check(w.get(car)->pos==cell(14,9) && w.get(out)->action==idle && !w.team[0].copies,"insufficient replication fee");
+    w.team[0].credits=100;
+    w.step();
+    check(w.get(out)->next>=0 && !w.team[0].copies && w.safe(),"Atlas clears occupied output");
+    resume(w,100); run(w,130);
+    check(w.team[0].copies==1 && w.team[0].credits==0 && w.grid(0).mobiles==3 &&
+          !w.at(cell(13,14)) && !w.at(cell(15,14)) && w.safe(),"replicator evacuation");
+    std::cout<<"PLAY entry=ok clearance=ok copies=1 charged=100\n";
+}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -480,6 +507,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); legacyTransit(); commandChain(); assignedMine(); cruise(); independentClocks(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); legacyTransit(); commandChain(); assignedMine(); replicatorLane(); cruise(); independentClocks(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

@@ -181,7 +181,8 @@ bool decode(const std::string& bytes,World& out) {
         check.imbue(std::locale::classic());
         fields(w,[&](auto... x){ ((check<<x<<' '),...); },version);
         if (check.str()!=data) return false;
-        for (auto& a:w.all) if (a.id) a.orders.fill(a.action==sweep?sweep:travel);
+        for (auto& a:w.all) if (a.id && a.stops>0 && a.stops<=6)
+            std::fill_n(a.orders.begin(),a.stops,a.action==sweep?sweep:travel);
     }
     if (version==2) {
         if (w.transit<0 || w.transit>legacyLeg) return false;

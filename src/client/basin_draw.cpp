@@ -299,6 +299,10 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     }
     meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
     if (a.kind==replicator) {
+        const auto* user=w.get(w.at(offset(a.pos,2,-1)));
+        const bool engaged=user && user->action==duplicate && user->target==a.id;
+        if (v.showArt && v.art.show(c.r,padLight,int(engaged && a.enabled),0,x+80,y-16,false,false,w.ticks))
+            outline(c,x+64,y-32,31,31,engaged?gold:blue);
         button(c,x+67,y-21,26,16,"IN",ink,blue);
         for (int j:{1,3}) button(c,x+32*j,y+130,32,16,"OUT",ink,gold);
     }
@@ -469,6 +473,12 @@ void control(Canvas& c,View& v,Actor* a) {
                 const auto* truck=w.get(w.docked(a->id));
                 state=truck->service<6?"DOCKING":!truck->cargo?"DEPARTING":g.storage-s.credits<10?"STORAGE FULL":"UNLOADING";
                 state+="   LOAD "+to_string(truck->cargo)+"/100";
+            }
+            if (a->action==duplicate) if (const auto* gate=w.get(a->target)) {
+                const int fee=a->def().price/3;
+                state=!gate->enabled?"COPY OFFLINE":s.credits<fee?"COPY NEEDS FUNDS":
+                    w.at(offset(gate->pos,1,4)) || w.at(offset(gate->pos,3,4))?"EXITS BLOCKED":"REPLICATING";
+                state+="  "+to_string(fee)+" CR";
             }
             if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
             else if (a->kind==bullpup && a->action==haul && a->service && s.credits>=g.storage) state="STORAGE FULL";

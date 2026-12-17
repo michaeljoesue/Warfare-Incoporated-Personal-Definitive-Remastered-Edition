@@ -327,6 +327,61 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_F7); check(!v.report && v.rate(),"return from report");
     key(f,SDLK_SPACE);
     std::printf("PLAY UI guard=ok patrol=ok report=ok\n");
+    // Start again from the menu. No simulation edits, free placement,
+    // resources, vision toggles, direct commands or developer hotkeys.
+    panelTab(4); item(7); key(f,SDLK_RETURN);
+    auto advanceBy=[&](int ticks) {
+        const int target=w.ticks+ticks;
+        check(v.paused,"match expected pause");
+        key(f,SDLK_SPACE);
+        for (int i=0;i<ticks*5+10 && w.ticks<target && f.rate();++i) f.tick();
+        if (f.rate()) key(f,SDLK_SPACE);
+        check(w.ticks==target || w.result,"clock in match");
+    };
+    auto afford=[&](int kind) {
+        for (int k=0;k<110 && w.team[0].credits<b::cost(kind);++k) advanceBy(25);
+        check(w.team[0].credits>=b::cost(kind),"mining income in match");
+    };
+    auto build=[&](int pageIndex,int kind,int x0,int y0) {
+        afford(kind); panelTab(0); item(pageIndex); point(x0,y0);
+        const int site=w.at(b::cell(x0,y0));
+        check(site && w.get(site)->builder && w.get(site)->kind==kind,"site in match");
+        advanceBy(b::duration(kind));
+        check(w.get(site)->ready(),"complete in match");
+    };
+    build(0,b::generator,1,6);
+    build(1,b::processor,4,6);
+    build(2,b::hrc,8,8);
+    panelTab(1); item(0); point(13,10,true); advanceBy(500);
+    check(w.first(0,b::guard) && w.get(w.first(0,b::guard))->pos==b::cell(13,10) &&
+          w.receipts && w.fog && !w.visible(0,b::cell(58,51)),"earned and rallied");
+    build(3,b::vts,4,12);
+    build(0,b::generator,1,13);
+    build(5,b::lab,9,12);
+    afford(b::count+1); panelTab(2); item(1); advanceBy(b::duration(b::count+1));
+    check(w.team[0].tech==2,"upgrade in match");
+    afford(b::cyclops); panelTab(1); item(7); advanceBy(b::duration(b::cyclops));
+    check(w.first(0,b::cyclops)!=0,"artillery in match");
+    const int gun=w.get(w.first(0,b::cyclops))->pos;
+    point(b::col(gun),b::row(gun)); key(f,SDLK_F);
+    click(f,1082+56*2,449+51*2,true);
+    check(v.focus() && v.focus()->action==b::sweep,"minimap advance in match");
+    advanceBy(125);
+    click(f,1082+57*2,449+51*2);
+    advanceBy(5000);
+    check(w.result==1 && !w.first(1,b::hq) && w.team[0].trained==2 && w.team[0].builtCount==6 &&
+          w.team[0].kills==1 && w.safe(),"victory in match");
+    image("front-field-win.png");
+    key(f,SDLK_F7); image("front-field-report.png"); key(f,SDLK_F7);
+    const auto victory=w;
+    key(f,SDLK_F5);
+    check(bool(v.playback),"full match replay start");
+    for (int n=0;n<(w.ticks+2)*5 && v.playback;++n) f.tick();
+    check(v.replayOk && !v.playback && w==victory,"full match replay");
+    key(f,SDLK_F6); key(f,SDLK_F9);
+    check(w==victory && v.paused,"save victory and stats");
+    std::printf("PLAY match=west buildings=6 trained=2 credits=%d ticks=%d replay=ok restore=ok\n",
+                w.team[0].delivered,w.ticks);
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
     for (auto name:{"basin-v4.sav","basin-v4.sav.bak"}) std::filesystem::remove(root/name);
