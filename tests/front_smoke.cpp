@@ -85,10 +85,17 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
         for (Cell target:{pump[0],pump[1],Cell{4,4},Cell{24,14}}) {
             SDL_Event e{};
             e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+            // SDL converts only events belonging to this renderer's window.
+            e.button.windowID=SDL_GetWindowID(f.window);
+            e.button.button=SDL_BUTTON_LEFT;
             e.button.x=width*.5f+(x(target)-720)*scale;
             e.button.y=height*.5f+(y(target)-450)*scale;
-            check(SDL_ConvertEventToRenderCoordinates(screen.get(),&e) && at(e.button.x,e.button.y)==target,
-                  "resized pointer hit");
+            check(e.button.windowID && SDL_ConvertEventToRenderCoordinates(screen.get(),&e),"event conversion");
+            if (at(e.button.x,e.button.y)!=target) {
+                std::fprintf(stderr,"COPPER resize %dx%d well %d,%d pointer %.2f,%.2f\n",
+                             width,height,target.x,target.y,e.button.x,e.button.y);
+                throw std::runtime_error("resized pointer hit");
+            }
         }
     }
     f.window=nullptr;
