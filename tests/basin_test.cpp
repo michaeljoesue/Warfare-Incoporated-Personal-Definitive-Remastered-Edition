@@ -274,6 +274,15 @@ void finalDelivery() {
     check(!w.docked(plant) && !w.at(cell(5,6)) && w.team[0].delivered==2000 && w.receipts==100,"dry mine release");
     std::cout<<"FIELD dock=2 empty_field=ok credits=2000 receipts=100\n";
 }
+void pace() {
+    World slow;
+    const int id=slow.spawn(0,raider,cell(4,20));
+    check(id && !slow.direct(id,cell(24,20)),"pace order");
+    while (slow.ticks<550 && slow.get(id)->action!=idle) slow.step();
+    const int ideal=20*256/spec[raider].speed;
+    check(slow.get(id)->pos==cell(24,20) && std::abs(slow.ticks-ideal)<=legTicks,"solo travel credit");
+    std::cout<<"FIELD pace=20 expected="<<ideal<<" ticks="<<slow.ticks<<"\n";
+}
 void liveLoad() {
     for (int n:{500,1000}) {
         World w;
@@ -325,6 +334,6 @@ void saves() {
 }
 }
 int main() {
-    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); duel(); integrated(); crossing(); finalDelivery(); liveLoad(); }
+    try { building(); industry(); mining(); combat(); exceptions(); saves(); legacyField(); duel(); integrated(); crossing(); finalDelivery(); pace(); liveLoad(); }
     catch (const std::exception& e) { std::cerr<<"BASIN failure "<<e.what()<<"\n"; return 1; }
 }

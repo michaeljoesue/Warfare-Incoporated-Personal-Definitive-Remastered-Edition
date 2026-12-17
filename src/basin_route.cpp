@@ -130,7 +130,10 @@ void World::route(const std::vector<atlas::Request>& intents) {
                     } else { a.action=idle; a.goal=-1; }
                 }
             } else a.wait=std::min(10000000,a.wait+(fleet.travelling()?legTicks:1));
-            a.credit=std::min(210,batch[i].budget);
+            // With no committed legs we retry on the next update, not
+            // sixteen updates later. Credit only the time that will pass.
+            const int elapsed=fleet.travelling()?legTicks:1;
+            a.credit=std::min(210,a.credit+elapsed*a.def().speed);
             continue;
         }
         a.next=cell(b.end.x/32,b.end.y/32);
