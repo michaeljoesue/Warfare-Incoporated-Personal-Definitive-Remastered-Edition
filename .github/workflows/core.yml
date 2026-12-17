@@ -7,6 +7,33 @@ permissions:
   contents: read
 
 jobs:
+
+  geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: OpenD2K/opend2k
+          ref: b2c0208c63bb4ca3ebdc7d461674f93601dad513
+          path: upstream
+          persist-credentials: false
+      - name: Build isolated upstream core and collect original vehicle plans
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = b2c0208c63bb4ca3ebdc7d461674f93601dad513
+          cmake -S tools/modern -B bench -DCMAKE_BUILD_TYPE=Release -G Ninja
+          cmake --build bench --parallel 4
+          mkdir results
+          python3 tools/modern/corpus.py > results/maps.txt
+          bench/reference < results/maps.txt > results/modern.txt
+          wc -l results/*.txt
+          sha256sum results/*.txt
+          test "$(wc -l < results/modern.txt)" = 400
+
   movement:
     runs-on: windows-latest
     timeout-minutes: 8
