@@ -283,7 +283,7 @@ void board(Canvas& c,Front& f) {
     c.label(1129,142,"FIELD ORDERS",ivory,2);
     c.label(1129,180,"TAKE BOTH OIL WELLS",muted);
     c.label(1129,199,"DESTROY THE EAST HQ",muted);
-    c.label(1129,235,"INCOME   +"+to_string(2+5*std::count(w.owner.begin(),w.owner.end(),0))+" / SEC",amber,2);
+    c.label(1129,235,"INCOME +"+to_string(2+5*std::count(w.owner.begin(),w.owner.end(),0))+"/SEC",amber,2);
     c.label(1129,278,"SELECTED   "+to_string(std::popcount(g.selected)),aqua,2);
     c.label(1129,319,"FACTORY   "+to_string(b.queue)+" / 4",ivory,2);
     bar(c,1129,355,254,b.work,buildTime,amber);
@@ -300,7 +300,8 @@ void board(Canvas& c,Front& f) {
     c.label(1130,717,"ESC   MENU",ivory,2);
     c.box(34,777,1372,1,edge);
     std::string hint="Select a tank and right-click a well. C builds reinforcements.";
-    if (f.paused) hint="SPACE to start. Send vehicles to the two amber oil wells.";
+    if (w.owner[0]==0 && w.owner[1]==0) hint=f.prefs.alternate?"Both wells secured. A selects all. Z attacks the east HQ.":"Both wells secured. A selects all. F attacks the east HQ.";
+    if (f.paused) hint=w.tick?"SPACE to resume. Esc opens the match menu.":"SPACE to start. Send vehicles to the two amber oil wells.";
     if (f.tape) hint="Playing recorded orders. F5 returns to the live match.";
     if (SDL_GetTicks()<f.until) hint=f.note;
     c.label(35,802,hint,ivory,2);

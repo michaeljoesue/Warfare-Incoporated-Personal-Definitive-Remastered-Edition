@@ -15,6 +15,8 @@
 3. F6 快存、F9 快读。Esc 打开局内菜单，选择三个存档位置或查看上一份备份。F5 重播指令。
 4. 主菜单通过 PLAY → STORY MISSION → STORY 进入 T05 四个任务。任务档和遭遇战档分开。
 
+![铜河渡口主菜单](docs/phase-a/T06.1-menu.png)
+
 ## T05 已验收 · 山脊哨站
 
 [Windows x64 构建记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml?query=branch%3Acodex%2Ft05-1-relay-defense) · [试玩包与复验记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/34) · [中文按键](docs/T05-play.txt) · [验收报告](docs/phase-a/T05.md)
