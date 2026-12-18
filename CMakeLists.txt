@@ -28,6 +28,14 @@ if(WI_BUILD_CLIENT)
     src/client/front_options.cpp src/client/front_audio.cpp src/client/sound_bank.cpp
     src/client/basin_input.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
+  # Private assets are optional on the build machine. Installed copies
+  # always look beside the executable, even when launched from elsewhere.
+  if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    add_custom_command(TARGET wi_front POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:wi_front>/assets"
+      VERBATIM)
+  endif()
   if(WIN32 AND TARGET SDL3::SDL3-shared)
     add_custom_command(TARGET wi_front POST_BUILD
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"

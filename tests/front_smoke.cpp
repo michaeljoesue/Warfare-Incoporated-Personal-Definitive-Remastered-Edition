@@ -29,11 +29,9 @@ void frame(Front& f,SDL_Renderer* r,const char* name) {
 // Synthetic pixels exercise the file contract without packaging personal art.
 static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     namespace fs=std::filesystem;
-    const auto dir=root/"art fixtures";
-    check(fs::create_directory(dir),"art directory");
-    const auto link=root/"classic-path.txt";
-    const auto path=fs::absolute(dir).u8string();
-    { std::ofstream out(link); out<<std::string(path.begin(),path.end())<<"\n"; }
+    const auto dir=fs::absolute(root/"art fixtures"/"assets");
+    const auto classic=dir/"classic";
+    check(fs::create_directories(classic),"art directory");
     std::vector<fs::path> files;
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> png(
         SDL_CreateSurface(14,12,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
@@ -41,14 +39,14 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     for (std::string name:{"ltank","HQ"}) {
         const bool tank=name=="ltank";
         const auto stem=name+".anir";
-        files.push_back(dir/(stem+".txt"));
+        files.push_back(classic/(stem+".txt"));
         std::ofstream out(files.back());
         for (int strip=0;strip<(tank?24:3);++strip) {
             const int n=tank?(strip<8?1:3):(strip<2?8:1);
             out<<"strip "<<strip<<" 'test' frames "<<n<<" delay 0\n";
             for (int i=0;i<n;++i) {
                 out<<"  frame "<<i<<" bounds -7 -6 7 6 hold "<<i<<" special 0 0\n";
-                files.push_back(dir/(stem+"_"+std::to_string(strip)+"_"+std::to_string(i)+".png"));
+                files.push_back(classic/(stem+"_"+std::to_string(strip)+"_"+std::to_string(i)+".png"));
                 const auto file=files.back().u8string();
                 check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),Uint8(40+strip),Uint8(200-i),100))
                       && SDL_SavePNG(png.get(),std::string(file.begin(),file.end()).c_str()),"fixture PNG");
@@ -61,16 +59,26 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     const auto icon=icons/"ShortRangeInfantry.png";
     const auto iconName=icon.u8string();
     check(SDL_SavePNG(png.get(),std::string(iconName.begin(),iconName.end()).c_str()),"editor PNG");
-    const auto smokeStrip=dir/"proc.anir.txt";
+    const auto smokeStrip=classic/"proc.anir.txt";
     { std::ofstream out(smokeStrip);
       out<<"strip 0 'test' frames 2 delay 0\n"
          <<"  frame 0 bounds 0 0 14 12 hold 0 special 0 0\n"
          <<"  frame 1 bounds 0 0 0 0 hold 5 special 0 0\n";
     }
-    const auto firstPuff=dir/"proc.anir_0_0.png";
+    const auto firstPuff=classic/"proc.anir_0_0.png";
     std::filesystem::copy_file(icon,firstPuff);
     b::ui::Art fieldArt;
-    fieldArt.load(r,root);
+    fieldArt.loadFrom(r,dir);
+    check(fieldArt.audio==dir/"sounds" && fieldArt.cues==dir/"all.sfx","bundled sound paths");
+    {
+        std::ofstream cues(fieldArt.cues);
+        cues<<"ksfxGood\nOk.WAV\nksfxOutside\n../external.wav\nksfxDrive\nF:\\other.wav\n";
+        cues.close();
+        SoundBank bank;
+        bank.open(fieldArt.audio,fieldArt.cues);
+        check(bank.names()==1,"sound cues must name a bundled file");
+        fs::remove(fieldArt.cues);
+    }
     check(fieldArt.types==4 && fieldArt.loaded==75 && fieldArt.blanks==1,"sandbox frame inventory");
     auto puffPixel=[&](int tick) {
         check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r),"clear timed fixture");
@@ -191,11 +199,15 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok teams=ok alpha=ok\n");
     fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
     { std::ofstream out(files.back()); out<<"invalid"; }
-    fieldArt={}; fieldArt.load(r,root);
+    fieldArt={}; fieldArt.loadFrom(r,dir);
     check(fieldArt.loaded==72 && fieldArt.missing && fieldArt.draw(r,*tank,fieldWorld,65,65),"sandbox per-frame fallback");
     std::printf("BASIN art synthetic=75 blank=ok editor=ok partial=72 recovery=ok\n");
     for (const auto& file:files) fs::remove(file);
-    fs::remove(dir); fs::remove(link);
+    fs::remove(classic);
+    fs::remove(dir);
+    fs::remove(dir.parent_path());
+    fieldArt={}; fieldArt.loadFrom(r,dir);
+    check(fieldArt.tried && !fieldArt.types && fieldArt.audio.empty(),"missing assets use built-in art");
     std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");
 }
 static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,

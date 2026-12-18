@@ -691,7 +691,7 @@ void View::draw(SDL_Renderer* r) {
         button(badge,ox+mapW()/2-200,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
         return;
     }
-    if (showArt) art.load(r,folder);
+    if (showArt) art.load(r);
     Canvas c(r,screen.density);
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=focus();
