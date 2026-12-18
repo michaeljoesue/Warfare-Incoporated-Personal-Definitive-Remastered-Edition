@@ -11,7 +11,7 @@
 
 所有模式用同一套规则、25 种单位和建筑、迷雾、素材和[车队调度](docs/modern.md)。地图、任务目标和触发条件在 [match.cpp](src/match.cpp)，电脑对手在 [commander.cpp](src/commander.cpp)。
 
-[开发日志](docs/devlog.md)记录哪些已交付、未完成和待测试。[规则对照](docs/rules.md)比较 HostileTakeover、OpenD2K Modern 和 C&C Remastered 的 59 条规则。
+[开发日志](docs/devlog.md)记录哪些已交付、未完成和待测试。[规则对照](docs/rules.md)比较 HostileTakeover、OpenD2K Modern、C&C Remastered 和 OpenRA 的 61 条规则。
 
 ## 试玩
 
