@@ -59,8 +59,10 @@ void ridge(Canvas& c,const World& w,int p,float x,float y,int n) {
         c.line(u,v-1,u+3,v-1,0xd68d58);
     }
 }
-void terrain(Canvas& c,const View& v) {
+bool terrain(Canvas& c,const View& v) {
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
+    const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
+    const bool native=v.showArt && v.art.ground[v.desert].draw(c.r,v.world,bounds);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
@@ -68,49 +70,56 @@ void terrain(Canvas& c,const View& v) {
         const float x=base.x+tile*i0,y=base.y+tile*j0;
         if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
         const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
-        constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
-        const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
-            std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
-        const bool road=row(p)==11 || row(p)==52;
-        const int d=col(p)-row(p);
-        const bool junction=row(p)>10 && row(p)<53 && std::abs(d)<=1;
+        const char material=v.world.surface(p);
+        const bool road=material=='+',water=material=='~',bridge=material=='=';
         const bool cliff=v.world.rock[p]!=0;
         const int variant=cliff?2:road?1:0;
-        const bool textured=v.showArt && v.art.show(c.r,count+4+variant,40,0,x,y,false);
+        const bool textured=native || (v.showArt && !water && !bridge && !road &&
+            v.art.show(c.r,count+4+variant,40,0,x,y,false));
         if (!textured) {
+            constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
+            const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
+                std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
             c.box(x,y,32,32,earth[band]);
-            if (!cliff && junction) {
-                for (int i=0;i<32;i+=2) {
-                    const int left=std::max(0,i-32*d-14),right=std::min(32,i-32*d+15);
-                    if (right>left) c.box(x+left,y+i,float(right-left),2,0x80654b);
+            if (road) {
+                c.box(x+5,y+5,22,22,0x80654b);
+                for (int dir:{-1,1}) {
+                    auto connected=[&](int dx,int dy) {
+                        const auto c0=v.world.surface(offset(p,dx,dy));
+                        return c0=='+' || c0=='=';
+                    };
+                    if (connected(dir,0)) c.box(x+(dir>0?16:0),y+5,16,22,0x80654b);
+                    if (connected(0,dir)) c.box(x+5,y+(dir>0?16:0),22,16,0x80654b);
                 }
-                for (int k:{-8,8}) {
-                    const int b=32*d-k;
-                    if (std::abs(b)>=32) continue;
-                    float u=x+std::max(0,-b),t=y+std::max(0,b),len=float(31-std::abs(b));
-                    for (int i=0;i<3;++i) c.line(u+i,t,u+len+i,t+len,i==2?0x977552:0x654d39);
-                }
-            }
-            if (!cliff && road) {
-                c.box(x,y+2,32,28,0x7b6147);
-                for (int h:{7,22}) { c.box(x,y+h,32,3,0x624b38); c.box(x,y+h+3,32,1,0x937354); }
             }
             for (int j=0;j<7;++j) {
                 const int f=(n+j*47)%157;
                 c.box(x+f%25,y+(f*7)%30,2.f+f%5,1.f+j%2,j%2?0x775d41:0x524334);
             }
-            if (!cliff && !road && !junction && n%23==0) {
+            if (material=='.' && n%23==0) {
                 c.box(x+11,y+19,14,4,0x4a3c30);
                 c.box(x+12,y+16,8,5,0x927358); c.box(x+13,y+15,5,2,0xb08c66);
                 c.box(x+7,y+22,5,2,0x9a7755);
             }
-            if (cliff) ridge(c,v.world,p,x,y,n);
+            if (cliff && !water) ridge(c,v.world,p,x,y,n);
+            if (water || bridge) {
+                c.box(x,y,32,32,0x21556a);
+                for (int i=0;i<4;++i) c.line(x+3+(i*7+n)%17,y+4+i*7,x+10+(i*7+n)%17,y+3+i*7,0x457789);
+                if (bridge) {
+                    const bool across=v.world.horizontalBridge(p);
+                    for (int i=0;i<32;i+=4) {
+                        if (across) c.box(x+i,y+3,3,26,0xb88a55);
+                        else c.box(x+3,y+i,26,3,0xb88a55);
+                    }
+                }
+            }
         }
         if (!v.world.visible(v.side,p)) {
-            c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
+            if (native) c.box(x,y,32,32,0x091520,168);
+            else c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
             continue;
         }
-        if (v.showArt && !textured && !road && !junction && !v.world.ore[p]) {
+        if (v.showArt && (!textured || (native && !cliff)) && material=='.' && !v.world.ore[p]) {
             if (cliff && n%5==1) v.art.show(c.r,symbol,7,0,x+16,y+17,false,true);
             else if (!cliff && n%43==0) v.art.show(c.r,symbol,8+(n/43)%8,0,x+16,y+14,false,true);
             else if (!cliff && n%19==0) v.art.show(c.r,symbol,16+(n/19)%6,0,x+16,y+16,false,true);
@@ -131,6 +140,7 @@ void terrain(Canvas& c,const View& v) {
             }
         }
     }
+    return native;
 }
 // Further than some pixels outside the part of the map on screen.
 bool off(const View& v,float x,float y,float margin) {
@@ -477,7 +487,30 @@ void effects(Canvas& c,const View& v,bool ground) {
         }
     }
 }
-void control(Canvas& c,View& v,Actor* a) {
+// A unit only travels two minimap pixels per cell. Distribute its square
+// across neighbouring pixels by coverage so a fraction of a pixel is visible.
+void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
+    const float x=std::clamp(at.x-miniScale*.5f,float(miniX),float(miniX+(width-1)*miniScale));
+    const float y=std::clamp(at.y-miniScale*.5f,float(miniY),float(miniY+(height-1)*miniScale));
+    // Work in physical pixels. At fractional UI sizes two logical pixel
+    // boxes can otherwise snap to the same pixel and overpaint one another.
+    struct Span { float first,length,weight; };
+    // Keep the physical width integral but the centre fractional. Otherwise
+    // the two partly covered edges vary the visual speed as they cross pixels.
+    const float size=std::max(2.f,std::round(miniScale*density));
+    auto split=[&](float centre) {
+        const float start=centre*density-size*.5f,lo=std::floor(start),fraction=start-lo;
+        return std::array<Span,3>{{{lo,1,1-fraction},{lo+1,size-1,1},{lo+size,1,fraction}}};
+    };
+    const auto xs=split(x+c.offsetX()+miniScale*.5f),ys=split(y+miniScale*.5f);
+    for (auto u:xs) for (auto v:ys) {
+        const float a=u.weight*v.weight;
+        if (a<=0) continue;
+        c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,
+              tint,Uint8(std::lround(a*255)));
+    }
+}
+void control(Canvas& c,View& v,Actor* a,bool native) {
     const auto& w=v.world;
     const auto g=w.grid(v.side);
     const auto& s=w.team[v.side];
@@ -537,23 +570,30 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     for (int p=0;p<tiles;++p) {
         const int x=miniX+2*col(p), y=miniY+2*row(p);
-        const auto tone=!w.known(v.side,p)?ink:w.rock[p]?0x9e6852:!w.visible(v.side,p)?0x393b37:
-            w.ore[p]?light:0x60533f;
+        const Color ground=native?v.art.ground[v.desert].color(p):w.surface(p)=='~'?0x287b99:
+            w.surface(p)=='='?0xe1be78:w.rock[p]?0x9e6852:w.surface(p)=='+'?0x947352:0x60533f;
+        const auto tone=!w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
+            w.ore[p]?light:ground;
         c.box(float(x),float(y),2,2,tone);
     }
-    for (const auto& b:w.all) if (b.alive() && w.seen(v.side,b)) {
+    for (const auto& b:w.all) if (b.alive() && !portable(b.kind) && w.seen(v.side,b)) {
         const int p=b.pos;
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
               b.kind==replicator?gold:b.side?red:blue);
     }
+    for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
+        movingMarker(c,v.radarPoint(b),b.side?red:blue,v.screen.density);
     if (const auto* story=v.match.story();story && valid(story->beacon) && !v.match.linked)
         outline(c,miniX+2.f*col(story->beacon)-4,miniY+2.f*row(story->beacon)-4,9,9,w.ticks/6%2?gold:paper);
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
-    c.label(1223,476,"WHEEL TO ZOOM",paper);
-    c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
-    c.label(1223,516,a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
+    if (free && v.tab==4) button(c,1220,477,194,50,v.page?"< TOOLS":"F11  MAPS >",edge,gold,2);
+    else {
+        c.label(1223,476,"WHEEL TO ZOOM",paper);
+        c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
+        c.label(1223,516,free?"F11   MAP EDITOR":a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
+    }
     if (v.tab==3) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
@@ -612,8 +652,8 @@ void objectives(Canvas& c,const View& v) {
     const auto& m=v.match;
     const float x=ox+10,top=oy+10,tall=14+22*float(story->goals.size());
     c.box(x,top,372,tall,ink); c.box(x,top,3,tall,gold);
-    int limit=0;
-    for (const auto& r:story->rules) if (r.when==When::clock && r.then==Then::lose) limit=r.value;
+    int deadline=0;
+    for (const auto& r:story->rules) if (r.when==When::clock && r.then==Then::lose) deadline=r.value;
     float y=top+11;
     for (const auto& g:story->goals) {
         const bool done=m.done(g);
@@ -622,7 +662,7 @@ void objectives(Canvas& c,const View& v) {
         switch (g.when) {
             case When::relayLost: state=to_string(now)+"%"; break;
             case When::clock: state=timeText(std::max(0,g.value-now)); break;
-            case When::holding: state=done?"LINKED":now?to_string(now*100/g.value)+"%":timeText(std::max(0,limit-m.world.ticks)); break;
+            case When::holding: state=done?"LINKED":now?to_string(now*100/g.value)+"%":timeText(std::max(0,deadline-m.world.ticks)); break;
             default: if (g.value>0) state=to_string(std::min(g.value,now))+"/"+to_string(g.value);
         }
         c.box(x+12,y-1,9,9,done?blue:edge);
@@ -672,13 +712,17 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
-            "G GUARD OR ESCORT    P PATROL    F7 FIELD REPORT"};
+            "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN"};
         for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
     } else {
         c.box(405,339,630,240,ink);
         outline(c,405,339,630,240,gold);
-        c.label(453,384,v.leave?"LEAVE SANDBOX?":"REPLACE CURRENT MAP?",paper,2);
-        c.label(453,438,"UNSAVED CHANGES WILL BE LOST.",muted,2);
+        const bool save=v.confirm==saveMap;
+        const std::string title=save?"WRITE "+(v.mapSlot?v.mapName():std::string("Basin-1.map"))+"?":
+            v.confirm==openMap?(v.droppedMap.empty()?"OPEN "+v.mapName()+"?":"OPEN DROPPED MAP?"):
+            v.leave?"LEAVE SANDBOX?":"REPLACE CURRENT MAP?";
+        c.label(453,384,title,paper,2);
+        c.label(453,438,save?"REPLACE MAP FILE AND KEEP BACKUP":"UNSAVED CHANGES WILL BE LOST.",muted,2);
         button(c,490,488,202,52,"ENTER   YES",gold,ink,2);
         button(c,747,488,202,52,"ESC   BACK",edge,paper,2);
     }
@@ -702,7 +746,7 @@ void View::draw(SDL_Renderer* r) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    terrain(c,*this);
+    const bool native=terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
     // Whatever stands further south covers what is behind it.
@@ -742,7 +786,7 @@ void View::draw(SDL_Renderer* r) {
     }
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
-    control(c,*this,a);
+    control(c,*this,a,native);
     objectives(c,*this);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
@@ -751,6 +795,7 @@ void View::draw(SDL_Renderer* r) {
     if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
+        tool==waterBrush?"RIVER":tool==bridgeBrush?"BRIDGE":tool==roadBrush?"ROAD":
         tool==unfold?"HEADQUARTERS":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
     if (const float rx=x-shift();rx>=panel && rx<1416 && y>=144 && y<434) {
         const int hover=2*(int(y-144)/58)+int(rx-panel)/172;
@@ -769,7 +814,8 @@ void View::draw(SDL_Renderer* r) {
     const float foot=screen.h-designH;
     c.label(24,foot+816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
-    c.label(24,foot+863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL + 0-9 GROUP    ESC "+(match.free()?"BACK":"MENU"),muted);
+    c.label(24,foot+863,"F3 "+artLabel+"   F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL+0-9 GROUP   ESC "+(match.free()?"BACK":"MENU"),muted);
+    button(c,704,foot+850,166,36,native?(desert?"F10   DESERT":"F10   GRASSLAND"):"F10   DEFAULT",slate,native?gold:muted);
     button(c,884,foot+850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
 }

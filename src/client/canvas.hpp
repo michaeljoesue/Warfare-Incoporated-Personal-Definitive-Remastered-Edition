@@ -28,8 +28,8 @@ public:
     void move(float x,float y) { left=x; top=y; }
     float offsetX() const { return left; }
     void color(Color c) { require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),255)); }
-    void box(float x,float y,float w,float h,Color c) {
-        color(c);
+    void box(float x,float y,float w,float h,Color c,Uint8 alpha=255) {
+        require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),alpha));
         SDL_FRect b{snap(x+left),snap(y+top),size(w),size(h)};
         require(SDL_RenderFillRect(r,&b));
     }

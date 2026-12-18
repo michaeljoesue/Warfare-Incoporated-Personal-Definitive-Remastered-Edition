@@ -212,6 +212,37 @@ void View::recordFromHere() {
     anchor=std::make_unique<Match>(match);
     initialSelection=selected; initialSide=side;
 }
+std::string View::mapName() const {
+    return mapSlot?"Basin-"+std::to_string(mapSlot)+".map":"TwinFords.map";
+}
+void View::mapAction(int action) {
+    if (!anchor || !match.free()) return;
+    if (action==saveMap) {
+        const int dest=mapSlot?mapSlot:1;
+        const std::string name="Basin-"+std::to_string(dest)+".map";
+        std::error_code error;
+        std::filesystem::create_directories(folder/"maps",error);
+        if (error || !writeMap(folder/"maps"/name,world)) { tell("CANNOT SAVE MAP   /   FINISH MOVES FIRST"); return; }
+        mapSlot=dest;
+        tell("MAP SAVED   /   "+name);
+        return;
+    }
+    auto path=std::move(droppedMap);
+    droppedMap.clear();
+    if (path.empty()) {
+        if (mapSlot) path=folder/"maps"/mapName();
+        else {
+            const char* basePath=SDL_GetBasePath();
+            if (!basePath) { tell("GAME DIRECTORY UNAVAILABLE"); return; }
+            const std::string dir(basePath);
+            path=std::filesystem::path(std::u8string(dir.begin(),dir.end()))/mapName();
+        }
+    }
+    Match next;
+    if (!readMap(path,next.world)) { tell("MAP MISSING OR INVALID   /   FIELD PRESERVED"); return; }
+    adopt(std::move(next));
+    tell("MAP LOADED   /   SPACE TO RUN");
+}
 std::vector<Item> View::items() {
     std::vector<Item> list;
     auto add=[&](int k) {
@@ -228,6 +259,12 @@ std::vector<Item> View::items() {
     } else if (tab==3) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
             list.push_back({k,spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
+    } else if (page && match.free()) {
+        list={{waterBrush,"RIVER","BLOCKED"},{bridgeBrush,"BRIDGE","ON WATER"},
+              {roadBrush,"ROAD","LINKS TO ROADS"},{addRock,"CLIFF","BLOCKED"},
+              {addOre,"GALAXITE","50 ORE"},{eraseTile,"ERASE","UNIT OR TILE"},
+              {priorMap,"< PREV","MAP FILE"},{nextMap,"NEXT >","MAP FILE"},
+              {openMap,"OPEN MAP",mapName()},{saveMap,"SAVE MAP",mapSlot?mapName():"Basin-1.map"}};
     } else {
         list={{addOre,"GALAXITE","50 ORE"},{addRock,"ROCK","BLOCK"},
               {eraseTile,"ERASE","ANY TILE"},{damage,"DAMAGE","-50 HP"},
@@ -244,13 +281,15 @@ void View::clearTool() {
 }
 void View::choose(int k) {
     clearTool();
-    if (tab==3 || (k>=addOre && k<=damage)) { brush=true; tool=k; return; }
+    if (tab==3 || (k>=addOre && k<=damage) || (k>=waterBrush && k<=roadBrush)) { brush=true; tool=k; return; }
     if (tab==4) {
         auto& b=world.team[side];
         if (k==grant) b.credits=std::min(b.credits+5000,50000000);
         if (k==clearMoney) b.credits=0;
         if (k==grow) world.regrowth=(world.regrowth+1)%3;
-        if (k>=baseMap) confirm=k-baseMap+1;
+        if (k>=baseMap && k<=blankMap) confirm=k-baseMap+1;
+        if (k==priorMap || k==nextMap) mapSlot=(mapSlot+(k==nextMap?1:9))%10;
+        if (anchor && (k==openMap || k==saveMap)) { droppedMap.clear(); confirm=k; }
         return;
     }
     if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
@@ -289,6 +328,13 @@ void View::apply(int p) {
             if (a->hp<=50) world.erase(a->id); else a->hp-=50;
         }
     } else if (tool==eraseTile && world.at(p)) world.erase(world.at(p));
+    else if (tool>=waterBrush && tool<=roadBrush) {
+        if (!world.landscape(p,tool==waterBrush?'~':tool==bridgeBrush?'=':'+'))
+            tell(tool==bridgeBrush?"PLACE ON FREE WATER":"CLEAR UNITS AND ORE FIRST");
+    }
+    else if (tool==eraseTile && (!world.land.empty() || (tab==4 && page && match.free()))) {
+        if (!world.landscape(p,'.')) tell("TILE RESERVED");
+    }
     else if (!world.paint(p,tool==addOre?50:tool==addRock?-1:0)) tell("TILE RESERVED");
 }
 void View::target(int p,bool more) {
@@ -389,10 +435,10 @@ void View::replayTick() {
         const auto& cmd=tape[cursor++];
         copy.subTick=cmd.subTick;
         // Clicks mean what they meant on the screen they were made on.
-        const auto cam=copy.cam; const auto seat=copy.screen;
+        const auto camera=copy.cam; const auto seat=copy.screen;
         copy.cam=cmd.cam; copy.screen=cmd.screen;
         copy.process(cmd.event,cmd.modifiers);
-        copy.cam=cam; copy.screen=seat;
+        copy.cam=camera; copy.screen=seat;
     }
     copy.paused=false; copy.speed=speed; copy.until=0;
     if (copy.world.ticks<world.ticks) { copy.step(); return; }
@@ -402,6 +448,43 @@ void View::replayTick() {
 }
 void View::event(const SDL_Event& e) {
     const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
+    if (e.type==SDL_EVENT_DROP_FILE && !playback && match.free() && !leave && !confirm && !report && !help && e.drop.data) {
+        const std::string name(e.drop.data);
+        auto file=std::filesystem::path(std::u8string(name.begin(),name.end()));
+        if (file.extension()!=".map") { tell("DROP A .MAP FILE"); return; }
+        droppedMap=std::move(file);
+        confirm=openMap;
+        return;
+    }
+    if ((confirm==openMap || confirm==saveMap) && !playback) {
+        // File operations never enter the replay. Loading starts a fresh tape.
+        if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; return; }
+        const bool left=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button==SDL_BUTTON_LEFT;
+        const float u=left?e.button.x-shift()/2:0,v=left?e.button.y-(screen.h-designH)/2:0;
+        const bool yes=(key && e.key.key==SDLK_RETURN) || (left && inside(u,v,490,488,202,52));
+        if (yes || (key && e.key.key==SDLK_ESCAPE) || (left && inside(u,v,747,488,202,52))) {
+            const int action=confirm;
+            confirm=0;
+            if (yes) mapAction(action);
+            droppedMap.clear();
+        }
+        return;
+    }
+    // The terrain skin belongs to the viewer, never to an order or replay.
+    const bool mouse=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP;
+    const bool terrainButton=mouse && e.button.button==SDL_BUTTON_LEFT && !drag && !grabbing && !scrolling &&
+        inside(e.button.x,e.button.y-(screen.h-designH),704,850,166,36);
+    if (!help && !report && !leave && !confirm && (terrainButton || (key && e.key.key==SDLK_F10))) {
+        if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
+        if (!showArt) tell("F3   /   ENABLE ART FIRST");
+        else if (art.tried && !art.ground[!desert].templates()) tell("TERRAIN PACK UNAVAILABLE");
+        else {
+            desert=!desert;
+            if (playback) playback->desert=desert;
+            tell(desert?"TERRAIN   /   DESERT":"TERRAIN   /   GRASSLAND");
+        }
+        return;
+    }
     if (playback) {
         if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST || (key && (e.key.key==SDLK_ESCAPE || e.key.key==SDLK_F5))) {
             playback.reset(); paused=true; phase=0; tell("REPLAY STOPPED");
@@ -414,7 +497,7 @@ void View::event(const SDL_Event& e) {
         playback=std::make_unique<View>(folder);
         playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
         playback->cam=cam; playback->screen=screen;
-        playback->art=art; playback->showArt=showArt;
+        playback->art=art; playback->showArt=showArt; playback->desert=desert;
         playback->selected=initialSelection;
         cursor=0; phase=0; paused=true; replayOk=false; return;
     }
@@ -485,6 +568,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             directive=code==SDLK_G?defend:patrol;
             tell(directive==patrol?"PATROL   /   CLICK OTHER END":"GUARD   /   CLICK GROUND OR AN ALLY");
         }
+        if (code==SDLK_F11 && match.free()) { clearTool(); tab=4; page=1; until=0; return; }
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
         if (code==SDLK_F3) {
@@ -542,8 +626,12 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (inside(rx,y,panel,144,344,290)) {
             const int n=2*(int(y-144)/58)+int(rx-panel)/172;
-            const auto list=items(); if (n<int(list.size())) choose(list[n].k);
+            const auto list=items();
+            if (n<int(list.size())) choose(list[n].k);
             return;
+        }
+        if (match.free() && tab==4 && inside(rx,y,1220,477,194,50)) {
+            clearTool(); page=1-page; until=0; return;
         }
         if (inside(rx,y,1220,540,196,38)) {
             if (!match.tools()) return;

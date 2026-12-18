@@ -8,7 +8,7 @@
 namespace wi::ui {
 int run(bool test,bool audit,bool review) {
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.5",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06.6",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -65,6 +65,10 @@ int run(bool test,bool audit,bool review) {
             mixer.mix(front.prefs,pcm,480);
         }
         const int decoded=mixer.audit();
+        const int grass=art.ground[0].templates(),desert=art.ground[1].templates();
+        const SDL_FRect preview{0,0,512,512};
+        const bool ground=art.ground[0].draw(r.get(),w,preview) && art.ground[1].draw(r.get(),w,preview);
+        std::printf("TERRAIN grassy=%d desert=%d drawn=%d\n",grass,desert,int(ground));
         std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d packs=%d hd=%d hdDrawn=%d hdBroken=%d sounds=%u names=%d decoded=%d delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
@@ -73,7 +77,7 @@ int run(bool test,bool audit,bool review) {
 #else
         (void)review;
 #endif
-        return art.types==b::count && art.documents>=38 && !bad && !art.hd.broken &&
+        return ground && grass==85 && desert==98 && art.types==b::count && art.documents>=38 && !bad && !art.hd.broken &&
             art.hd.packsRead>=22 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;

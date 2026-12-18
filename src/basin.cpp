@@ -123,7 +123,7 @@ bool World::fits(int k,int p,int ignore) const {
     if (k==replicator && (row(p)==0 || row(p)+spec[k].h>=height)) return false;
     for (int y=0;y<reserved(k);++y) for (int x=0;x<spec[k].w;++x) {
         const int q=offset(p,x,y);
-        if (!valid(q) || rock[q] || (!portable(k) && ore[q])) return false;
+        if (!valid(q) || rock[q] || (!portable(k) && (ore[q] || (!land.empty() && land[q]=='=')))) return false;
         if (protectedCell(q,ignore)) return false;
         for (const auto& a:all) if (a.alive() && a.id!=ignore) {
             if (a.covers(q)) return false;
@@ -156,6 +156,7 @@ bool World::paint(int p,int amount) {
     for (const auto& a:all) if (a.alive() && (a.next==p ||
         (reserved(a.kind)>a.def().h && row(p)==row(a.pos)+a.def().h &&
          col(p)>=col(a.pos) && col(p)<col(a.pos)+a.def().w))) return false;
+    if (!land.empty()) land[p]='.';
     rock[p]=int(amount<0); ore[p]=vein[p]=std::max(0,amount); return true;
 }
 const char* World::order(int id,int k,int pos) {

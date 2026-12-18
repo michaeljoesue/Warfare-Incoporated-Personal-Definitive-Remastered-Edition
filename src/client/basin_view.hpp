@@ -5,6 +5,7 @@
 #include <vector>
 #include <map>
 #include "hd_library.hpp"
+#include "terrain.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -30,6 +31,7 @@ struct Art {
         std::vector<Layer> overlays;
     };
     std::map<int,std::vector<Frame>> strips;
+    std::array<Terrain,2> ground;
     int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
     std::filesystem::path audio,cues;
     // Strip numbers by document and original strip name.
@@ -54,7 +56,8 @@ struct Art {
     bool show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int side,
               bool icon=false,int clock=-1) const;
 };
-enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap,unfold };
+enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap,unfold,
+            waterBrush,bridgeBrush,roadBrush,priorMap,nextMap,openMap,saveMap };
 struct Item { int k; std::string title,detail; };
 // What the player looks at: the map pixel in the upper left corner, and how
 // many layout units one map pixel takes.
@@ -95,8 +98,18 @@ struct View {
     float subTick=0;
     void present(float fraction);
     SDL_FPoint point(const Actor& a) const;
+    SDL_FPoint radarPoint(const Actor& a) const {
+        const auto p=a.place(subTick);
+        constexpr float ratio=float(miniScale)/tile;
+        return {miniX+float(p.x)*ratio,miniY+float(p.y)*ratio};
+    }
     Art art;
+    bool desert=false;
     std::filesystem::path folder;
+    int mapSlot=0;
+    std::filesystem::path droppedMap;
+    std::string mapName() const;
+    void mapAction(int action);
     std::vector<int> selected;
     std::array<std::array<std::vector<int>,10>,2> groups;
     // Playback uses a private view and the same input interpreter. It

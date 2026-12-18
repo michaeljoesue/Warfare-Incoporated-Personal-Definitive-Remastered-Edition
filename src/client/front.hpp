@@ -44,6 +44,7 @@ struct Front {
     int focus=0;
     std::vector<std::pair<Page,int>> stack;
     std::unique_ptr<basin::ui::View> field;
+    bool desert=false;
     Prefs prefs;
     SDL_Window* window=nullptr;
     Setup setup{Mode::skirmish,0,1,5000,2,1};
