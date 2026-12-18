@@ -11,6 +11,7 @@
 #include <utility>
 
 namespace wi::atlas {
+namespace { constexpr int stepX[]{1,0,-1,0,1,-1,-1,1},stepY[]{0,1,0,-1,1,1,-1,-1}; }
 double length(Point a,Point b) { return std::sqrt(double(separation(a,b))); }
 Terrain::Terrain(std::vector<std::string> rows):
     w(rows.empty()?0:int(rows.front().size())),h(int(rows.size())),cells(std::move(rows)) {
@@ -56,10 +57,9 @@ Navigator::Navigator(Terrain field,int r):map(std::move(field)),margin(r) {
     if (r<1 || r>15) throw std::invalid_argument("Invalid radius");
     const int w=map.width(),h=map.height();
     lattice.assign((w+1)*(h+1),-1);
-    static constexpr int dx[]{1,0,-1,0,1,-1,-1,1},dy[]{0,1,0,-1,1,1,-1,-1};
     exits.resize(w*h);
     for (int y=0;y<h;++y) for (int x=0;x<w;++x) if (map.open(x,y)) for (int i=0;i<8;++i)
-        if (map.open(x+dx[i],y+dy[i]) && (i<4 || (map.open(x+dx[i],y) && map.open(x,y+dy[i])))) exits[y*w+x]|=1<<i;
+        if (map.open(x+stepX[i],y+stepY[i]) && (i<4 || (map.open(x+stepX[i],y) && map.open(x,y+stepY[i])))) exits[y*w+x]|=1<<i;
     for (int y=1;y<map.height();++y) for (int x=1;x<map.width();++x) {
         int count=0;
         Point p,q;
@@ -99,11 +99,11 @@ Route Navigator::dense(Point from,Point to) {
     ring.resize(buckets);
     for (auto& r:ring) r.clear();
     const int tx=t%w,ty=t/w;
-    auto ahead=[&](int k) {
-        const int x=std::abs(k%w-tx),y=std::abs(k/w-ty);
+    auto ahead=[&](int x,int y) {
+        x=std::abs(x-tx); y=std::abs(y-ty);
         return straight*float(std::max(x,y))+(slant-straight)*float(std::min(x,y));
     };
-    const float base=ahead(s);
+    const float base=ahead(s%w,s/w);
     int left=1;
     ring[0].push_back({0,s}); best[s]=0;
     for (int slot=0;left;++slot) {
@@ -112,12 +112,13 @@ Route Navigator::dense(Point from,Point to) {
             const auto [g,k]=now[i];
             if (best[k]<g) continue;
             ++out.expanded;
+            const int x=k%w,y=k/w;
             for (int set=exits[k];set;set&=set-1) {
                 const int side=std::countr_zero(unsigned(set)),v=k+near[side];
                 const float d=g+(side>3?slant:straight);
                 if (d>=best[v]) continue;
                 best[v]=d; parent[v]=k;
-                ring[std::max(slot,int((d+ahead(v)-base)/width))%buckets].push_back({d,v}); ++left;
+                ring[std::max(slot,int((d+ahead(x+stepX[side],y+stepY[side])-base)/width))%buckets].push_back({d,v}); ++left;
             }
         }
         now.clear();
