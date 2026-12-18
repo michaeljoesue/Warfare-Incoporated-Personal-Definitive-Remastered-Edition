@@ -140,7 +140,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         // One 2 x 2 picture, half of it team paint, drawn at two to one.
         const auto hd=dir/"hd"; check(fs::create_directory(hd),"HD directory");
         auto word=[](unsigned v,bool big){ std::string out;
-            for (int i=0;i<4;++i) out+=char(v>>(big?24-8*i:8*i)&255); return out; };
+            for (int i=0;i<4;++i) out+=char(v>>(big?24-8*i:8*i)&255);
+            return out; };
         auto real=[&](float v){ unsigned n; std::memcpy(&n,&v,4); return word(n,false); };
         auto qoi=[&](std::initializer_list<std::array<int,4>> pixels) {
             std::string out="qoif"+word(2,true)+word(2,true)+std::string("\4\0",2);
