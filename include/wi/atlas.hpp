@@ -49,7 +49,11 @@ class Navigator {
         return (other.x-p.x)*q.x*((other.y-p.y)*q.y)<=0;
     }
     std::vector<std::vector<signed char>> links;
-    Route dense(Point,Point) const;
+    std::vector<int> lattice;
+    std::vector<unsigned char> exits;
+    Route dense(Point,Point);
+    bool glimpse(Point,Point) const;
+    void tighten(std::vector<Point>& path) const;
 public:
     explicit Navigator(Terrain map,int radius=10);
     Route plan(Point from,Point to);

@@ -1,6 +1,9 @@
 #include "wi/atlas.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <queue>
 #include <stdexcept>
@@ -33,14 +36,17 @@ bool Terrain::clear(Point a,Point b,int r) const {
     if (flip) { std::swap(a.x,a.y); std::swap(b.x,b.y); }
     if (a.x>b.x) std::swap(a,b);
     const int span=std::max(1,b.x-a.x),slope=b.y-a.y;
+    // Quotients are whole or at least 1/(32*span) short of it, and span is
+    // below 8192, so a multiplication rounds down like a division would.
+    const double unit=1./(32*span);
     const int first=(a.x-r)/32,last=(b.x+r-1)/32;
     for (int k=first;k<=last;++k) {
         int l=std::max(0,k*32-r-a.x);
         int u=std::min(span,k*32+32+r-a.x);
         int lo=l*slope,hi=u*slope;
         if (lo>hi) std::swap(lo,hi);
-        int j=((a.y-r)*span+lo)/(32*span);
-        int end=((a.y+r)*span+hi-1)/(32*span);
+        int j=int(((a.y-r)*span+lo)*unit+1e-7);
+        const int end=int(((a.y+r)*span+hi-1)*unit+1e-7);
         for (;j<=end;++j) if ((flip?cells[k][j]:cells[j][k])!='.') return false;
     }
     return true;
@@ -48,6 +54,12 @@ bool Terrain::clear(Point a,Point b,int r) const {
 
 Navigator::Navigator(Terrain field,int r):map(std::move(field)),margin(r) {
     if (r<1 || r>15) throw std::invalid_argument("Invalid radius");
+    const int w=map.width(),h=map.height();
+    lattice.assign((w+1)*(h+1),-1);
+    static constexpr int dx[]{1,0,-1,0,1,-1,-1,1},dy[]{0,1,0,-1,1,1,-1,-1};
+    exits.resize(w*h);
+    for (int y=0;y<h;++y) for (int x=0;x<w;++x) if (map.open(x,y)) for (int i=0;i<8;++i)
+        if (map.open(x+dx[i],y+dy[i]) && (i<4 || (map.open(x+dx[i],y) && map.open(x,y+dy[i])))) exits[y*w+x]|=1<<i;
     for (int y=1;y<map.height();++y) for (int x=1;x<map.width();++x) {
         int count=0;
         Point p,q;
@@ -56,7 +68,7 @@ Navigator::Navigator(Terrain field,int r):map(std::move(field)),margin(r) {
                 ++count;
                 p={32*x-i*(r+1),32*y-j*(r+1)}; q={i,j};
             }
-        if (count==1) { corners.push_back(p); walls.push_back(q); }
+        if (count==1) { lattice[y*(map.width()+1)+x]=int(corners.size()); corners.push_back(p); walls.push_back(q); }
     }
     if (corners.size()<=768) links.resize(corners.size());
 }
@@ -68,30 +80,48 @@ using Frontier=std::priority_queue<Visit,std::vector<Visit>,std::greater<Visit>>
 
 // On highly fragmented terrain bound the graph by the tile count instead of
 // building a quadratic list of visible pairs. Pull each chain tight afterwards.
-Route Navigator::dense(Point from,Point to) const {
+Route Navigator::dense(Point from,Point to) {
     Route out;
-    const int w=map.width(),n=w*map.height();
+    const int w=map.width(),h=map.height(),n=w*h;
     const auto point=[w](int k){return centre(k%w,k/w);};
     const int s=from.y/32*w+from.x/32,t=to.y/32*w+to.x/32;
-    std::vector<int> parent(n,-1);
-    std::vector<double> best(n,std::numeric_limits<double>::infinity());
-    Frontier queue;
-    queue.emplace(0,0,s); best[s]=0;
-    while (!queue.empty()) {
-        const auto [cost,g,k]=queue.top(); queue.pop();
-        if (best[k]<g) continue;
-        ++out.expanded;
-        if (k==t) break;
-        for (int i=-1;i<=1;++i) for (int j=-1;j<=1;++j) {
-            const int x=k%w,y=k/w;
-            if ((!i && !j) || !map.open(x+i,y+j) || !map.open(x+i,y) || !map.open(x,y+j)) continue;
-            int b=k+j*w+i;
-            const double d=g+length(point(k),point(b));
-            if (d<best[b]) {
-                best[b]=d; parent[b]=k;
-                queue.emplace(d+length(point(b),point(t)),d,b);
+    const int near[]{1,w,-1,-w,1+w,w-1,-1-w,1-w};
+    // Scratch space only. Nothing in it outlives the call.
+    struct Open { float g; int k; };
+    static thread_local std::vector<int> parent;
+    static thread_local std::vector<float> best;
+    static thread_local std::vector<std::vector<Open>> ring;
+    parent.assign(n,-1); best.assign(n,std::numeric_limits<float>::infinity());
+    // The grid distance never overestimates, so estimates only grow, by at
+    // most two diagonals a step. A short ring of buckets replaces a heap.
+    constexpr int buckets=64;
+    constexpr float straight=32,slant=45.2548340f,width=2;
+    ring.resize(buckets);
+    for (auto& r:ring) r.clear();
+    const int tx=t%w,ty=t/w;
+    auto ahead=[&](int k) {
+        const int x=std::abs(k%w-tx),y=std::abs(k/w-ty);
+        return straight*float(std::max(x,y))+(slant-straight)*float(std::min(x,y));
+    };
+    const float base=ahead(s);
+    int left=1;
+    ring[0].push_back({0,s}); best[s]=0;
+    for (int slot=0;left;++slot) {
+        auto& now=ring[slot%buckets];
+        for (std::size_t i=0;i<now.size();++i,--left) {
+            const auto [g,k]=now[i];
+            if (best[k]<g) continue;
+            ++out.expanded;
+            for (int set=exits[k];set;set&=set-1) {
+                const int side=std::countr_zero(unsigned(set)),v=k+near[side];
+                const float d=g+(side>3?slant:straight);
+                if (d>=best[v]) continue;
+                best[v]=d; parent[v]=k;
+                ring[std::max(slot,int((d+ahead(v)-base)/width))%buckets].push_back({d,v}); ++left;
             }
         }
+        now.clear();
+        if (best[t]<std::numeric_limits<float>::infinity() && best[t]-base<float(slot+1)*width) break;
     }
     if (s!=t && parent[t]<0) return out;
     std::vector<Point> chain{to};
@@ -104,7 +134,39 @@ Route Navigator::dense(Point from,Point to) const {
         if (chain[j]!=out.path.back()) out.path.push_back(chain[j]);
         --j;
     }
+    tighten(out.path);
     return out;
+}
+
+// Slide every turn onto the best corner close to it.
+void Navigator::tighten(std::vector<Point>& path) const {
+    const int w=map.width(),h=map.height();
+    for (int pass=0;pass<3;++pass) {
+        bool better=false;
+        for (std::size_t i=1;i+1<path.size();++i) {
+            const Point a=path[i-1],b=path[i+1],p=path[i];
+            Point pick=p;
+            double least=length(a,p)+length(p,b)-1e-6;
+            const int x=(p.x+16)/32,y=(p.y+16)/32;
+            for (int v=std::max(0,y-2);v<=std::min(h,y+2);++v) for (int u=std::max(0,x-2);u<=std::min(w,x+2);++u) {
+                const int c=lattice[v*(w+1)+u];
+                if (c<0) continue;
+                const double d=length(a,corners[c])+length(corners[c],b);
+                if (d<least && map.clear(a,corners[c],margin) && map.clear(corners[c],b,margin)) { least=d; pick=corners[c]; }
+            }
+            if (pick!=p) { path[i]=pick; better=true; }
+        }
+        for (std::size_t i=1;i+1<path.size();)
+            if (map.clear(path[i-1],path[i+1],margin)) { path.erase(path.begin()+i); better=true; } else ++i;
+        if (!better) break;
+    }
+}
+
+// Most blocked pairs already have a wall at one of a few points between them.
+bool Navigator::glimpse(Point a,Point b) const {
+    const int dx=b.x-a.x,dy=b.y-a.y,w=map.width();
+    for (int i:{8,4,12,2,6,10,14}) if (!exits[((a.y+dy*i/16)>>5)*w+((a.x+dx*i/16)>>5)]) return false;
+    return true;
 }
 
 Route Navigator::plan(Point from,Point to) {
@@ -126,10 +188,9 @@ Route Navigator::plan(Point from,Point to) {
                 limit+=length(fallback.path[i-1],fallback.path[i]);
         }
     }
-    std::vector<double> ahead(n);
-    std::vector<int> active;
-    std::vector<double> best(n+1,std::numeric_limits<double>::infinity());
-    std::vector<int> parent(n+1,-1);
+    std::vector<double> ahead(n),best(n+1,std::numeric_limits<double>::infinity());
+    std::vector<int> active,parent(n+1,-1);
+    active.reserve(n+4);
     Frontier queue;
     auto relax=[&](int u,int v,double d) {
         if (d>=best[v]) return;
@@ -141,9 +202,17 @@ Route Navigator::plan(Point from,Point to) {
         ahead[i]=length(corners[i],to);
         if (start+ahead[i]>limit) continue;
         active.push_back(i);
-        if (taut(i,from) && map.clear(from,corners[i],margin)) relax(-1,i,start);
+        if (taut(i,from) && glimpse(from,corners[i]) && map.clear(from,corners[i],margin)) relax(-1,i,start);
     }
-    std::vector<int> sift(active.size()+1);
+    const int count=int(active.size());
+    active.resize((count+3)&~3);
+    std::vector<int> sift(active.size()+1),keep(active.size());
+    std::vector<float> px(count),py(count),qx(count),qy(count),rest(count);
+    for (int i=0;i<count;++i) {
+        const Point p=corners[active[i]],q=walls[active[i]];
+        rest[i]=float(ahead[active[i]]);
+        px[i]=float(p.x); py[i]=float(p.y); qx[i]=float(q.x); qy[i]=float(q.y);
+    }
     Route out;
     out.expanded=fallback.expanded;
     while (!queue.empty()) {
@@ -168,26 +237,31 @@ Route Navigator::plan(Point from,Point to) {
         if (row.empty()) row.resize(n);
         // A shortest path only bends round a wall it touches. Any pair that
         // would cut across a corner, or turn away from one, can be skipped
-        // unmeasured. Most are, so sift them without branching.
-        int some=0,open=0;
-        for (const int v:active) {
-            const Point p=corners[v],q=walls[v];
-            const int dx=p.x-at.x,dy=p.y-at.y;
-            const int turn=ix*dy-iy*dx;
-            sift[some]=v;
-            some+=(best[v]>g) & (row[v]>=0) & (dx*wall.x*(dy*wall.y)<=0) & (dx*q.x*(dy*q.y)<=0) &
-                !((side>0) & (turn<0)) & !((side<0) & (turn>0));
-            active[open]=v;
-            open+=v!=u;
+        // unmeasured. Most are. Only signs matter here, so four at a time in
+        // single precision will do, with slack where a product may round.
+        const float ax=float(at.x),ay=float(at.y),sx=float(wall.x),sy=float(wall.y);
+        const float way=float((side>0)-(side<0)),mx=float(ix)*way,my=float(iy)*way;
+        const float room=float(limit-g)+.25f;
+        for (int i=0;i<count;++i) {
+            const float dx=px[i]-ax,dy=py[i]-ay;
+            keep[i]=int(dx*sx*(dy*sy)<=0) & int(dx*qx[i]*(dy*qy[i])<=0) & int(mx*dy-my*dx>=-16) &
+                int(room-rest[i]>=0) & int(dx*dx+dy*dy<=(room-rest[i])*(room-rest[i]));
         }
-        active.resize(open);
+        int some=0;
+        for (int i=0;i<count;i+=4) {
+            std::uint64_t any[2];
+            std::memcpy(any,keep.data()+i,sizeof any);
+            if (!(any[0]|any[1])) continue;
+            for (int j=i;j<i+4;++j) { sift[some]=active[j]; some+=keep[j]; }
+        }
         for (int i=0;i<some;++i) {
             const int v=sift[i];
+            if (best[v]<=g || row[v]<0) continue;
             double d=g+length(corners[u],corners[v]);
             if (d>=best[v] || d+ahead[v]>limit) continue;
             if (row[v]==0) {
                 if (!links[v].empty() && links[v][u]) row[v]=links[v][u];
-                else row[v]=map.clear(corners[u],corners[v],margin)?1:-1;
+                else row[v]=glimpse(corners[u],corners[v]) && map.clear(corners[u],corners[v],margin)?1:-1;
             }
             if (row[v]>0) relax(u,v,d);
         }
