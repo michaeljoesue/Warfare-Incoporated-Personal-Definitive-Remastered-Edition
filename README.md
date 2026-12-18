@@ -11,6 +11,8 @@
 
 所有模式用同一套规则、25 种单位和建筑、迷雾、素材和[车队调度](docs/modern.md)。地图、任务目标和触发条件在 [match.cpp](src/match.cpp)，电脑对手在 [commander.cpp](src/commander.cpp)。
 
+[开发日志](docs/devlog.md)记录哪些已交付、未完成和待测试。[规则对照](docs/rules.md)比较 HostileTakeover、OpenD2K Modern 和 C&C Remastered 的 59 条规则。
+
 ## 试玩
 
 在[云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml)里下载 **WI-Windows-x64**，完整解压，运行 **wi_front.exe**。各模式开局都是暂停，按 **空格** 运行。

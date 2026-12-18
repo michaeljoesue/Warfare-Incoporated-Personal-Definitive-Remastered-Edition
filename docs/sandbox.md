@@ -38,13 +38,13 @@
 | 开火 | 炮塔先转向再开火。炮弹按飞行时间命中。Eagle、Gatling 连发三次，Liberator 两次 | [Tank.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tank.cpp) |
 | 采矿 | 按原版方式选矿区和处理厂。进厂 25、卸货 50、出厂 25 次更新。仓库装到全满 | [Miner.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp) |
 | 矿脉 | 从相邻矿格蔓延，恢复到 60% 为止 | 同上 |
-| 电力 | 缺电时工厂半速。研究不受影响 | [Player.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Player.cpp) |
+| 电力 | 缺电时工厂半速。研究会暂停，这和旧版不同，旧版照常进行，见[规则对照](rules.md) | [Player.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Player.cpp) |
 | 施工 | 建筑三格内、炮塔四格内。炮塔不延伸基地 | [game 目录](https://github.com/michaeljoesue/hostile-takeover-remake-ver./tree/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game) |
 | 其他 | 特工每秒恢复六十分之一生命。Dominion 先开到指定地点再展开。出售和被占领计入损失。复制器会清空出口。命令最多排十六项 | 各单位源文件 |
 
 **有意保留的差异**　移动由 Atlas 统一调度，没有照搬原版的单车寻路。F4 的现代迷雾、F5 回放、战报、护卫、巡逻和自由放置是本工程新增。
 
-**不在沙盒里的原版内容**　战役触发器、剧情激活点、难度系数、电脑玩家的行动组和联网。它们依赖任务脚本或战略 AI，按已定范围搁置。
+**沙盒里没有的内容**　电脑对手和任务触发条件在遭遇战和故事任务里，见 [match.cpp](../src/match.cpp)。旧版的难度系数、原版战役关卡和联网没有移植。
 
 ## 对照表
 
@@ -94,7 +94,7 @@
 - 本机已关联的 15 份补充时间轴共 104 条动作、463 帧、472 次图层绘制，引用 413 张不同图片。步兵有待机、行进、开火或近身接管、死亡等状态，复制器分层显示开关和灯光。激活图用作入口状态。交火使用机枪、榴弹、火箭、炮弹、弹痕、飞行拖尾和爆炸。仓库按库存选帧。地图增加矿脉变体、树、灌木和岩石。23/23 LOCAL 是素材类别数，不能用作逐帧一致性的证明。
 - [混音](../src/client/front_audio.cpp)按相机、视野、声道和声像选择本机音效。15 个 WAV 文件为 8 kHz 单声道 8 位 PCM。缺失、关闭或格式不符时仍可使用内置提示音。
 - 本工程自绘地形，可选自备的 terrain/ground.png、road.png、ridge.png。高清地形已搁置。原版没有单独的指挥所和 Fox 图，分别使用研发中心和 Andy 的动画。个人图库和声音不随包分发。
-- 64 × 64，显示区域 32 × 22，共 1,100 个对象槽，模拟每 80 毫秒更新一次。没有战略 AI、战役或联网。
+- 64 × 64，显示区域 32 × 22，共 1,100 个对象槽，模拟每 80 毫秒更新一次。沙盒没有电脑对手，也没有联网。
 - 画面在模拟更新之间按预约路段和当前速度插值。点选、框选和悬停共用画面坐标，暂停时冻结，回放记录输入时的显示进度。
 - 存档使用 V6 格式，不再读取 V5 及更早的沙盒存档。保存行驶路段与进度、避让、视野、战斗、生产、队列、指定矿区、护卫对象、巡逻端点与双方战报。主档和备份分别查找，文件损坏时提示错误并保留当前对局。读档清空临时选区、编组和本局输入记录。F5 最多记 65,536 条输入，退出后不保留。
 
