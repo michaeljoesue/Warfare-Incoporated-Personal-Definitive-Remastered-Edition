@@ -1,10 +1,7 @@
 #include "wi/atlas.hpp"
 #include <algorithm>
 #include <cmath>
-#include <limits>
-#include <queue>
 #include <stdexcept>
-#include <tuple>
 #include <utility>
 
 namespace wi::atlas {
@@ -33,147 +30,19 @@ bool Terrain::clear(Point a,Point b,int r) const {
     if (flip) { std::swap(a.x,a.y); std::swap(b.x,b.y); }
     if (a.x>b.x) std::swap(a,b);
     const int span=std::max(1,b.x-a.x),slope=b.y-a.y;
+    // Quotients are whole or at least 1/(32*span) short of it, and span is
+    // below 8192, so a multiplication rounds down like a division would.
+    const double unit=1./(32*span);
     const int first=(a.x-r)/32,last=(b.x+r-1)/32;
     for (int k=first;k<=last;++k) {
         int l=std::max(0,k*32-r-a.x);
         int u=std::min(span,k*32+32+r-a.x);
         int lo=l*slope,hi=u*slope;
         if (lo>hi) std::swap(lo,hi);
-        int j=((a.y-r)*span+lo)/(32*span);
-        int end=((a.y+r)*span+hi-1)/(32*span);
+        int j=int(((a.y-r)*span+lo)*unit+1e-7);
+        const int end=int(((a.y+r)*span+hi-1)*unit+1e-7);
         for (;j<=end;++j) if ((flip?cells[k][j]:cells[j][k])!='.') return false;
     }
     return true;
-}
-
-Navigator::Navigator(Terrain field,int r):map(std::move(field)),margin(r) {
-    if (r<1 || r>15) throw std::invalid_argument("Invalid radius");
-    for (int y=1;y<map.height();++y) for (int x=1;x<map.width();++x) {
-        int count=0;
-        Point p;
-        for (int i:{-1,1}) for (int j:{-1,1})
-            if (!map.open(x-(i<0),y-(j<0))) {
-                ++count;
-                p={32*x-i*(r+1),32*y-j*(r+1)};
-            }
-        if (count==1) corners.push_back(p);
-    }
-    if (corners.size()<=768) links.resize(corners.size());
-}
-
-namespace {
-using Visit=std::tuple<double,double,int>;
-using Frontier=std::priority_queue<Visit,std::vector<Visit>,std::greater<Visit>>;
-}
-
-// On highly fragmented terrain bound the graph by the tile count instead of
-// building a quadratic list of visible pairs. Pull each chain tight afterwards.
-Route Navigator::dense(Point from,Point to) const {
-    Route out;
-    const int w=map.width(),n=w*map.height();
-    const auto point=[w](int k){return centre(k%w,k/w);};
-    const int s=from.y/32*w+from.x/32,t=to.y/32*w+to.x/32;
-    std::vector<int> parent(n,-1);
-    std::vector<double> best(n,std::numeric_limits<double>::infinity());
-    Frontier queue;
-    queue.emplace(0,0,s); best[s]=0;
-    while (!queue.empty()) {
-        const auto [cost,g,k]=queue.top(); queue.pop();
-        if (best[k]<g) continue;
-        ++out.expanded;
-        if (k==t) break;
-        for (int i=-1;i<=1;++i) for (int j=-1;j<=1;++j) {
-            const int x=k%w,y=k/w;
-            if ((!i && !j) || !map.open(x+i,y+j) || !map.open(x+i,y) || !map.open(x,y+j)) continue;
-            int b=k+j*w+i;
-            const double d=g+length(point(k),point(b));
-            if (d<best[b]) {
-                best[b]=d; parent[b]=k;
-                queue.emplace(d+length(point(b),point(t)),d,b);
-            }
-        }
-    }
-    if (s!=t && parent[t]<0) return out;
-    std::vector<Point> chain{to};
-    for (int i=t;i>=0;i=parent[i]) chain.push_back(point(i));
-    out.path.push_back(from);
-    int j=int(chain.size())-1;
-    while (j>=0) {
-        while (j>0 && map.clear(out.path.back(),chain[j-1],margin)) --j;
-        if (!map.clear(out.path.back(),chain[j],margin)) return {{},out.expanded};
-        if (chain[j]!=out.path.back()) out.path.push_back(chain[j]);
-        --j;
-    }
-    return out;
-}
-
-Route Navigator::plan(Point from,Point to) {
-    if (!map.clear(from,from,margin) || !map.clear(to,to,margin)) return {};
-    if (from==to) return {{from},0};
-    if (map.clear(from,to,margin)) return {{from,to},0};
-    if (corners.size()>768) return dense(from,to);
-    int n=int(corners.size());
-    // An actual feasible path is an upper bound. Exclude every vertex
-    // outside the ellipse that could contain a shorter path. A failing
-    // estimate never eliminates candidates.
-    Route fallback;
-    double limit=std::numeric_limits<double>::infinity();
-    if (n>=96) {
-        fallback=dense(from,to);
-        if (fallback.found()) {
-            limit=1e-7;
-            for (std::size_t i=1;i<fallback.path.size();++i)
-                limit+=length(fallback.path[i-1],fallback.path[i]);
-        }
-    }
-    std::vector<double> ahead(n);
-    std::vector<int> active;
-    std::vector<double> best(n+1,std::numeric_limits<double>::infinity());
-    std::vector<int> parent(n+1,-1);
-    Frontier queue;
-    auto relax=[&](int u,int v,double d) {
-        if (d>=best[v]) return;
-        parent[v]=u; best[v]=d;
-        queue.emplace(d+(v==n?0:ahead[v]),d,v);
-    };
-    for (int i=0;i<n;++i) {
-        double start=length(from,corners[i]);
-        ahead[i]=length(corners[i],to);
-        if (start+ahead[i]>limit) continue;
-        active.push_back(i);
-        if (map.clear(from,corners[i],margin)) relax(-1,i,start);
-    }
-    Route out;
-    out.expanded=fallback.expanded;
-    while (!queue.empty()) {
-        const auto [f,g,u]=queue.top(); queue.pop();
-        if (best[u]<g) continue;
-        ++out.expanded;
-        if (u==n) {
-            out.path.push_back(to);
-            for (int i=parent[u];i>=0;i=parent[i]) if (out.path.back()!=corners[i]) out.path.push_back(corners[i]);
-            if (out.path.back()!=from) out.path.push_back(from);
-            std::reverse(out.path.begin(),out.path.end());
-            return out;
-        }
-        if (map.clear(corners[u],to,margin)) {
-            relax(u,n,g+length(corners[u],to));
-            continue;
-        }
-        auto& row=links[u];
-        if (row.empty()) row.resize(n);
-        for (int v:active) {
-            if (best[v]<=g || row[v]<0) continue;
-            double d=g+length(corners[u],corners[v]);
-            if (d>=best[v] || d+ahead[v]>limit) continue;
-            if (row[v]==0) {
-                if (!links[v].empty() && links[v][u]) row[v]=links[v][u];
-                else row[v]=map.clear(corners[u],corners[v],margin)?1:-1;
-            }
-            if (row[v]>0) relax(u,v,d);
-        }
-    }
-    fallback.expanded=out.expanded;
-    return fallback;
 }
 }

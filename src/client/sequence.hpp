@@ -10,7 +10,7 @@
 namespace wi::basin::ui::sequence {
 using Text=std::string_view;
 struct Layer { std::string file; int x,y; };
-struct Frame { int hold; std::vector<Layer> layers; };
+struct Frame { int hold; std::vector<Layer> layers; int mountX=0,mountY=0; };
 struct Clip { std::string name; std::vector<Frame> frames; };
 struct Node { Text type,body; };
 inline int number(Text s,int fallback=-1000) {
@@ -82,9 +82,14 @@ inline std::vector<Clip> read(Text raw,Text stem) {
             const int hold=number(content(frame,"<HoldCount>"));
             if (hold<0 || hold>255 || ++total>256) return {};
             Frame next{1+delay+hold,{}};
+            // Where a turret sits on a body, or where a shot leaves a barrel.
+            const auto mount=between(frame,"<SpecialPoint","</SpecialPoint>");
+            const int mx=number(content(mount,"<x>"),0),my=number(content(mount,"<y>"),0);
+            if (mx>=-128 && mx<=127 && my>=-128 && my<=127) { next.mountX=mx; next.mountY=my; }
             const int index=number(between(frame,"<BitmapPlacers href=\"#ref-","\""));
             const auto places=refs(node(index,"BitmapPlacerList"));
-            if (places.empty() || places.size()>4) return {};
+            // A frame without pictures is a timed pause.
+            if (places.size()>8 || node(index,"BitmapPlacerList").data()==nullptr) return {};
             for (int pi:places) {
                 const auto p=node(pi,"BitmapPlacer");
                 const int x=number(content(p,"<x>")),y=number(content(p,"<y>"));

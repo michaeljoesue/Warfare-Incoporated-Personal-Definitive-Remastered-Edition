@@ -1,7 +1,5 @@
 #pragma once
 #include "wi/fleet.hpp"
-#include "wi/copper.hpp"
-#include "wi/watch_rules.hpp"
 #include <array>
 #include <filesystem>
 #include <string>
@@ -14,7 +12,18 @@ constexpr bool valid(int p) { return p>=0 && p<tiles; }
 constexpr int col(int p) { return p%width; }
 constexpr int row(int p) { return p/width; }
 constexpr int offset(int p,int x,int y) { return cell(col(p)+x,row(p)+y); }
-constexpr int legacyLeg=16;
+constexpr int orderMax=16;
+// The original distance table, in whole tiles. A diagonal neighbour is one
+// tile away and (2,1) is two. Within five tiles it equals d*d<=r*(r+1).
+constexpr int metric(int dx,int dy) {
+    constexpr int rows[10][10]={
+        {0,1,2,3,4,5,6,7,8,9},{1,1,2,3,4,5,6,7,8,9},{2,2,3,4,4,5,6,7,8,9},{3,3,4,4,5,6,7,8,9,9},
+        {4,4,4,5,6,6,7,8,9,10},{5,5,5,6,6,7,8,9,9,10},{6,6,6,7,7,8,8,9,10,11},{7,7,7,8,8,9,9,10,11,11},
+        {8,8,8,9,9,9,10,11,11,12},{9,9,9,9,10,10,11,11,12,13}};
+    dx=dx<0?-dx:dx; dy=dy<0?-dy:dy;
+    return dx>9 || dy>9?(dx>dy?dx:dy):rows[dx][dy];
+}
+constexpr int span(int a,int b) { return metric(col(a)-col(b),row(a)-row(b)); }
 enum Kind { guard,trooper,raider,scout,marksman,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
     hrc,processor,generator,hq,radar,lab,vts,warehouse,wall,command,replicator,gatling,rocket,count };
 struct Spec {
@@ -52,13 +61,33 @@ inline constexpr std::array<Spec,count> spec{{
 constexpr bool portable(int k) { return k<hrc; }
 constexpr bool factory(int k) { return k==hrc || k==vts; }
 constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) || k==gatling || k==rocket; }
+constexpr bool turreted(int k) { return (k>=eagle && k<=liberator) || k==gatling || k==rocket; }
+constexpr bool tower(int k) { return k==gatling || k==rocket; }
+// Firing interval in hundredths of a second, for comparing damage rates.
+constexpr int interval(int k) {
+    constexpr int table[]{75,160,100,230,230,100,150,125,100,300};
+    return k<=cyclops?table[k]:k==gatling?133:k==rocket?150:0;
+}
+constexpr int hitOn(int from,int to) {
+    const auto& gun=spec[from];
+    return to<eagle?gun.infantry:portable(to)?gun.vehicle:gun.building;
+}
+// Automatic weapons land three hits per burst and twin cannons two.
+constexpr int volleys(int k) { return k==eagle || k==gatling?3:k==liberator?2:1; }
+constexpr int cadence(int k) { return k==eagle?3:2; }
+constexpr int velocity(int k) {
+    return k==trooper || k==hydra || k==rocket?85:k==broadsword || k==liberator || k==cyclops?128:256;
+}
+constexpr int buildReach(int k) { return tower(k)?4:3; }
+constexpr int dockIn=25,dockOut=25;
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
 constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
-enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol };
-enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded };
+enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol,settling };
+enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded,wounded };
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
+    int from=0;
     bool operator==(const Effect&) const=default;
 };
 struct Actor {
@@ -70,9 +99,34 @@ struct Actor {
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
-    int location() const { return next>=0 && motion.fraction()>=.5?next:pos; }
-    std::array<int,6> route{},orders{},refs{};
-    int post=-1,patch=-1;
+    // pos is always the cell under the hull and next the one it will stop
+    // in. The leg between them runs from one map pixel to another, 32 to a
+    // cell. lean is how far off its centre a unit at rest stands, and bound
+    // and within are the order it last set off for.
+    atlas::Point from{},to{},lean{};
+    int bound=-1,within=0;
+    struct Spot { double x,y; };
+    // New legs begin on a whole pixel. What that rounds away, in 1/256 of a
+    // pixel, fades out over the first few updates instead of showing.
+    atlas::Point slip{};
+    static constexpr int settleIn=8;
+    Spot place(double offset=0) const {
+        auto p=track(offset);
+        const double left=std::max(0.,1-(motion.elapsed+offset)/settleIn)/256;
+        if (next>=0) { p.x+=slip.x*left; p.y+=slip.y*left; }
+        return p;
+    }
+    Spot track(double offset=0) const {
+        if (next<0) return {col(pos)*32.+16+lean.x,row(pos)*32.+16+lean.y};
+        const double f=motion.fraction(offset);
+        return {from.x+(to.x-from.x)*f,from.y+(to.y-from.y)*f};
+    }
+    std::array<int,orderMax> route{},orders{},refs{};
+    int post=-1,patch=-1,press=0;
+    // Turret bearing in sixteenths from north, the target a tower is
+    // holding, the last alarm passed to its neighbours, and a field that
+    // could not be reached.
+    int turret=4,lock=0,alarm=0,avoid=-1;
     void clearOrders();
     void onward();
     std::array<int,queueMax> queue{};
@@ -80,9 +134,18 @@ struct Actor {
     bool ready() const { return alive() && builder==0; }
     const Spec& def() const { return spec[kind]; }
     bool covers(int p) const;
-    int distance(int p) const;
+    int range(int p) const;
     bool operator==(const Actor&) const=default;
 };
+// Updates since a resting unit last shifted its weight. Every so often it
+// looks around, and half of the time turns an eighth.
+constexpr int restless=73;
+inline int fidget(const Actor& a,int ticks) { return (ticks+a.id*37)%restless; }
+struct Scar {
+    int x,y,kind;
+    bool operator==(const Scar&) const=default;
+};
+constexpr int scarMax=300,corpse=125,wreck=100;
 struct Faction {
     int credits=5000,tech=0,delivered=0,spent=0;
     int trained=0,builtCount=0,kills=0,lost=0,captured=0,copies=0;
@@ -98,13 +161,17 @@ struct World {
     std::vector<Actor> all=std::vector<Actor>(limit);
     int transit=0,legs=0,following=0,yields=0;
     atlas::Pullout escape;
-    bool fog=false;
+    // 0: everything, 1: explored ground goes dark again, 2: the original,
+    // where explored ground stays in view.
+    int fog=0;
     int bases=0,result=0;
     std::vector<Effect> effects;
+    // Scorch marks, oldest first. Positions are 1/32 tile.
+    std::vector<Scar> scars;
     bool fireAt(int id,int dest);
     bool protect(int id,int p,bool patrolRoute=false,int ally=0);
     std::vector<int> sight=std::vector<int>(tiles);
-    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(4<<side))); }
+    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&((fog==2?5:4)<<side))); }
     bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
     bool seen(int side,const Actor& a) const;
     void reveal();
@@ -133,10 +200,15 @@ struct World {
     const char* direct(int id,int dest,bool append=false,bool attackMove=false);
     bool cancel(int id);
     bool sell(int id);
-    bool deploy(int id);
+    bool deploy(int id,int at=-1);
+    // Drive to a chosen site and unfold there. at is the HQ's north-west tile.
+    const char* settleAt(int id,int at);
+    bool canSettle(int id,int at) const;
     bool erase(int id);
     bool paint(int pos,int amount);
     void step();
+    void regrow();
+    const Actor* acquire(const Actor& a,int from,int range,bool towers) const;
     bool operator==(const World&) const=default;
 private:
     void signal(const Actor& a,int event);
@@ -146,9 +218,15 @@ private:
     std::vector<atlas::Request> requests;
     void gather(Actor& a);
     void book(int side,int amount,bool refund);
-    int refundable(int side) const;
     void act(Actor& a);
     void fire(Actor& a,int pos,const Actor* enemy);
+    bool aim(Actor& a,int pos);
+    int score(const Actor& a,const Actor& b) const;
+    void alarm(Actor& a,int assailant);
+
+    int approach(int from,int goal) const;
+    int findOre(const Actor& a) const;
+    int findPlant(const Actor& a) const;
     void impacts();
     int release(Actor& a,int kind);
 };

@@ -3,7 +3,7 @@
 #include <cmath>
 #include <fstream>
 
-namespace wi::copper::ui {
+namespace wi::ui {
 Mixer::~Mixer() { close(); }
 void Mixer::close() {
     if (stream) SDL_DestroyAudioStream(stream);
@@ -30,108 +30,113 @@ void Mixer::cue(int channel,float hz,int ms,float pan) {
         return;
     }
 }
-bool Mixer::playFile(const char* name,int channel,float pan) {
-    if (soundRoot.empty()) return false;
-    auto [it,newFile]=sounds.try_emplace(name);
-    auto& wave=it->second;
-    if (newFile) {
-        std::error_code error;
-        const auto path=soundRoot/name;
-        const auto n=std::filesystem::file_size(path,error);
-        if (error || n<45 || n>262144) return false;
-        std::ifstream in(path,std::ios::binary);
-        std::string wav(std::size_t(n),'\0');
-        if (!in.read(wav.data(),std::streamsize(n)) || !wav.starts_with("RIFF") ||
-            wav.compare(8,8,"WAVEfmt ") || wav.compare(36,4,"data")) return false;
-        auto le=[&](int i){ return unsigned(Uint8(wav[i]))+(unsigned(Uint8(wav[i+1]))<<8); };
-        // The local library uses mono 8 kHz PCM. Check lengths and layout
-        // before allocating, then interpolate to the application's mixer.
-        if (le(16)!=16 || le(18) || le(20)!=1 || le(22)!=1 || le(24)!=8000 || le(26) ||
-            le(32)!=1 || le(34)!=8) return false;
-        const auto count=le(40)+(le(42)<<16);
-        if (!count || count>n-44) return false;
-        auto samples=std::make_shared<std::vector<float>>();
-        samples->reserve(count*3);
-        for (unsigned i=0;i<count;++i) {
-            float x=float(Uint8(wav[44+i]))-128.f;
-            float y=i+1<count?float(Uint8(wav[45+i]))-128.f:0.f;
-            for (int t=0;t<3;++t) samples->push_back((x+(y-x)*(t/3.f))/128.f);
-        }
-        wave=samples;
-    }
+bool Mixer::play(const std::string& name,int channel,float pan,float gain) {
+    const auto wave=bank.wave(name);
     if (!wave) return false;
-    for (const auto& v:voices) if (v.wave==wave && v.age<v.duration && v.age<sampleRate/24) return true;
-    for (auto& v:voices) if (v.age>=v.duration) {
-        v={channel,0,int(wave->size()),0,std::clamp(pan,-1.f,1.f),wave};
-        ++filePlays; break;
+    // A volley that starts together is heard once, at its loudest.
+    for (auto& v:voices) if (v.wave==wave && v.age<v.duration && v.age<sampleRate/24) {
+        v.gain=std::max(v.gain,gain); return true;
     }
+    auto slot=std::find_if(voices.begin(),voices.end(),[](auto& v){return v.age>=v.duration;});
+    if (slot==voices.end()) {
+        slot=std::min_element(voices.begin(),voices.end(),[](auto& a,auto& b){
+            return (a.channel>2?2:a.gain)<(b.channel>2?2:b.gain); });
+        if (slot->channel>2 || slot->gain>=gain) return true;
+    }
+    *slot={channel,0,int(wave->size()),0,std::clamp(pan,-1.f,1.f),gain,wave};
+    ++filePlays;
     return true;
 }
-void Mixer::observe(const Front& f) {
-    if (f.page==Page::sandbox && f.field) {
-        const auto& view=*f.field;
-        const auto& display=view.playback?*view.playback:view;
-        const auto& world=display.world;
-        const auto path=display.showArt?display.art.audio:std::filesystem::path{};
-        if (path!=soundRoot) { soundRoot=path; sounds.clear(); }
-        if (basinTick>=0 && basinTick<world.ticks) {
-            for (const auto& e:world.effects) {
-                const bool impact=e.due>e.start && e.due>basinTick && e.due<=world.ticks;
-                const int pos=impact?e.dest:e.origin;
-                if ((!impact && e.start<=basinTick) || !world.visible(display.side,pos)) continue;
-                float pan=(basin::col(pos)-display.leftCol-16)/16.f;
-                if (pan>=-1 && pan<=1 && basin::row(pos)>=display.topRow &&
-                    basin::row(pos)<display.topRow+basin::ui::downMap) {
-                    const bool missile=e.kind==basin::rocket || e.kind==basin::hydra;
-                    if (impact) {
-                        if (!playFile(missile?"rocket_impact.wav":"BigTankImpact.wav",2,pan)) cue(2,71,100,pan);
-                        continue;
-                    }
-                    if (e.damage>=basin::built) {
-                        const char* file=e.damage==basin::copied?"ReplicatorBuild.wav":
-                            e.damage==basin::expanded?"HQDeploy1_1P3.wav":e.damage==basin::salvaged?"CreditsUp.wav":
-                            e.damage==basin::upgraded?"Repair.wav":"PlaceAndConstruct.wav";
-                        if (!playFile(file,4,pan)) cue(4,400.f+float(e.damage)*32,140,pan);
-                    }
-                    else {
-                        const char* file=!e.damage?"BigExplosion3.wav":missile?"rocket_fire.wav":
-                            e.kind==basin::gatling?"tower_machgun_fire.wav":e.kind==basin::eagle?"vehicle_machgun_fire.wav":
-                            e.kind==basin::trooper?"Grenade1.wav":e.kind<basin::eagle?"sri_machgun_fire.wav":
-                            e.kind==basin::broadsword?"TankGun.wav":"BigTank.wav";
-                        if (!playFile(file,2,pan)) cue(2,e.damage?102.f+float(e.kind%4)*12:53.f,e.damage?90:245,pan);
-                        if (e.damage) ++shots;
-                    }
+void Mixer::field(const basin::ui::View& display) {
+    using namespace basin;
+    const auto& w=display.world;
+    const int side=display.side;
+    const bool local=display.showArt;
+    auto hear=[&](int p,float& pan,float& gain) {
+        // Full volume on screen, fading over the next ten tiles.
+        const float wide=display.mapW()/display.scale()/32,high=display.mapH()/display.scale()/32;
+        const float x=col(p)+.5f-display.cam.x/32,y=row(p)+.5f-display.cam.y/32;
+        const float out=std::max({0.f,-x,x-wide,-y,y-high});
+        pan=std::clamp((x-wide*.5f)/(wide*.5f),-1.f,1.f);
+        gain=1-out/10;
+        return gain>0 && w.visible(side,p);
+    };
+    auto noise=[&](const char* name,int p,float hz,int ms) {
+        float pan=0,gain=0;
+        if (hear(p,pan,gain) && (!local || !play(name,2,pan,gain)) && gain==1) cue(2,hz,ms,pan);
+    };
+    auto announce=[&](const char* name,float hz,int ms) { if (!local || !play(name,4)) cue(4,hz,ms); };
+    constexpr const char* fire[]{"MachineGunInfantryFire","RocketInfantryFire","","AndyFire","AndyFire",
+        "MachineGunVehicleFire","LightTankFire","RocketVehicleFire","MediumTankFire","ArtilleryFire"};
+    for (const auto& e:w.effects) {
+        const bool round=e.damage==shot || e.damage==forced;
+        if (e.start>basinTick && e.start<=w.ticks) {
+            const unsigned roll=unsigned(e.origin*7+e.start);
+            if (round) {
+                // Automatic weapons have one recording for the whole burst.
+                const bool trailing=volleys(e.kind)==3 && std::any_of(w.effects.begin(),w.effects.end(),[&](auto& o){
+                    return o.from==e.from && o.start<e.start && e.start-o.start<=6; });
+                if (!trailing) {
+                    noise(e.kind==gatling?"MachineGunTowerFire":e.kind==rocket?"RocketTowerFire":fire[std::min<int>(e.kind,cyclops)],
+                          e.origin,102.f+float(e.kind%4)*12,90);
+                    ++shots;
                 }
+            } else if (e.damage==destroyed) {
+                const std::string cry="InfantryDestroyed"+std::to_string(roll%5);
+                noise(e.kind==scout?"AndyDestroyed":e.kind==marksman?"FoxDestroyed":e.kind<eagle?cry.c_str():
+                      portable(e.kind) || e.kind==wall?"VehicleDestroyed":e.kind==replicator?"ReplicatorDestroyed":"HeadquartersDestroyed",e.dest,53,245);
+            } else if (e.damage==wounded) noise("HeadquartersDamaged",e.origin,61,180);
+            else if (e.damage==copied) noise("ReplicatorBuild",e.origin,464,140);
+            else if (e.side==side) {
+                if (e.damage==built) announce(!portable(e.kind)?"HeadquartersStructureReady":e.kind<eagle?
+                    "HumanResourceCenterUnitReady":"VehicleTransportStationVehicleReady",496,140);
+                else if (e.damage==taken) announce("TakeoverSpecialistStructureCaptured",528,140);
+                else if (e.damage==expanded) announce("MobileHeadquartersDeploy",560,140);
+                else if (e.damage==salvaged) announce("GameCreditsIncreasing",592,140);
             }
-            if (world.team[display.side].delivered/500>basinIncome/500 &&
-                !playFile("CreditsUp.wav",4,0)) cue(4,565,90);
-            if (world.result && !basinResult) cue(4,world.result==view.side+1?780.f:170.f,600);
         }
-        basinTick=world.ticks; basinResult=world.result;
-        basinIncome=world.team[display.side].delivered;
-        return;
+        if (round && e.due>basinTick && e.due<=w.ticks) {
+            const char* hit=e.kind==broadsword?"LightTankImpact":e.kind==liberator?"MediumTankImpact":
+                e.kind==cyclops?"ArtilleryImpact":e.kind==trooper?"RocketInfantryImpact":
+                e.kind==hydra?"RocketVehicleImpact":e.kind==rocket?"RocketTowerImpact":nullptr;
+            if (hit) noise(hit,e.dest,71,100);
+        }
     }
-    basinTick=-1;
-    const auto& w=f.game.world;
-    if (!ready || epoch!=f.audioEpoch || prior>w.tick) {
-        epoch=f.audioEpoch; prior=w.tick; wells=w.owner;
-        ready=true;
-        for (auto& v:voices) if (v.channel!=1) v={};
-        if (stream) SDL_ClearAudioStream(stream);
-        return;
+    bool stalled=false;
+    for (const auto& a:w.all) if (a.alive() && a.kind==bullpup && a.action==haul && a.service) {
+        if (a.service==3) noise("GalaxiteProcessorDoorOpening",a.pos,220,60);
+        if (!a.cargo && a.service==dockIn+12) noise("GalaxiteProcessorDoorClosing",a.pos,200,60);
+        stalled=stalled || (a.side==side && a.cargo && a.service==dockIn && w.team[side].credits>=w.grid(side).storage);
     }
-    if (prior==w.tick) return;
-    // A tick/vehicle pair can only fire once. The consumed-step cursor
-    // resets on a load, replay cut or new game, never on a redraw.
-    for (int i=0;i<total;++i) {
-        const auto& a=w.units[i];
-        if (a.fired<=prior || (i>=capacity && !w.sees(0,a.location()))) continue;
-        cue(2,85.f+float(i%5)*11.f,110,(a.location().x-12)/13.f);
-        ++shots;
+    const auto& s=w.team[side];
+    if (basinSide==side) {
+        if (s.tech&~basinTech&1) announce("GameNewRecruitOptions",620,200);
+        if (s.tech&~basinTech&2) announce("GameNewVehicleOptions",650,200);
     }
-    if (wells!=w.owner) { cue(4,640,200); wells=w.owner; }
-    if (w.result!=Result::live) cue(4,w.result==Result::victory?784.f:165.f,600);
-    prior=w.tick;
+    unsigned open=0;
+    for (int k=hrc;k<count;++k) if (constructible(k) && !w.requirement(side,k)) open|=1u<<k;
+    if (basinSide==side && options && (open&~options)) announce("GameNewStructureOptions",680,160);
+    if (w.first(side,basin::hq)) options=open;
+    if (w.grid(side).brownout() && w.ticks-powerNotice>=375) { powerNotice=w.ticks; announce("ReactorPowerTooLow",150,260); }
+    if (stalled && w.ticks-storeNotice>=375) { storeNotice=w.ticks; announce("GalaxiteWarehouseTooFull",180,260); }
+    if (basinSide==side && s.delivered/500>basinIncome/500) announce("GameCreditsIncreasing",565,90);
+    if (w.result && !basinResult) announce(w.result==side+1?"GameWinLevel":"GameLoseLevel",w.result==side+1?780.f:170.f,600);
+}
+void Mixer::observe(const Front& f) {
+    if (!f.field) { basinTick=-1; return; }
+    const auto& view=*f.field;
+    const auto& display=view.playback?*view.playback:view;
+    const auto& world=display.world;
+    if (display.showArt && display.art.audio!=bank.root()) bank.open(display.art.audio,display.art.cues);
+    if (basinTick>world.ticks) powerNotice=storeNotice=-100000;
+    if (basinTick>=0 && basinTick<world.ticks) field(display);
+    // Crews answer one at a time.
+    for (const auto& name:display.voices)
+        if (!display.showArt || !play(name,3)) { if (name!="Nothing") cue(3,430,70); }
+    display.voices.clear();
+    basinTech=world.team[display.side].tech; basinSide=display.side;
+    basinTick=world.ticks; basinResult=world.result;
+    basinIncome=world.team[display.side].delivered;
 }
 void Mixer::mix(const Prefs& p,float* out,int frames) {
     constexpr float tau=6.283185307f;
@@ -146,7 +151,7 @@ void Mixer::mix(const Prefs& p,float* out,int frames) {
         for (auto& v:voices) {
             if (v.age>=v.duration) continue;
             if (v.wave) {
-                const float sample=(*v.wave)[v.age++]*.38f*p.gain[v.channel]/100.f;
+                const float sample=(*v.wave)[v.age++]*.38f*v.gain*p.gain[v.channel]/100.f;
                 l+=sample*(1-v.pan*.8f); r+=sample*(1+v.pan*.8f);
                 continue;
             }

@@ -3,13 +3,15 @@
 #include <cmath>
 namespace wi::basin::ui {
 int View::pick(float u,float v) const {
-    if (!valid(locate(u,v))) return 0;
+    const int tileAt=locate(u,v);
+    if (!valid(tileAt)) return 0;
     const auto& w=world;
+    const auto spot=toMap(u,v);
     int hit=0;
     float nearest=512;
     for (const auto& a:w.all) if (a.alive() && portable(a.kind) && w.seen(side,a)) {
         const auto here=point(a);
-        const float dx=std::abs(here.x-u),dy=std::abs(here.y-v);
+        const float dx=std::abs(here.x-spot.x),dy=std::abs(here.y-spot.y);
         if (dx<16 && dy<16 && dx*dx+dy*dy<nearest) {
             nearest=dx*dx+dy*dy; hit=a.id;
         }
@@ -17,23 +19,14 @@ int View::pick(float u,float v) const {
     if (hit) return hit;
     // A reservation still owns its departure cell. It is not a second
     // clickable copy of the vehicle after its sprite has left.
-    const auto* building=w.get(w.at(locate(u,v)));
+    const auto* building=w.get(w.at(tileAt));
     return building && !portable(building->kind)?building->id:0;
 }
 namespace {
-constexpr int saveVersion=4;
-std::filesystem::path slot(const std::filesystem::path& folder,int version,bool backup) {
-    return folder/("basin-v"+std::to_string(version)+(backup?".sav.bak":".sav"));
+std::filesystem::path slot(const std::filesystem::path& folder,bool backup=false) {
+    return folder/(backup?"basin-v6.sav.bak":"basin-v6.sav");
 }
-std::filesystem::path loadSlot(const std::filesystem::path& folder,bool backup) {
-    // Fall back only for missing files. A damaged newer save must stay visible.
-    for (int version=saveVersion;version>1;--version) {
-        auto path=slot(folder,version,backup);
-        if (std::filesystem::exists(path)) return path;
-    }
-    return slot(folder,1,backup);
-}
-bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
+bool inside(float x,float y,float u,float v,float w,float h) { return x>=u && x<u+w && y>=v && y<v+h; }
 }
 void View::present(float fraction) {
     if (!rate()) return;
@@ -41,33 +34,141 @@ void View::present(float fraction) {
     display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
-    SDL_FPoint p{px(a.pos)+16.f,py(a.pos)+16.f};
-    if (a.next>=0) {
-        const float t=float(a.motion.fraction(subTick));
-        p.x+=(px(a.next)-px(a.pos))*t; p.y+=(py(a.next)-py(a.pos))*t;
-    }
-    return p;
+    const auto at=a.place(subTick);
+    const auto b=base();
+    return {float(b.x+at.x),float(b.y+at.y)};
 }
 int View::locate(float u,float v) const {
-    return inside(u,v,ox,oy,across*tile,downMap*tile)?
-        cell(leftCol+int(u-ox)/tile,topRow+int(v-oy)/tile):-1;
+    if (!inside(u,v,ox,oy,mapW(),mapH())) return -1;
+    const auto at=toMap(u,v),b=base();
+    return cell(int(std::floor((at.x-b.x)/tile)),int(std::floor((at.y-b.y)/tile)));
+}
+float View::leastZoom() const {
+    // Far enough out to see the whole map, as long as units can be told apart.
+    return std::max(.4f,std::min(mapW()/(width*tile),mapH()/(height*tile)));
+}
+float View::scale() const {
+    return std::max(1.f,std::round(tile*cam.zoom*screen.density))/(tile*screen.density);
+}
+SDL_FPoint View::base() const {
+    const float z=scale(),pixels=z*screen.density;
+    auto along=[&](float edge,float room,int span,float at) {
+        const float left=room>span*z?edge/z+(room/z-span)/2:edge/z-at;
+        return std::round(left*pixels)/pixels;
+    };
+    return {along(ox,mapW(),width*tile,cam.x),along(oy,mapH(),height*tile,cam.y)};
+}
+void View::clampView() {
+    cam.zoom=std::clamp(cam.zoom,leastZoom(),3.f);
+    const float z=scale();
+    cam.x=std::clamp(cam.x,0.f,std::max(0.f,width*tile-mapW()/z));
+    cam.y=std::clamp(cam.y,0.f,std::max(0.f,height*tile-mapH()/z));
+}
+void View::fit(Screen to) {
+    if (to.w==screen.w && to.h==screen.h && to.density==screen.density) return;
+    // The middle of the picture stays where it is.
+    const float mx=cam.x+mapW()/scale()/2,my=cam.y+mapH()/scale()/2;
+    screen=to; drag=false;
+    aim(mx,my);
+}
+void View::aim(float mx,float my) {
+    clampView();
+    cam.x=mx-mapW()/scale()/2; cam.y=my-mapH()/scale()/2;
+    clampView();
+}
+void View::zoomAt(float u,float v,float steps) {
+    if (!inside(u,v,ox,oy,mapW(),mapH())) { u=ox+mapW()/2; v=oy+mapH()/2; }
+    const auto before=toMap(u,v),b=base();
+    const float mx=before.x-b.x,my=before.y-b.y,old=cam.zoom;
+    cam.zoom=std::clamp(old*std::pow(1.15f,steps),leastZoom(),3.f);
+    // Natural size is a place to stop at.
+    if ((old-1)*(cam.zoom-1)<0 || std::abs(cam.zoom-1)<.06f) cam.zoom=1;
+    const float z=scale();
+    cam.x=mx-(u-ox)/z; cam.y=my-(v-oy)/z;
+    clampView();
 }
 void View::center(int p) {
-    if (!valid(p)) return;
-    drag=false;
-    leftCol=std::clamp(col(p)-across/2,0,width-across);
-    topRow=std::clamp(row(p)-downMap/2,0,height-downMap);
+    if (valid(p)) aim(col(p)*tile+16.f,row(p)*tile+16.f);
+}
+bool View::look(const SDL_Event& e) {
+    const float z=scale();
+    switch (e.type) {
+        case SDL_EVENT_MOUSE_WHEEL: {
+            const float n=e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y;
+            zoomAt(x,y,std::clamp(n,-3.f,3.f)); return true;
+        }
+        case SDL_EVENT_MOUSE_MOTION:
+            if (grabbing) { cam.x-=(e.motion.x-x)/z; cam.y-=(e.motion.y-y)/z; clampView(); }
+            x=e.motion.x; y=e.motion.y;
+            if (scrolling) center(mapCell(x-shift(),y));
+            return true;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            x=e.button.x; y=e.button.y;
+            if (e.button.button==SDL_BUTTON_MIDDLE) { grabbing=inside(x,y,ox,oy,mapW(),mapH()); return true; }
+            if (e.button.button==SDL_BUTTON_LEFT && valid(mapCell(x-shift(),y))) {
+                scrolling=true; center(mapCell(x-shift(),y)); return true;
+            }
+            return false;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.button==SDL_BUTTON_MIDDLE) { grabbing=false; return true; }
+            if (e.button.button==SDL_BUTTON_LEFT && scrolling) { scrolling=false; return true; }
+            return false;
+        case SDL_EVENT_KEY_DOWN:
+            switch (e.key.key) {
+                case SDLK_LEFT: cam.x-=96/z; break;
+                case SDLK_RIGHT: cam.x+=96/z; break;
+                case SDLK_UP: cam.y-=96/z; break;
+                case SDLK_DOWN: cam.y+=96/z; break;
+                case SDLK_HOME: home(); break;
+                case SDLK_END: if (focus()) center(focus()->pos); break;
+                case SDLK_J: center(trouble); break;
+                case SDLK_PAGEUP: zoomAt(-1,-1,1); break;
+                case SDLK_PAGEDOWN: zoomAt(-1,-1,-1); break;
+                case SDLK_BACKSPACE: zoomAt(-1,-1,std::log(1/cam.zoom)/std::log(1.15f)); break;
+                default: return false;
+            }
+            clampView(); return true;
+        default: return false;
+    }
+}
+// Full screen only: the pointer pushes the map from the edge of the screen.
+void View::glide(float seconds) {
+    if (drag || grabbing || scrolling || report || help || leave || confirm) return;
+    const float v=900*seconds/scale();
+    cam.x+=v*(int(x>=screen.w-2)-int(x<=1)); cam.y+=v*(int(y>=screen.h-2)-int(y<=1));
+    clampView();
 }
 void View::home() {
     if (auto* base=world.get(world.first(side,hq))) center(base->pos);
     else if (auto* a=focus()) center(a->pos);
 }
+// The crews' original voices, by unit.
+void View::respond(const Actor& a,const char* what) {
+    constexpr const char* crew[]{"Male03","Major02","Major01","Andy","Andy","Male01","Major02","Major01","Male06","Major01","Major01","Male01"};
+    if (portable(a.kind)) say(std::string(crew[a.kind])+what);
+    else if (std::string_view(what)=="Select") say("ReactorSelect");
+}
+void View::watch() {
+    for (const auto& e:world.effects) if (e.due==world.ticks && (e.damage==shot || e.damage==forced) && e.side!=side) {
+        const auto* hit=world.get(world.at(e.dest));
+        if (!hit || hit->side!=side) continue;
+        // One warning per incident. A quiet spell starts a new one.
+        const bool fresh=world.ticks-troubleTick>375 || trouble<0 || span(trouble,e.dest)>12;
+        trouble=e.dest; troubleTick=world.ticks;
+        if (!fresh) continue;
+        if (hit->kind==bullpup) { say("GalaxMinerUnderAttack"); tell("BULLPUP UNDER ATTACK   /   J TO LOOK"); }
+        else if (!portable(hit->kind)) { say("GameBaseUnderAttack"); tell("BASE UNDER ATTACK   /   J TO LOOK"); }
+        else tell("UNITS UNDER ATTACK   /   J TO LOOK");
+    }
+}
 void View::step() {
     subTick=0;
     const int prior=world.result;
-    world.step();
+    match.step();
+    watch();
+    for (const auto& line:match.news) { tell(line); until+=3000; }
     if (!prior && world.result) {
-        paused=true; tell("BATTLE ENDED   /   SPACE TO KEEP PLAYING");
+        paused=true; if (match.free()) tell("BATTLE ENDED   /   SPACE TO KEEP PLAYING");
     }
 }
 Actor* View::focus() {
@@ -75,18 +176,33 @@ Actor* View::focus() {
     return selected.empty()?nullptr:world.get(selected.front());
 }
 void View::tell(std::string msg) { message=std::move(msg); until=SDL_GetTicks()+2500; }
+void View::adopt(Match next) {
+    match=std::move(next);
+    scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear(); wish=none;
+    groups={}; selected.clear(); side=tab=page=phase=confirm=0;
+    clearTool(); report=help=leave=false; paused=true; showArt=true;
+    if (int id=world.first(side,hq)) selected.push_back(id);
+    cam.x=cam.y=0; subTick=0; until=0; home(); recordFromHere();
+}
 void View::reset(int layout) {
-    leftCol=topRow=0; scrolling=false;
-    preset=layout; world=World::start(layout);
+    cam.x=cam.y=0; scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear();
+    preset=layout; match={}; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
     clearTool(); report=help=leave=false; paused=true;
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
+bool View::restore(bool backup) {
+    if (!read(slot(folder,backup),world)) return false;
+    match.setup={};
+    selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
+    clearTool(); recordFromHere();
+    return true;
+}
 void View::recordFromHere() {
     tape.clear(); overflow=replayOk=false;
-    anchor=std::make_unique<World>(world);
-    initialSelection=selected; initialSide=side; initialLeft=leftCol; initialTop=topRow;
+    anchor=std::make_unique<Match>(match);
+    initialSelection=selected; initialSide=side;
 }
 std::vector<Item> View::items() {
     std::vector<Item> list;
@@ -137,14 +253,20 @@ void View::choose(int k) {
         tool=k; selected={id}; return;
     }
     if (const auto* error=world.order(id,k)) tell(error);
-    else { selected={id}; tell(k>=count?"RESEARCH STARTED":"ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
+    else { selected={id}; say(k>=count?"Nothing":k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell(k>=count?"RESEARCH STARTED":"ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
 }
 void View::apply(int p) {
     if (!valid(p) || tool<0) return;
+    if (tool==unfold) {
+        auto* a=focus();
+        const auto* error=world.settleAt(a?a->id:0,p);
+        if (error) { tell(error); return; }
+        respond(*a,"Move"); tool=-1; tell("DEPLOYING THERE"); return;
+    }
     if (!brush) {
         auto* a=focus();
         if (const auto* error=world.order(a?a->id:0,tool,p)) { tell(error); return; }
-        tool=-1; tell("SITE RESERVED   /   SPACE RUNS THE CLOCK"); return;
+        say("HeadquartersConstruct"); tool=-1; tell("SITE RESERVED   /   SPACE RUNS THE CLOCK"); return;
     }
     if (tool<count) {
         const int id=world.spawn(side,tool,p);
@@ -163,9 +285,11 @@ void View::apply(int p) {
 void View::target(int p,bool more) {
     if (tool>=0) { tool=-1; brush=false; until=0; return; }
     if (!focus() || !valid(p)) { tell("SELECT A UNIT OR FACTORY"); return; }
-    auto* b=world.get(valid(mapCell(x,y))?world.at(p):pick(x,y));
+    auto* b=world.get(valid(mapCell(x-shift(),y))?world.at(p):pick(x,y));
     if (b && !world.seen(side,*b)) b=nullptr;
     if (b && portable(b->kind) && b->side!=side) p=b->pos;
+    // Right click on the selected Dominion itself starts a deployment.
+    if (b && b->kind==dominion && b==focus() && selected.size()==1 && !directive) { command(1); return; }
     const char* error=nullptr;
     int accepted=0;
     for (int id:selected) {
@@ -178,22 +302,32 @@ void View::target(int p,bool more) {
     if (!accepted && error) tell(error); else if (error) tell("PARTIAL ORDER   /   "+std::string(error));
     else if (factory(focus()->kind)) tell("RALLY POINT SET");
     else tell(assault?"ATTACK MOVE":"ORDER ACCEPTED");
+    if (accepted) if (const auto* lead=focus();lead && portable(lead->kind)) {
+        const bool hostile=b && b->side!=side && b->kind!=replicator;
+        if (b) { struck=b->id; struckUntil=SDL_GetTicks()+160; }
+        if (lead->kind==bullpup && lead->action==haul) say("GalaxMinerDeliver");
+        else if (lead->kind==bullpup && lead->action==seek) say("GalaxMinerMine");
+        else respond(*lead,hostile?"Attack":"Move");
+    }
     directive=0; assault=false;
 }
 void View::command(int which) {
     auto* a=focus();
+    if (!match.free() && (which==6 || which==7 || which==10)) {
+        if (anchor) wish=which==6?quickSave:which==7?quickLoad:quickBackup;
+        return;
+    }
     if (which==6) {
-        if (anchor) tell(write(slot(folder,saveVersion,false),world)?"SANDBOX SAVED":"SAVE FAILED");
+        if (anchor) tell(write(slot(folder),world)?"SANDBOX SAVED":"SAVE FAILED");
         return;
     }
     if (which==7 || which==10) {
         if (!anchor) return;
-        if (!read(loadSlot(folder,which==10),world)) { tell("SLOT MISSING OR INVALID"); return; }
-        selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
-        clearTool(); recordFromHere();
-        tell("SANDBOX RESTORED   /   PAUSED"); return;
+        tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":"SLOT MISSING OR INVALID");
+        return;
     }
     clearTool();
+    if (which==8 && !match.free()) return;
     if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
@@ -209,7 +343,7 @@ void View::command(int which) {
                 auto* u=world.get(id);
                 return u && portable(u->kind) && u->def().period;
             })) { assault=true; tell("RIGHT CLICK THE DESTINATION"); return; }
-        if (a->kind==dominion) tell(world.deploy(a->id)?"HQ DEPLOYED":"STOP ON CLEAR GROUND");
+        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE HQ GOES"); }
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
                 v->clearOrders(); v->action=v->cargo?haul:seek;
@@ -219,12 +353,13 @@ void View::command(int which) {
     }
     if (which==2) {
         if (portable(a->kind) || !a->ready() || a->kind==wall || a->kind==replicator || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
-        else { a->repair=!a->repair; tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
+        else { a->repair=!a->repair; say(a->repair?"ReactorRepair":"ReactorAbortRepair"); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
     }
     if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
+    if (which==4) say(a->kind==hq || a->builder?"HeadquartersAbortConstruction":"VehicleTransportStationAbortManufacture");
     if (which==4) tell(world.cancel(a->builder?a->builder:a->id)?"CANCELLED   /   PAID COST REFUNDED":"QUEUE EMPTY");
     if (which==5) {
-        if (a->kind==replicator) { a->enabled=!a->enabled; tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
+        if (a->kind==replicator) { a->enabled=!a->enabled; say(a->enabled?"ReplicatorOn":"ReplicatorOff"); tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
         if (a->kind==dominion) { command(1); return; }
         if (a->kind==bullpup) { command(1); return; }
         const bool hold=a->action!=guarding;
@@ -244,11 +379,15 @@ void View::replayTick() {
     while (cursor<tape.size() && tape[cursor].time==copy.world.ticks) {
         const auto& cmd=tape[cursor++];
         copy.subTick=cmd.subTick;
+        // Clicks mean what they meant on the screen they were made on.
+        const auto cam=copy.cam; const auto seat=copy.screen;
+        copy.cam=cmd.cam; copy.screen=cmd.screen;
         copy.process(cmd.event,cmd.modifiers);
+        copy.cam=cam; copy.screen=seat;
     }
     copy.paused=false; copy.speed=speed; copy.until=0;
     if (copy.world.ticks<world.ticks) { copy.step(); return; }
-    replayOk=copy.world==world && cursor==tape.size();
+    replayOk=copy.match==match && cursor==tape.size();
     playback.reset(); paused=true; phase=0;
     tell(replayOk?"REPLAY VERIFIED   /   RETURNED TO LIVE GAME":"REPLAY MISMATCH   /   LIVE GAME PRESERVED");
 }
@@ -258,74 +397,63 @@ void View::event(const SDL_Event& e) {
         if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST || (key && (e.key.key==SDLK_ESCAPE || e.key.key==SDLK_F5))) {
             playback.reset(); paused=true; phase=0; tell("REPLAY STOPPED");
         } else if (key && e.key.key==SDLK_TAB) speed=speed==8?1:speed*2;
+        else playback->look(e);
         return;
     }
     if (key && e.key.key==SDLK_F5 && !report && !help && !leave && !confirm) {
-        if (overflow || !anchor || anchor->ticks>=world.ticks) { tell("NO COMPLETE REPLAY"); return; }
+        if (overflow || !anchor || anchor->world.ticks>=world.ticks) { tell("NO COMPLETE REPLAY"); return; }
         playback=std::make_unique<View>(folder);
-        playback->world=*anchor; playback->side=initialSide; playback->preset=preset;
-        playback->leftCol=initialLeft; playback->topRow=initialTop;
+        playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
+        playback->cam=cam; playback->screen=screen;
         playback->art=art; playback->showArt=showArt;
         playback->selected=initialSelection;
         cursor=0; phase=0; paused=true; replayOk=false; return;
     }
     const auto modifiers=SDL_GetModState();
-    const bool record=key || (e.type==SDL_EVENT_KEY_DOWN &&
-        (e.key.key==SDLK_LEFT || e.key.key==SDLK_RIGHT || e.key.key==SDLK_UP || e.key.key==SDLK_DOWN)) || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
-        (scrolling && e.type==SDL_EVENT_MOUSE_MOTION) || e.type==SDL_EVENT_MOUSE_WHEEL ||
+    if (!report && !help && !leave && !confirm && look(e)) return;
+    const bool record=key || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
     if (record && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
-        if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers,subTick});
+        if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers,subTick,cam,screen});
         else overflow=true;
     }
     process(e,modifiers);
 }
 void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
-    if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; scrolling=drag=false; return; }
+    if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; scrolling=grabbing=drag=false; return; }
     const bool key=e.type==SDL_EVENT_KEY_DOWN;
     const auto code=key?e.key.key:0;
     const bool down=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN,up=e.type==SDL_EVENT_MOUSE_BUTTON_UP;
-    if (e.type==SDL_EVENT_MOUSE_MOTION) {
-        x=e.motion.x; y=e.motion.y;
-        if (scrolling) center(mapCell(x,y));
-        return;
-    }
-    if (up) scrolling=false;
+    if (e.type==SDL_EVENT_MOUSE_MOTION) { x=e.motion.x; y=e.motion.y; return; }
     if (down || up) { x=e.button.x; y=e.button.y; }
     const bool left=down && e.button.button==SDL_BUTTON_LEFT;
+    // Dialogs sit in the middle, the panel on the right, the tips at the foot.
+    const float mid=x-shift()/2,level=y-(screen.h-designH)/2,rx=x-shift(),foot=y-(screen.h-designH);
     if (report) { if (key || down) report=false; return; }
     if (leave || confirm || help) {
         if (help) { if (key || down) help=false; return; }
-        if (code==SDLK_ESCAPE || (left && inside(x,y,747,488,202,52))) { leave=false; confirm=0; return; }
-        if (code==SDLK_RETURN || (left && inside(x,y,490,488,202,52))) {
-            if (leave) exitRequested=true; else reset(confirm-1);
+        if (code==SDLK_ESCAPE || (left && inside(mid,level,747,488,202,52))) { leave=false; confirm=0; return; }
+        if (code==SDLK_RETURN || (left && inside(mid,level,490,488,202,52))) {
+            if (leave) wish=leaveField; else reset(confirm-1);
         }
         return;
-    }
-    if (e.type==SDL_EVENT_MOUSE_WHEEL) {
-        int dy=int(e.wheel.y)*3;
-        if (modifiers&SDL_KMOD_SHIFT) leftCol=std::clamp(leftCol-dy,0,width-across);
-        else topRow=std::clamp(topRow-dy,0,height-downMap);
-        drag=false; return;
-    }
-    if (key && (e.key.key==SDLK_LEFT || e.key.key==SDLK_RIGHT || e.key.key==SDLK_UP || e.key.key==SDLK_DOWN)) {
-        leftCol=std::clamp(leftCol+3*((code==SDLK_RIGHT)-(code==SDLK_LEFT)),0,width-across);
-        topRow=std::clamp(topRow+3*((code==SDLK_DOWN)-(code==SDLK_UP)),0,height-downMap);
-        drag=false; return;
     }
     if (key) {
         if (e.key.repeat) return;
         const bool shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;
         if (code==SDLK_ESCAPE) {
             if (tool>=0 || directive || assault || drag) { clearTool(); until=0; }
-            else leave=true;
+            else if (match.free()) leave=true;
+            else wish=openMenu;
         }
         if (code==SDLK_SPACE) paused=!paused;
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
         if (code==SDLK_PERIOD && paused && anchor) step();
-        if (code==SDLK_HOME) home();
-        if (code==SDLK_END && focus()) center(focus()->location());
-        if (code==SDLK_F4) { world.reveal(); world.fog=!world.fog; tell(world.fog?"FOG OF WAR":"FULL MAP"); }
+        if (code==SDLK_B && match.signal()) tell("SIGNAL SENT");
+        if (code==SDLK_F4 && match.free()) {
+            world.reveal(); world.fog=(world.fog+2)%3;
+            tell(world.fog==2?"ORIGINAL FOG   /   EXPLORED GROUND STAYS VISIBLE":world.fog?"MODERN FOG   /   EXPLORED GROUND GOES DARK":"FULL MAP");
+        }
         if (code==SDLK_T && focus() && factory(focus()->kind)) {
             auto* a=focus();
             if (a->last<0) tell("QUEUE A UNIT FIRST");
@@ -340,7 +468,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (code==SDLK_F8) {
             tell("LOCAL "+std::to_string(art.types)+"   DOCS "+std::to_string(art.documents)+
-                 "   FRAMES "+std::to_string(art.frames)+"   BAD "+std::to_string(art.rejected+art.missing)); return;
+                 "   FRAMES "+std::to_string(art.frames)+"   HD "+std::to_string(art.hd.pictures)+"   BAD "+std::to_string(art.rejected+art.missing+art.hd.broken)); return;
         }
         if (code==SDLK_F7) { report=true; drag=scrolling=false; return; }
         if ((code==SDLK_G || code==SDLK_P) && focus()) {
@@ -350,7 +478,12 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
-        if (code==SDLK_F3) { showArt=!showArt; if (showArt) art=Art{}; }
+        if (code==SDLK_F3) {
+            // HD, classic, built-in.
+            if (showArt && art.sharp && !art.hd.empty()) art.sharp=false;
+            else if (showArt) showArt=false;
+            else { showArt=true; art=Art{}; }
+        }
         if (code==SDLK_F6 && anchor) command(6);
         if (code==SDLK_F9 && anchor) command(shift?10:7);
         if (code==SDLK_S) command(0);
@@ -372,10 +505,9 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
     }
     if (!down && !up) return;
     const bool shift=(modifiers&SDL_KMOD_SHIFT)!=0;
-    const int minimap=mapCell(x,y);
+    const int minimap=mapCell(rx,y);
     if (valid(minimap) && down) {
-        if (left) { center(minimap); scrolling=true; }
-        else if (e.button.button==SDL_BUTTON_RIGHT) target(minimap,shift);
+        if (e.button.button==SDL_BUTTON_RIGHT) target(minimap,shift);
         return;
     }
     const int p=locate(x,y);
@@ -389,49 +521,56 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         target(p,shift); return;
     }
     if (left) {
-        if (inside(x,y,1072,20,112,48)) { paused=!paused; return; }
-        if (inside(x,y,1192,20,72,48)) { speed=speed==8?1:speed*2; return; }
-        if (inside(x,y,1272,20,144,48)) { command(8); return; }
-        if (inside(x,y,24,18,40,50)) { leave=true; return; }
-        if (inside(x,y,884,850,164,36)) { command(9); return; }
-        if (inside(x,y,panel,oy,345,42)) {
-            tab=int(x-panel)/69; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
+        if (inside(rx,y,1072,20,112,48)) { paused=!paused; return; }
+        if (inside(rx,y,1192,20,72,48)) { speed=speed==8?1:speed*2; return; }
+        if (inside(rx,y,1272,20,144,48)) { command(8); return; }
+        if (inside(x,y,24,18,40,50)) { if (match.free()) leave=true; else wish=openMenu; return; }
+        if (inside(x,foot,884,850,164,36)) { command(9); return; }
+        if (inside(rx,y,panel,oy,345,42)) {
+            const int n=int(rx-panel)/69;
+            if (n>2 && !match.free()) return;
+            tab=n; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
         }
-        if (inside(x,y,panel,144,344,290)) {
-            const int n=2*(int(y-144)/58)+int(x-panel)/172;
+        if (inside(rx,y,panel,144,344,290)) {
+            const int n=2*(int(y-144)/58)+int(rx-panel)/172;
             const auto list=items(); if (n<int(list.size())) choose(list[n].k);
             return;
         }
-        if (inside(x,y,1220,540,196,38)) {
-            if (tab!=3) { world.reveal(); world.fog=!world.fog; return; }
-            page=(page+(x<1318?2:1))%3; tool=-1; return;
+        if (inside(rx,y,1220,540,196,38)) {
+            if (!match.free()) return;
+            if (tab!=3) { world.reveal(); world.fog=(world.fog+2)%3; return; }
+            page=(page+(rx<1318?2:1))%3; tool=-1; return;
         }
-        if (inside(x,y,panel,736,344,144)) {
-            command(int(y-736)/36*2+int(x-panel)/172); return;
+        if (inside(rx,y,panel,736,344,144)) {
+            command(int(y-736)/36*2+int(rx-panel)/172); return;
         }
         if (!valid(p)) return;
         if (tool>=0) { apply(p); return; }
         if (assault || directive) { target(p,shift); return; }
-        drag=true; startX=x; startY=y; pressed=pick(x,y);
+        const auto at=toMap(x,y),b=base();
+        drag=true; startX=at.x-b.x; startY=at.y-b.y; pressed=pick(x,y);
     }
     if (up && drag && e.button.button==SDL_BUTTON_LEFT) {
         drag=false;
-        const bool click=std::hypot(x-startX,y-startY)<5;
+        const auto at=toMap(x,y),b=base();
+        const float endX=at.x-b.x,endY=at.y-b.y;
+        const bool click=std::hypot(endX-startX,endY-startY)*scale()<5;
         if (!shift) selected.clear();
         const auto* hit=world.get(pressed);
         for (const auto& a:world.all) if (a.alive() && a.side==side) {
             if (click) {
                 if (!hit || hit->side!=side || (hit->id!=a.id && (e.button.clicks!=2 || a.kind!=hit->kind))) continue;
             } else {
-                const auto [u,v]=point(a);
-                if (!portable(a.kind) || u<std::min(x,startX) || u>std::max(x,startX) ||
-                    v<std::min(y,startY) || v>std::max(y,startY)) continue;
+                const auto [u,v]=a.place(subTick);
+                if (!portable(a.kind) || u<std::min(endX,startX) || u>std::max(endX,startX) ||
+                    v<std::min(endY,startY) || v>std::max(endY,startY)) continue;
             }
             auto it=std::find(selected.begin(),selected.end(),a.id);
             if (it==selected.end()) selected.push_back(a.id);
             else if (click && shift) selected.erase(it);
         }
         until=0;
+        if (const auto* a=focus()) respond(*a,"Select");
     }
 }
 }

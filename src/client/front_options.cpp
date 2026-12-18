@@ -4,7 +4,7 @@
 #include <set>
 #include <utility>
 
-namespace wi::copper::ui {
+namespace wi::ui {
 namespace {
 using std::to_string;
 bool allowed(SDL_Keycode k) {
@@ -12,24 +12,22 @@ bool allowed(SDL_Keycode k) {
         k==SDLK_SPACE || k==SDLK_TAB || k==SDLK_BACKSPACE || k==SDLK_DELETE ||
         k==SDLK_COMMA || k==SDLK_PERIOD || k==SDLK_SLASH || k==SDLK_MINUS || k==SDLK_EQUALS;
 }
-std::string toggle(bool b) { return b?"ON":"OFF"; }
-std::string videoName(int n) {
-    return n==6?"FULLSCREEN":to_string(sizes[n][0])+" X "+to_string(sizes[n][1]);
-}
 bool parse(std::istream& file,Prefs& p) {
     std::string id;
-    if (!(file>>id>>p.speed>>p.contrast>>p.bars) || (p.speed!=1 && p.speed!=2 && p.speed!=4)) return false;
-    if (id=="WI-FRONT-1") {
-        bool alternate=false;
-        if (!(file>>alternate>>p.addKeys)) return false;
-        if (alternate) { p.key[train]=SDLK_E; p.key[attack]=SDLK_Z; }
-    } else if (id=="WI-FRONT-2") {
-        if (!(file>>p.addKeys>>p.bigPointer>>p.video>>p.repeat) ||
-            p.video<0 || p.video>6 || (p.repeat!=300 && p.repeat!=450 && p.repeat!=600)) return false;
-        std::set<SDL_Keycode> used;
-        for (auto& code:p.key) if (!(file>>code) || !allowed(code) || !used.insert(code).second) return false;
-        for (auto& gain:p.gain) if (!(file>>gain) || gain<0 || gain>100 || gain%25) return false;
-    } else return false;
+    if (!(file>>id>>p.speed)) return false;
+    int skip=0;
+    // The second format had four switches and a key delay that are gone.
+    if (id=="WI-FRONT-2") { if (!(file>>skip>>skip>>skip>>skip>>p.video>>skip)) return false; }
+    else if (id=="WI-FRONT-3") { if (!(file>>p.video)) return false; }
+    else if (id=="WI-FRONT-4") { if (!(file>>p.video>>p.size)) return false; }
+    else if (id!="WI-FRONT-5" || !(file>>p.video>>p.full>>p.size)) return false;
+    // Full screen used to be one more window size.
+    if (id!="WI-FRONT-5" && p.video==6) { p.full=true; p.video=2; }
+    if (p.video<0 || p.video>=sizeCount || p.size<0 || p.size>300 || p.size%25 ||
+        (p.speed!=1 && p.speed!=2 && p.speed!=4 && p.speed!=8)) return false;
+    std::set<SDL_Keycode> used;
+    for (auto& code:p.key) if (!(file>>code) || !allowed(code) || !used.insert(code).second) return false;
+    for (auto& gain:p.gain) if (!(file>>gain) || gain<0 || gain>100 || gain%25) return false;
     file>>std::ws;
     return file.eof();
 }
@@ -48,14 +46,12 @@ Front::Front(std::filesystem::path where):folder(std::move(where)) {
     std::ifstream file(folder/"front.ini");
     Prefs p;
     if (parse(file,p)) prefs=p;
-    pendingMode=prefs.video;
 }
 void Front::storePrefs() {
     try {
         const auto& p=prefs;
         std::ofstream file(folder/"front.new",std::ios::trunc);
-        file<<"WI-FRONT-2 "<<p.speed<<" "<<p.contrast<<" "<<p.bars<<" "<<p.addKeys<<" "
-            <<p.bigPointer<<" "<<p.video<<" "<<p.repeat;
+        file<<"WI-FRONT-5 "<<p.speed<<" "<<p.video<<" "<<p.full<<" "<<p.size;
         for (auto code:p.key) file<<" "<<code;
         for (auto gain:p.gain) file<<" "<<gain;
         file<<"\n";
@@ -64,22 +60,40 @@ void Front::storePrefs() {
         std::filesystem::rename(folder/"front.new",folder/"front.ini");
     } catch (...) { tell("SETTINGS NOT SAVED"); }
 }
-bool Front::setVideo(int value) {
-    if (!window || value<0 || value>6) return false;
-    drag=false; shown={}; ridge.shown={};
-    if (value==6) return SDL_SetWindowFullscreen(window,true);
-    if ((SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN) && !SDL_SetWindowFullscreen(window,false)) return false;
-    return SDL_SetWindowSize(window,sizes[value][0],sizes[value][1]);
+std::array<int,2> windowSize(int mode,const Desk& desk) {
+    return {std::min(int(sizes[mode][0]*desk.grow),desk.w),std::min(int(sizes[mode][1]*desk.grow),desk.h)};
 }
-void Front::cancelPreview() {
-    deadline=0;
-    pendingMode=prefs.video;
-    if (!setVideo(prefs.video)) { prefs.video=pendingMode=2; setVideo(2); }
-    back();
-    tell("DISPLAY RESTORED");
+// The next size with room for all of it, then the smallest again.
+int nextSize(int mode,const Desk& desk) {
+    const int next=mode+1;
+    return next<sizeCount && sizes[next][0]*desk.grow<=desk.w && sizes[next][1]*desk.grow<=desk.h?next:0;
 }
-void Front::expire(Uint64 now) {
-    if (page==Page::confirm && now>=deadline) cancelPreview();
+Desk Front::desk() const {
+    Desk d;
+    if (!window) return d;
+    d.grow=std::max(1.f,SDL_GetWindowDisplayScale(window)/std::max(.1f,SDL_GetWindowPixelDensity(window)));
+    SDL_Rect room{};
+    // The title bar needs a strip of its own.
+    if (const auto on=SDL_GetDisplayForWindow(window);on && SDL_GetDisplayUsableBounds(on,&room) && room.w>640 && room.h>480) {
+        d.w=room.w; d.h=room.h-int(32*d.grow);
+    }
+    return d;
+}
+bool Front::showWindow() {
+    if (!window) return false;
+    if (prefs.full) return SDL_SetWindowFullscreen(window,true);
+    if (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN) {
+        if (!SDL_SetWindowFullscreen(window,false)) return false;
+        SDL_SyncWindow(window);
+    }
+    if (SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED) { SDL_RestoreWindow(window); SDL_SyncWindow(window); }
+    const auto [w,h]=windowSize(prefs.video,desk());
+    if (!SDL_SetWindowSize(window,w,h)) return false;
+    // A window that grew keeps its title bar and edges on the screen.
+    SDL_SyncWindow(window);
+    const auto on=SDL_GetDisplayForWindow(window);
+    SDL_SetWindowPosition(window,SDL_WINDOWPOS_CENTERED_DISPLAY(on),SDL_WINDOWPOS_CENTERED_DISPLAY(on));
+    return true;
 }
 void Front::bind(SDL_Keycode code) {
     if (code==SDLK_ESCAPE) { rebind=-1; return; }
@@ -92,57 +106,68 @@ void Front::bind(SDL_Keycode code) {
     storePrefs();
     tell(swapped?"KEYS SWAPPED":"KEY ASSIGNED");
 }
-void Front::settingsMenu(Menu& m) const {
-    if (page==Page::options) {
-        m.add("DISPLAY AND ACCESSIBILITY");
-        m.add("AUDIO MIXER");
-        m.add("KEY BINDINGS");
-        m.add("DEFAULT SPEED   /   "+to_string(prefs.speed)+"X");
-        m.add("MERGE GROUPS   /   "+toggle(prefs.addKeys));
-        m.add("DOUBLE TAP   /   "+to_string(prefs.repeat)+" MS");
-    } else if (page==Page::video) {
-        m.add("MODE   /   "+videoName(pendingMode));
-        m.add("TEST DISPLAY   /   12 SEC");
-        m.add("HIGH CONTRAST   /   "+toggle(prefs.contrast));
-        m.add("HEALTH BARS   /   "+toggle(prefs.bars));
-        m.add("POINTER GUIDE   /   "+toggle(prefs.bigPointer));
-    } else if (page==Page::confirm) {
-        m.add("KEEP DISPLAY");
-        m.add("RESTORE PREVIOUS");
-    } else if (page==Page::sound) {
-        const char* names[]{"MASTER","INTERFACE","BATTLE","ORDERS","ALERTS","MUSIC"};
-        for (int i=0;i<6;++i) m.add(std::string(names[i])+"   /   "+to_string(prefs.gain[i])+"%");
-    } else {
-        for (int i=page==Page::keys?0:6;i<(page==Page::keys?6:bindCount);++i)
-            m.add(std::string(bindNames[i])+"   /   "+(rebind==i?"PRESS KEY":hot(i)));
-        m.add(page==Page::keys?"MORE KEYS":"RESET ALL BINDINGS");
+std::vector<std::string> Front::menu() const {
+    std::vector<std::string> m;
+    switch (page) {
+        case Page::home: return {"PLAY","LOAD SAVED GAME","OPTIONS","EXIT"};
+        case Page::field: return {};
+        case Page::play: m={"SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","SANDBOX   /   FREE PLAY"}; break;
+        case Page::skirmish:
+            m={"START",std::string("MAP   /   ")+basin::fieldNames[setup.map],std::string("COMPUTER   /   ")+basin::levelNames[setup.level],
+               "CREDITS   /   "+to_string(setup.funds),std::string("FOG   /   ")+(setup.fog==2?"CLASSIC":"MODERN")}; break;
+        case Page::story:
+            for (int i=0;i<basin::missions;++i) m.push_back("0"+to_string(i+1)+"   "+basin::mission(i).title);
+            m.push_back(std::string("COMPUTER   /   ")+basin::levelNames[setup.level]); break;
+        case Page::custom: break;
+        case Page::loading: case Page::saving:
+            for (int i=0;i<slotCount;++i) m.push_back(to_string(i+1)+"   "+slots[i]);
+            if (page==Page::loading) { m.push_back("SANDBOX SAVE"); m.push_back(backup?"SHOW CURRENT SAVES":"SHOW PREVIOUS SAVES"); }
+            break;
+        case Page::paused: return {"RESUME","SAVE GAME","LOAD SAVED GAME","OPTIONS","FIELD GUIDE","RESTART","MAIN MENU"};
+        case Page::finished: {
+            const auto& x=field->match;
+            const bool next=x.story() && x.world.result==1 && x.setup.map+1<basin::missions;
+            return {next?"NEXT MISSION":"PLAY AGAIN",next?"PLAY AGAIN":"LOOK AT THE FIELD","WATCH THE REPLAY","MAIN MENU"};
+        }
+        case Page::restart: m={"START OVER"}; break;
+        case Page::abandon: m={"LEAVE WITHOUT SAVING"}; break;
+        case Page::quit: m={"EXIT GAME"}; break;
+        case Page::options:
+            m={"DISPLAY","AUDIO MIXER","KEY BINDINGS","STARTING SPEED   /   "+to_string(prefs.speed)+"X"}; break;
+        case Page::video: {
+            const auto real=windowSize(prefs.video,desk());
+            m={std::string("FULL SCREEN   /   ")+(prefs.full?"ON":"OFF"),
+               "WINDOW SIZE   /   "+to_string(real[0])+" X "+to_string(real[1]),
+               "INTERFACE SIZE   /   "+(prefs.size?to_string(prefs.size)+"%":std::string("AUTOMATIC"))}; break;
+        }
+        case Page::sound: {
+            const char* names[]{"MASTER","INTERFACE","BATTLE","ORDERS","ALERTS","MUSIC"};
+            for (int i=0;i<6;++i) m.push_back(std::string(names[i])+"   /   "+to_string(prefs.gain[i])+"%");
+            break;
+        }
+        case Page::keys: case Page::moreKeys:
+            for (int i=page==Page::keys?0:6;i<(page==Page::keys?6:bindCount);++i)
+                m.push_back(std::string(bindNames[i])+"   /   "+(rebind==i?"PRESS KEY":hot(i)));
+            m.push_back(page==Page::keys?"MORE KEYS":"RESET ALL BINDINGS");
     }
+    m.push_back("BACK");
+    return m;
 }
 void Front::settings(int i) {
     if (page==Page::options) {
-        if (i==0) { pendingMode=prefs.video; visit(Page::video); return; }
-        if (i==1) { visit(Page::sound); return; }
-        if (i==2) { visit(Page::keys); return; }
-        if (i==3) prefs.speed=prefs.speed==4?1:prefs.speed*2;
-        if (i==4) prefs.addKeys=!prefs.addKeys;
-        if (i==5) prefs.repeat=prefs.repeat==600?300:prefs.repeat+150;
+        if (i<3) { visit(i==0?Page::video:i==1?Page::sound:Page::keys); return; }
+        prefs.speed=prefs.speed==8?1:prefs.speed*2;
     } else if (page==Page::video) {
-        if (i==0) { pendingMode=(pendingMode+1)%7; return; }
-        if (i==1) {
-            if (!setVideo(pendingMode)) { setVideo(prefs.video); tell("DISPLAY UNAVAILABLE"); return; }
-            deadline=SDL_GetTicks()+12000;
-            visit(Page::confirm);
-            focus=1;
-            return;
+        if (i==2) {
+            // Only sizes that make a difference in this window.
+            const int next=prefs.size?prefs.size+25:75;
+            prefs.size=next>250 || next>most*100?0:next;
+        } else {
+            const auto before=prefs;
+            if (i==0) prefs.full=!prefs.full;
+            else { prefs.video=nextSize(prefs.video,desk()); prefs.full=false; }
+            if (!showWindow()) { prefs=before; showWindow(); tell("DISPLAY UNAVAILABLE"); return; }
         }
-        if (i==2) prefs.contrast=!prefs.contrast;
-        if (i==3) prefs.bars=!prefs.bars;
-        if (i==4) prefs.bigPointer=!prefs.bigPointer;
-    } else if (page==Page::confirm) {
-        if (i!=0 || SDL_GetTicks()>=deadline) { cancelPreview(); return; }
-        prefs.video=pendingMode;
-        deadline=0;
-        back();
     } else if (page==Page::sound) {
         prefs.gain[i]=(prefs.gain[i]+25)%125;
     } else {

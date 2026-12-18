@@ -2,17 +2,6 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "A02 | Check Windows prerequisites",
-      "type": "process",
-      "command": "cmd.exe",
-      "args": [
-        "/d",
-        "/c",
-        "tools\\phase_a\\check_windows.cmd"
-      ],
-      "problemMatcher": []
-    },
-    {
       "label": "WI | Configure x64",
       "type": "process",
       "command": "cmake",
