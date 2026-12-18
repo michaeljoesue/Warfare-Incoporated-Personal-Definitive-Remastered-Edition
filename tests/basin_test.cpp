@@ -669,7 +669,7 @@ int main(int argc,char** argv) {
         if (!decode(encode(w),again) || !(again==w)) return 1;
         for (int t=0;t<1500;++t) { w.step(); if (t%8==0 && !w.safe()) return 1; }
         if (w.get(car)->pos!=cell(22,24) || w.team[0].delivered<1000) return 1;
-        std::cout<<"UPGRADE original=V4 waypoints=ok mining=ok resave=V6\n";
+        std::cout<<"UPGRADE waypoints=ok mining=ok resave=V6\n";
         return 0;
     }
     const std::pair<const char*,void(*)()> cases[]{

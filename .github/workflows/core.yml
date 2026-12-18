@@ -32,6 +32,19 @@ jobs:
           cd ..
           ./basin_export t06-5.sav
           ./basin --import t06-5.sav
+      - name: Read the last save writer with whole-edge driving
+        uses: actions/checkout@v6
+        with:
+          ref: 80eaa791b9c8c80ade654b516f2f50cfaed0e452
+          path: edge-basin
+          persist-credentials: false
+      - name: Import a Sandbox slot of vehicles on whole-edge legs
+        run: |
+          cd edge-basin
+          g++ -std=c++20 -O2 -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp ../tests/basin_export.cpp -o ../edge_export
+          cd ..
+          ./edge_export edge.sav
+          ./basin --import edge.sav
       - name: Check T06 production, combat, replay and save recovery
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
