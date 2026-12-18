@@ -228,14 +228,14 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
 }
 static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
     namespace fs=std::filesystem;
-    for (const auto rule:{Rule::modern}) {
+    {
         Front app(root);
         choose(app,0); choose(app,0);
-        check(app.page==Page::setup && app.rule==Rule::modern && app.menu().size==4,"only modern rules");
+        check(app.page==Page::setup && app.menu().size==4,"only modern rules");
         frame(app,r,t,"front-profiles.png");
         choose(app,2); check(!app.art.enabled,"disable art"); choose(app,2);
         choose(app,0);
-        check(app.game.world.rule==rule && app.paused,"profile selection");
+        check(app.page==Page::combat && app.paused,"profile selection");
         key(app,SDLK_C);
         click(app,x(pump[0]),y(pump[0]),true);
         key(app,SDLK_SPACE);
@@ -244,9 +244,9 @@ static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::pat
         app.writeSlot(2);
         Front resume(root);
         choose(resume,1);
-        check(resume.slots[2].find(rulesFor(rule).name)!=std::string::npos,"V3 profile preview");
+        check(resume.slots[2].find(rules.name)!=std::string::npos,"V3 profile preview");
         choose(resume,2);
-        check(resume.rule==rule && resume.paused && resume.game==app.game,"profile load");
+        check(resume.paused && resume.game==app.game,"profile load");
         key(resume,SDLK_SPACE);
         advance(resume,1080); advance(app,1080);
         check(app.game==resume.game && resume.game.world.base[0].built==1,"profile resume");
@@ -255,9 +255,9 @@ static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::pat
         for (int i=0;i<1200 && resume.tape;++i) resume.tick();
         check(!resume.tape && resume.note=="REPLAY VERIFIED" && resume.game==end,"profile tape");
         key(resume,SDLK_ESCAPE); choose(resume,5); choose(resume,0);
-        check(resume.game.world.rule==rule && !resume.game.world.tick && resume.paused,"profile restart");
+        check(!resume.game.world.tick && resume.paused,"profile restart");
         fs::remove(root/"crossing-3.sav");
-        std::printf("PROFILES UI %s saved=473 continued=1080 replay=ok restart=ok\n",rulesFor(rule).name);
+        std::printf("PROFILES UI %s saved=473 continued=1080 replay=ok restart=ok\n",rules.name);
     }
     classicArtTest(r,t,root);
 }
@@ -304,26 +304,15 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
     {
-        // Exercise filename precedence in the private test folder. The model
-        // tests separately cover decoding actual older data.
-        namespace fs=std::filesystem;
-        const auto current=root/"basin-v6.sav",backup=root/"basin-v6.sav.bak";
-        const auto first=root/"basin-v1.sav",second=root/"basin-v2.sav.bak",third=root/"basin-v3.sav";
-        fs::rename(current,first);
-        fs::rename(backup,second);
-        fs::copy_file(second,third);
-        key(f,SDLK_F9); check(w==saved,"prefer V3 over V1 filename");
-        fs::remove(third);
-        key(f,SDLK_F9); check(w==later,"old primary filename");
-        key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved,"independent backup lookup");
+        const auto current=root/"basin-v6.sav";
         std::ofstream(current)<<"broken";
         key(f,SDLK_F9);
-        check(w==saved && v.message=="SLOT MISSING OR INVALID","never mask corrupt current save");
-        fs::remove(current);
-        fs::rename(first,current);
-        fs::rename(second,backup);
-        key(f,SDLK_F9); check(w==later && v.paused,"restore current slot");
-        std::printf("SLOTS precedence=ok backup=ok damaged=preserved\n");
+        check(w==later && v.message=="SLOT MISSING OR INVALID","damaged save refused");
+        key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved,"backup outlives a damaged save");
+        std::filesystem::remove(current);
+        key(f,SDLK_F9); check(w==saved && v.message=="SLOT MISSING OR INVALID","missing save refused");
+        w=later;
+        std::printf("SLOTS backup=ok damaged=refused missing=refused\n");
     }
     key(f,SDLK_F4); check(w.fog==2 && !w.visible(0,b::cell(58,51)),"original fog");
     key(f,SDLK_F4); check(w.fog==1 && !w.visible(0,b::cell(58,51)),"modern fog");
@@ -649,7 +638,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
     check(f.page==Page::play && f.focus==1,"back");
     choose(f,0); choose(f,0);
-    check(f.game.world.rule==Rule::modern && f.page==Page::combat && !f.rate(),"setup");
+    check(f.page==Page::combat && !f.rate(),"setup");
     frame(f,r,t,"front-deploy.png");
     key(f,SDLK_C);
     for (int i:{0,2}) {
@@ -709,8 +698,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     choose(resumed,2); choose(resumed,3); choose(resumed,0);
     check(!resumed.running,"quit");
     Front modern(root);
-    choose(modern,0); choose(modern,0); modern.rule=Rule::drive; choose(modern,0);
-    check(modern.game.world.rule==Rule::drive,"continuous rule");
+    choose(modern,0); choose(modern,0); choose(modern,0);
     key(modern,SDLK_C);
     click(modern,x({8,4}),y({8,4}),true);
     SDL_SetModState(SDL_KMOD_SHIFT);
@@ -766,7 +754,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(!save(damaged,live).empty() && std::filesystem::file_size(damaged)==10,"corrupt slot overwritten");
     std::filesystem::remove(damaged);
     Front full(root);
-    choose(full,0); choose(full,0); full.rule=Rule::drive; choose(full,0);
+    choose(full,0); choose(full,0); choose(full,0);
     key(full,SDLK_C);
     full.draw(r,t);
     for (int i:{0,2}) {
@@ -781,7 +769,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(loaded.game==full.game && loaded.slot==2 && loaded.paused,"load engagement");
     choose(full,0);
     key(loaded,SDLK_SPACE);
-    for (int i=0;i<4000 && full.rate();++i) {
+    for (int i=0;i<20000 && full.rate();++i) {
         const auto tick=full.game.world.tick;
         if (tick>=540 && tick%180==0) {
             for (auto player:{&full,&loaded}) {
@@ -794,10 +782,10 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(loaded.page==Page::finished && loaded.game.world.result==Result::victory,"drive outcome");
     const auto end=loaded.game;
     key(loaded,SDLK_F5);
-    for (int i=0;i<4000 && loaded.tape;++i) loaded.tick();
+    for (int i=0;i<20000 && loaded.tape;++i) loaded.tick();
     check(!loaded.tape && loaded.game==end && loaded.note=="REPLAY VERIFIED","drive replay");
     choose(loaded,0);
-    check(loaded.game.world.rule==Rule::drive && !loaded.game.world.tick && loaded.paused,"drive restart");
+    check(!loaded.game.world.tick && loaded.paused,"drive restart");
     std::filesystem::remove(damaged);
     std::printf("COPPER drive window restored=87 win=%u replay=ok restart=ok\n",end.world.tick);
     std::printf("COPPER display mapping=ok damaged=preserved reloads=10 selection=ok\n");

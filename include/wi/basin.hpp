@@ -14,7 +14,7 @@ constexpr bool valid(int p) { return p>=0 && p<tiles; }
 constexpr int col(int p) { return p%width; }
 constexpr int row(int p) { return p/width; }
 constexpr int offset(int p,int x,int y) { return cell(col(p)+x,row(p)+y); }
-constexpr int legacyLeg=16,orderMax=16;
+constexpr int orderMax=16;
 // The original distance table, in whole tiles. A diagonal neighbour is one
 // tile away and (2,1) is two. Within five tiles it equals d*d<=r*(r+1).
 constexpr int metric(int dx,int dy) {

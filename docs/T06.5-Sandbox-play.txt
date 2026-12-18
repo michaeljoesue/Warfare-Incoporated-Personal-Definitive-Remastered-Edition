@@ -77,7 +77,7 @@ data\all.sfx 与 data\sounds\soundeffects（文件夹或 soundeffects.zip）提�
 其中 gallery 开头的图是全部单位建筑、混战、卸矿和施工，高清与原版各一张。
 可选自备 32 × 32 PNG 地形置于关联目录的 terrain 子目录，文件名为 ground.png、road.png 和 ridge.png。
 F6 写入 %APPDATA%\WI\CopperCrossing\basin-v6.sav，F9 载入，Shift + F9 读取上一次有效备份。
-没有对应的 V6 档时，按顺序查找 V5 至 V1。V3 保留行驶与路点。V2 恢复在途位置，V1 旧地图放在西北角。旧文件保留。
+V5 及更早的沙盒存档不再读取，文件留在原处，可以自行删除。
 读档后暂停，选区和临时编组清空。沙盒不会改写原来三个遭遇战存档。
 原有 SKIRMISH 和 STORY MISSION 仍从 PLAY 进入。遭遇战另见 T06.5-Skirmish.txt。
 旧试场、参考截图和采样文件单独存放在 WI-T06.5-Regression-Windows-x64。游玩无需下载该包。

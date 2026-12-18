@@ -7,9 +7,9 @@
 namespace wi::copper {
 namespace {
 using Bytes=std::string;
-constexpr Word version=3;
+constexpr Word version=3,movement=5;
 constexpr std::size_t ceiling=512*1024;
-constexpr const char* retired="RETIRED T06.5 RULES";
+constexpr const char* retired="RETIRED OLD SAVE";
 Word crc(const Bytes& bytes) {
     Word v=~Word{};
     for (unsigned char byte:bytes) {
@@ -57,8 +57,8 @@ struct Reader {
 };
 Bytes state(const World& w) {
     Writer p;
-    p.put(Word(w.rule)); p.put(w.seed); p.put(w.tick); p.put(w.random);
-    if (profiled(w.rule)) p.put(w.config().revision);
+    p.put(movement); p.put(w.seed); p.put(w.tick); p.put(w.random);
+    p.put(rules.revision);
     p.put(w.nextSerial); p.put(w.nextRaid); p.put(Word(w.result));
     for (int i=0;i<2;++i) {
         const auto& b=w.base[i];
@@ -68,23 +68,18 @@ Bytes state(const World& w) {
     }
     for (const auto& a:w.units) {
         p.put(a.serial); p.put(a.hp); p.put(a.delay); p.put(Word(a.job));
-        p.cell(a.from); p.cell(a.at); p.cell(a.target); p.cell(a.aim);
+        // The layout has room for a second cell from the days of grid steps.
+        p.cell(a.at); p.cell(a.at); p.cell(a.target); p.cell(a.aim);
         p.put(a.fired); p.put(a.hit);
-        if (motorized(w.rule)) {
-            const auto& m=a.motor;
-            p.cell(m.to); p.put(m.distance); p.put(m.speed); p.put(m.yaw);
-            p.put(m.wait); p.put(m.yields); p.put(m.stoppedForFire);
-            if (profiled(w.rule)) {
-                p.put(m.clock.duration); p.put(m.clock.elapsed); p.put(m.clock.entry); p.put(m.clock.exit);
-                p.put(m.carry); p.put(m.press);
-            }
-        }
+        const auto& m=a.motor;
+        p.cell(m.to); p.put(m.distance); p.put(m.speed); p.put(m.yaw);
+        p.put(m.wait); p.put(m.yields); p.put(m.stoppedForFire);
+        p.put(m.clock.duration); p.put(m.clock.elapsed); p.put(m.clock.entry); p.put(m.clock.exit);
+        p.put(m.carry); p.put(m.press);
     }
-    if (profiled(w.rule)) {
-        p.put(Word(w.escape.member+1)); p.put(Word(w.escape.path.size()));
-        for (int k:w.escape.path) p.put(Word(k));
-    }
-    // Empty queues preserve the original 4D / 8D state digest byte for byte.
+    p.put(Word(w.escape.member+1)); p.put(Word(w.escape.path.size()));
+    for (int k:w.escape.path) p.put(Word(k));
+    // Empty queues take no room.
     if (std::any_of(w.units.begin(),w.units.end(),[](const auto& a){return a.pending>0;}))
         for (const auto& a:w.units) {
             p.put(a.pending);
@@ -96,9 +91,7 @@ Bytes state(const World& w) {
 Word signature(const World& w) { return crc(state(w)); }
 std::string pack(const Session& s) {
     Writer file{"WICOPPER"};
-    const auto extended=s.world.rule==Rule::drive || std::any_of(s.orders.begin(),s.orders.end(),
-        [](const auto& cmd){return cmd.verb==Order::append;});
-    file.put(profiled(s.world.rule)?version:extended?2:1); file.put(mapCode());
+    file.put(version); file.put(mapCode());
     file.block(state(s.world));
     Writer orders;
     orders.put(Word(s.orders.size()));
@@ -125,35 +118,28 @@ static std::string decode(const std::string& bytes,Session* output,Preview* info
         if (file.get()!=mapCode()) return "MAP NOT INSTALLED";
         auto snapshot=file.block(),log=file.block(),trace=file.block(),ui=file.block();
         file.finish();
-        const auto movement=Rule(snapshot.get());
-        const Word seed=snapshot.get(),stop=snapshot.get();
+        // Earlier formats belong to movement rules that are gone.
+        if (format<version) return retired;
+        const Word rule=snapshot.get(),seed=snapshot.get(),stop=snapshot.get();
         if (!seed || stop>limit) return "INVALID SCENARIO";
-        if (format==3) {
-            snapshot.get(); // PRNG state
-            const auto revision=snapshot.get();
-            // CLASSIC, and MODERN before it drove through Atlas.
-            if ((movement==Rule(4) && revision==0x65010001) || (movement==Rule::modern && revision==0x65020001))
-                return retired;
-            if (!profiled(movement)) return "INVALID PROFILE";
-            if (revision!=rulesFor(movement).revision) return "UNSUPPORTED RULE REVISION";
-        } else if (movement!=Rule::cardinal && movement!=Rule::octile && (format<2 || movement!=Rule::drive))
-            return "INVALID SCENARIO";
-        Session input(movement,seed),fresh(movement,seed);
+        snapshot.get(); // PRNG state
+        if (rule!=movement || snapshot.get()!=rules.revision) return retired;
+        Session input(seed),fresh(seed);
         input.world.tick=stop;
         const auto size=log.get();
         if (size>maxOrders) return "ORDER LIMIT";
         for (Word i=0;i<size;++i) {
             OrderLine cmd{log.get(),Order(log.get()),log.get(),log.cell()};
-            if (cmd.tick>stop || cmd.verb>(format==1?Order::automatic:Order::append)) return "INVALID ORDER";
+            if (cmd.tick>stop || cmd.verb>Order::append) return "INVALID ORDER";
             input.orders.push_back(cmd);
         }
         log.finish();
         for (Word i=0;i<stop/100;++i) input.checks.push_back(trace.get());
         trace.finish();
         if (info) {
-            if (ui.data.size()!=(2+10*capacity)*4 || snapshot.data.size()<std::size_t(108+total*(motorized(movement)?84:56)+(format==3?4:0)))
+            if (ui.data.size()!=(2+10*capacity)*4 || snapshot.data.size()<std::size_t(112+total*84))
                 return "INCOMPLETE SLOT";
-            *info={format,stop,seed,movement};
+            *info={format,stop,seed};
             return {};
         }
         // Only a validated command stream can rebuild a playable world.

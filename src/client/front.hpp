@@ -65,7 +65,6 @@ struct Front {
     std::string hot(int index) const { return keyName(prefs.key[index]); }
     std::unique_ptr<basin::ui::View> field;
     ClassicArt art;
-    Rule rule=Rule::modern;
     Word seed=1;
     bool running=true,paused=true,backup=false,drag=false,append=false;
     SDL_FPoint mouse{-1,-1},press{};

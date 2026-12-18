@@ -1,4 +1,5 @@
 T06 铜河渡口  /  COPPER CROSSING    Windows x64
+历史版本说明。这里的三种移动规则已在 T06.5 删除，对应存档不能在新版中打开。
 
 完整解压，双击 wi_front.exe。主菜单可用鼠标或上下键、回车、Esc。
 点 PLAY → SKIRMISH。默认沿用八方向。点一次 ROUTES 切到 CONTINUOUS 连续驾驶，

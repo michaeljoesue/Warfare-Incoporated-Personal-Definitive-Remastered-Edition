@@ -398,54 +398,6 @@ void liveLoad() {
         std::cout<<"FIELD load="<<n<<" ticks="<<w.ticks<<" legs="<<w.legs<<" follows="<<w.following<<" save=ok clearance=ok\n";
     }
 }
-void legacyField() {
-    // The 32x22 format stores 192 slots. This approved eastbound segment
-    // ends at (8,3) and still has the waypoint (8,4) after the resize.
-    std::string raw="7 2 0 5000 0 0 0 5000 0 0 0 ";
-    for (int p=0;p<32*22;++p) raw+=p==6*32+19?"50 50 0 ":"0 0 0 ";
-    raw+="1 0 6 103 125 1 104 0 0 0 0 104 96 2 0 -1 0 ";
-    raw+="0 0 0 0 0 -1 0 0 0 1 1 136 ";
-    for (int i=0;i<5+50+191;++i) raw+="0 ";
-    std::uint32_t hash=2166136261u;
-    for (unsigned char ch:raw) hash=(hash^ch)*16777619u;
-    World old;
-    check(decode("BASIN-1 "+std::to_string(hash)+"\n"+raw,old),"import basin 1");
-    check(old.ore[cell(19,6)]==50 && old.get(1) && old.get(1)->pos==cell(8,3),"rebase");
-    run(old,50); check(old.get(1)->pos==cell(8,4),"legacy waypoint");
-    std::cout<<"FIELD legacy=32x22 segment=ok waypoint=ok\n";
-}
-void legacyTransit() {
-    // V2, update 8 of the old shared 16-update leg, eastbound from
-    // (7,3) to (8,3). The old ease curve had not reached its midpoint.
-    std::string raw="8 2 0 5000 0 0 0 5000 0 0 0 0 0 0 0 ";
-    for (int i=0;i<tiles;++i) raw+="0 ";
-    raw+="8 1 0 0 1 0 -1 0 ";
-    for (int i=0;i<tiles;++i) raw+="0 0 0 ";
-    std::string v3=raw;
-    raw+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
-    raw+="0 0 0 0 0 -1 0 0 0 0 1 0 2 0 0 0 -1 0 -1 ";
-    for (int i=0;i<6+queueMax+limit-1;++i) raw+="0 ";
-    std::uint32_t hash=2166136261u;
-    for (unsigned char ch:raw) hash=(hash^ch)*16777619u;
-    World old;
-    check(decode("BASIN-2 "+std::to_string(hash)+"\n"+raw,old),"import basin 2");
-    const auto* a=old.get(1);
-    check(a && a->next==cell(8,3) && a->motion.elapsed==5 && old.safe(),"restore old progress");
-    resume(old,24);
-    run(old,240);
-    check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
-    std::cout<<"CRUISE legacy=V2 moving=ok resave=V6 continuation=ok\n";
-    v3+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
-    v3+="0 0 0 0 0 -1 0 0 0 1 1 16 0 0 0 2 0 0 0 -1 0 -1 276 ";
-    for (int i=0;i<5+queueMax+limit-1;++i) v3+="0 ";
-    hash=2166136261u;
-    for (unsigned char ch:v3) hash=(hash^ch)*16777619u;
-    check(decode("BASIN-3 "+std::to_string(hash)+"\n"+v3,old),"import basin 3");
-    check(old.get(1)->orders[0]==travel && old.get(1)->motion.elapsed==8,"old untyped waypoint");
-    resume(old,35); run(old,275);
-    check(old.get(1)->pos==cell(20,4) && old.get(1)->action==idle,"v3 continuation");
-    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V6\n";
-}
 void commandChain() {
     World w;
     const int tank=w.spawn(0,broadsword,cell(2,5)),target=w.spawn(1,wall,cell(10,5));
@@ -661,21 +613,11 @@ void originalRules() {
     std::cout<<"RULES range=ok power=ok reach=ok targets=ok response=ok heal=ok settle=ok fog=ok sale=ok\n";
 }
 }
-int main(int argc,char** argv) {
-    if (argc==3 && std::string(argv[1])=="--import") {
-        World w,again;
-        if (!read(argv[2],w) || w.ticks!=333) { std::cerr<<"BASIN import refused\n"; return 1; }
-        const int car=w.first(0,eagle);
-        if (!decode(encode(w),again) || !(again==w)) return 1;
-        for (int t=0;t<1500;++t) { w.step(); if (t%8==0 && !w.safe()) return 1; }
-        if (w.get(car)->pos!=cell(22,24) || w.team[0].delivered<1000) return 1;
-        std::cout<<"UPGRADE waypoints=ok mining=ok resave=V6\n";
-        return 0;
-    }
+int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),CASE(legacyField),
-        CASE(legacyTransit),CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
+        CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
 #undef CASE

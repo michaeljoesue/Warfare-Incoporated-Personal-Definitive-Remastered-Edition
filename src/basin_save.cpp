@@ -13,61 +13,44 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit,int version=6) {
-    const bool legacy=version==1;
+template<class W,class F> void fields(W& w,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
-    if (version>=4) for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
-    if (!legacy) {
-        visit(w.fog,w.bases,w.result);
-        int effects=int(w.effects.size());
-        visit(effects);
-        if (effects<0 || effects>limit*8) return;
-        if constexpr (!std::is_const_v<W>) w.effects.resize(effects);
-        for (auto& e:w.effects)
-            {
-            visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage);
-            if (version>=5) visit(e.from);
-        }
-        if (version>=5) {
-            int marks=int(w.scars.size());
-            visit(marks);
-            if (marks<0 || marks>scarMax) return;
-            if constexpr (!std::is_const_v<W>) w.scars.resize(marks);
-            for (auto& m:w.scars) visit(m.x,m.y,m.kind);
-        }
-        for (auto& v:w.sight) visit(v);
-        visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
-        int n=int(w.escape.path.size());
-        visit(n);
-        if (n<0 || n>tiles) return;
-        if constexpr (!std::is_const_v<W>) w.escape.path.resize(n);
-        for (auto& v:w.escape.path) visit(v);
-    }
-    for (int i=0;i<(legacy?704:tiles);++i) {
-        int p=legacy?cell(i%32,i/32):i;
-        visit(w.ore[p],w.vein[p],w.rock[p]);
-    }
-    for (int i=0;i<(legacy?192:limit);++i) {
-        auto& a=w.all[i];
+    for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
+    visit(w.fog,w.bases,w.result);
+    int effects=int(w.effects.size());
+    visit(effects);
+    if (effects<0 || effects>limit*8) return;
+    if constexpr (!std::is_const_v<W>) w.effects.resize(effects);
+    for (auto& e:w.effects) visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage,e.from);
+    int marks=int(w.scars.size());
+    visit(marks);
+    if (marks<0 || marks>scarMax) return;
+    if constexpr (!std::is_const_v<W>) w.scars.resize(marks);
+    for (auto& m:w.scars) visit(m.x,m.y,m.kind);
+    for (auto& v:w.sight) visit(v);
+    visit(w.transit,w.legs,w.following,w.yields,w.nextTicket,w.receipts,w.escape.member);
+    int n=int(w.escape.path.size());
+    visit(n);
+    if (n<0 || n>tiles) return;
+    if constexpr (!std::is_const_v<W>) w.escape.path.resize(n);
+    for (auto& v:w.escape.path) visit(v);
+    for (int p=0;p<tiles;++p) visit(w.ore[p],w.vein[p],w.rock[p]);
+    for (auto& a:w.all) {
         visit(a.id);
         if (!a.id) continue;
         visit(a.side,a.kind,a.pos,a.hp,a.action,a.goal,a.target,a.cargo,a.timer,a.home,
               a.next,a.motion.elapsed,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,a.site,
               a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
-        if (version>=3) visit(a.motion.duration,a.motion.entry,a.motion.exit);
-        if (!legacy) visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
-        // Six waypoints up to V4, sixteen since.
-        const int chain=version>=5?orderMax:6;
-        for (int n=0;n<chain;++n) visit(a.route[n]);
+        visit(a.motion.duration,a.motion.entry,a.motion.exit);
+        visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
+        for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
-        if (version>=5) visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
-        if (version>=6) visit(a.from.x,a.from.y,a.to.x,a.to.y,a.lean.x,a.lean.y,a.bound,a.within,a.slip.x,a.slip.y);
-        if (version>=4) {
-            visit(a.post,a.patch);
-            for (int n=0;n<chain;++n) visit(a.orders[n]);
-            for (int n=0;n<chain;++n) visit(a.refs[n]);
-        }
+        visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
+        visit(a.from.x,a.from.y,a.to.x,a.to.y,a.lean.x,a.lean.y,a.bound,a.within,a.slip.x,a.slip.y);
+        visit(a.post,a.patch);
+        for (auto& v:a.orders) visit(v);
+        for (auto& v:a.refs) visit(v);
     }
 }
 int cellOf(Actor::Spot p) { return cell(int(std::lround(p.x))/32,int(std::lround(p.y))/32); }
@@ -198,54 +181,12 @@ bool decode(const std::string& bytes,World& out) {
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
-    const bool old=bytes.substr(0,pos)=="BASIN-1 "+hash;
-    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:bytes.substr(0,pos)=="BASIN-3 "+hash?3:bytes.substr(0,pos)=="BASIN-4 "+hash?4:bytes.substr(0,pos)=="BASIN-5 "+hash?5:6;
-    if (version==6 && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
+    if (bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
-    fields(w,[&](auto&... x){ ((in>>x),...); },version);
-    if (!in) return false;
-    if (version<6) {
-        std::ostringstream check;
-        check.imbue(std::locale::classic());
-        fields(w,[&](auto... x){ ((check<<x<<' '),...); },version);
-        if (check.str()!=data) return false;
-        if (version<5) for (auto& a:w.all) if (a.id) a.turret=std::clamp(a.dir,0,7)*2;
-        if (version<4) for (auto& a:w.all) if (a.id && a.stops>0 && a.stops<=6)
-            std::fill_n(a.orders.begin(),a.stops,a.action==sweep?sweep:travel);
-    }
-    if (version==2) {
-        if (w.transit<0 || w.transit>legacyLeg) return false;
-        const int elapsed=std::min(15,int(atlas::ease(double(legacyLeg-w.transit)/legacyLeg)*legacyLeg+.5));
-        for (auto& a:w.all) if (a.id) {
-            if (a.motion.elapsed!=(a.next<0?0:legacyLeg-w.transit) || (a.next>=0 && !w.transit)) return false;
-            a.credit=0;
-            if (a.next>=0) a.motion={legacyLeg,elapsed,0,0};
-        }
-        if (w.transit) w.transit=legacyLeg-elapsed;
-    }
-    if (old) {
-        // V1 stored 32-column indices and independent, exclusive edges.
-        // Complete each committed edge before the first Atlas leg.
-        auto rebase=[](int p){return p<0 || p>=704?-1:cell(p%32,p/32);};
-        for (auto& a:w.all) if (a.id) {
-            if (a.next>=0 && !valid(rebase(a.next))) return false;
-            a.pos=rebase(a.next>=0?a.next:a.pos); a.next=-1;
-            a.motion={}; a.oldDir=a.dir;
-            a.goal=rebase(a.goal); a.rally=rebase(a.rally); a.aim=rebase(a.aim);
-            for (int& p:a.route) p=rebase(p);
-        }
-    }
-    // Up to V5 every leg ran between cell centres, and pos was its start.
-    if (version<6) for (auto& a:w.all) if (a.id && a.next>=0) {
-        if (!valid(a.next) || !valid(a.pos)) return false;
-        a.from=atlas::centre(col(a.pos),row(a.pos)); a.to=atlas::centre(col(a.next),row(a.next));
-        a.pos=cellOf(a.track());
-        if (a.action==travel || a.action==sweep || a.action==patrol) a.bound=a.goal;
-    }
-    if (!sane(w) || (version==6 && encode(w)!=bytes)) return false;
-    if (old) { w.reveal(); w.settle(); }
+    fields(w,[&](auto&... x){ ((in>>x),...); });
+    if (!in || !sane(w) || encode(w)!=bytes) return false;
     out=w; return true;
 }
 bool read(const std::filesystem::path& file,World& w) {

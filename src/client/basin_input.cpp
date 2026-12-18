@@ -21,17 +21,8 @@ int View::pick(float u,float v) const {
     return building && !portable(building->kind)?building->id:0;
 }
 namespace {
-constexpr int saveVersion=6;
-std::filesystem::path slot(const std::filesystem::path& folder,int version,bool backup) {
-    return folder/("basin-v"+std::to_string(version)+(backup?".sav.bak":".sav"));
-}
-std::filesystem::path loadSlot(const std::filesystem::path& folder,bool backup) {
-    // Fall back only for missing files. A damaged newer save must stay visible.
-    for (int version=saveVersion;version>1;--version) {
-        auto path=slot(folder,version,backup);
-        if (std::filesystem::exists(path)) return path;
-    }
-    return slot(folder,1,backup);
+std::filesystem::path slot(const std::filesystem::path& folder,bool backup=false) {
+    return folder/(backup?"basin-v6.sav.bak":"basin-v6.sav");
 }
 bool inside(float x,float y,int u,int v,int w,int h) { return x>=u && x<u+w && y>=v && y<v+h; }
 }
@@ -214,12 +205,12 @@ void View::target(int p,bool more) {
 void View::command(int which) {
     auto* a=focus();
     if (which==6) {
-        if (anchor) tell(write(slot(folder,saveVersion,false),world)?"SANDBOX SAVED":"SAVE FAILED");
+        if (anchor) tell(write(slot(folder),world)?"SANDBOX SAVED":"SAVE FAILED");
         return;
     }
     if (which==7 || which==10) {
         if (!anchor) return;
-        if (!read(loadSlot(folder,which==10),world)) { tell("SLOT MISSING OR INVALID"); return; }
+        if (!read(slot(folder,which==10),world)) { tell("SLOT MISSING OR INVALID"); return; }
         selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
         clearTool(); recordFromHere();
         tell("SANDBOX RESTORED   /   PAUSED"); return;

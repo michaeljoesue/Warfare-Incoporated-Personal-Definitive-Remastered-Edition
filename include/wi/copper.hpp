@@ -11,30 +11,20 @@
 
 namespace wi::copper {
 using Word=std::uint32_t;
-constexpr int cols=25,rows=15,capacity=12,total=2*capacity,beat=18;
-constexpr int price=40,buildTime=180,hull=100,fort=440;
+constexpr int cols=25,rows=15,capacity=12,total=2*capacity;
 constexpr Word limit=60*60*30,maxOrders=8192;
 constexpr Cell hq[]{{2,7},{22,7}},pump[]{{12,4},{12,10}};
 constexpr Cell off{-1,-1};
-// New matches always use modern, which drives through Atlas. The first three
-// only reopen T06 slots. Number four was CLASSIC and must not be reused.
-enum class Rule:Word { cardinal=1,octile=2,drive=3,modern=5 };
-constexpr bool profiled(Rule r) { return r==Rule::modern; }
-constexpr bool motorized(Rule r) { return r==Rule::drive || profiled(r); }
-// Immutable match contracts. Bump revision whenever a V3 simulation changes.
+// The match contract, shared by both sides: T-29 and HQ single-player values.
+// Saves are replays, so bump revision whenever the simulation changes.
 struct Rules {
     const char* name;
     Word revision;
     int unitHP,baseHP,cost,buildTicks,queueMax,start,stipend,well;
     int range,vsUnit,vsBase,reload;
-    bool installments;
     constexpr int paid(int work) const { return cost*work/buildTicks; }
 };
-constexpr Rules rulesFor(Rule r) {
-    // T-29 and HQ single-player values. Both sides share the match contract.
-    if (r==Rule::modern)  return {"MODERN", 0x65030001,125,500,450,960,8,900,10,15,3,9,15,90,true};
-    return {"T06",0,hull,fort,price,buildTime,4,100,2,5,4,20,16,2,false};
-}
+inline constexpr Rules rules{"MODERN",0x65030001,125,500,450,960,8,900,10,15,3,9,15,90};
 enum class Order:Word { hold,move,assault,train,cancel,automatic,append };
 enum class Result:Word { live,victory,defeat,draw };
 // Simultaneous damage and base settlement are common to profile matches
@@ -74,7 +64,7 @@ struct Vehicle {
     int pending=0;
     Word serial=0;
     int hp=0,delay=0;
-    Cell from{},at{},target{},aim{};
+    Cell at{},target{},aim{};
     Order job=Order::hold;
     Word fired=0,hit=0;
     int leg() const {
@@ -92,7 +82,7 @@ struct Vehicle {
     bool operator==(const Vehicle&) const=default;
 };
 struct Base {
-    int hp=fort,credits=100,queue=0,work=0,earned=0,spent=0,built=0;
+    int hp=rules.baseHP,credits=rules.start,queue=0,work=0,earned=0,spent=0,built=0;
     bool automatic=false;
     bool operator==(const Base&) const=default;
 };
@@ -100,8 +90,7 @@ const atlas::Terrain& terrain();
 int squareDistance(Cell a,Cell b);
 
 struct World {
-    Rule rule;
-    Word seed,random,tick=0,nextSerial=1,nextRaid=720;
+    Word seed,random,tick=0,nextSerial=1,nextRaid=1800;
     Result result=Result::live;
     std::array<Base,2> base{};
     std::array<Vehicle,total> units{};
@@ -109,8 +98,7 @@ struct World {
     std::array<int,2> control{};
     // A vehicle backing out of a meeting, by serial so that it survives losses.
     atlas::Pullout escape;
-    explicit World(Rule rules=Rule::octile,Word start=1);
-    Rules config() const { return rulesFor(rule); }
+    explicit World(Word start=1);
     int income(int team) const;
     Word live(int team=0) const;
     bool sees(int team,Cell c) const;
@@ -120,7 +108,6 @@ struct World {
 private:
     void produce(int team);
     void fight();
-    void drive();
     void atlasStep();
     void think();
     void capture();
@@ -138,13 +125,13 @@ struct Session {
     std::array<Group,10> teams{};
     Word selected=7;
     int speed=1;
-    explicit Session(Rule rules=Rule::octile,Word seed=1):world(rules,seed) {}
+    explicit Session(Word seed=1):world(seed) {}
     bool send(Order order,Word mask=0,Cell where=off);
     void advance();
     bool playbackFrame(const Session& original);
     bool operator==(const Session&) const=default;
 };
-struct Preview { Word format=0,tick=0,seed=0; Rule rule=Rule::octile; };
+struct Preview { Word format=0,tick=0,seed=0; };
 std::string inspect(const std::filesystem::path&,Preview&);
 Word signature(const World& w);
 std::string pack(const Session& s);

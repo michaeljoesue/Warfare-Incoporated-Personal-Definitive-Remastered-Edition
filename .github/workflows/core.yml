@@ -19,32 +19,6 @@ jobs:
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/basin_test.cpp -o basin
           ./basin
-      - name: Read the accepted T06.5 save writer
-        uses: actions/checkout@v6
-        with:
-          ref: e08c173cae71d22dfd041906fdc8a353f0409e17
-          path: accepted-basin
-          persist-credentials: false
-      - name: Import a Sandbox slot written by the accepted T06.5 engine
-        run: |
-          cd accepted-basin
-          g++ -std=c++20 -O2 -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp ../tests/basin_export.cpp -o ../basin_export
-          cd ..
-          ./basin_export t06-5.sav
-          ./basin --import t06-5.sav
-      - name: Read the last save writer with whole-edge driving
-        uses: actions/checkout@v6
-        with:
-          ref: 80eaa791b9c8c80ade654b516f2f50cfaed0e452
-          path: edge-basin
-          persist-credentials: false
-      - name: Import a Sandbox slot of vehicles on whole-edge legs
-        run: |
-          cd edge-basin
-          g++ -std=c++20 -O2 -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp ../tests/basin_export.cpp -o ../edge_export
-          cd ..
-          ./edge_export edge.sav
-          ./basin --import edge.sav
       - name: Check T06 production, combat, replay and save recovery
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
@@ -53,33 +27,6 @@ jobs:
           ./copper --read
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/profiles_test.cpp -o profiles
           ./profiles
-      - name: Read the accepted T06.1 save writer
-        uses: actions/checkout@v6
-        with:
-          ref: b693deac330120e81ccde9a94d580eb301a79167
-          path: accepted-copper
-          persist-credentials: false
-      - name: Import slots written by the actual T06.1 executable
-        run: |
-          g++ -std=c++20 -O2 -Iaccepted-copper/include accepted-copper/src/atlas.cpp accepted-copper/src/copper.cpp accepted-copper/src/copper_save.cpp accepted-copper/tests/copper_test.cpp -o previous_copper
-          mkdir -p compatibility
-          cd compatibility
-          ../previous_copper --write
-          ../copper --legacy
-      - name: Check independent T06 drive saves and backups
-        uses: actions/checkout@v6
-        with:
-          ref: b9ae0eb91e48f3ff3b2f2f42999d70c44cfe1dca
-          path: t06-writer
-          persist-credentials: false
-      - name: Verify T06 sessions including continuous movement
-        run: |
-          g++ -std=c++20 -O2 -It06-writer/include t06-writer/src/atlas.cpp t06-writer/src/copper.cpp t06-writer/src/copper_save.cpp t06-writer/tests/copper_test.cpp -o t06_slots
-          mkdir -p t06-compat
-          cd t06-compat
-          ../t06_slots --write
-          ../copper --read
-          echo 'UPGRADE original=T06 slots=24 backups=24 all=ok'
       - name: Exercise D03, combat, gait and checkpoint replay with sanitizers
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test

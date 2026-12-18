@@ -130,7 +130,7 @@ void menuDraw(Canvas& c,const Front& f) {
         const auto& w=f.game.world;
         auto score=[](const Base& b){ return to_string(b.hp)+" HP   +"+to_string(b.earned)+"   BUILT "+to_string(b.built); };
         info(w.result==Result::victory?"VICTORY":w.result==Result::draw?"DRAW":"DEFEAT",
-             "WEST   "+score(w.base[0]),"EAST   "+score(w.base[1]),std::string(w.config().name)+"   "+clockText(w.tick)+"    TICK  "+to_string(w.tick));
+             "WEST   "+score(w.base[0]),"EAST   "+score(w.base[1]),std::string(rules.name)+"   "+clockText(w.tick)+"    TICK  "+to_string(w.tick));
     } else if (p==Page::loading || p==Page::saving)
         info(f.backup?"PREVIOUS COPIES":"COPPER CROSSING   /   SAVES","3 SLOTS   /   ONE BACKUP EACH",
              "GAME SECONDS   /   RULE   /   SEED",p==Page::saving?"SAVE REPLACES CURRENT SLOT":"LOAD RESUMES PAUSED");
@@ -149,13 +149,11 @@ void menuDraw(Canvas& c,const Front& f) {
     else if (p==Page::sound)
         info("AUDIO MIXER","CLICK TO CHANGE IN 25% STEPS.","MASTER CONTROLS ALL CHANNELS.","0% MUTES THE CHANNEL.");
     else if (p==Page::setup) {
-        const auto cfg=rulesFor(f.rule);
-        if (profiled(f.rule)) {
-            info(std::string(cfg.name)+"   /   T-29 BROADSWORD",
-                 "STEER AND FIRE   /   ATLAS TRAFFIC",
-                 "450 CR   /   16 SEC   /   QUEUE "+to_string(cfg.queueMax),
-                 "125 HP   /   RANGE 3   /   HQ 500");
-        } else info("T06   /   ORIGINAL TRIAL","4D AND 8D USE GRID MOVES.","CONTINUOUS ADDS TURN AND BRAKE.","SAVED GAMES KEEP THEIR RULES.");
+        const auto& cfg=rules;
+        info(std::string(cfg.name)+"   /   T-29 BROADSWORD",
+             "STEER AND FIRE   /   ATLAS TRAFFIC",
+             "450 CR   /   16 SEC   /   QUEUE "+to_string(cfg.queueMax),
+             "125 HP   /   RANGE 3   /   HQ 500");
         c.label(84,662,"ARTWORK",aqua,2);
         if (f.art.active()) {
             f.art.headquarters(130,730,false,cfg.baseHP,cfg.baseHP,0);
@@ -179,7 +177,7 @@ void menuDraw(Canvas& c,const Front& f) {
 }
 
 void landscape(Canvas& c,const World& w,const ClassicArt& art) {
-    const auto cfg=w.config();
+    const auto& cfg=rules;
     c.box(left-3,top-3,cols*tile+6,rows*tile+6,edge);
     for (int j=0;j<rows;++j) for (int i=0;i<cols;++i) {
         const auto u=left+tile*i,v=top+tile*j;
@@ -249,13 +247,12 @@ void landscape(Canvas& c,const World& w,const ClassicArt& art) {
 }
 // Render poses and picking share this interpolation. No samples feed back
 // into the command tape, occupancy, or the world fingerprint.
-SDL_FPoint center(const Vehicle& a,Word tick) {
+SDL_FPoint center(const Vehicle& a) {
     if (a.motor.moving()) {
         float t=float(a.motor.distance)/a.leg();
         return {x(a.at)+(x(a.motor.to)-x(a.at))*t,y(a.at)+(y(a.motor.to)-y(a.at))*t};
     }
-    float t=tick?float(1+(tick-1)%beat)/beat:1.f;
-    return {x(a.from)+(x(a.at)-x(a.from))*t,y(a.from)+(y(a.at)-y(a.from))*t};
+    return {x(a.at),y(a.at)};
 }
 void chassis(Canvas& c,float u,float v,float radians,bool friendly,Color stripe) {
     const float co=std::cos(radians),si=std::sin(radians);
@@ -287,13 +284,13 @@ void vehicles(Canvas& c,Front& f) {
         const auto& a=w.units[i];
         const bool friendly=i<capacity;
         if (!a.active() || (!friendly && !w.sees(0,a.location()))) continue;
-        const auto cur=center(a,w.tick);
+        const auto cur=center(a);
         float u=cur.x,v=cur.y;
         float yaw=float(a.motor.yaw);
         if (f.previousTick+1==w.tick && f.fraction<1 && !f.paused &&
             f.previous[i].serial==a.serial && (friendly || w.sees(0,f.previous[i].location()))) {
             const auto& old=f.previous[i];
-            const auto p=center(old,f.previousTick);
+            const auto p=center(old);
             const float amount=1-f.fraction;
             u+=(p.x-u)*amount; v+=(p.y-v)*amount;
             yaw-=float((a.motor.yaw-old.motor.yaw+5400)%3600-1800)*amount;
@@ -324,7 +321,7 @@ void vehicles(Canvas& c,Front& f) {
         }
         const Cell aim=a.fired && w.tick-a.fired<30?a.aim:a.target;
         float dx=float(aim.x-a.at.x),dy=float(aim.y-a.at.y);
-        if (motorized(w.rule) && !shot) {
+        if (!shot) {
             const float r=yaw*0.00174532925f;
             dx=std::cos(r); dy=std::sin(r);
         }
@@ -332,7 +329,6 @@ void vehicles(Canvas& c,Front& f) {
         const float len=std::hypot(dx,dy);
         dx*=19/len; dy*=19/len;
         if (f.art.active()) {
-            if (!motorized(w.rule)) yaw=std::atan2(dy,dx)*572.957795f;
             f.art.tank(u,v,yaw,dx,dy,!friendly,shot?(w.tick-a.fired<4?1:2):0);
             c.box(u-6,v+15,12,3,color);
         } else {
@@ -343,7 +339,7 @@ void vehicles(Canvas& c,Front& f) {
             c.box(u-4,v-5,5,4,slate);
             if (shot) c.box(u+dx-2,v+dy-2,5,5,ivory);
         }
-        if (f.prefs.bars || selected) bar(c,u-15,v-22,30,a.hp,w.config().unitHP,color);
+        if (f.prefs.bars || selected) bar(c,u-15,v-22,30,a.hp,rules.unitHP,color);
     }
     const auto cursor=at(f.mouse.x,f.mouse.y);
     if (!f.tape && !f.drag && g.selected && cursor!=off) {
@@ -364,7 +360,7 @@ void board(Canvas& c,Front& f) {
     const auto& g=f.game;
     const auto& w=g.world;
     const auto& b=w.base[0];
-    const auto cfg=w.config();
+    const auto& cfg=rules;
     auto metric=[&](float u,const char* title,std::string value,Color color) {
         c.label(u,25,title,muted);
         c.label(u,48,value,color,2);
@@ -372,8 +368,7 @@ void board(Canvas& c,Front& f) {
     c.box(0,0,1440,94,slate);
     c.box(35,24,6,48,amber);
     c.label(57,25,"COPPER FORD",ivory,3);
-    std::string status=w.rule==Rule::drive?"CONTINUOUS   /   WEST":"SKIRMISH   /   WEST COMPANY";
-    if (profiled(w.rule)) status=std::string(cfg.name)+"   /   WEST   /   "+(f.art.active()?"CLASSIC ART":"BUILT-IN");
+    std::string status=std::string(cfg.name)+"   /   WEST   /   "+(f.art.active()?"CLASSIC ART":"BUILT-IN");
     if (f.tape) status="REPLAY   /   "+f.hot(replayKey)+" RETURN";
     c.label(57,62,status,f.tape?amber:muted);
     metric(365,"WEST HQ",to_string(b.hp)+"/"+to_string(cfg.baseHP),aqua);
@@ -392,7 +387,7 @@ void board(Canvas& c,Front& f) {
     c.label(1129,278,"SELECTED   "+to_string(std::popcount(g.selected)),aqua,2);
     c.label(1129,319,"FACTORY   "+to_string(b.queue)+" / "+to_string(cfg.queueMax),ivory,2);
     bar(c,1129,351,254,b.work,cfg.buildTicks,amber);
-    if (cfg.installments && b.queue) {
+    if (b.queue) {
         const bool stalled=b.work<cfg.buildTicks && b.credits<cfg.paid(b.work+1)-cfg.paid(b.work);
         c.label(1129,368,b.work==cfg.buildTicks?"WAITING FOR SPACE":stalled?"WAITING FOR FUNDS":
             "PAID "+to_string(cfg.paid(b.work))+" / "+to_string(cfg.cost)+"   "+to_string((cfg.buildTicks-b.work+59)/60)+"S",stalled?red:muted);

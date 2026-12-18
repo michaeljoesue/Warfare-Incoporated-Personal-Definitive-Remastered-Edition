@@ -57,7 +57,7 @@ void Front::back() {
     drag=false; shown={}; until=0;
 }
 void Front::begin() {
-    game=Session(rule,seed);
+    game=Session(seed);
     ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
     game.speed=prefs.speed;
     slot=0;
@@ -68,8 +68,7 @@ void Front::preview() {
     for (int i=0;i<3;++i) {
         Preview w;
         auto error=inspect(path(folder,i,backup),w);
-        slots[i]=error.empty()?("FORD V"+to_string(w.format)+"  "+to_string(w.tick/60)+"S  "+(profiled(w.rule)?rulesFor(w.rule).name:w.rule==Rule::drive?"DRV":w.rule==Rule::octile?"8D":"4D")+
-                 "  #"+to_string(w.seed)):error;
+        slots[i]=error.empty()?("FORD V"+to_string(w.format)+"  "+to_string(w.tick/60)+"S  "+rules.name+"  #"+to_string(w.seed)):error;
     }
 }
 void Front::writeSlot(int i) {
@@ -85,7 +84,7 @@ void Front::readSlot(int i) {
     const auto error=load(path(folder,i,page==Page::loading && backup),next);
     if (!error.empty()) { tell(error); return; }
     game=std::move(next); tape.reset(); ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
-    seed=game.world.seed; rule=game.world.rule; slot=i;
+    seed=game.world.seed; slot=i;
     page=game.world.result==Result::live?Page::combat:Page::finished;
     focus=0; drag=false; shown={}; paused=true; stack.clear();
     tell("LOADED   /   "+hot(pause)+" TO CONTINUE");
@@ -102,8 +101,6 @@ void Front::choose(int i) {
                 field=std::make_unique<basin::ui::View>(folder);
                 field->reset(1); visit(Page::sandbox);
             } else {
-                // Opening a T06 slot must not decide the rules of the next match.
-                if (!i) rule=Rule::modern;
                 visit(i?Page::story:Page::setup);
             }
             break;
@@ -154,10 +151,10 @@ void Front::action(int which) {
         case 4: ok=game.send(Order::cancel); break;
         default: return;
     }
-    if (ok && which==4 && game.world.config().installments) { tell("LAST ORDER CANCELLED"); return; }
+    if (ok && which==4) { tell("LAST ORDER CANCELLED"); return; }
     if (ok) tell(which==0?"VEHICLE QUEUED":which==1?"FACTORY MODE CHANGED":
                  which==2?"ADVANCE ON EAST HQ":which==3?"HOLD GROUND":"ORDER REFUNDED");
-    else tell(which==0?(game.world.config().installments?"QUEUE FULL":"CHECK CREDITS AND QUEUE"):which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
+    else tell(which==0?"QUEUE FULL":which==4?"QUEUE EMPTY":"SELECT VEHICLES FIRST");
 }
 void Front::replay() {
     ++audioEpoch; previousTick=limit+1; pulse=0; lastGroup=-1;
@@ -170,7 +167,7 @@ void Front::replay() {
     }
     if (!game.world.tick) { tell("NO RECORDING YET"); return; }
     tape=std::move(game);
-    game=Session(tape->world.rule,tape->world.seed); game.speed=tape->speed;
+    game=Session(tape->world.seed); game.speed=tape->speed;
     page=Page::combat; paused=false; shown={}; drag=false; until=0;
 }
 bool Front::consumeTime(Uint64& debt) {
