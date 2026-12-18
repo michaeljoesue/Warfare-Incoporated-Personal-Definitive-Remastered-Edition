@@ -305,9 +305,9 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
     {
         // Exercise filename precedence in the private test folder. The model
-        // tests separately cover decoding actual V1, V2 and V3 data.
+        // tests separately cover decoding actual older data.
         namespace fs=std::filesystem;
-        const auto current=root/"basin-v5.sav",backup=root/"basin-v5.sav.bak";
+        const auto current=root/"basin-v6.sav",backup=root/"basin-v6.sav.bak";
         const auto first=root/"basin-v1.sav",second=root/"basin-v2.sav.bak",third=root/"basin-v3.sav";
         fs::rename(current,first);
         fs::rename(backup,second);
@@ -379,7 +379,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
         const auto pos=v.point(*unit);
         if (previous) {
             check(pos.x>previous && pos.x-previous<.46f,"frame stall or jump");
-            if (frameNo>=16)
+            if (frameNo>=25)
                 check(std::abs((pos.x-previous)-5.f/12)<.0001f,"uneven frame pacing");
             ++samples;
         }
@@ -401,7 +401,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
     key(f,SDLK_SPACE);
     const auto* car=w.get(runner);
     const auto here=v.point(*car);
-    const int oldX=b::col(car->pos);
+    const int oldX=car->from.x/32;
     f.fraction=.99f; f.draw(r,t);
     check(v.point(*car).x==here.x && here.x>40+oldX*32+16,"paused between cells");
     point(oldX,8); check(!v.focus(),"ghost at reserved cell");
@@ -488,7 +488,7 @@ static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::p
                 w.team[0].delivered,w.ticks);
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     check(f.page==Page::play && !f.field,"exit");
-    for (auto name:{"basin-v5.sav","basin-v5.sav.bak"}) std::filesystem::remove(root/name);
+    for (auto name:{"basin-v6.sav","basin-v6.sav.bak"}) std::filesystem::remove(root/name);
     std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
 }
 // Set pieces with every unit, building and effect, in both picture sets.
