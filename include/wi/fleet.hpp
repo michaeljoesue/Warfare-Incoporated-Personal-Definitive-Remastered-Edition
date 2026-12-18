@@ -122,7 +122,7 @@ class Fleet {
     bool passing();
     // Priority inheritance. A blocked driver of a senior order hands its
     // claim down the chain of cars in front, back to the nearest vacancy.
-    static constexpr int lane=8,patience=12,hold=40;
+    static constexpr int lane=8,patience=7,hold=40;
     std::vector<int> lead,claim,pressed;
     bool senior(int group,int other) const;
     bool pushable(int car,int group) const;
