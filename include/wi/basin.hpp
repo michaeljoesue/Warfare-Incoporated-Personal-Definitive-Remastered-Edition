@@ -101,12 +101,17 @@ struct Actor {
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
-    // The cell under the hull. A leg may cross several.
-    int location() const {
-        if (next<0) return pos;
-        const double f=motion.fraction();
-        auto along=[&](int a,int b){ return a+(b>=a?1:-1)*int((b>=a?b-a:a-b)*f+.5); };
-        return cell(along(col(pos),col(next)),along(row(pos),row(next)));
+    // pos is always the cell under the hull and next the one it will stop
+    // in. The leg between them runs from one map pixel to another, 32 to a
+    // cell. lean is how far off its centre a unit at rest stands, and bound
+    // and within are the order it last set off for.
+    atlas::Point from{},to{},lean{};
+    int bound=-1,within=0;
+    struct Spot { double x,y; };
+    Spot place(double offset=0) const {
+        if (next<0) return {col(pos)*32.+16+lean.x,row(pos)*32.+16+lean.y};
+        const double f=motion.fraction(offset);
+        return {from.x+(to.x-from.x)*f,from.y+(to.y-from.y)*f};
     }
     std::array<int,orderMax> route{},orders{},refs{};
     int post=-1,patch=-1,press=0;

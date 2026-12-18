@@ -6,6 +6,10 @@
 namespace wi::basin {
 namespace {
 atlas::Point centreOf(int p) { return atlas::centre(col(p),row(p)); }
+atlas::Point rest(const Actor& a) {
+    const auto c=centreOf(a.pos);
+    return {c.x+a.lean.x,c.y+a.lean.y};
+}
 atlas::Terrain ground(const World& world) {
     std::vector<std::string> rows(height,std::string(width,'.'));
     for (int k=0;k<tiles;++k) if (world.rock[k]) rows[row(k)][col(k)]='#';
@@ -17,7 +21,7 @@ atlas::Terrain ground(const World& world) {
 }
 
 bool World::seen(int side,const Actor& a) const {
-    if (!fog || a.side==side || visible(side,a.location())) return true;
+    if (!fog || a.side==side || visible(side,a.pos)) return true;
     for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x)
         if (visible(side,offset(a.pos,x,y))) return true;
     return false;
@@ -29,7 +33,7 @@ void World::reveal() {
     static constexpr int unit[]{2,3,4,4,4,4,4,3,2},building[]{2,4,4,5,5,5,5,5,4,4,2};
     for (const auto& a:all) if (a.alive() && (a.ready() || portable(a.kind))) {
         const bool large=!portable(a.kind);
-        const int r=large?5:4,p=a.location();
+        const int r=large?5:4,p=a.pos;
         const int x=col(p)+a.def().w/2,y=row(p)+a.def().h/2;
         for (int j=-r;j<=r;++j) {
             const int half=large?building[j+r]:unit[j+r];
@@ -60,11 +64,13 @@ atlas::Kind World::body(int k) {
 }
 
 bool World::protectedCell(int p,int ignore) const {
-    if (!transit) return false;
-    for (const auto& a:all) if (a.alive() && a.id!=ignore && a.next>=0 &&
-        col(p)>=std::min(col(a.pos),col(a.next)) && col(p)<=std::max(col(a.pos),col(a.next)) &&
-        row(p)>=std::min(row(a.pos),row(a.next)) && row(p)<=std::max(row(a.pos),row(a.next)))
-        return true;
+    constexpr int body=10;
+    const int x=col(p)*32,y=row(p)*32;
+    for (const auto& a:all) if (a.alive() && a.id!=ignore && (a.next>=0 || a.lean!=atlas::Point{})) {
+        const auto s=a.next>=0?a.from:rest(a),e=a.next>=0?a.to:s;
+        if (std::min(s.x,e.x)-body<x+32 && std::max(s.x,e.x)+body>x &&
+            std::min(s.y,e.y)-body<y+32 && std::max(s.y,e.y)+body>y) return true;
+    }
     return false;
 }
 
@@ -72,7 +78,7 @@ bool World::safe() const {
     auto map=ground(*this);
     std::vector<atlas::Body> bodies;
     for (const auto& a:all) if (a.alive() && portable(a.kind)) {
-        auto start=centreOf(a.pos),end=a.next<0?start:centreOf(a.next);
+        const auto start=a.next<0?rest(a):a.from,end=a.next<0?start:a.to;
         atlas::Body car{start,end,body(a.kind),0};
         car.motion=a.motion;
         if (!map.clear(start,end,car.radius())) return false;
@@ -85,7 +91,9 @@ bool World::safe() const {
 }
 
 void World::route(const std::vector<atlas::Request>& intents) {
-    if (std::none_of(intents.begin(),intents.end(),[](auto r){return r.goal>=0;})) {
+    bool busy=std::any_of(intents.begin(),intents.end(),[](const auto& r){return r.goal>=0;});
+    for (const auto& a:all) busy=busy || (a.alive() && (a.next>=0?a.bound>=0:a.lean!=atlas::Point{}));
+    if (!busy) {
         if (!transit) escape={};
         return;
     }
@@ -96,21 +104,21 @@ void World::route(const std::vector<atlas::Request>& intents) {
     // reused when a vehicle dies or changes teams while passing.
     atlas::Pullout retreat;
     for (auto& a:all) if (a.alive() && portable(a.kind)) {
-        if (!fleet.add(col(a.pos),row(a.pos),body(a.kind))) throw std::logic_error("Invalid roster");
+        fleet.enlist(a.next>=0?a.from:rest(a),body(a.kind));
         auto r=intents[&a-all.data()];
         if (a.id==escape.member) retreat={int(units.size()),escape.path};
         r.waited=a.wait; r.team=a.side; r.tiles=true;
         r.speed=a.def().speed; r.carry=a.credit;
         r.heading=a.motion.duration?a.dir:-1;
         r.press=r.goal>=0?a.press:0;
+        r.nimble=true; r.from=r.to=a.next>=0?a.from:rest(a);
         // Parked units and trucks queuing for a bay step aside on request.
         r.soft=r.goal<0 && a.next<0 && (a.action==idle ||
             (a.action==haul && a.ticket && !a.service));
         r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
-            r.committed=a.next; r.motion=a.motion;
-            if (a.action==travel || a.action==sweep || a.action==patrol) r.goal=a.goal;
-            r.press=r.goal>=0?a.press:0;
+            r.committed=a.next; r.motion=a.motion; r.to=a.to;
+            r.turned=r.goal!=a.bound || (r.goal>=0 && r.reach!=a.within);
         }
         units.push_back(&a); batch.push_back(r);
     }
@@ -130,7 +138,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
         auto& a=*units[i];
         const auto& b=fleet.units()[i];
         if (a.next<0 || batch[i].goal>=0) a.press=fleet.pressure(i);
-        if (a.next>=0 || (batch[i].goal<0 && !b.moving())) continue;
+        if ((a.next>=0 && !fleet.renewed(i)) || (batch[i].goal<0 && !b.moving())) continue;
         if (!b.moving()) {
             if (fleet.parked(i) && (a.action==travel || a.action==sweep || a.action==patrol)) {
                 a.wait=0;
@@ -138,7 +146,8 @@ void World::route(const std::vector<atlas::Request>& intents) {
             } else a.wait=std::min(10000000,a.wait+1);
             continue;
         }
-        a.next=cell(b.end.x/32,b.end.y/32);
+        a.pos=cell(b.start.x/32,b.start.y/32); a.next=cell(b.end.x/32,b.end.y/32);
+        a.from=b.start; a.to=b.end; a.lean={}; a.bound=batch[i].goal; a.within=batch[i].reach;
         a.motion=b.motion;
         const int cruise=a.motion.duration-a.motion.entry-a.motion.exit;
         const int distance=int(std::lround(atlas::length(b.start,b.end)*8));

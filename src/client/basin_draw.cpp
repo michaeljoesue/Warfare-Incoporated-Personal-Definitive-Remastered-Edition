@@ -260,7 +260,7 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
     if (chosen) {
         outline(c,x-1,y-1,widthPx+1,heightPx+1,paper);
         int p=a.goal;
-        if (const auto* b=w.get(a.target);b && w.seen(v.side,*b)) p=b->location();
+        if (const auto* b=w.get(a.target);b && w.seen(v.side,*b)) p=b->pos;
         if (a.action==haul && w.get(a.home)) p=w.get(a.home)->pos;
         if (a.rally>=0) p=a.rally;
         if (valid(p)) {
@@ -268,7 +268,7 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
             for (int j=0;j<=a.stops;++j) {
                 if (j) {
                     p=a.route[j-1];
-                    if (const auto* b=w.get(a.refs[j-1]);b && w.seen(v.side,*b)) p=b->location();
+                    if (const auto* b=w.get(a.refs[j-1]);b && w.seen(v.side,*b)) p=b->pos;
                 }
                 const float endX=v.px(p)+16.f,endY=v.py(p)+16.f;
                 for (int i=0;i<24;++i) c.box(u+(endX-u)*i/24,q+(endY-q)*i/24,2,2,j?gold:paper);
@@ -525,7 +525,7 @@ void control(Canvas& c,View& v,Actor* a) {
         c.box(float(x),float(y),2,2,tone);
     }
     for (const auto& b:w.all) if (b.alive() && w.seen(v.side,b)) {
-        const int p=b.location();
+        const int p=b.pos;
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
               b.kind==replicator?gold:b.side?red:blue);
     }

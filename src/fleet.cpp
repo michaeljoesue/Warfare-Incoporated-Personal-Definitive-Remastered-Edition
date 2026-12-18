@@ -24,13 +24,16 @@ template<class F> void adjacent(const Terrain& field,int k,F visit) {
 
 double Timing::fraction(double offset) const {
     if (!duration) return 0;
-    // Integrate one tick at a quarter and one at three quarters of
-    // cruise speed. Interior straight legs have no ramps at all.
-    auto ramp=[](double t){ return t<1?t*.25:t<2?.25+.75*(t-1):t-1; };
+    // Speed is constant within a tick and rises evenly from one to the
+    // next: a quarter and three quarters of cruise for a two tick ramp.
+    auto ramp=[](double t,int lost) {
+        const double k=std::floor(t);
+        return (k*k+(t-k)*(2*k+1))/(4*lost);
+    };
     const double t=std::clamp(elapsed+offset,0.,double(duration));
     const double cruise=duration-entry-exit;
-    if (entry && t<2) return ramp(t)/cruise;
-    if (exit && duration-t<2) return 1-ramp(duration-t)/cruise;
+    if (t<2*entry) return ramp(t,entry)/cruise;
+    if (duration-t<2*exit) return 1-ramp(duration-t,exit)/cruise;
     return (t-entry)/cruise;
 }
 
@@ -56,8 +59,8 @@ bool timedPair(const Body& a,const Body& b,int radius) {
             const int stop=clock.remaining();
             if (t>=stop) continue;
             end=std::min(end,stop);
-            if ((clock.entry && clock.elapsed+t<2) || (clock.exit && stop-t<=2)) end=t+1;
-            else if (clock.exit) end=std::min(end,stop-2);
+            if (clock.elapsed+t<2*clock.entry || (clock.exit && stop-t<=2*clock.exit)) end=t+1;
+            else if (clock.exit) end=std::min(end,stop-2*clock.exit);
         }
         auto [xx,yy]=relative(end);
         const double dx=xx-x,dy=yy-y,len=dx*dx+dy*dy;
@@ -84,7 +87,7 @@ bool safePair(const Body& a,const Body& b) {
     return std::int64_t(x*x+y*y-radius*radius)*denom>=std::int64_t(dot)*dot;
 }
 
-Fleet::Fleet(Terrain map): field(std::move(map)),w(field.width()),h(field.height()),
+Fleet::Fleet(Terrain map): field(std::move(map)),ground(field),w(field.width()),h(field.height()),
     owner(w*h,-1),taken(w*h,0) {
     for (auto& o:orders) {
         o.bay.resize(w*h); o.step.resize(w*h); o.distance.resize(w*h);
@@ -97,9 +100,30 @@ bool Fleet::add(int x,int y,Kind type,int g) {
     auto p=centre(x,y);
     if (owner[id(p)]>=0) return false;
     owner[id(p)]=int(cars.size());
-    cars.push_back({p,p,type,g});
+    cars.push_back({p,p,type,g}); peer.push_back(-1);
     dirty=true;
     return true;
+}
+
+void Fleet::enlist(Point p,Kind type) {
+    if (stats.ticks || p.x<0 || p.y<0 || !field.open(p.x/32,p.y/32)) throw std::logic_error("Atlas roster");
+    const int i=int(cars.size());
+    cars.push_back({p,p,type,0}); peer.push_back(-1);
+    enter(i,id(p));
+    dirty=true;
+}
+
+// A cell lists everybody whose leg begins there. At most one of them is at
+// rest, and it comes first.
+void Fleet::enter(int i,int k) {
+    const int head=owner[k];
+    if (head>=0 && !cars[head].moving()) { peer[i]=peer[head]; peer[head]=i; }
+    else { peer[i]=head; owner[k]=i; }
+}
+void Fleet::leave(int i,int k) {
+    if (owner[k]==i) owner[k]=peer[i];
+    else for (int j=owner[k];j>=0;j=peer[j]) if (peer[j]==i) { peer[j]=peer[i]; break; }
+    peer[i]=-1;
 }
 
 bool Fleet::order(int x,int y,int g) {
@@ -171,6 +195,9 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     using Key=std::tuple<int,int,int,int,int,bool>;
     std::map<Key,int> groups;
     live=batch;
+    seats.resize(cars.size()); fresh.assign(cars.size(),0);
+    rolling.assign(cars.size(),0); course.assign(cars.size(),0);
+    for (int i=0;i<int(cars.size());++i) seats[i]=id(cars[i].start);
     for (int i=0;i<int(cars.size());++i) {
         auto& a=cars[i];
         const auto& r=live[i];
@@ -180,8 +207,9 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         if (r.press<0 || r.press>hold || (r.soft && r.goal>=0)) throw std::invalid_argument("Atlas claim");
         if (r.speed<1 || r.speed>256 || r.committed< -1 || r.committed>=w*h)
             throw std::invalid_argument("Atlas motion");
+        if (r.nimble && a.start!=r.from) throw std::logic_error("Atlas place");
         if (r.committed>=0) {
-            a.end=pos(r.committed); a.motion=r.motion;
+            a.end=r.nimble?r.to:pos(r.committed); a.motion=r.motion;
             if (a.motion.remaining()<=0 || !a.moving()) throw std::logic_error("Invalid committed leg");
         }
         Key key{r.goal,r.reach,r.width,r.height,r.team,r.tiles};
@@ -205,8 +233,8 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     // parked bodies into hard walls for routing.
     buildBays();
     for (int i=0;i<int(cars.size());++i) if (const auto& a=cars[i];
-        !a.moving() && orders[a.group].goal<0 && !live[i].soft)
-        field.edit(a.start.x/32,a.start.y/32,true);
+        !a.moving() && orders[a.group].goal<0 && !live[i].soft && a.start==pos(seats[i]))
+        field.edit(seats[i]%w,seats[i]/w,true);
     for (const auto& [key,g]:groups) {
         auto& o=orders[g];
         const auto [goal,r,bw,bh,side,tiles]=key;
@@ -237,13 +265,13 @@ bool Fleet::deeper(const Order& o,int from,int to) {
 
 bool Fleet::settled(int i) const {
     const auto& o=orders[cars[i].group];
-    const int k=id(cars[i].start);
+    const int k=seat(i);
     return o.bay[k] && (!o.crowd || o.rest[k]<=o.distance[k] || !deeper(o,k,o.step[k]));
 }
 
 bool Fleet::parked(int i) const {
     const auto& a=cars.at(i);
-    return !a.moving() && orders[a.group].bay[id(a.start)]!=0;
+    return !a.moving() && orders[a.group].bay[seat(i)]!=0 && (!nimble(i) || a.start==pos(seat(i)));
 }
 
 void Fleet::buildBays() {
@@ -251,8 +279,8 @@ void Fleet::buildBays() {
     single.clear(); current=-1;
     stats.ordered=0;
     std::fill(taken.begin(),taken.end(),0);
-    for (auto& car:cars) {
-        if (orders[car.group].goal<0) taken[id(car.start)]=1;
+    for (int i=0;i<int(cars.size());++i) {
+        if (orders[cars[i].group].goal<0) taken[seat(i)]=1;
         else ++stats.ordered;
     }
     for (int g=0;g<int(orders.size());++g) {
@@ -365,44 +393,147 @@ void Fleet::wave(Order& o) {
     }
 }
 
-bool Fleet::reserve(int i,int k) {
+bool Fleet::reserve(int i,int k,Point to) {
     Body& a=cars[i];
-    if (a.start==pos(k) || taken[k] || !field.clear(a.start,pos(k),a.radius())) return false;
+    if (a.start==to || taken[k] || !(nimble(i)?ground:field).clear(a.start,to,a.radius())) return false;
     if (!live.empty()) {
         const auto& r=live[i];
-        if ((r.goal<0 && !r.soft) || a.moving()) return false;
+        if ((r.goal<0 && !r.soft && !r.nimble) || a.moving()) return false;
         if (claim[k]>=0 && claim[k]!=a.group && senior(claim[k],a.group)) return false;
-        const Point to=pos(k);
         const int units=int(std::lround(length(a.start,to)*8));
         // Bound reaction distance, not velocity. Even the slowest driver
         // may start a diagonal immediately.
-        if (units>std::max(362,r.speed*24)) return false;
+        if (!r.nimble && units>std::max(362,r.speed*24)) return false;
         const double direction=std::atan2(double(to.y-a.start.y),double(to.x-a.start.x));
         const int bearing=(10+int(std::lround(direction*8/tau)))%8;
         const int turn=std::abs(bearing-r.heading);
-        const int entry=r.heading<0 || std::min(turn,8-turn)>=2;
-        const int exit=orders[a.group].bay[k] && orders[a.group].step[k]==k && !r.waypoint;
+        int entry=r.heading<0 || std::min(turn,8-turn)>=2;
+        int exit=orders[a.group].bay[k] && orders[a.group].step[k]==k && !r.waypoint;
+        if (r.nimble) {
+            // Two parked owners never share a cell, however small they are.
+            if (owner[k]>=0 && owner[k]!=i && !cars[owner[k]].moving()) return false;
+            // Every leg ends in a full stop and is normally replaced before
+            // its brakes come on. Sharp turns take speed off, reversing all.
+            const int pull=std::array{1,1,2,2}[int(a.kind)];
+            exit=pull; entry=pull;
+            if (rolling[i]) {
+                const double bend=std::abs(std::remainder(direction-course[i],tau));
+                entry=bend<tau/7?0:bend<tau/3.5?(pull+1)/2:2*pull;
+            }
+            if (units<(entry+exit)*r.speed) { entry=std::min(entry,1); exit=1; }
+        }
         int duration=std::max(4,(units-r.carry+r.speed-1)/r.speed+entry+exit);
         // A follower can enter a vacated cell on the same tick as its
         // leader, but never before the old logical occupant has left.
-        if (owner[k]>=0 && cars[owner[k]].moving())
+        if (!r.nimble && owner[k]>=0 && cars[owner[k]].moving())
             duration=std::max(duration,cars[owner[k]].motion.remaining());
         a.motion={duration,0,entry,exit};
     }
-    a.end=pos(k);
+    a.end=to;
     const int x=a.start.x/32,y=a.start.y/32;
     // Both endpoints can move six tiles along either axis. Index every
     // initial position once instead of iterating all pairs per proposal.
-    int left=std::max(0,std::min(x,k%w)-7),right=std::min(w-1,std::max(x,k%w)+7);
-    int top=std::max(0,std::min(y,k/w)-7),bottom=std::min(h-1,std::max(y,k/w)+7);
+    int left=std::max(0,std::min(x,k%w)-8),right=std::min(w-1,std::max(x,k%w)+8);
+    int top=std::max(0,std::min(y,k/w)-8),bottom=std::min(h-1,std::max(y,k/w)+8);
     for (int yy=top;yy<=bottom;++yy) for (int xx=left;xx<=right;++xx) {
-        int j=owner[yy*w+xx];
-        if (j<0 || i==j) continue;
-        if (!safePair(a,cars[j])) { a.end=a.start; a.motion={}; return false; }
+        for (int j=owner[yy*w+xx];j>=0;j=peer[j])
+            if (i!=j && !safePair(a,cars[j])) { a.end=a.start; a.motion={}; return false; }
     }
-    if (owner[k]>=0) ++stats.follows;
+    if (owner[k]>=0 && owner[k]!=i) ++stats.follows;
     taken[k]=1;
+    if (!fresh.empty()) fresh[i]=1;
     return true;
+}
+
+// Legs are renewed shortly before the brakes would come on, or at once when
+// the order has changed. A driver about to park is left alone.
+bool Fleet::due(int i) const {
+    const auto& a=cars[i];
+    const auto& r=live[i];
+    if (!r.nimble || !a.moving()) return false;
+    if (r.turned) return true;
+    if (r.goal<0 || i==yielding) return false;
+    if (a.motion.remaining()>2*a.motion.exit+3) return false;
+    const auto& o=orders[a.group];
+    const int k=id(a.end);
+    if (!o.bay[k] || a.end!=pos(k)) return true;
+    return !r.waypoint && o.crowd && o.rest[k]>o.distance[k] && deeper(o,k,o.step[k]);
+}
+
+// Trade the rest of a leg for a better one. The old leg stays booked until
+// the new one is safe, so a driver is never left without a way to stop.
+bool Fleet::renew(int i) {
+    auto& a=cars[i];
+    const Body old=a;
+    const int held=id(a.end);
+    const double f=a.motion.fraction();
+    a.start={a.start.x+int(std::lround((a.end.x-a.start.x)*f)),a.start.y+int(std::lround((a.end.y-a.start.y)*f))};
+    a.end=a.start; a.motion={};
+    const int was=seats[i],now=id(a.start);
+    taken[held]=0;
+    if (was!=now) { leave(i,was); seats[i]=now; enter(i,now); }
+    course[i]=std::atan2(double(old.end.y-old.start.y),double(old.end.x-old.start.x));
+    rolling[i]=1;
+    const bool moved=orders[a.group].goal<0?halt(i):glide(i);
+    rolling[i]=0;
+    if (!moved) {
+        a=old; taken[held]=1;
+        if (was!=now) { leave(i,now); seats[i]=was; enter(i,was); }
+    }
+    return moved;
+}
+
+// Head straight for the farthest point of the shared descent in plain view.
+bool Fleet::glide(int i) {
+    const auto& a=cars[i];
+    const auto& o=orders[a.group];
+    const int start=seat(i);
+    int k=start;
+    if (o.distance[k]==inf) return false;
+    chain.clear();
+    for (int n=0;n<w+h && o.step[k]!=k;++n) { k=o.step[k]; chain.push_back(k); }
+    if (chain.empty()) return rolling[i]?halt(i):a.start!=pos(k) && reserve(i,k);
+    const bool whole=o.step[k]==k;
+    int seen=int(chain.size())-1;
+    while (seen>0 && !field.clear(a.start,pos(chain[seen]),a.radius())) seen-=seen>12?3:1;
+    const Point mark=pos(chain[seen]);
+    const double span=length(a.start,mark);
+    const bool last=whole && seen==int(chain.size())-1;
+    const int far=a.range()*32;
+    const double here=o.distance[start];
+    for (int n=std::min(far,int(std::ceil(span/32))*32);n>=32;n-=n>64?32:16) {
+        const bool ends=n>=span;
+        Point to=ends?mark:Point{a.start.x+int(std::lround((mark.x-a.start.x)*n/span)),
+                                 a.start.y+int(std::lround((mark.y-a.start.y)*n/span))};
+        const int to_=id(to);
+        if (to_==start && !ends) continue;
+        // Keep to what the traffic field thinks of the way there.
+        if (o.distance[to_]>=here || !deeper(o,start,to_)) continue;
+        if (o.bay[to_] || (ends && last)) to=pos(to_);
+        if (reserve(i,to_,to)) return true;
+    }
+    for (int n=std::min(int(chain.size()),a.range())-1;n>=0;--n)
+        if (deeper(o,start,chain[n]) && reserve(i,chain[n])) return true;
+    if (rolling[i]) return false;
+    bool found=false;
+    adjacent(field,start,[&](int v) {
+        if (!found && o.distance[v]<o.distance[start] && deeper(o,start,v) && reserve(i,v)) found=true;
+    });
+    // Out of the neighbours' way while there is nowhere to go.
+    return found || (a.start!=pos(start) && reserve(i,start));
+}
+
+// Stop in the nearest cell ahead, or else in this one.
+bool Fleet::halt(int i) {
+    const auto& a=cars[i];
+    const int here=id(a.start);
+    const double x=std::cos(course[i]),y=std::sin(course[i]);
+    const int on=id({a.start.x+int(std::lround(x*24)),a.start.y+int(std::lround(y*24))});
+    const Point c=pos(here);
+    const bool ahead=(c.x-a.start.x)*x+(c.y-a.start.y)*y>=0;
+    if (ahead && reserve(i,here)) return true;
+    if (on!=here && on>=0 && on<w*h && ground.open(on%w,on/w) && reserve(i,on)) return true;
+    return reserve(i,here);
 }
 
 // Preserve Navigator's first clear run wherever the fleet can reserve it.
@@ -428,6 +559,7 @@ bool Fleet::steer(int i) {
 bool Fleet::advance(int i) {
     const auto& a=cars[i];
     const auto& o=orders[a.group];
+    if (nimble(i)) return glide(i);
     int start=id(a.start),k=start;
     const int d=o.distance[k];
     if (d==inf || o.step[k]==k) return false;
@@ -456,7 +588,7 @@ bool Fleet::shift(int g,int car) {
         for (int i:priority) if (cars[i].group==g) { car=i; break; }
     }
     if (car<0) return false;
-    int k=id(cars[car].start);
+    int k=seat(car);
     std::vector<int> chain;
     while (o.step[k]!=k) {
         if (independent && (taken[k] || owner[k]<0 || cars[owner[k]].moving() || cars[owner[k]].group!=g))
@@ -489,7 +621,7 @@ bool Fleet::passing() {
     for (int i:priority) {
         const auto& a=cars[i];
         auto& o=orders[a.group];
-        int k=id(a.start);
+        int k=seat(i);
         if (o.distance[k]==inf || o.bay[k]) continue;
         int blocker=-1;
         std::fill(lane.begin(),lane.end(),0);
@@ -501,7 +633,7 @@ bool Fleet::passing() {
             k=o.step[k];
         }
         if (blocker<0) continue;
-        const int start=id(cars[blocker].start);
+        const int start=seat(blocker);
         std::fill(back.begin(),back.end(),-1);
         queue.clear(); queue.push_back(start); back[start]=start;
         for (std::size_t j=0;j<queue.size();++j) {
@@ -532,14 +664,14 @@ bool Fleet::pushable(int j,int g) const {
     if (orders[a.group].goal<0) return live[j].soft && live[j].team==live[lead[g]].team;
     // Settled cars wait only for their own stragglers. Holding the road
     // against everyone else would stop those stragglers from arriving.
-    return senior(g,a.group) || orders[a.group].bay[id(a.start)];
+    return senior(g,a.group) || orders[a.group].bay[seat(j)];
 }
 
 void Fleet::claimLanes() {
     for (int i:priority) if (pressed[i]>0) {
         const int g=cars[i].group;
         const auto& o=orders[g];
-        int k=id(cars[i].start);
+        int k=seat(i);
         for (int n=0;n<lane && o.step[k]!=k;++n) {
             k=o.step[k];
             if (claim[k]<0 || senior(g,claim[k])) claim[k]=g;
@@ -551,7 +683,7 @@ bool Fleet::push(int i) {
     auto& a=cars[i];
     const int g=a.group;
     const auto& o=orders[g];
-    const int start=id(a.start);
+    const int start=seat(i);
     if (o.distance[start]==inf || o.step[start]==start) return false;
     const int next=o.step[start],j=owner[next];
     if (j<0 || cars[j].moving()) return false;
@@ -594,9 +726,10 @@ bool Fleet::push(int i) {
 
 void Fleet::count() {
     stats.arrived=0;
-    for (const auto& a:cars) {
+    for (int i=0;i<int(cars.size());++i) {
+        const auto& a=cars[i];
         const auto& o=orders[a.group];
-        if (o.goal>=0 && !a.moving() && (live.empty() && cars.size()==1 ? a.start==pos(o.goal):o.bay[id(a.start)]!=0))
+        if (o.goal>=0 && !a.moving() && (live.empty() && cars.size()==1 ? a.start==pos(o.goal):o.bay[seat(i)]!=0))
             ++stats.arrived;
     }
 }
@@ -605,7 +738,7 @@ void Fleet::begin() {
     if (dirty) buildBays();
     count();
     stats.unreachable=0;
-    if (!stats.ordered || stats.arrived==stats.ordered) { idle=true; return; }
+    if ((!stats.ordered || stats.arrived==stats.ordered) && live.empty()) { idle=true; return; }
     ++stats.cycles;
     if (live.empty() && cars.size()==1) {
         if (current<0 || current>=int(single.size())) { stats.unreachable=1; idle=true; return; }
@@ -618,14 +751,15 @@ void Fleet::begin() {
         for (int i=0;i<int(cars.size());++i) {
             const auto& a=cars[i];
             const auto& o=orders[a.group];
-            if (a.moving() || o.goal<0 || settled(i)) continue;
-            if (o.distance[id(a.start)]==inf) ++stats.unreachable;
+            if (a.moving()?!due(i):(nimble(i) && a.start!=pos(seat(i))?false:o.goal<0 || settled(i))) continue;
+            if (o.goal<0) { priority.push_back(i); continue; }
+            if (o.distance[seat(i)]==inf) ++stats.unreachable;
             else priority.push_back(i);
         }
         const auto key=[&](int i) {
             const auto& a=cars[i];
             const bool claims=!live.empty() && pressed[i]>0;
-            return std::tuple{claims?lead[a.group]:inf,orders[a.group].distance[id(a.start)],-a.wait,i};
+            return std::tuple{claims?lead[a.group]:inf,orders[a.group].goal<0?0:orders[a.group].distance[seat(i)],-a.wait,i};
         };
         std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
         if (!live.empty()) claimLanes();
@@ -643,11 +777,15 @@ void Fleet::begin() {
                 if (i==yielding || cars[i].moving()) continue;
                 const int g=cars[i].group;
                 auto& o=orders[g];
-                int next=o.step[id(cars[i].start)];
+                if (o.goal<0 || settled(i)) continue;
+                int next=o.step[seat(i)];
                 if (o.bay[next] && owner[next]>=0 && cars[owner[next]].group==g)
                     any=shift(g,i) || any;
             }
-            for (int i:priority) if (!cars[i].moving() && i!=yielding && advance(i)) any=true;
+            for (int i:priority) if (i!=yielding || cars[i].moving()) {
+                if (cars[i].moving()?!fresh.empty() && !fresh[i] && live[i].nimble && renew(i):
+                    orders[cars[i].group].goal<0 || settled(i)?reserve(i,seat(i)):advance(i)) any=true;
+            }
             if (!live.empty()) for (int i:priority)
                 if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
             if (!pulling && !escaping && yielding>=0 && !live.empty() && any) {
@@ -680,7 +818,7 @@ void Fleet::begin() {
             int x=a.end.x-a.start.x,y=a.end.y-a.start.y;
             if (x && y && std::abs(x)!=std::abs(y)) ++stats.angled;
             a.turn=std::remainder(std::atan2(double(y),double(x))-a.facing,tau);
-        } else if (orders[a.group].goal>=0 && !orders[a.group].bay[id(a.start)]) {
+        } else if (orders[a.group].goal>=0 && !orders[a.group].bay[seat(int(&a-cars.data()))]) {
             a.wait+=duration;
             a.longest=std::max(a.longest,a.wait);
             stats.longest=std::max(stats.longest,a.wait);

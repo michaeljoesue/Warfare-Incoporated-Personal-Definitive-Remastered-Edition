@@ -55,11 +55,11 @@ bool Actor::covers(int p) const {
     return x>=0 && y>=0 && x<def().w && y<def().h;
 }
 int Actor::distance(int p) const {
-    const int x=col(location()),y=row(location());
+    const int x=col(pos),y=row(pos);
     return sq(std::clamp(col(p),x,x+def().w-1)-col(p))+sq(std::clamp(row(p),y,y+def().h-1)-row(p));
 }
 int Actor::range(int p) const {
-    const int x=col(location()),y=row(location());
+    const int x=col(pos),y=row(pos);
     return metric(std::clamp(col(p),x,x+def().w-1)-col(p),std::clamp(row(p),y,y+def().h-1)-row(p));
 }
 int World::index(int id) const {
@@ -454,6 +454,7 @@ void World::gather(Actor& a) {
             }
             a.patch=a.goal;
         }
+        if (a.next>=0) { a.timer=0; move(a,a.goal,1); return; }
         if (a.pos==a.goal) {
             for (int d:{-width,-width+1,1,width+1,width,width-1,-1,-width-1}) {
                 const int edge=a.pos+d;
@@ -484,7 +485,7 @@ void World::gather(Actor& a) {
         if (!home) return;
     }
     const int pad=offset(home->pos,1,2);
-    if (a.pos!=pad) {
+    if (a.next>=0 || a.pos!=pad) {
         a.service=0;
         // The queue stands back so a departing truck always has a way out.
         // Only its head comes up to the door, and drives in once the truck
@@ -548,7 +549,9 @@ bool World::aim(Actor& a,int pos) {
 void World::fire(Actor& a,int pos,const Actor* enemy) {
     const auto& gun=a.def();
     a.aim=pos;
-    if (!gun.period || !powered(a) || !aim(a,pos) || a.delay) return;
+    if (!gun.period || !powered(a)) return;
+    if (a.next>=0) { if (turreted(a.kind)) aim(a,pos); return; }
+    if (!aim(a,pos) || a.delay) return;
     a.flash=3; a.delay=gun.period;
     // Every shot flies. It lands on its target even after the shooter dies.
     const int flight=int(std::sqrt(double(dist(a.pos,pos)))*256)/velocity(a.kind)+1;
@@ -608,7 +611,7 @@ void World::impacts() {
         const int i=index(e.target?e.target:at(e.dest));
         if (i<0 || (e.damage!=forced && all[i].side==e.side) || all[i].kind==replicator) continue;
         if (all[i].side!=e.side) hostile[i]=e.from?e.from:-1;
-        e.dest=all[i].location();
+        e.dest=all[i].pos;
         damage[i]+=hitOn(e.kind,all[i].kind)/volleys(e.kind);
     }
     for (int i=0;i<limit;++i) if (damage[i] && all[i].alive()) {
@@ -627,7 +630,7 @@ void World::impacts() {
             if (hostile[i]>0) alarm(a,hostile[i]);
             ++team[a.side].lost;
             if (hostile[i]) ++team[1-a.side].kills;
-            effects.push_back({a.kind,a.side,a.location(),a.location(),ticks,ticks,
+            effects.push_back({a.kind,a.side,a.pos,a.pos,ticks,ticks,
                                ticks+(a.kind<eagle?corpse:portable(a.kind)?20:wreck),0,0});
             if (!portable(a.kind)) {
                 // One to four marks, sized to fit the ground it stood on.
@@ -655,12 +658,9 @@ void World::act(Actor& a) {
         const int t=(ticks-a.born)*2/25,u=(ticks-a.born-1)*2/25;
         if (t>u && ticks>a.born) a.hp=std::min(a.def().hp,a.hp+a.def().hp*t/60-a.def().hp*u/60);
     }
-    if (a.next>=0) {
-        // A turret leads the hull towards the destination.
-        if (turreted(a.kind) && valid(a.goal)) aim(a,a.goal);
-        return;
-    }
-    if (a.action==idle && a.def().period && portable(a.kind) && !a.delay && !fidget(a,ticks)) {
+    // A driver under way keeps asking for the same move. Once it no longer
+    // does, or asks for another one, Atlas stops or turns it.
+    if (a.next<0 && a.action==idle && a.def().period && portable(a.kind) && !a.delay && !fidget(a,ticks)) {
         const unsigned roll=(unsigned(a.id)*2654435761u^unsigned(ticks)*2246822519u)>>13;
         if (turreted(a.kind)) a.turret=(a.turret+(roll&1?1:15))%16;
         else if (a.kind<eagle && (roll&3)<2) { a.dir=(a.dir+(roll&1?1:7))%8; a.oldDir=a.dir; }
@@ -671,7 +671,7 @@ void World::act(Actor& a) {
         if (!b || b->kind!=replicator) { a.onward(); return; }
         const int entry=offset(b->pos,2,-1),out=offset(b->pos,1,4),copy=offset(b->pos,3,4);
         if (!valid(entry) || !valid(out) || !valid(copy)) { stop(a); return; }
-        if (a.pos!=entry) { move(a,entry,0); return; }
+        if (a.next>=0 || a.pos!=entry) { move(a,entry,0); return; }
         const int fee=a.def().price/3;
         auto& s=team[a.side];
         if (!b->enabled || s.credits<fee) return;
@@ -708,7 +708,7 @@ void World::act(Actor& a) {
     }
     if (a.action==travel) { move(a,a.goal,0); return; }
     if (a.action==settling) {
-        if (a.pos!=a.goal) { if (canSettle(a.id,a.post)) move(a,a.goal,0); else stop(a); return; }
+        if (a.next>=0 || a.pos!=a.goal) { if (canSettle(a.id,a.post)) move(a,a.goal,0); else stop(a); return; }
         const int site=a.post;
         if (!deploy(a.id,site)) stop(a);
         return;
@@ -716,15 +716,15 @@ void World::act(Actor& a) {
     if (a.action==defend || a.action==escort) {
         if (a.action==escort) {
             if (!b || b->side!=a.side) { stop(a); return; }
-            a.goal=b->location();
+            a.goal=b->pos;
         }
         const int anchor=a.goal;
         const int reach=a.def().range;
         const Actor* threat=acquire(a,anchor,5,true);
         if (!threat) threat=acquire(a,a.pos,5,true);
         if (threat && span(a.pos,anchor)<=8) {
-            if (threat->range(a.pos)<=reach) fire(a,threat->location(),threat);
-            else move(a,threat->location(),reach,threat->id);
+            if (threat->range(a.pos)<=reach) fire(a,threat->pos,threat);
+            else move(a,threat->pos,reach,threat->id);
         } else if (b?b->range(a.pos)>2:span(a.pos,anchor)>1)
             move(a,anchor,1,a.target);
         return;
@@ -758,11 +758,11 @@ void World::act(Actor& a) {
     }
     if (!b) { if (a.action==sweep || a.action==patrol) move(a,a.goal,0); return; }
     if (b->range(a.pos)>def.range) {
-        if (portable(a.kind)) move(a,b->location(),def.range,b->id);
+        if (portable(a.kind)) move(a,b->pos,def.range,b->id);
         else stop(a);
         return;
     }
-    fire(a,b->location(),b);
+    fire(a,b->pos,b);
 }
 // Mined fields come back to at most 60% and spread from what is left.
 void World::regrow() {
@@ -788,11 +788,19 @@ void World::step() {
     transit=0;
     for (auto& a:all) if (a.alive() && a.next>=0) {
         ++a.motion.elapsed;
+        const bool through=a.next==a.goal && (((a.action==travel || a.action==sweep) && a.stops) || a.action==patrol);
         if (!a.motion.remaining()) {
             a.pos=a.next; a.next=-1; a.oldDir=a.dir;
-            if (((a.action==travel || a.action==sweep) && a.stops && a.goal==a.pos) ||
-                (a.action==patrol && a.goal==a.pos)) a.onward();
-        } else transit=std::max(transit,a.motion.remaining());
+            const auto c=atlas::centre(col(a.pos),row(a.pos));
+            a.lean={a.to.x-c.x,a.to.y-c.y}; a.from=a.to={}; a.bound=-1; a.within=0;
+            if (through) a.onward();
+        } else {
+            const auto at=a.place();
+            a.pos=cell(int(std::lround(at.x))/32,int(std::lround(at.y))/32);
+            transit=std::max(transit,a.motion.remaining());
+            // Round a waypoint without braking for it.
+            if (through && a.motion.remaining()<=2*a.motion.exit+3) a.onward();
+        }
     }
     reveal();
     requests.resize(limit);
@@ -800,6 +808,9 @@ void World::step() {
     // Production has priority over orders issued by this tick's new arrivals.
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) act(a);
+    // A turret leads the hull towards the destination.
+    for (auto& a:all) if (a.alive() && a.next>=0 && turreted(a.kind))
+        if (const int p=requests[&a-all.data()].goal;p>=0) aim(a,p);
     impacts();
     route(requests); requests.clear();
     for (auto& a:all) if (a.next<0) { a.motion={}; a.credit=0; }

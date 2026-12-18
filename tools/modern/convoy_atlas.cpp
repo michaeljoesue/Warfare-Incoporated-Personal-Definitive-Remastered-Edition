@@ -23,10 +23,8 @@ struct Sim {
     void order(int i,int x,int y) { if (world.direct(ids[i],b::cell(x,y))) throw std::runtime_error("recall refused"); }
     void step() { world.step(); }
     std::pair<float,float> at(int i) const {
-        const auto& a=*world.get(ids[i]);
-        const float f=a.next>=0?float(a.motion.fraction(0)):0;
-        return {b::col(a.pos)+(a.next>=0?(b::col(a.next)-b::col(a.pos))*f:0),
-                b::row(a.pos)+(a.next>=0?(b::row(a.next)-b::row(a.pos))*f:0)};
+        const auto p=world.get(ids[i])->place();
+        return {float(p.x/32-.5),float(p.y/32-.5)};
     }
 };
 }

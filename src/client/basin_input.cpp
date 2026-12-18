@@ -21,7 +21,7 @@ int View::pick(float u,float v) const {
     return building && !portable(building->kind)?building->id:0;
 }
 namespace {
-constexpr int saveVersion=5;
+constexpr int saveVersion=6;
 std::filesystem::path slot(const std::filesystem::path& folder,int version,bool backup) {
     return folder/("basin-v"+std::to_string(version)+(backup?".sav.bak":".sav"));
 }
@@ -41,12 +41,8 @@ void View::present(float fraction) {
     display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
-    SDL_FPoint p{px(a.pos)+16.f,py(a.pos)+16.f};
-    if (a.next>=0) {
-        const float t=float(a.motion.fraction(subTick));
-        p.x+=(px(a.next)-px(a.pos))*t; p.y+=(py(a.next)-py(a.pos))*t;
-    }
-    return p;
+    const auto at=a.place(subTick);
+    return {float(px(0)+at.x),float(py(0)+at.y)};
 }
 int View::locate(float u,float v) const {
     return inside(u,v,ox,oy,across*tile,downMap*tile)?
@@ -360,7 +356,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
         if (code==SDLK_PERIOD && paused && anchor) step();
         if (code==SDLK_HOME) home();
-        if (code==SDLK_END && focus()) center(focus()->location());
+        if (code==SDLK_END && focus()) center(focus()->pos);
         if (code==SDLK_F4) {
             world.reveal(); world.fog=(world.fog+2)%3;
             tell(world.fog==2?"ORIGINAL FOG   /   EXPLORED GROUND STAYS VISIBLE":world.fog?"MODERN FOG   /   EXPLORED GROUND GOES DARK":"FULL MAP");

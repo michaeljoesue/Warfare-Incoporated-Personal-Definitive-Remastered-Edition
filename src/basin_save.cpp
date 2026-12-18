@@ -13,7 +13,7 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit,int version=5) {
+template<class W,class F> void fields(W& w,F visit,int version=6) {
     const bool legacy=version==1;
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
@@ -62,12 +62,17 @@ template<class W,class F> void fields(W& w,F visit,int version=5) {
         for (int n=0;n<chain;++n) visit(a.route[n]);
         for (auto& v:a.queue) visit(v);
         if (version>=5) visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
+        if (version>=6) visit(a.from.x,a.from.y,a.to.x,a.to.y,a.lean.x,a.lean.y,a.bound,a.within);
         if (version>=4) {
             visit(a.post,a.patch);
             for (int n=0;n<chain;++n) visit(a.orders[n]);
             for (int n=0;n<chain;++n) visit(a.refs[n]);
         }
     }
+}
+int cellOf(Actor::Spot p) { return cell(int(std::lround(p.x))/32,int(std::lround(p.y))/32); }
+bool within(atlas::Point p,int k) {
+    return p.x>=0 && p.y>=0 && p.x<32*width && p.y<32*height && (k<0 || cell(p.x/32,p.y/32)==k);
 }
 bool sane(const World& w) {
     if (w.bases<0 || w.bases>3 || w.result<0 || w.result>3) return false;
@@ -113,7 +118,7 @@ bool sane(const World& w) {
             a.stops<0 || a.stops>orderMax || a.cargo<0 || a.cargo>100 ||
             a.timer<0 || a.timer>8 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
             a.flash<0 || a.flash>3 || a.motion.elapsed<0 || a.motion.duration<0 || a.motion.duration>128 ||
-            a.motion.entry<0 || a.motion.entry>1 || a.motion.exit<0 || a.motion.exit>1 ||
+            a.motion.entry<0 || a.motion.entry>4 || a.motion.exit<0 || a.motion.exit>2 ||
             (a.next<0 && (a.motion!=atlas::Timing{} || a.credit)) ||
             (a.next>=0 && (a.motion.duration<4 || a.motion.remaining()<=0 || a.credit>=a.def().speed)) ||
             a.credit<0 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
@@ -123,7 +128,12 @@ bool sane(const World& w) {
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         if (a.press<0 || a.press>40 || a.turret<0 || a.turret>15 || a.lock<0 || a.lock>=w.serial ||
             a.alarm<0 || a.alarm>w.ticks || (a.action==settling && a.kind!=dominion)) return false;
-        for (int p:{a.next,a.goal,a.rally,a.aim,a.post,a.patch,a.avoid}) if (p!=-1 && !valid(p)) return false;
+        if (a.next>=0?a.lean!=atlas::Point{} || !within(a.from,-1) || !within(a.to,a.next) || a.from==a.to:
+            a.from!=atlas::Point{} || a.to!=atlas::Point{} || std::abs(a.lean.x)>16 || std::abs(a.lean.y)>16 ||
+            (!portable(a.kind) && a.lean!=atlas::Point{})) return false;
+        if (a.next>=0 && cellOf(a.place())!=a.pos) return false;
+        if (a.within<0 || a.within>16 || (a.next<0 && (a.bound!=-1 || a.within))) return false;
+        for (int p:{a.bound,a.next,a.goal,a.rally,a.aim,a.post,a.patch,a.avoid}) if (p!=-1 && !valid(p)) return false;
         for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
         if ((a.action==travel || a.action==sweep) && !valid(a.goal)) return false;
         if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding && a.action!=barrage))) return false;
@@ -142,7 +152,8 @@ bool sane(const World& w) {
                   mode==duplicate || (mode==seek && a.kind==bullpup))) return false;
         }
         for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
-            int p=offset(a.pos,x,y);
+            // Two units under way may brush past each other in one cell.
+            int p=offset(a.next>=0?a.next:a.pos,x,y);
             if (!valid(p) || used[p] || w.rock[p]) return false;
             used[p]=true;
         }
@@ -179,7 +190,7 @@ std::string encode(const World& w) {
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
     const auto data=out.str();
-    return "BASIN-5 "+std::to_string(digest(data))+"\n"+data;
+    return "BASIN-6 "+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
@@ -187,19 +198,19 @@ bool decode(const std::string& bytes,World& out) {
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
     const bool old=bytes.substr(0,pos)=="BASIN-1 "+hash;
-    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:bytes.substr(0,pos)=="BASIN-3 "+hash?3:bytes.substr(0,pos)=="BASIN-4 "+hash?4:5;
-    if (version==5 && bytes.substr(0,pos)!="BASIN-5 "+hash) return false;
+    const int version=old?1:bytes.substr(0,pos)=="BASIN-2 "+hash?2:bytes.substr(0,pos)=="BASIN-3 "+hash?3:bytes.substr(0,pos)=="BASIN-4 "+hash?4:bytes.substr(0,pos)=="BASIN-5 "+hash?5:6;
+    if (version==6 && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     fields(w,[&](auto&... x){ ((in>>x),...); },version);
     if (!in) return false;
-    if (version<5) {
+    if (version<6) {
         std::ostringstream check;
         check.imbue(std::locale::classic());
         fields(w,[&](auto... x){ ((check<<x<<' '),...); },version);
         if (check.str()!=data) return false;
-        for (auto& a:w.all) if (a.id) a.turret=std::clamp(a.dir,0,7)*2;
+        if (version<5) for (auto& a:w.all) if (a.id) a.turret=std::clamp(a.dir,0,7)*2;
         if (version<4) for (auto& a:w.all) if (a.id && a.stops>0 && a.stops<=6)
             std::fill_n(a.orders.begin(),a.stops,a.action==sweep?sweep:travel);
     }
@@ -225,7 +236,14 @@ bool decode(const std::string& bytes,World& out) {
             for (int& p:a.route) p=rebase(p);
         }
     }
-    if (!sane(w) || (version==5 && encode(w)!=bytes)) return false;
+    // Up to V5 every leg ran between cell centres, and pos was its start.
+    if (version<6) for (auto& a:w.all) if (a.id && a.next>=0) {
+        if (!valid(a.next) || !valid(a.pos)) return false;
+        a.from=atlas::centre(col(a.pos),row(a.pos)); a.to=atlas::centre(col(a.next),row(a.next));
+        a.pos=cellOf(a.place());
+        if (a.action==travel || a.action==sweep || a.action==patrol) a.bound=a.goal;
+    }
+    if (!sane(w) || (version==6 && encode(w)!=bytes)) return false;
     if (old) { w.reveal(); w.settle(); }
     out=w; return true;
 }

@@ -8,6 +8,8 @@ namespace wi::atlas {
 enum class Kind { infantry, light, heavy, miner };
 // Sandbox segments have independent clocks. Zero duration retains the
 // common progress contract of the original Atlas exercises.
+// entry and exit are the updates lost to speeding up and braking. Either
+// ramp lasts twice as long and covers half of its length in cruise.
 struct Timing {
     int duration=0,elapsed=0,entry=0,exit=0;
     int remaining() const { return duration-elapsed; }
@@ -48,6 +50,12 @@ struct Request {
     int press=0;
     // Count range in the original whole tiles, where a diagonal is one.
     bool tiles=false;
+    // A nimble driver may stop anywhere, so its legs run at any angle and
+    // can be replaced while under way. from and to are the current leg, or
+    // twice the place where it stands. turned says that the order is newer
+    // than the leg. Everybody else drives whole edges between cell centres.
+    bool nimble=false,turned=false;
+    Point from{},to{};
 };
 struct Pullout {
     int member=-1;
@@ -57,7 +65,8 @@ struct Pullout {
 double ease(double fraction);
 bool safePair(const Body& a,const Body& b);
 class Fleet {
-    Terrain field;
+    // ground is the bare map. field also has walls for resting strangers.
+    Terrain field,ground;
     int w,h;
     std::vector<Body> cars;
     struct Order {
@@ -87,9 +96,23 @@ class Fleet {
     int current=-1;
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }
+    // The cell a driver answers for. A nimble one may stand off its centre.
+    std::vector<int> seats,peer;
+    void enter(int car,int cell);
+    void leave(int car,int cell);
+    std::vector<unsigned char> fresh,rolling;
+    std::vector<double> course;
+    std::vector<int> chain;
+    int seat(int i) const { return live.empty()?id(cars[i].start):seats[i]; }
+    bool nimble(int i) const { return !live.empty() && live[i].nimble; }
+    bool due(int car) const;
+    bool renew(int car);
+    bool glide(int car);
+    bool halt(int car);
     void buildBays();
     void wave(Order&);
-    bool reserve(int car,int target);
+    bool reserve(int car,int target) { return reserve(car,target,pos(target)); }
+    bool reserve(int car,int target,Point stop);
     bool advance(int car);
     bool shift(int group,int car=-1);
     bool passing();
@@ -106,6 +129,8 @@ class Fleet {
 public:
     explicit Fleet(Terrain);
     bool add(int x,int y,Kind type,int group=0);
+    // Drivers under way may share a cell, at different corners of it.
+    void enlist(Point at,Kind type);
     bool order(int x,int y,int group=0);
     bool toggle(int x,int y);
     void stop(int group);
@@ -116,6 +141,8 @@ public:
     // waves, turn order, reservations, passing and settling as tick().
     void dispatch(const std::vector<Request>& batch,Pullout& pullout);
     bool parked(int i) const;
+    // The driver was given another leg in this dispatch.
+    bool renewed(int i) const { return fresh.at(i)!=0; }
     int pressure(int i) const { return pressed.empty()?0:pressed.at(i); }
     void tick();
     Pose pose(int index) const;
