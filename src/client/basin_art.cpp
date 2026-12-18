@@ -153,33 +153,23 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
         for (auto& [index,clip]:staging) strips[index]=std::move(clip);
     }
 }
-void Art::load(SDL_Renderer* r,const fs::path& folder) {
+void Art::load(SDL_Renderer* r) {
+    if (tried) return;
+    // SDL gives the executable directory in UTF-8, independent of the
+    // launch directory, player profile and the location of saved games.
+    const char* base=SDL_GetBasePath();
+    if (!base) { tried=true; return; }
+    const std::string path(base);
+    loadFrom(r,fs::path(std::u8string(path.begin(),path.end()))/"assets");
+}
+void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
     if (tried) return;
     tried=true;
     try {
-        auto path=bytes(folder/"classic-path.txt",4096);
-        while (!path.empty() && (path.back()=='\r' || path.back()=='\n')) path.pop_back();
-        if (path.starts_with("\xef\xbb\xbf")) path.erase(0,3);
-        if (path.empty()) {
-            const char* base=SDL_GetBasePath();
-            if (!base) return;
-            path=std::string(base)+"classic";
-        }
-        fs::path dir(std::u8string(path.begin(),path.end()));
         if (!dir.is_absolute() || !fs::is_directory(dir)) return;
-        auto icons=dir/"icons",extra=dir/"sequences";
+        const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
-        fs::path hdRoot;
-        if (!fs::is_directory(icons) && dir.filename()=="classic" &&
-            dir.parent_path().filename()=="hd" && dir.parent_path().parent_path().filename()=="tools")
-        {
-            const auto root=dir.parent_path().parent_path().parent_path();
-            icons=root/"m"/"GobImages"; extra=root/"data"/"art824";
-            audio=root/"data"/"sounds"/"soundeffects";
-            hdRoot=root/"data"/"hd";
-            cues=root/"data"/"all.sfx";
-        }
         constexpr const char* terrain[]{"ground.png","road.png","ridge.png"};
         for (int i=0;i<3;++i) {
             Frame tileFrame;
@@ -192,7 +182,7 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
             const auto start=loaded;
             if (k==vacuum || k<count) {
                 const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
-                std::istringstream in(bytes(dir/(stem+".txt"),65536));
+                std::istringstream in(bytes(classic/(stem+".txt"),65536));
                 std::string line,word;
                 for (int i=0;i<32 && std::getline(in,line);++i) {
                     std::istringstream header(line);
@@ -218,7 +208,7 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
                         }
                         if (right<=f.x || bottom<=f.y) { ++missing; continue; }
                         f.w=right-f.x; f.h=bottom-f.y;
-                        if (texture(r,dir/(stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png"),f)) ++loaded;
+                        if (texture(r,classic/(stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png"),f)) ++loaded;
                         else ++missing;
                     }
                 }
@@ -245,8 +235,7 @@ void Art::load(SDL_Renderer* r,const fs::path& folder) {
                 strips[code(symbol,i)].push_back(std::move(f));
             }
         }
-        if (hdRoot.empty()) hdRoot=dir/"hd";
-        hd.load(hdRoot,[&](const std::string& document,const std::string& strip) {
+        hd.load(dir/"hd",[&](const std::string& document,const std::string& strip) {
             const auto name=lower(document);
             int k=-1;
             if (name=="commandcenter.anir") k=command;

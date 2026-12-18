@@ -48,7 +48,8 @@ struct Art {
     bool once(SDL_Renderer*,int kind,int strip,float x,float y,int side,int age,bool keep=false) const;
     void sequences(SDL_Renderer*,const std::filesystem::path&);
     bool tried=false;
-    void load(SDL_Renderer* r,const std::filesystem::path& folder);
+    void load(SDL_Renderer* r);
+    void loadFrom(SDL_Renderer* r,const std::filesystem::path& dir);
     bool draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const;
     bool show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int side,
               bool icon=false,int clock=-1) const;

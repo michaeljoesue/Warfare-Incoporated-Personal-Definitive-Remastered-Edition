@@ -17,7 +17,9 @@
 
 在[云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml)里下载 **WI-Windows-x64**，完整解压，运行 **wi_front.exe**。各模式开局都是暂停，按 **空格** 运行。
 
-在 `%APPDATA%\WI\CopperCrossing\classic-path.txt` 里写上旧项目 `tools\hd\classic` 的路径，就会使用原作的动画、高清图和音效。这些素材只在本机读取，仓库和安装包都不含。
+**带素材的本机版本**完整解压后启动即可。游戏只从 wi_front.exe 旁的 `assets` 读取图片、动画和音效。移动游戏时一起移动该目录。存档和设置仍在原位置。公开构建使用内置画面，不上传个人素材。
+
+项目中的 `assets` 是独立副本。更新程序后，可在本机用 PowerShell 7.2 或更高版本执行 `./tools/Pack-Portable.ps1 -GameDirectory <云端程序解压目录> -Name WI-Portable`。脚本核对 `assets/SHA256SUMS` 并在 dist 生成新目录和压缩包，拒绝覆盖已有版本。无需访问旧项目。详见[素材说明](docs/sandbox.txt)。
 
 ## 本机构建
 

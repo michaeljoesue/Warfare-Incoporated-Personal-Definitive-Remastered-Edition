@@ -1,6 +1,6 @@
 # 开发日志
 
-更新于 2026-12-18。阶段为 T06.5，代码在 `main`，经 [PR #39](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/39) 合并，还没有通过你的实机验收。
+更新于 2026-12-18。T06.5 的 [PR #39](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/39) 是主线基准。以下本机素材整合接续 [PR #41](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/41)，尚待实机验收。
 
 状态分三种：**已交付**是代码写完、自动检查通过、试玩包里能用。**待详细测试**是已交付，但自动检查看不出好坏，要在你的电脑上试。**未完成**是还没做，或等你决定。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 统一规则 | 沙盒、遭遇战、故事任务用同一套规则、25 种对象、素材和迷雾 | [basin_test](../tests/basin_test.cpp) |
 | 旧版规则移植 | 射程、选目标、还击、采矿、矿脉、电力、施工等，逐条核对旧代码 | [规则表](sandbox.md) |
-| 旧版素材 | 38 份动画、22 个高清包、174 个音效，只读本机文件 | 逐帧试绘 |
+| 旧版素材 | 38 份动画映射、174 个音效事件，高清包由随附清单决定 | 逐帧试绘和逐条解码 |
 | 寻路 | 任意角度行驶，全队统一调度，车身不重叠 | [与 Modern 对照](modern.md) |
 | 遭遇战 | 四张图，三档电脑对手，公平收支，受迷雾限制。可用沙盒的放置、改图、换边和迷雾开关 | [match_test](../tests/match_test.cpp)，24 局全部分出胜负 |
 | 故事任务 | 山脊哨站四关，每档难度都能赢也能输 | match_test |
@@ -86,6 +86,8 @@
 | 地形速度 | 所有可通行地面速度相同。 | 每种地形、每类底盘速度不同，混凝土上快 10%。 | 每种地形、每类底盘速度不同。泰伯利亚黎明里履带车在路上快 43%，步兵快 71%，轮式不变。红警的数值在 rules.ini。 | 待定 |
 
 ## 记录
+
+**2026-12-18　素材随游戏携带。** 所有模式共用程序旁的 assets。取消旧项目路径配置，存档、设置和玩法不变。项目本机素材用单独清单核对，[打包脚本](../tools/Pack-Portable.ps1)可以把新程序和素材组合为离线包。美术源文件留在本机制作目录。导入地形和关卡原文件不代表已经支持其格式。公开云测用合成素材，完整资源还需运行本机 --check-library 检查。
 
 **2026-12-18　PR #39 按你的要求合并到 main。** 实机验收仍在进行，待测项目见上。
 

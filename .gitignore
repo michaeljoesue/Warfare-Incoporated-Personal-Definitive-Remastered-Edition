@@ -5,6 +5,8 @@
 /.zig-cache/
 /.vs/
 /local-data/
+# Personal library, sources and generated inventory stay off the public remote.
+/assets/
 /saves/
 *.user
 *.suo
