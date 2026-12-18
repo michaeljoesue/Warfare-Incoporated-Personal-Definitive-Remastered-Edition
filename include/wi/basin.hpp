@@ -1,7 +1,5 @@
 #pragma once
 #include "wi/fleet.hpp"
-#include "wi/copper.hpp"
-#include "wi/watch_rules.hpp"
 #include <array>
 #include <filesystem>
 #include <string>
@@ -221,7 +219,6 @@ private:
     std::vector<atlas::Request> requests;
     void gather(Actor& a);
     void book(int side,int amount,bool refund);
-    int refundable(int side) const;
     void act(Actor& a);
     void fire(Actor& a,int pos,const Actor* enemy);
     bool aim(Actor& a,int pos);

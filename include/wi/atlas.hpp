@@ -1,5 +1,4 @@
 #pragma once
-#include <cstdint>
 #include <vector>
 #include <string>
 
@@ -27,35 +26,5 @@ public:
     }
     bool edit(int x,int y,bool wall);
     bool clear(Point a,Point b,int radius=10) const;
-    const auto& rows() const { return cells; }
-};
-
-struct Route {
-    std::vector<Point> path;
-    int expanded=0;
-    bool found() const { return !path.empty(); }
-};
-
-// One immutable terrain snapshot. Exposed convex corners are connected
-// lazily and the connections survive subsequent independent orders.
-class Navigator {
-    Terrain map;
-    int margin;
-    std::vector<Point> corners;
-    // Signs towards the wall each corner goes round.
-    std::vector<Point> walls;
-    bool taut(int corner,Point other) const {
-        const Point p=corners[corner],q=walls[corner];
-        return (other.x-p.x)*q.x*((other.y-p.y)*q.y)<=0;
-    }
-    std::vector<std::vector<signed char>> links;
-    std::vector<int> lattice;
-    std::vector<unsigned char> exits;
-    Route dense(Point,Point);
-    bool glimpse(Point,Point) const;
-    void tighten(std::vector<Point>& path) const;
-public:
-    explicit Navigator(Terrain map,int radius=10);
-    Route plan(Point from,Point to);
 };
 }

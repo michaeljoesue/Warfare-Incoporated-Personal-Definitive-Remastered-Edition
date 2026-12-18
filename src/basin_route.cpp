@@ -51,13 +51,8 @@ void World::settle() {
     for (const auto& a:all) if (a.ready() && (a.kind==hq || a.kind==dominion)) live|=1<<a.side;
     bases|=live;
     if (bases!=3 || live==3 || !ticks) return;
-    // Use Watch's post-combat rule priority. Simultaneous losses draw.
-    static const watch::Operation duel{65,{1,1,0},1,0,false,true,0,0,{
-        {1,watch::When::destroyed,watch::Effect::defeat,0,0,100},
-        {2,watch::When::cleared,watch::Effect::victory,0,0,10}}};
-    watch::Script script;
-    const auto events=script.run(duel,{0,0,false,!(live&1),!(live&2)},ticks,true);
-    if (events.count) result=int(copper::basesLeft((live&1)!=0,(live&2)!=0));
+    // One for the west, two for the east. Simultaneous losses draw.
+    result=live?live:3;
 }
 
 atlas::Kind World::body(int k) {
@@ -111,17 +106,15 @@ void World::route(const std::vector<atlas::Request>& intents) {
         fleet.enlist(a.next>=0?a.from:rest(a),body(a.kind));
         auto r=intents[&a-all.data()];
         if (a.id==escape.member) retreat={int(units.size()),escape.path};
-        r.waited=a.wait; r.team=a.side; r.tiles=true;
+        r.waited=a.wait; r.team=a.side;
         r.speed=a.def().speed; r.carry=a.credit;
-        r.heading=a.motion.duration?a.dir:-1;
         r.press=r.goal>=0?a.press:0;
-        r.nimble=true; r.from=r.to=a.next>=0?a.from:rest(a);
         // Parked units and trucks queuing for a bay step aside on request.
         r.soft=r.goal<0 && a.next<0 && (a.action==idle ||
             (a.action==haul && a.ticket && !a.service));
         r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
-            r.committed=a.next; r.motion=a.motion; r.to=a.to;
+            r.motion=a.motion; r.to=a.to;
             // Should the leg be replaced now, it starts from a whole pixel.
             const auto p=a.track();
             const double gained=((std::lround(p.x)-p.x)*(a.to.x-a.from.x)+(std::lround(p.y)-p.y)*(a.to.y-a.from.y))/
@@ -134,8 +127,8 @@ void World::route(const std::vector<atlas::Request>& intents) {
     fleet.dispatch(batch,retreat);
     escape=retreat.member<0?atlas::Pullout{}:
         atlas::Pullout{units[retreat.member]->id,std::move(retreat.path)};
-    following+=fleet.metrics().follows;
-    yields+=fleet.metrics().yields;
+    following+=fleet.follows;
+    yields+=fleet.yields;
     // Settled front ranks must stay in the formation while Atlas shifts
     // vacancies through them. Turning them into idle walls can seal the
     // last unclaimed bay. Release the order atomically per destination.
@@ -166,7 +159,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
         a.credit=std::clamp(batch[i].carry+surplus(a),0,a.def().speed-1);
         a.oldDir=a.dir;
         // Eight drawn bearings. Near the edge between two, keep the one shown.
-        const double eighths=b.turn*4/std::numbers::pi;
+        const double eighths=std::atan2(double(b.end.y-b.start.y),double(b.end.x-b.start.x))*4/std::numbers::pi;
         if (std::abs(std::remainder(eighths-(a.dir-2),8.))>.65) a.dir=(10+int(std::lround(eighths)))%8;
         a.wait=0;
         ++legs; transit=std::max(transit,a.motion.duration);

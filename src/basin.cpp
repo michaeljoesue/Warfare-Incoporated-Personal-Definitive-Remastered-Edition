@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include "wi/yard.hpp"
 
 namespace wi::basin {
 namespace {
@@ -181,16 +180,9 @@ const char* World::order(int id,int k,int pos) {
     if (factory(a->kind)) a->last=k;
     return nullptr;
 }
-int World::refundable(int side) const {
-    int total=0;
-    for (const auto& a:all) if (a.alive() && a.side==side) total+=a.paid;
-    return total;
-}
 void World::book(int side,int amount,bool refund) {
     auto& s=team[side];
-    depot::Account bank{grid(side).storage,s.credits,refund?0:amount,refundable(side)};
-    depot::postTo(bank,refund?depot::Line::refund:depot::Line::charge,amount);
-    s.credits=bank.balance;
+    s.credits+=refund?amount:-amount;
     s.spent+=refund?-amount:amount;
 }
 bool World::cancel(int id) {
@@ -297,7 +289,7 @@ void World::produce(Actor& a) {
     const int k=a.queue[0],time=duration(k);
     auto* site=get(a.site);
     if (a.work<time) {
-        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):depot::installment(a.work+1,cost(k),time);
+        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):cost(k)*(a.work+1)/time;
         if (s.credits<payment-a.paid) return;
         book(a.side,payment-a.paid,false);
         if (site) {
@@ -380,7 +372,7 @@ bool World::protect(int id,int p,bool patrolRoute,int ally) {
 void World::move(Actor& a,int to,int range,int object) {
     if (!valid(to)) return;
     auto& request=requests[&a-all.data()];
-    request.goal=to; request.reach=range; request.tiles=true;
+    request.goal=to; request.reach=range;
     if (auto* b=get(object)) {
         request.width=b->def().w; request.height=b->def().h;
     }
@@ -493,10 +485,11 @@ void World::gather(Actor& a) {
         constexpr int apron=4,threshold=1;
         if (span(a.pos,pad)>apron) { move(a,pad,apron); return; }
         if (!a.ticket) a.ticket=nextTicket++;
-        depot::DockQueue queue;
+        // The oldest ticket goes first.
+        int first=0,oldest=0;
         for (const auto& b:all) if (b.alive() && b.home==a.home && b.action==haul)
-            queue.offer(b.id,b.ticket);
-        if (queue.first!=a.id) return;
+            if (b.ticket && (!oldest || b.ticket<oldest)) { first=b.id; oldest=b.ticket; }
+        if (first!=a.id) return;
         const auto* inside=get(at(pad));
         if (!inside || inside->next>=0) move(a,pad,0);
         else if (span(a.pos,pad)>threshold) move(a,pad,threshold);
@@ -605,7 +598,8 @@ void World::alarm(Actor& a,int assailant) {
 
 void World::impacts() {
     std::erase_if(effects,[&](auto& e){return e.end<=ticks;});
-    copper::Volley<limit> damage;
+    // Everything that lands in an update does so at once.
+    std::array<int,limit> damage{};
     std::array<int,limit> hostile{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
@@ -616,7 +610,7 @@ void World::impacts() {
     }
     for (int i=0;i<limit;++i) if (damage[i] && all[i].alive()) {
         auto& a=all[i];
-        const int left=damage.remaining(i,a.hp);
+        const int left=std::max(0,a.hp-damage[i]);
         if (left) {
             const bool sound=a.hp*2>=a.def().hp;
             a.hp=left;
