@@ -134,22 +134,50 @@ void roadTile(SDL_Surface* dst,int x,int y,Neighbours near,const Stamp& road,con
         }
     }
 }
-void riverTile(SDL_Surface* dst,int x,int y,Neighbours near,const Stamp& source,bool sand,bool bridge,bool horizontal) {
+// Interpolate the four closest cell centres. This rounds both banks of
+// diagonal runs while keeping the centre of every cell on its assigned side.
+struct Contour {
+    bool cells[3][3]{};
+    bool any=false;
+    Contour(const World& w,int p,bool stream) {
+        for (int j=0;j<3;++j) for (int i=0;i<3;++i) {
+            const int q=cell(std::clamp(col(p)+i-1,0,width-1),std::clamp(row(p)+j-1,0,height-1));
+            const char c=w.surface(q);
+            cells[j][i]=stream?wet(c):c=='#';
+            any|=cells[j][i];
+        }
+    }
+    float depth(int i,int j) const {
+        const int u=i<12?0:2,v=j<12?0:2;
+        const float x=std::abs(i-11.5f)/edge,y=std::abs(j-11.5f)/edge;
+        const float top=cells[1][1]*(1-x)+cells[1][u]*x;
+        const float bottom=cells[v][1]*(1-x)+cells[v][u]*x;
+        return (top*(1-y)+bottom*y-.5f)*edge;
+    }
+};
+void riverTile(SDL_Surface* dst,int x,int y,Neighbours near,const Stamp& source,const Contour& water,
+               bool sand,bool bridge,bool horizontal) {
     auto* pattern=source.image.get();
     for (int j=0;j<edge;++j) for (int i=0;i<edge;++i) {
         const int a=x*edge+i,b=y*edge+j;
         const int noise=((a*73+b*151)^(a*b*3))&15;
-        auto bank=[](char c,int dist){return wet(c) || c==' '?edge:dist;};
-        const int depth=std::min({bank(near.w,i),bank(near.n,j),bank(near.e,23-i),bank(near.s,23-j)});
-        const int ripple=int(1.2*std::sin(.24*a+.5*std::sin(.34*b))+.9*std::cos(.37*b));
-        const int shore=std::clamp(depth+ripple+noise/8,0,9);
-        const auto water=sand?pixel(pattern,17+(a+2*ripple)%15,b%pattern->h):
-            pixel(pattern,a%pattern->w,28+(b+ripple+12)%12);
-        const auto rim=sand?pixel(pattern,7+shore,(a+b)%pattern->h):
-            pixel(pattern,(a+b)%pattern->w,9+shore*2);
+        const float bend=std::sin(a*.15f+b*.18f)+.6f*std::cos(a*.31f-b*.27f);
+        const float depth=water.depth(i,j)+bend+noise*.085f;
+        if (depth< -4 && !bridge) continue;
+        const int step=std::clamp(int(depth+4),0,9);
+        const int alongBank=a+b+int(7*bend);
+        const auto rim=sand?pixel(pattern,6+step,(alongBank+48)%pattern->h):
+            pixel(pattern,(alongBank+96)%pattern->w,9+step*2);
+        const float flow=std::sin(a*.036f+b*.067f)+std::sin(b*.087f-a*.055f);
+        const float wave=std::sin(1.4f*b+.65f*bend+flow*3+.16f*a);
+        const int tx=a+int(8*flow+3*wave)+64,ty=b+int(3*bend+wave)+32;
+        const auto sample=sand?pixel(pattern,17+tx%13,ty%pattern->h):pixel(pattern,46+tx%21,30+ty%11);
+        auto pool=mix(sample,sand?0x195062:0x144b52,158+noise*3);
+        pool=mix(pool,0x83bda9,std::clamp(int(12+11*flow+10*wave+noise),0,60));
+        if (wave>.78f && flow>1.05f) pool=mix(pool,0xacd7c1,35+noise*3);
         auto& c=pixel(dst,a,b);
-        c=mix(rim,water,std::clamp(64*(shore-4),0,256));
-        if (shore>5) c=mix(c,0x15546a,45+noise*3);
+        const auto color=mix(rim,pool,std::clamp(int((depth-1)*85),0,256));
+        c=mix(c,color,std::clamp(int((depth+4)*100),0,256));
         if (!bridge) continue;
         // Use a continuous deck across adjacent lanes. Rails are only
         // painted on the exposed edges, never down the middle of a span.
@@ -213,7 +241,7 @@ struct Terrain::Pack {
         river=lookup(sand?"river04":"river09");
         stone=lookup(sand?"cliff06":"cliff24");
         if (crossing) expect(crossing->w==3 && crossing->h==3 && crossing->fits(4,open));
-        if (river) expect(river->w>=2 && river->h>=(sand?2:3));
+        if (river) expect(river->w>=(sand?2:3) && river->h>=(sand?2:3));
         single=lookup(cookie==5004?"cliff14":"pond01");
         expect(single && single->w==1 && single->h==1 && single->fits(0,blocked));
         std::stable_sort(ridges.begin(),ridges.end(),[](auto a,auto b){return a->solids>b->solids;});
@@ -252,26 +280,30 @@ struct Terrain::Pack {
             if (!SDL_BlitSurface(t->image.get(),&src,sheet.get(),&dst)) return false;
             const Neighbours near(world,p);
             if (material=='+' && road && crossing) roadTile(sheet.get(),x,y,near,*road,*crossing);
-            if (wet(material)) {
-                if (!river) return false;
-                riverTile(sheet.get(),x,y,near,*river,sand,material=='=',world.horizontalBridge(p));
+            if (wet(material) && !river) return false;
+            if (river && (wet(material) || material=='.')) {
+                const Contour channel(world,p,true);
+                if (channel.any) riverTile(sheet.get(),x,y,near,*river,channel,sand,material=='=',world.horizontalBridge(p));
             }
             if (material=='#' && stone) {
                 // A common stone texture connects the cut edges of different
                 // cliff stamps, without bleeding a single pixel onto a route.
                 auto* cliff=stone->image.get();
+                const Contour ridge(world,p,false);
                 for (int j=0;j<edge;++j) for (int i=0;i<edge;++i) {
                     const int a=x*edge+i,b=y*edge+j;
                     auto& color=pixel(sheet.get(),a,b);
-                    const int boundary=std::min({near.w=='#'?24:i,near.e=='#'?24:23-i,
-                                                 near.n=='#'?24:j,near.s=='#'?24:23-j});
-                    if (boundary<2) continue;
-                    const int noise=(a*161+b*83+(a^b)*41)%23;
-                    const int joint=std::min({i,j,23-i,23-j});
-                    auto fill=pixel(cliff,cliff->w/4+a%(cliff->w/2),cliff->h/4+b%(cliff->h/2));
-                    if (near.s!='#' && j>14) fill=mix(fill,0x271b1c,100);
-                    color=mix(color,fill,std::min(230,(boundary-1)*36+noise)*
-                        (t==single?100:joint<4?85-10*joint:40)/100);
+                    const float warp=std::sin(.19f*a+.09f*b)+.8f*std::cos(.13f*b-.11f*a);
+                    const float depth=ridge.depth(i,j)+warp;
+                    const int u=cliff->w/4+(a+int(3*warp)+24)%(cliff->w/2);
+                    const int v=cliff->h/4+(b+int(4*warp)+24)%(cliff->h/2);
+                    auto fill=pixel(cliff,u,v);
+                    const int shade=std::clamp(int((j-7)*9-10*warp),0,130);
+                    if (near.s!='#') fill=mix(fill,0x241817,shade);
+                    if (near.n!='#' && j<7) fill=mix(fill,0xffdfa3,70-j*10);
+                    const int seam=std::min({i,j,23-i,23-j});
+                    const int blend=std::clamp(int((depth+1)*42),0,t==single?248:std::max(118,230-seam*14));
+                    color=mix(color,fill,blend);
                 }
             }
             Uint32 red=0,green=0,blue=0;

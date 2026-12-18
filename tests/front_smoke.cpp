@@ -542,9 +542,10 @@ static void gallery(SDL_Renderer* r,const std::filesystem::path& root,const wi::
 }
 // Measure the green channel at the actual rendered minimap pixels. A marker
 // snapped to either the reservation or integer screen pixels fails this test.
-static void markerCheck(SDL_Renderer* r,const std::filesystem::path& root) {
+static int markerProbe(SDL_Renderer* r,const std::filesystem::path& root,float density) {
     namespace b=wi::basin;
     Front f(root);
+    f.screen.density=density;
     choose(f,0); choose(f,3);
     auto& v=*f.field;
     v.showArt=false;
@@ -563,23 +564,38 @@ static void markerCheck(SDL_Renderer* r,const std::filesystem::path& root) {
             v.subTick=.25f*(n%4);
             f.draw(r);
             const auto mark=v.radarPoint(*w.get(id));
-            const SDL_Rect box{int(mark.x)-3,int(mark.y)-2,7,5};
+            const SDL_Rect box{int(mark.x*density)-3,int(mark.y*density)-2,7,5};
             std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> s(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
             float sum=0,moment=0;
             for (int j=0;j<box.h;++j) for (int i=0;i<box.w;++i) {
-                Uint8 red,g,blue,a;
+                Uint8 red=0,g=0,blue=0,a=0;
                 check(s && SDL_ReadSurfacePixel(s.get(),i,j,&red,&g,&blue,&a),"radar pixel");
                 const int weight=std::max(0,int(g)-0x53);
                 sum+=weight; moment+=(box.x+i+.5f)*weight;
             }
-            check(sum>0 && std::abs(moment/sum-mark.x)<.05f,"radar subpixel position");
+            check(sum>0 && std::abs(moment/sum-mark.x*density)<.05f,"radar subpixel position");
             if (n && moment/sum>prior+.001f) ++changes;
             prior=moment/sum;
             ++frames;
         }
         check(changes>=12,"marker stops between cells");
     }
-    std::printf("RADAR pixels=%d vehicles=tank+miner motion=subpixel\n",frames);
+    return frames;
+}
+static void markerCheck(SDL_Renderer* r,const std::filesystem::path& root) {
+    int frames=markerProbe(r,root,1);
+    for (int width:{1280,1800}) {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixels(
+            SDL_CreateSurface(width,width*5/8,SDL_PIXELFORMAT_ARGB8888),SDL_DestroySurface);
+        check(bool(pixels),"minimap test surface");
+        std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> scaled(
+            SDL_CreateSoftwareRenderer(pixels.get()),SDL_DestroyRenderer);
+        check(scaled && SDL_SetRenderDrawBlendMode(scaled.get(),SDL_BLENDMODE_BLEND) &&
+              SDL_SetRenderLogicalPresentation(scaled.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH),
+              "minimap display scale");
+        frames+=markerProbe(scaled.get(),root,width/1440.f);
+    }
+    std::printf("RADAR pixels=%d vehicles=tank+miner motion=subpixel widths=1280+1440+1800\n",frames);
 }
 static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art* library=nullptr) {
     namespace b=wi::basin;
@@ -597,7 +613,27 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     check(w.land.size()==b::tiles && w.surface(b::cell(27,15))=='=' && w.surface(b::cell(27,13))=='~'
           && w.first(0,b::processor) && w.first(1,b::bullpup) && w.safe(),"load TwinFords.map");
     const auto original=w;
+    for (int p=0;p<b::tiles;++p) if (!w.rock[p]) {
+        bool exit=false;
+        for (int dir:{-1,1}) for (int q:{b::offset(p,dir,0),b::offset(p,0,dir)})
+            if (b::valid(q) && !w.rock[q]) exit=true;
+        check(exit,"isolated TwinFords tile");
+    }
+    for (int side:{0,1}) {
+        auto crossing=w;
+        auto at=[&](int x){return side?b::cell(63-x,48):b::cell(x,15);};
+        const int id=crossing.spawn(side,b::broadsword,at(21));
+        check(id && !crossing.direct(id,at(36)),"order across TwinFords");
+        bool deck=false;
+        for (int i=0;i<300 && crossing.get(id)->pos!=at(36);++i) {
+            crossing.step();
+            check(crossing.safe(),"TwinFords movement");
+            deck|=crossing.surface(crossing.get(id)->pos)=='=';
+        }
+        check(deck && crossing.get(id)->pos==at(36),"TwinFords bridge not traversed");
+    }
     if (library) {
+        v.x=550; v.y=410;
         v.center(b::cell(28,16));
         auto shot=[&](const char* file) {
             v.until=0;
@@ -641,7 +677,7 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     check(v.replayOk && !v.playback && w.safe(),"map replay");
     fs::remove(file); fs::remove(broken); fs::remove(dir/"maps"/"Basin-1.map.bak");
     fs::remove(dir/"maps"); fs::remove(dir);
-    std::printf("MAP TwinFords=ok brushes=ok roundtrip=ok backup=ok invalid=refused drop=ok replay=ok\n");
+    std::printf("MAP TwinFords=ok brushes=ok roundtrip=ok backup=ok invalid=refused drop=ok replay=ok bridges=2\n");
 }
 void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
     const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));

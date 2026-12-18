@@ -332,7 +332,7 @@ void View::apply(int p) {
         if (!world.landscape(p,tool==waterBrush?'~':tool==bridgeBrush?'=':'+'))
             tell(tool==bridgeBrush?"PLACE ON FREE WATER":"CLEAR UNITS AND ORE FIRST");
     }
-    else if (tool==eraseTile && !world.land.empty()) {
+    else if (tool==eraseTile && (!world.land.empty() || (tab==4 && page && match.free()))) {
         if (!world.landscape(p,'.')) tell("TILE RESERVED");
     }
     else if (!world.paint(p,tool==addOre?50:tool==addRock?-1:0)) tell("TILE RESERVED");
@@ -435,10 +435,10 @@ void View::replayTick() {
         const auto& cmd=tape[cursor++];
         copy.subTick=cmd.subTick;
         // Clicks mean what they meant on the screen they were made on.
-        const auto cam=copy.cam; const auto seat=copy.screen;
+        const auto camera=copy.cam; const auto seat=copy.screen;
         copy.cam=cmd.cam; copy.screen=cmd.screen;
         copy.process(cmd.event,cmd.modifiers);
-        copy.cam=cam; copy.screen=seat;
+        copy.cam=camera; copy.screen=seat;
     }
     copy.paused=false; copy.speed=speed; copy.until=0;
     if (copy.world.ticks<world.ticks) { copy.step(); return; }

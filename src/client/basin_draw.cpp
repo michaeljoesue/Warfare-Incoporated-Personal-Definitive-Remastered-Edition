@@ -489,13 +489,22 @@ void effects(Canvas& c,const View& v,bool ground) {
 }
 // A unit only travels two minimap pixels per cell. Distribute its square
 // across neighbouring pixels by coverage so a fraction of a pixel is visible.
-void movingMarker(Canvas& c,SDL_FPoint at,Color tint) {
+void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
     const float x=std::clamp(at.x-miniScale*.5f,float(miniX),float(miniX+(width-1)*miniScale));
     const float y=std::clamp(at.y-miniScale*.5f,float(miniY),float(miniY+(height-1)*miniScale));
-    const float left=std::floor(x),top=std::floor(y),dx=x-left,dy=y-top;
-    for (int j=0;j<=miniScale;++j) for (int i=0;i<=miniScale;++i) {
-        const float a=(i==0?1-dx:i==miniScale?dx:1)*(j==0?1-dy:j==miniScale?dy:1);
-        if (a>0) c.box(left+i,top+j,1,1,tint,Uint8(std::lround(a*255)));
+    // Work in physical pixels. At fractional UI sizes two logical pixel
+    // boxes can otherwise snap to the same pixel and overpaint one another.
+    struct Span { float first,length,weight; };
+    auto split=[&](float atPixel) {
+        const float lo=std::floor(atPixel),end=atPixel+std::max(1.f,miniScale*density),hi=std::ceil(end);
+        return std::array<Span,3>{{{lo,1,lo+1-atPixel},{lo+1,hi-lo-2,1},{hi-1,1,end-hi+1}}};
+    };
+    const auto xs=split((x+c.offsetX())*density),ys=split(y*density);
+    for (auto u:xs) for (auto v:ys) {
+        if (u.length<=0 || v.length<=0) continue;
+        const float a=u.weight*v.weight;
+        c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,
+              tint,Uint8(std::lround(a*255)));
     }
 }
 void control(Canvas& c,View& v,Actor* a,bool native) {
@@ -570,7 +579,7 @@ void control(Canvas& c,View& v,Actor* a,bool native) {
               b.kind==replicator?gold:b.side?red:blue);
     }
     for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
-        movingMarker(c,v.radarPoint(b),b.side?red:blue);
+        movingMarker(c,v.radarPoint(b),b.side?red:blue,v.screen.density);
     if (const auto* story=v.match.story();story && valid(story->beacon) && !v.match.linked)
         outline(c,miniX+2.f*col(story->beacon)-4,miniY+2.f*row(story->beacon)-4,9,9,w.ticks/6%2?gold:paper);
     const float z=v.scale();
@@ -640,8 +649,8 @@ void objectives(Canvas& c,const View& v) {
     const auto& m=v.match;
     const float x=ox+10,top=oy+10,tall=14+22*float(story->goals.size());
     c.box(x,top,372,tall,ink); c.box(x,top,3,tall,gold);
-    int limit=0;
-    for (const auto& r:story->rules) if (r.when==When::clock && r.then==Then::lose) limit=r.value;
+    int deadline=0;
+    for (const auto& r:story->rules) if (r.when==When::clock && r.then==Then::lose) deadline=r.value;
     float y=top+11;
     for (const auto& g:story->goals) {
         const bool done=m.done(g);
@@ -650,7 +659,7 @@ void objectives(Canvas& c,const View& v) {
         switch (g.when) {
             case When::relayLost: state=to_string(now)+"%"; break;
             case When::clock: state=timeText(std::max(0,g.value-now)); break;
-            case When::holding: state=done?"LINKED":now?to_string(now*100/g.value)+"%":timeText(std::max(0,limit-m.world.ticks)); break;
+            case When::holding: state=done?"LINKED":now?to_string(now*100/g.value)+"%":timeText(std::max(0,deadline-m.world.ticks)); break;
             default: if (g.value>0) state=to_string(std::min(g.value,now))+"/"+to_string(g.value);
         }
         c.box(x+12,y-1,9,9,done?blue:edge);
