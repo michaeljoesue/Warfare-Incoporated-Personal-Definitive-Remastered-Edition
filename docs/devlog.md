@@ -1,6 +1,6 @@
 # 开发日志
 
-更新于 2026-12-18。阶段为 T06.5，代码在 `claude/t06-6-traffic-legacy`，对应 [PR #39](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/39)，尚未合并，也还没有通过你的实机验收。
+更新于 2026-12-18。阶段为 T06.5，代码在 `main`，经 [PR #39](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/39) 合并，还没有通过你的实机验收。
 
 状态分三种：**已交付**是代码写完、自动检查通过、试玩包里能用。**待详细测试**是已交付，但自动检查看不出好坏，要在你的电脑上试。**未完成**是还没做，或等你决定。
 
@@ -66,7 +66,6 @@
 | 按车型区分加减速 | 没做。现在所有车共用一套加速手感 |
 | T06.4 高清地形 | 搁置，草稿在 [PR #36](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/36) |
 | T07、T08 | 按你的决定搁置 |
-| 合并 PR #39 | 等你验收后决定 |
 
 ## 规则取舍表
 
@@ -88,6 +87,7 @@
 
 ## 记录
 
+**2026-12-18　PR #39 按你的要求合并到 main。** 实机验收仍在进行，待测项目见上。
 **2026-12-18　规则对照加入 C&C Remastered。** 读了 EA 公开的红色警戒和泰伯利亚黎明源码，对照表从 52 条增加到 59 条，新增行进间开火、步兵卧倒、抢修、乘员逃生，以及缺电对研究、防御塔和建筑的影响。核对时发现本项目断电会暂停研究，和旧版不一致，旧文档也写错了，文档已改，代码等你决定。
 
 **2026-12-18　显示设置。** 去掉显示测试，界面大小并入 DISPLAY 页。窗口大小增加到 4K，只列出屏幕放得下的档位。
