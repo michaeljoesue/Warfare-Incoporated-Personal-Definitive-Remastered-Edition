@@ -59,8 +59,10 @@ void ridge(Canvas& c,const World& w,int p,float x,float y,int n) {
         c.line(u,v-1,u+3,v-1,0xd68d58);
     }
 }
-void terrain(Canvas& c,const View& v) {
+bool terrain(Canvas& c,const View& v) {
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
+    const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
+    const bool native=v.showArt && v.art.ground[v.desert].draw(c.r,v.world.rock,bounds);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
@@ -76,7 +78,7 @@ void terrain(Canvas& c,const View& v) {
         const bool junction=row(p)>10 && row(p)<53 && std::abs(d)<=1;
         const bool cliff=v.world.rock[p]!=0;
         const int variant=cliff?2:road?1:0;
-        const bool textured=v.showArt && v.art.show(c.r,count+4+variant,40,0,x,y,false);
+        const bool textured=native || (v.showArt && v.art.show(c.r,count+4+variant,40,0,x,y,false));
         if (!textured) {
             c.box(x,y,32,32,earth[band]);
             if (!cliff && junction) {
@@ -107,10 +109,11 @@ void terrain(Canvas& c,const View& v) {
             if (cliff) ridge(c,v.world,p,x,y,n);
         }
         if (!v.world.visible(v.side,p)) {
-            c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
+            if (native) c.box(x,y,32,32,0x091520,168);
+            else c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
             continue;
         }
-        if (v.showArt && !textured && !road && !junction && !v.world.ore[p]) {
+        if (v.showArt && (!textured || (native && !cliff)) && !road && !junction && !v.world.ore[p]) {
             if (cliff && n%5==1) v.art.show(c.r,symbol,7,0,x+16,y+17,false,true);
             else if (!cliff && n%43==0) v.art.show(c.r,symbol,8+(n/43)%8,0,x+16,y+14,false,true);
             else if (!cliff && n%19==0) v.art.show(c.r,symbol,16+(n/19)%6,0,x+16,y+16,false,true);
@@ -131,6 +134,7 @@ void terrain(Canvas& c,const View& v) {
             }
         }
     }
+    return native;
 }
 // Further than some pixels outside the part of the map on screen.
 bool off(const View& v,float x,float y,float margin) {
@@ -477,7 +481,7 @@ void effects(Canvas& c,const View& v,bool ground) {
         }
     }
 }
-void control(Canvas& c,View& v,Actor* a) {
+void control(Canvas& c,View& v,Actor* a,bool native) {
     const auto& w=v.world;
     const auto g=w.grid(v.side);
     const auto& s=w.team[v.side];
@@ -537,8 +541,9 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     for (int p=0;p<tiles;++p) {
         const int x=miniX+2*col(p), y=miniY+2*row(p);
-        const auto tone=!w.known(v.side,p)?ink:w.rock[p]?0x9e6852:!w.visible(v.side,p)?0x393b37:
-            w.ore[p]?light:0x60533f;
+        const Color ground=native?v.art.ground[v.desert].color(p):w.rock[p]?0x9e6852:0x60533f;
+        const auto tone=!w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
+            w.ore[p]?light:ground;
         c.box(float(x),float(y),2,2,tone);
     }
     for (const auto& b:w.all) if (b.alive() && w.seen(v.side,b)) {
@@ -702,7 +707,7 @@ void View::draw(SDL_Renderer* r) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    terrain(c,*this);
+    const bool native=terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
     // Whatever stands further south covers what is behind it.
@@ -742,7 +747,7 @@ void View::draw(SDL_Renderer* r) {
     }
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
-    control(c,*this,a);
+    control(c,*this,a,native);
     objectives(c,*this);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
@@ -770,6 +775,7 @@ void View::draw(SDL_Renderer* r) {
     c.label(24,foot+816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
     c.label(24,foot+863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL + 0-9 GROUP    ESC "+(match.free()?"BACK":"MENU"),muted);
+    button(c,704,foot+850,166,36,native?(desert?"F10   DESERT":"F10   GRASSLAND"):"F10   DEFAULT",slate,native?gold:muted);
     button(c,884,foot+850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
 }

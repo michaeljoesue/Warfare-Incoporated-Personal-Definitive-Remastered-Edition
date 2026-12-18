@@ -402,6 +402,21 @@ void View::replayTick() {
 }
 void View::event(const SDL_Event& e) {
     const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
+    // The terrain skin belongs to the viewer, never to an order or replay.
+    const bool mouse=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP;
+    const bool terrainButton=mouse && e.button.button==SDL_BUTTON_LEFT && !drag && !grabbing && !scrolling &&
+        inside(e.button.x,e.button.y-(screen.h-designH),704,850,166,36);
+    if (!help && !report && !leave && !confirm && (terrainButton || (key && e.key.key==SDLK_F10))) {
+        if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
+        if (!showArt) tell("F3   /   ENABLE ART FIRST");
+        else if (art.tried && !art.ground[!desert].templates()) tell("TERRAIN PACK UNAVAILABLE");
+        else {
+            desert=!desert;
+            if (playback) playback->desert=desert;
+            tell(desert?"TERRAIN   /   DESERT":"TERRAIN   /   GRASSLAND");
+        }
+        return;
+    }
     if (playback) {
         if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST || (key && (e.key.key==SDLK_ESCAPE || e.key.key==SDLK_F5))) {
             playback.reset(); paused=true; phase=0; tell("REPLAY STOPPED");
@@ -414,7 +429,7 @@ void View::event(const SDL_Event& e) {
         playback=std::make_unique<View>(folder);
         playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
         playback->cam=cam; playback->screen=screen;
-        playback->art=art; playback->showArt=showArt;
+        playback->art=art; playback->showArt=showArt; playback->desert=desert;
         playback->selected=initialSelection;
         cursor=0; phase=0; paused=true; replayOk=false; return;
     }

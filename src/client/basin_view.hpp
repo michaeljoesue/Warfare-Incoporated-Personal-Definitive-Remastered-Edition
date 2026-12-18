@@ -5,6 +5,7 @@
 #include <vector>
 #include <map>
 #include "hd_library.hpp"
+#include "terrain.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -30,6 +31,7 @@ struct Art {
         std::vector<Layer> overlays;
     };
     std::map<int,std::vector<Frame>> strips;
+    std::array<Terrain,2> ground;
     int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
     std::filesystem::path audio,cues;
     // Strip numbers by document and original strip name.
@@ -96,6 +98,7 @@ struct View {
     void present(float fraction);
     SDL_FPoint point(const Actor& a) const;
     Art art;
+    bool desert=false;
     std::filesystem::path folder;
     std::vector<int> selected;
     std::array<std::array<std::vector<int>,10>,2> groups;

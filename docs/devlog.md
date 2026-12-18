@@ -4,6 +4,14 @@
 
 状态分三种：**已交付**是代码写完、自动检查通过、试玩包里能用。**待详细测试**是已交付，但自动检查看不出好坏，要在你的电脑上试。**未完成**是还没做，或等你决定。
 
+## T06.6 第一轮地形接入
+
+接续 [#42](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/42) 的离线素材包。先做地形显示，保留 `.map` 约定。当前版本仍由代码生成 64 × 64 布局，没有改写地图或存档，也没有导入 `.ld` 关卡。
+
+- [地形读取和绘制](../src/client/terrain.cpp)直接使用程序旁的 `assets/terrain/grassy.tc` 与 `desert.tc`，分别含 85 和 98 个模板。按已有阻挡格匹配山崖，未覆盖的障碍用单格模板。铺设仅使用匹配当前布局的部分模板，河流、桥梁和任务物件没有自动生成。
+- F10 或底栏按钮切换本次运行的地形。小地图取自同一批图块。可见性、矿石数量、建筑占地和 Atlas 通行判定仍由原有对局决定。地形集缺失或损坏时保留原有绘制路径。
+- [回归检查](../tests/front_smoke.cpp)在云端用合成的集合验证读取和损坏数据处理。完整离线包的 `--check-library` 检查两套模板数量与绘制，`--review-library` 另查地形切换、阻挡编辑与回放，保存两种缩放下的对照画面。
+
 ## 已交付
 
 以下各项在 f0a2cbc 的[云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/50255136363)中通过，试玩包为其中的 WI-Windows-x64。

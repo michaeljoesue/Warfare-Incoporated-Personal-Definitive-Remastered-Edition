@@ -170,6 +170,8 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
+        ground[0].load(bytes(dir/"terrain"/"grassy.tc",8*1024*1024));
+        ground[1].load(bytes(dir/"terrain"/"desert.tc",8*1024*1024));
         constexpr const char* terrain[]{"ground.png","road.png","ridge.png"};
         for (int i=0;i<3;++i) {
             Frame tileFrame;

@@ -26,6 +26,52 @@ void frame(Front& f,SDL_Renderer* r,const char* name) {
     check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
 }
 }
+// The public build exercises the same reader with two solid-color stamps.
+static void terrainTest(SDL_Renderer* r) {
+    namespace b=wi::basin;
+    std::string data="HTMDOC\r\n\x1a\x01";
+    auto byte=[&](int n){data.push_back(char(n));};
+    auto number=[&](int n){for (int i=0;i<4;++i) byte((n>>(8*i))&255);};
+    auto name=[&](std::string s){byte(int(s.size())); data+=s;};
+    auto field=[&](std::string s,int tag){name(s); byte(tag);};
+    number(1); byte(20); name("m.TemplateDoc"); number(4);
+    field("Cookie",8); number(5004); field("TileTemplates",18); number(2);
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(
+        SDL_CreateSurface(24,24,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+    check(bool(image),"test terrain surface");
+    for (int i=0;i<2;++i) {
+        byte(20); name("m.Template"); number(5);
+        field("Name",15); name(i?"cliff14":"Background");
+        field("OccupancyMap",17); name("System.Boolean"); number(2); number(1); number(1);
+        byte(2); byte(1);
+        field("TerrainMap",17); name("m.TerrainTypes"); number(2); number(1); number(1);
+        byte(16); name("m.TerrainTypes"); number(i); number(0);
+        std::array<char,16384> png{};
+        std::unique_ptr<SDL_IOStream,decltype(&SDL_CloseIO)> stream(
+            SDL_IOFromMem(png.data(),png.size()),SDL_CloseIO);
+        check(stream && SDL_FillSurfaceRect(image.get(),nullptr,SDL_MapSurfaceRGB(image.get(),i?255:0,i?0:255,0))
+              && SDL_SavePNG_IO(image.get(),stream.get(),false),"test terrain PNG");
+        const auto n=SDL_TellIO(stream.get());
+        check(n>0 && n<=int(png.size()),"test terrain size");
+        field("Bitmap",22); number(int(n)); data.append(png.data(),size_t(n));
+        field("TerrainColors",0);
+    }
+    field("NameBackground",15); name("Background"); field("TileSize",24); number(24); number(24);
+    b::ui::Terrain t;
+    std::vector<int> walls(b::tiles);
+    const SDL_FRect area{0,0,256,256};
+    check(t.load(data) && t.templates()==2 && t.draw(r,walls,area) && t.color(0)==0x00ff00,"terrain load");
+    walls[0]=1;
+    check(t.draw(r,walls,area) && t.color(0)==0xff0000 && t.color(1)==0x00ff00,"terrain refresh");
+    check(!t.load(data.substr(0,data.size()-1)) && !t.draw(r,walls,area),"truncated terrain");
+    check(!t.load(data+"x") && !t.load("") && !t.load("not a collection"),"malformed terrain");
+    auto damaged=data;
+    damaged.at(damaged.find("System.Boolean")+18)=char(255);
+    check(!t.load(damaged),"oversized terrain");
+    damaged=data;
+    damaged.at(damaged.find("IHDR")+7)=char(25);
+    check(!t.load(damaged) && !t.templates(),"terrain dimension mismatch");
+}
 // Synthetic pixels exercise the file contract without packaging personal art.
 static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     namespace fs=std::filesystem;
@@ -492,6 +538,45 @@ static void gallery(SDL_Renderer* r,const std::filesystem::path& root,const wi::
 void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
     const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"new isolated review folder");
+    {
+        namespace b=wi::basin;
+        Front f(root);
+        choose(f,0); choose(f,3);
+        auto& v=*f.field;
+        v.art=art;
+        v.reset(1);
+        const auto before=v.match;
+        const auto events=v.tape.size();
+        const int p=b::cell(0,0);
+        auto shot=[&](const char* name){
+            v.until=0;
+            frame(f,r,(root/name).string().c_str());
+        };
+        shot("terrain-grass.png");
+        const auto grass=art.ground[0].color(p);
+        key(f,SDLK_F10);
+        shot("terrain-desert.png");
+        check(v.desert && grass && grass!=art.ground[1].color(p),"different terrain sets");
+        v.cam.zoom=v.leastZoom();
+        v.center(b::cell(32,32));
+        shot("terrain-desert-wide.png");
+        click(f,779,860);
+        shot("terrain-grass-wide.png");
+        check(!v.desert && v.match==before && events==v.tape.size(),"skin changed simulation or replay");
+        check(v.world.paint(p,-1) && !v.world.fits(b::guard,p),"block a cell");
+        f.draw(r);
+        check(art.ground[0].color(p)!=grass,"rock did not appear");
+        check(v.world.paint(p,0) && v.world.fits(b::guard,p),"clear a cell");
+        f.draw(r);
+        check(art.ground[0].color(p)==grass && v.match==before,"ground did not recover");
+        v.step();
+        key(f,SDLK_F5);
+        key(f,SDLK_F10);
+        check(v.playback && v.playback->desert,"terrain in replay");
+        for (int i=0;i<3 && v.playback;++i) v.replayTick();
+        check(v.replayOk && !v.playback,"replay after switching terrain");
+        std::printf("TERRAIN review=passed toggle=keyboard+mouse edit=block+clear replay=verified\n");
+    }
     sandboxCheck(r,root,&art);
     gallery(r,root,art);
     std::printf("LIBRARY review=%s\n",root.string().c_str());
@@ -775,6 +860,7 @@ void smoke(SDL_Renderer* r) {
     check(!f.running,"quit");
     std::filesystem::remove(root/"front.ini");
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
+    terrainTest(r);
     artTest(r,root);
     sandboxCheck(r,root);
     battleCheck(r,root);
