@@ -4,11 +4,11 @@
 #include <stdexcept>
 #include <string>
 
-namespace wi::ui {
+namespace wi::client {
 inline void require(bool ok) { if (!ok) throw std::runtime_error(SDL_GetError()); }
 using Color=Uint32;
-// Flat boxes, lines and the built-in font. Everything the menus and the
-// built-in picture set are made of.
+// Flat boxes, lines and the built-in font. Everything the menus, the small
+// maps and the built-in picture set are made of.
 struct Canvas {
     SDL_Renderer* r;
     explicit Canvas(SDL_Renderer* renderer):r(renderer) {}

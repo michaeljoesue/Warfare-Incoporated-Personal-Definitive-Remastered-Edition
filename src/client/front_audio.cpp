@@ -3,7 +3,7 @@
 #include <cmath>
 #include <fstream>
 
-namespace wi::ui {
+namespace wi::copper::ui {
 Mixer::~Mixer() { close(); }
 void Mixer::close() {
     if (stream) SDL_DestroyAudioStream(stream);
@@ -122,20 +122,43 @@ void Mixer::field(const basin::ui::View& display) {
     if (w.result && !basinResult) announce(w.result==side+1?"GameWinLevel":"GameLoseLevel",w.result==side+1?780.f:170.f,600);
 }
 void Mixer::observe(const Front& f) {
-    if (!f.field) { basinTick=-1; return; }
-    const auto& view=*f.field;
-    const auto& display=view.playback?*view.playback:view;
-    const auto& world=display.world;
-    if (display.showArt && display.art.audio!=bank.root()) bank.open(display.art.audio,display.art.cues);
-    if (basinTick>world.ticks) powerNotice=storeNotice=-100000;
-    if (basinTick>=0 && basinTick<world.ticks) field(display);
-    // Crews answer one at a time.
-    for (const auto& name:display.voices)
-        if (!display.showArt || !play(name,3)) { if (name!="Nothing") cue(3,430,70); }
-    display.voices.clear();
-    basinTech=world.team[display.side].tech; basinSide=display.side;
-    basinTick=world.ticks; basinResult=world.result;
-    basinIncome=world.team[display.side].delivered;
+    if (f.page==Page::sandbox && f.field) {
+        const auto& view=*f.field;
+        const auto& display=view.playback?*view.playback:view;
+        const auto& world=display.world;
+        if (display.showArt && display.art.audio!=bank.root()) bank.open(display.art.audio,display.art.cues);
+        if (basinTick>world.ticks) powerNotice=storeNotice=-100000;
+        if (basinTick>=0 && basinTick<world.ticks) field(display);
+        // Crews answer one at a time.
+        for (const auto& name:display.voices)
+            if (!display.showArt || !play(name,3)) { if (name!="Nothing") cue(3,430,70); }
+        display.voices.clear();
+        basinTech=world.team[display.side].tech; basinSide=display.side;
+        basinTick=world.ticks; basinResult=world.result;
+        basinIncome=world.team[display.side].delivered;
+        return;
+    }
+    basinTick=-1;
+    const auto& w=f.game.world;
+    if (!ready || epoch!=f.audioEpoch || prior>w.tick) {
+        epoch=f.audioEpoch; prior=w.tick; wells=w.owner;
+        ready=true;
+        for (auto& v:voices) if (v.channel!=1) v={};
+        if (stream) SDL_ClearAudioStream(stream);
+        return;
+    }
+    if (prior==w.tick) return;
+    // A tick/vehicle pair can only fire once. The consumed-step cursor
+    // resets on a load, replay cut or new game, never on a redraw.
+    for (int i=0;i<total;++i) {
+        const auto& a=w.units[i];
+        if (a.fired<=prior || (i>=capacity && !w.sees(0,a.location()))) continue;
+        cue(2,85.f+float(i%5)*11.f,110,(a.location().x-12)/13.f);
+        ++shots;
+    }
+    if (wells!=w.owner) { cue(4,640,200); wells=w.owner; }
+    if (w.result!=Result::live) cue(4,w.result==Result::victory?784.f:165.f,600);
+    prior=w.tick;
 }
 void Mixer::mix(const Prefs& p,float* out,int frames) {
     constexpr float tau=6.283185307f;

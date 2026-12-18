@@ -1,14 +1,15 @@
 #include "front_audio.hpp"
-#include "canvas.hpp"
+#include "art.hpp"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <string_view>
-namespace wi::ui {
+namespace wi::copper::ui {
 int run(bool test,bool audit,bool review) {
+    using client::require;
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Basin Sandbox    T06.5",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06.5",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -16,8 +17,9 @@ int run(bool test,bool audit,bool review) {
     require(bool(r));
     require(SDL_SetRenderLogicalPresentation(r.get(),1440,900,SDL_LOGICAL_PRESENTATION_LETTERBOX));
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
+    auto infantry=client::infantryAtlas(r.get());
 #ifdef WI_FRONT_TEST
-    if (test && !audit) { smoke(r.get()); return 0; }
+    if (test && !audit) { smoke(r.get(),infantry.get()); return 0; }
 #endif
     require(SDL_SetWindowMinimumSize(window.get(),960,600));
     const bool synced=SDL_SetRenderVSync(r.get(),1);
@@ -59,7 +61,7 @@ int run(bool test,bool audit,bool review) {
         mixer.observe(front);
         for (int i=0;i<150;++i) {
             v.step(); mixer.observe(front);
-            front.draw(r.get());
+            front.draw(r.get(),infantry.get());
             require(SDL_RenderPresent(r.get()));
             float pcm[960];
             mixer.mix(front.prefs,pcm,480);
@@ -68,7 +70,7 @@ int run(bool test,bool audit,bool review) {
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),mixer.audit(),w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
-        if (review) reviewField(r.get(),art);
+        if (review) reviewField(r.get(),infantry.get(),art);
 #else
         (void)review;
 #endif
@@ -93,10 +95,15 @@ int run(bool test,bool audit,bool review) {
             if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_MOUSE_BUTTON_UP ||
                 event.type==SDL_EVENT_MOUSE_MOTION)
                 require(SDL_ConvertEventToRenderCoordinates(r.get(),&event));
+            if (event.type==SDL_EVENT_RENDER_DEVICE_RESET) {
+                front.art.reset(); infantry=client::infantryAtlas(r.get());
+            }
             if (event.type==SDL_EVENT_AUDIO_DEVICE_REMOVED) audio.lost(event.adevice.which);
             if (event.type==SDL_EVENT_AUDIO_DEVICE_ADDED && audio.queued()<0) audio.start();
+            auto orders=front.game.orders.size();
             front.event(event);
-            if ((event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat) || event.type==SDL_EVENT_MOUSE_BUTTON_DOWN)
+            if (front.game.orders.size()>orders && front.page==Page::combat) audio.cue(3,420,90);
+            else if ((event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat) || event.type==SDL_EVENT_MOUSE_BUTTON_DOWN)
                 audio.cue(1,880,52);
         }
         if (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MINIMIZED) {
@@ -109,7 +116,7 @@ int run(bool test,bool audit,bool review) {
         audio.observe(front);
         audio.pump(front.prefs);
         front.fraction=std::min(1.f,float(debt)/1000000000.f);
-        front.draw(r.get());
+        front.draw(r.get(),infantry.get());
         require(SDL_RenderPresent(r.get()));
         if (!synced) SDL_DelayNS(4000000);
     }
@@ -119,13 +126,13 @@ int run(bool test,bool audit,bool review) {
 int main(int argc,char** argv) {
     int code=1;
     try {
-        wi::ui::require(SDL_Init(SDL_INIT_VIDEO));
+        wi::client::require(SDL_Init(SDL_INIT_VIDEO));
         const bool review=argc==2 && std::string_view(argv[1])=="--review-library";
         const bool audit=review || (argc==2 && std::string_view(argv[1])=="--check-library");
-        code=wi::ui::run(audit || (argc==2 && std::string_view(argv[1])=="--smoke"),audit,review);
+        code=wi::copper::ui::run(audit || (argc==2 && std::string_view(argv[1])=="--smoke"),audit,review);
     } catch (const std::exception& e) {
-        std::fprintf(stderr,"SANDBOX error %s\n",e.what());
-        if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Basin Sandbox",e.what(),nullptr);
+        std::fprintf(stderr,"COPPER error %s\n",e.what());
+        if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);
     }
     SDL_Quit();
     return code;

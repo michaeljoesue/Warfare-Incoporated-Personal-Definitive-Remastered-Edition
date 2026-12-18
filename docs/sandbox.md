@@ -1,8 +1,8 @@
 # Basin 自由沙盒：规则、参数与验收
 
-[操作说明](play.txt) · [车队与 OpenD2K Modern 的对照](modern.md)
+[操作说明](sandbox.txt) · [车队与 OpenD2K Modern 的对照](modern.md)
 
-运行 **wi_front.exe → SANDBOX**。两个阵营都由你指挥，共用一个时钟，没有战略 AI。默认有预置基地和中立用途的复制器。TOOLS 页可改为双方各一座总部的开局或空白地图。
+运行 **wi_front.exe → PLAY → SANDBOX / FREE PLAY**。两个阵营都由你指挥，共用一个时钟，没有战略 AI。默认有预置基地和中立用途的复制器。TOOLS 页可改为双方各一座总部的开局或空白地图。
 
 ## 代码分工
 

@@ -6,7 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
-namespace wi::ui {
+namespace wi::copper::ui {
 namespace {
 void check(bool ok,const char* reason) { if (!ok) throw std::runtime_error(reason); }
 void key(Front& f,SDL_Keycode k,SDL_Keymod mod=SDL_KMOD_NONE) {
@@ -19,15 +19,21 @@ void click(Front& f,float u,float v,bool right=false) {
     e.type=SDL_EVENT_MOUSE_BUTTON_UP; f.event(e);
 }
 void choose(Front& f,int i) { click(f,mx+32,my+i*pitch+20); }
-void frame(Front& f,SDL_Renderer* r,const char* name) {
-    f.until=0;
-    f.draw(r);
+void frame(Front& f,SDL_Renderer* r,SDL_Texture* t,const char* name) {
+    const auto before=f.game;
+    f.until=0; f.pulse=0;
+    f.draw(r,t);
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
     check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
+    check(before==f.game,"drawing changed simulation");
+}
+void advance(Front& f,Word tick) {
+    while (f.rate() && f.game.world.tick<tick) f.tick();
+    check(f.game.world.tick==tick,"unexpected end");
 }
 }
 // Synthetic pixels exercise the file contract without packaging personal art.
-static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
+static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
     namespace fs=std::filesystem;
     const auto dir=root/"art fixtures";
     check(fs::create_directory(dir),"art directory");
@@ -55,6 +61,22 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
             }
         }
     }
+    Front app(root); choose(app,0); choose(app,0); app.draw(r,t);
+    check(app.art.active() && app.menu().labels[2].find("73 FRAMES")!=std::string::npos,"frame set");
+    choose(app,0); app.draw(r,t);
+    auto pixel=[&] {
+        const SDL_Rect area{int(x({4,4})),int(y({4,4})),1,1};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        Uint8 red=0,green=0,blue=0,alpha=0;
+        check(sample && SDL_ReadSurfacePixel(sample.get(),0,0,&red,&green,&blue,&alpha),"read turret");
+        return int(red);
+    };
+    check(pixel()==52,"east turret orientation");
+    auto& w=app.game.world;
+    w.units[0].aim={4,3}; w.units[0].fired=w.tick=4;
+    w.base[0].hp=100; w.base[1].hp=0;
+    app.draw(r,t);
+    check(pixel()==48,"north turret orientation");
     namespace b=wi::basin;
     const auto icons=dir/"icons";
     check(fs::create_directory(icons),"fixture icons");
@@ -190,7 +212,14 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     fs::remove(bitmap); fs::remove(parts); fs::remove(doc); fs::remove(docs);
     std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok teams=ok alpha=ok\n");
     fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
+    const auto before=app.game;
+    app.art.reset();
+    fs::remove(files.back());
+    app.draw(r,t);
+    check(!app.art.active() && std::string(app.art.status())=="CHECK FILES" && app.game==before,"missing last frame");
     { std::ofstream out(files.back()); out<<"invalid"; }
+    app.art.reset(); app.draw(r,t);
+    check(!app.art.active() && app.game==before,"invalid PNG");
     fieldArt={}; fieldArt.load(r,root);
     check(fieldArt.loaded==72 && fieldArt.missing && fieldArt.draw(r,*tank,fieldWorld,65,65),"sandbox per-frame fallback");
     std::printf("BASIN art synthetic=75 blank=ok editor=ok partial=72 recovery=ok\n");
@@ -198,11 +227,46 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     fs::remove(dir); fs::remove(link);
     std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");
 }
-static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
+static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
+    namespace fs=std::filesystem;
+    {
+        Front app(root);
+        choose(app,0); choose(app,0);
+        check(app.page==Page::setup && app.menu().size==4,"only modern rules");
+        frame(app,r,t,"front-profiles.png");
+        choose(app,2); check(!app.art.enabled,"disable art"); choose(app,2);
+        choose(app,0);
+        check(app.page==Page::combat && app.paused,"profile selection");
+        key(app,SDLK_C);
+        click(app,x(pump[0]),y(pump[0]),true);
+        key(app,SDLK_SPACE);
+        advance(app,473);
+        frame(app,r,t,"front-modern.png");
+        app.writeSlot(2);
+        Front resume(root);
+        choose(resume,1);
+        check(resume.slots[2].find(rules.name)!=std::string::npos,"V3 profile preview");
+        choose(resume,2);
+        check(resume.paused && resume.game==app.game,"profile load");
+        key(resume,SDLK_SPACE);
+        advance(resume,1080); advance(app,1080);
+        check(app.game==resume.game && resume.game.world.base[0].built==1,"profile resume");
+        const auto end=resume.game;
+        key(resume,SDLK_F5);
+        for (int i=0;i<1200 && resume.tape;++i) resume.tick();
+        check(!resume.tape && resume.note=="REPLAY VERIFIED" && resume.game==end,"profile tape");
+        key(resume,SDLK_ESCAPE); choose(resume,5); choose(resume,0);
+        check(!resume.game.world.tick && resume.paused,"profile restart");
+        fs::remove(root/"crossing-3.sav");
+        std::printf("PROFILES UI %s saved=473 continued=1080 replay=ok restart=ok\n",rules.name);
+    }
+    classicArtTest(r,t,root);
+}
+static void sandboxCheck(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root,
                          const wi::basin::ui::Art* library=nullptr) {
     namespace b=wi::basin;
     Front f(root);
-    choose(f,0);
+    choose(f,0); choose(f,2);
     check(f.page==Page::sandbox && f.field && !f.rate(),"sandbox menu");
     auto& v=*f.field;
     if (library) v.art=*library;
@@ -213,7 +277,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     auto image=[&](const char* path){
         const auto before=w; v.until=0;
         const auto output=library?(root/path).string():std::string(path);
-        frame(f,r,output.c_str()); check(w==before,"basin render");
+        frame(f,r,t,output.c_str()); check(w==before,"basin render");
     };
     image("front-basin.png");
     check(w.ore[b::cell(8,3)] && w.ore[b::cell(55,60)] && w.rock[b::cell(15,5)],"map resources");
@@ -301,7 +365,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         if (!w.ticks) continue;
         f.fraction=float(debt)/1000000000.f;
         const auto* unit=w.get(runner);
-        if (!(frameNo%12)) f.draw(r); else v.present(f.fraction);
+        if (!(frameNo%12)) f.draw(r,t); else v.present(f.fraction);
         const auto pos=v.point(*unit);
         if (previous) {
             check(pos.x>previous && pos.x-previous<.46f,"frame stall or jump");
@@ -328,7 +392,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     const auto* car=w.get(runner);
     const auto here=v.point(*car);
     const int oldX=car->from.x/32;
-    f.fraction=.99f; f.draw(r);
+    f.fraction=.99f; f.draw(r,t);
     check(v.point(*car).x==here.x && here.x>40+oldX*32+16,"paused between cells");
     point(oldX,8); check(!v.focus(),"ghost at reserved cell");
     click(f,here.x,here.y); check(v.focus()==car,"moving pick");
@@ -343,7 +407,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(car->action==b::patrol,"patrol tool");
     key(f,SDLK_SPACE); key(f,SDLK_F7);
     const auto frozen=w.ticks;
-    f.draw(r); f.tick();
+    f.draw(r,t); f.tick();
     check(v.report && !v.rate() && w.ticks==frozen,"report frozen");
     key(f,SDLK_F7); check(!v.report && v.rate(),"return from report");
     key(f,SDLK_SPACE);
@@ -413,25 +477,27 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     std::printf("PLAY match=west buildings=6 trained=2 credits=%d ticks=%d replay=ok restore=ok\n",
                 w.team[0].delivered,w.ticks);
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
-    check(f.page==Page::home && !f.field,"exit");
-    choose(f,1);
-    check(f.field && f.field->world==victory && f.field->paused,"load from the menu");
-    key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
+    check(f.page==Page::play && !f.field,"exit");
+    Front again(root);
+    again.prefs.speed=4;
+    choose(again,1); choose(again,4);
+    check(again.page==Page::sandbox && again.field && again.field->world.ticks && !again.rate() &&
+        again.field->speed==4,"sandbox save from the menu");
     for (auto name:{"basin-v6.sav","basin-v6.sav.bak"}) std::filesystem::remove(root/name);
     std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
 }
 // Set pieces with every unit, building and effect, in both picture sets.
-static void gallery(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art& art) {
+static void gallery(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root,const wi::basin::ui::Art& art) {
     namespace b=wi::basin;
     Front f(root);
-    choose(f,0);
+    choose(f,0); choose(f,2);
     auto& v=*f.field; v.art=art; v.art.sharp=true;
     auto& w=v.world;
     auto shot=[&](const std::string& name,int left,int top) {
         v.leftCol=left; v.topRow=top; v.until=0;
         for (bool hd:{true,false}) {
             v.art.sharp=hd;
-            frame(f,r,(root/(name+(hd?"-hd.png":"-classic.png"))).string().c_str());
+            frame(f,r,t,(root/(name+(hd?"-hd.png":"-classic.png"))).string().c_str());
         }
         v.art.sharp=true;
     };
@@ -477,41 +543,42 @@ static void gallery(SDL_Renderer* r,const std::filesystem::path& root,const wi::
     for (int n=0;n<40;++n) w.step();
     shot("gallery-base",0,0);
 }
-void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
+void reviewField(SDL_Renderer* r,SDL_Texture* t,const wi::basin::ui::Art& art) {
     const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"new isolated review folder");
-    sandboxCheck(r,root,&art);
-    gallery(r,root,art);
+    sandboxCheck(r,t,root,&art);
+    gallery(r,t,root,art);
     std::printf("LIBRARY review=%s\n",root.string().c_str());
 }
-void smoke(SDL_Renderer* r) {
-    const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
+void smoke(SDL_Renderer* r,SDL_Texture* t) {
+    const auto root=std::filesystem::path("copper-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
-    { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-2 1 0 1 1 0\n"; }
+    {
+        std::ofstream old(root/"front.ini");
+        old<<"WI-FRONT-1 1 0 1 1 0\n";
+    }
     Front f(root);
-    check(f.prefs==Prefs{},"unknown settings ignored");
-    frame(f,r,"front-menu.png");
-    choose(f,1);
-    check(f.page==Page::home && !f.field && f.note=="NO SAVED GAME","nothing to load");
-    choose(f,2); choose(f,2); choose(f,0); key(f,SDLK_F);
-    check(f.hot(repeatKey)=="F" && f.hot(attack)=="T","swap keys");
+    check(f.hot(attack)=="Z" && f.hot(train)=="E","legacy controls");
+    frame(f,r,t,"front-menu.png");
+    choose(f,2); choose(f,2); choose(f,0); key(f,SDLK_Z);
+    check(f.hot(train)=="Z" && f.hot(attack)=="E","swap keys");
     choose(f,2); key(f,SDLK_3);
-    check(f.rebind==attack && f.hot(attack)=="T","reserved key");
+    check(f.rebind==attack && f.hot(attack)=="E","reserved key");
     key(f,SDLK_ESCAPE);
     choose(f,2); key(f,SDLK_Q);
     check(f.rebind==-1 && Front(root).prefs==f.prefs && f.hot(attack)=="Q","persisted keys");
-    frame(f,r,"front-keys.png");
+    frame(f,r,t,"front-keys.png");
     choose(f,6); choose(f,5);
     check(f.prefs.key==defaults,"defaults");
     key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
     choose(f,1);
     choose(f,2);
     check(Front(root).prefs.gain[2]==100,"mixer gain");
-    frame(f,r,"front-audio.png");
-    key(f,SDLK_ESCAPE);
-    choose(f,3); check(Front(root).prefs.speed==2,"starting speed");
-    choose(f,3); choose(f,3); choose(f,3); check(f.prefs.speed==1,"speed cycle");
-    choose(f,0);
+    frame(f,r,t,"front-audio.png");
+    key(f,SDLK_ESCAPE); choose(f,0);
+    choose(f,2); choose(f,4);
+    check(Front(root).prefs==f.prefs && f.prefs.contrast && f.prefs.bigPointer,"accessibility");
+    choose(f,2); choose(f,4);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> previewWindow(
         SDL_CreateWindow("Display test",1280,800,SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
     check(bool(previewWindow),"test window");
@@ -526,8 +593,7 @@ void smoke(SDL_Renderer* r) {
     check(Front(root).prefs.video==3 && f.page==Page::video,"display confirmed");
     choose(f,0); choose(f,1); key(f,SDLK_ESCAPE);
     check(f.prefs.video==3 && f.pendingMode==3 && f.page==Page::video,"display rollback");
-    // Hit the same cells after a resize, including side bars on wide displays.
-    basin::ui::View view(root);
+    // Hit the same well after a resize, including side bars on wide displays.
     for (int mode:{0,5,2}) {
         check(f.setVideo(mode) && SDL_SyncWindow(f.window),"resize");
         std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> screen(
@@ -535,16 +601,20 @@ void smoke(SDL_Renderer* r) {
         check(screen && SDL_SetRenderLogicalPresentation(screen.get(),1440,900,SDL_LOGICAL_PRESENTATION_LETTERBOX) &&
             SDL_GetWindowSize(f.window,&width,&height),"display mapping");
         const float scale=std::min(width/1440.f,height/900.f);
-        for (int target:{basin::cell(0,0),basin::cell(12,4),basin::cell(31,21)}) {
+        for (Cell target:{pump[0],pump[1],Cell{4,4},Cell{24,14}}) {
             SDL_Event e{};
             e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
             // SDL converts only events belonging to this renderer's window.
             e.button.windowID=SDL_GetWindowID(f.window);
             e.button.button=SDL_BUTTON_LEFT;
-            e.button.x=width*.5f+(float(view.px(target))+16-720)*scale;
-            e.button.y=height*.5f+(float(view.py(target))+16-450)*scale;
+            e.button.x=width*.5f+(x(target)-720)*scale;
+            e.button.y=height*.5f+(y(target)-450)*scale;
             check(e.button.windowID && SDL_ConvertEventToRenderCoordinates(screen.get(),&e),"event conversion");
-            check(view.locate(e.button.x,e.button.y)==target,"resized pointer hit");
+            if (at(e.button.x,e.button.y)!=target) {
+                std::fprintf(stderr,"COPPER resize %dx%d well %d,%d pointer %.2f,%.2f\n",
+                             width,height,target.x,target.y,e.button.x,e.button.y);
+                throw std::runtime_error("resized pointer hit");
+            }
         }
     }
     f.window=nullptr;
@@ -569,12 +639,167 @@ void smoke(SDL_Renderer* r) {
     mix.close();
     check(mix.start(),"device reopen");
     check(f.focus==2 && f.page==Page::home,"menu focus");
-    key(f,SDLK_ESCAPE); choose(f,0);
-    check(!f.running,"quit");
-    std::filesystem::remove(root/"front.ini");
-    std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
-    artTest(r,root);
-    sandboxCheck(r,root);
+    choose(f,0); choose(f,1); choose(f,0); choose(f,2);
+    check(f.page==Page::ridge && f.ridge.sim.scenario()==watch::Mode::passes,"T05 route");
+    key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
+    check(f.page==Page::play && f.focus==1,"back");
+    choose(f,0); choose(f,0);
+    check(f.page==Page::combat && !f.rate(),"setup");
+    frame(f,r,t,"front-deploy.png");
+    key(f,SDLK_C);
+    for (int i:{0,2}) {
+        const Cell p=f.game.world.units[i].at;
+        click(f,x(p),y(p));
+        check(f.game.selected==(1u<<i),"selection");
+        click(f,x(pump[i/2]),y(pump[i/2]),true);
+    }
+    key(f,SDLK_1,SDL_KMOD_CTRL);
+    key(f,SDLK_SPACE);
+    advance(f,185);
+    key(f,SDLK_F6);
+    check(f.note.starts_with("SAVED"),"first save");
+    advance(f,404);
+    key(f,SDLK_ESCAPE);
+    choose(f,1); choose(f,0);
+    check(f.page==Page::pause,"save and pause");
+    const auto state=f.game;
+    Front resumed(root);
+    choose(resumed,1);
+    frame(resumed,r,t,"front-slots.png");
+    choose(resumed,3); choose(resumed,0);
+    check(resumed.game.world.tick==185 && resumed.paused,"preview backup");
+    key(resumed,SDLK_F9);
+    check(resumed.game==state && resumed.paused,"resume current");
+    key(resumed,SDLK_A); key(resumed,SDLK_1);
+    check(resumed.game.selected==4,"recall");
+    key(resumed,SDLK_1);
+    check(resumed.highlight==4 && resumed.pulse>0,"double recall");
+    mix.observe(resumed);
+    check(!mix.shots,"repeated shot on load");
+    key(resumed,SDLK_SPACE);
+    advance(resumed,540);
+    for (Word i=540;i<20000 && resumed.page==Page::combat;i+=180) {
+        key(resumed,SDLK_A); key(resumed,SDLK_F);
+        for (int n=0;n<180 && resumed.rate();++n) {
+            resumed.tick();
+            mix.observe(resumed);
+            const auto count=mix.shots;
+            mix.observe(resumed);
+            check(mix.shots==count,"repeated shot on redraw");
+            if (resumed.game.world.tick==840) frame(resumed,r,t,"front-crossing.png");
+        }
+    }
+    check(resumed.game.world.result==Result::victory && resumed.page==Page::finished,"victory");
+    check(mix.shots>0,"missing shot");
+    frame(resumed,r,t,"front-win.png");
+    const auto victory=resumed.game;
+    choose(resumed,1);
+    for (int n=0;n<20000 && resumed.tape;++n) resumed.tick();
+    check(!resumed.tape && resumed.note=="REPLAY VERIFIED" && resumed.game==victory,"F5 replay");
+    choose(resumed,0);
+    check(resumed.game.world.tick==0 && resumed.paused && resumed.game.orders.empty(),"restart");
+    key(resumed,SDLK_SPACE);
+    for (int n=0;n<20000 && resumed.rate();++n) resumed.tick();
+    check(resumed.game.world.result==Result::defeat,"defeat");
+    choose(resumed,2); choose(resumed,3); choose(resumed,0);
+    check(!resumed.running,"quit");
+    Front modern(root);
+    choose(modern,0); choose(modern,0); choose(modern,0);
+    key(modern,SDLK_C);
+    click(modern,x({8,4}),y({8,4}),true);
+    SDL_SetModState(SDL_KMOD_SHIFT);
+    click(modern,x({12,4}),y({12,4}),true);
+    SDL_SetModState(SDL_KMOD_NONE);
+    check(modern.game.world.units[0].pending==1,"shift queue");
+    key(modern,SDLK_SPACE);
+    advance(modern,27);
+    frame(modern,r,t,"front-drive.png");
+    const auto simBefore=modern.game;
+    for (float fpart:{0.f,.25f,.5f,.75f,1.f}) {
+        modern.fraction=fpart;
+        modern.draw(r,t);
+        check(modern.game==simBefore && modern.shown[0].serial==modern.game.world.units[0].serial,
+              "interpolation changed simulation or identity");
+    }
+    key(modern,SDLK_ESCAPE); choose(modern,1); choose(modern,1);
+    key(modern,SDLK_ESCAPE);
+    check(modern.slot==1 && modern.game.world.tick==27,"second slot");
+    Front next(root);
+    choose(next,1); choose(next,1);
+    check(next.game==modern.game && next.paused,"continuous UI load");
+    key(next,SDLK_SPACE);
+    advance(next,43);
+    next.draw(r,t);
+    const auto initial=next.shown[0];
+    SDL_Event press{};
+    press.type=SDL_EVENT_MOUSE_BUTTON_DOWN; press.button.button=SDL_BUTTON_LEFT;
+    press.button.x=initial.p.x; press.button.y=initial.p.y;
+    next.event(press);
+    advance(next,67);
+    next.draw(r,t);
+    press.type=SDL_EVENT_MOUSE_BUTTON_UP;
+    next.event(press);
+    check(next.game.selected==1,"moving press identity");
+    SDL_Event blur{}; blur.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+    next.event(blur);
+    check(next.paused && !next.shown[0].serial,"focus loss");
+    for (int i=0;i<10;++i) {
+        key(next,SDLK_F9);
+        check(next.game==modern.game && next.paused,"repeated reload");
+    }
+    key(next,SDLK_ESCAPE); choose(next,2);
+    const auto live=next.game;
+    choose(next,2);
+    check(next.page==Page::loading && live==next.game,"failed load lost session");
+    const auto damaged=root/"crossing-3.sav";
+    { std::ofstream bad(damaged,std::ios::binary); bad<<"unreadable"; }
+    next.preview();
+    check(next.slots[2]=="NOT A COPPER SAVE","corruption preview");
+    choose(next,2);
+    check(next.page==Page::loading && next.game==live,"corrupt slot replaced game");
+    check(!save(damaged,live).empty() && std::filesystem::file_size(damaged)==10,"corrupt slot overwritten");
+    std::filesystem::remove(damaged);
+    Front full(root);
+    choose(full,0); choose(full,0); choose(full,0);
+    key(full,SDLK_C);
+    full.draw(r,t);
+    for (int i:{0,2}) {
+        const auto p=full.shown[i].p;
+        click(full,p.x,p.y);
+        click(full,x(pump[i/2]),y(pump[i/2]),true);
+    }
+    key(full,SDLK_SPACE); advance(full,87);
+    key(full,SDLK_ESCAPE); choose(full,1); choose(full,2);
+    Front loaded(root);
+    choose(loaded,1); choose(loaded,2);
+    check(loaded.game==full.game && loaded.slot==2 && loaded.paused,"load engagement");
+    choose(full,0);
+    key(loaded,SDLK_SPACE);
+    for (int i=0;i<20000 && full.rate();++i) {
+        const auto tick=full.game.world.tick;
+        if (tick>=540 && tick%180==0) {
+            for (auto player:{&full,&loaded}) {
+                key(*player,SDLK_A); key(*player,SDLK_F);
+            }
+        }
+        full.tick(); loaded.tick();
+        check(full.game==loaded.game,"saved drive battle diverged");
+    }
+    check(loaded.page==Page::finished && loaded.game.world.result==Result::victory,"drive outcome");
+    const auto end=loaded.game;
+    key(loaded,SDLK_F5);
+    for (int i=0;i<20000 && loaded.tape;++i) loaded.tick();
+    check(!loaded.tape && loaded.game==end && loaded.note=="REPLAY VERIFIED","drive replay");
+    choose(loaded,0);
+    check(!loaded.game.world.tick && loaded.paused,"drive restart");
+    std::filesystem::remove(damaged);
+    std::printf("COPPER drive window restored=87 win=%u replay=ok restart=ok\n",end.world.tick);
+    std::printf("COPPER display mapping=ok damaged=preserved reloads=10 selection=ok\n");
+    std::printf("COPPER devices remap=ok groups=ok video=ok rollback=ok mixer=ok pan=ok drive=ok\n");
+    for (auto file:{"crossing-2.sav","front.ini","crossing-1.sav","crossing-1.sav.bak"}) std::filesystem::remove(root/file);
+    profilesUI(r,t,root);
+    sandboxCheck(r,t,root);
     std::filesystem::remove(root);
+    std::printf("COPPER UI play=ok prefs=ok groups=ok backup=ok reload=ok win=%u replay=ok loss=ok quit=ok\n",victory.world.tick);
 }
 }

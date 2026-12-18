@@ -1,5 +1,7 @@
 #pragma once
 #include "wi/fleet.hpp"
+#include "wi/copper.hpp"
+#include "wi/watch_rules.hpp"
 #include <array>
 #include <filesystem>
 #include <string>
@@ -134,6 +136,7 @@ struct Actor {
     bool ready() const { return alive() && builder==0; }
     const Spec& def() const { return spec[kind]; }
     bool covers(int p) const;
+    int distance(int p) const;
     int range(int p) const;
     bool operator==(const Actor&) const=default;
 };
@@ -218,6 +221,7 @@ private:
     std::vector<atlas::Request> requests;
     void gather(Actor& a);
     void book(int side,int amount,bool refund);
+    int refundable(int side) const;
     void act(Actor& a);
     void fire(Actor& a,int pos,const Actor* enemy);
     bool aim(Actor& a,int pos);

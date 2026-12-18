@@ -7,7 +7,7 @@ if (-not $license) { throw 'SDL license missing' }
 New-Item -ItemType Directory -Path game | Out-Null
 Copy-Item -LiteralPath "$build/Release/wi_front.exe","$build/Release/SDL3.dll" -Destination game
 Copy-Item -LiteralPath $license.FullName -Destination game/SDL-LICENSE.txt
-Copy-Item -LiteralPath docs/play.txt -Destination game/README.txt
+Copy-Item -LiteralPath docs/sandbox.txt,docs/skirmish.txt,docs/missions.txt -Destination game
 
 $env:SDL_VIDEODRIVER = 'dummy'
 $env:SDL_AUDIO_DRIVER = 'dummy'
@@ -17,11 +17,11 @@ $process = Start-Process -FilePath $app -ArgumentList '--smoke' -WorkingDirector
 if (-not $process.WaitForExit(60000)) { throw 'Window test timed out' }
 if ($process.ExitCode -ne 0) { throw "Window test returned $($process.ExitCode)" }
 $images = @(Get-ChildItem -LiteralPath $outside.FullName -Filter '*.png')
-if ($images.Count -ne 10) { throw "Expected 10 screenshots, found $($images.Count)" }
+if ($images.Count -ne 17) { throw "Expected 17 screenshots, found $($images.Count)" }
 foreach ($image in $images) {
     if ((Get-FileHash -LiteralPath $image.FullName).Hash -ne (Get-FileHash -LiteralPath "$build/$($image.Name)").Hash) {
         throw "$($image.Name) differs from the build"
     }
 }
-if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 4) { throw 'Unexpected game payload' }
-Write-Host 'Sandbox staged and replayed'
+if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 6) { throw 'Unexpected game payload' }
+Write-Host 'Game staged and replayed'
