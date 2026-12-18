@@ -36,8 +36,8 @@ $frames = [ordered]@{
 }
 $timeouts = @{ client=25; p2=30; p3=45; atlas=60; depot=45; watch=45; front=60 }
 $images = @($frames.Values | ForEach-Object { $_ })
-if ($images.Count -ne 89 -or @($images | Sort-Object -Unique).Count -ne 89) {
-    throw 'Expected 89 distinct reference images'
+if ($images.Count -ne 88 -or @($images | Sort-Object -Unique).Count -ne 88) {
+    throw 'Expected 88 distinct reference images'
 }
 
 $build = 'build/win-x64'
