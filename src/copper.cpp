@@ -1,7 +1,8 @@
 #include "wi/copper.hpp"
 #include <algorithm>
 #include <stdexcept>
-#include <queue>
+#include <map>
+#include <numbers>
 namespace wi::copper {
 namespace {
 constexpr Cell directions[]{{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1}};
@@ -12,66 +13,15 @@ bool sight(Cell a,Cell b,int distance) {
     return squareDistance(a,b)<=distance*distance && terrain().clear(px(a),px(b),1);
 }
 bool occupied(const World& w,Cell c) {
-    for (const auto& a:w.units) if (a.active() && (a.at==c || a.from==c || a.motor.to==c)) return true;
+    for (const auto& a:w.units) if (a.active()) {
+        if (a.at==c || a.from==c || a.motor.to==c) return true;
+        // Everything a long leg sweeps is spoken for.
+        if (w.rule==Rule::modern && a.motor.moving() && c.x>=std::min(a.at.x,a.motor.to.x) && c.x<=std::max(a.at.x,a.motor.to.x) &&
+            c.y>=std::min(a.at.y,a.motor.to.y) && c.y<=std::max(a.at.y,a.motor.to.y)) return true;
+    }
     return false;
 }
-// Octile A*. Occupied cells are expensive beyond the first step. Never
-// enter an occupied endpoint or clip a corner on the committed edge.
-Cell modernStep(const World& w,int id,Cell goal) {
-    const Cell start=w.units[id].at;
-    const auto heuristic=[&](Cell p) {
-        const int dx=std::abs(goal.x-p.x),dy=std::abs(goal.y-p.y);
-        return 10*std::max(dx,dy)+4*std::min(dx,dy);
-    };
-    struct Node {
-        int f,g;
-        Cell at,first;
-        bool operator<(const Node& b) const {
-            if (f!=b.f) return f>b.f;
-            if (g!=b.g) return g<b.g;
-            return index(at)>index(b.at);
-        }
-    };
-    std::array<bool,cols*rows> busy{};
-    for (int j=0;j<total;++j) if (j!=id && w.units[j].active()) {
-        const auto& a=w.units[j];
-        busy[index(a.at)]=true;
-        if (a.motor.moving()) busy[index(a.motor.to)]=true;
-    }
-    std::array<int,cols*rows> cost;
-    cost.fill(1000000);
-    cost[index(start)]=0;
-    std::priority_queue<Node> open;
-    open.push({heuristic(start),0,start,start});
-    int nearest=squareDistance(start,goal);
-    Cell answer=start;
-    while (!open.empty()) {
-        const auto n=open.top(); open.pop();
-        const auto p=n.at;
-        if (cost[index(p)]!=n.g) continue;
-        const int dist=squareDistance(p,goal);
-        if (!busy[index(p)] && dist<nearest) {
-            nearest=dist; answer=n.first;
-            if (!dist || (dist==1 && !pass(goal))) break;
-        }
-        for (const auto d:directions) {
-            const Cell to{p.x+d.x,p.y+d.y};
-            if (!pass(to) || (!n.g && busy[index(to)])) continue;
-            const bool diagonal=d.x && d.y;
-            if (diagonal) {
-                const Cell u{p.x,to.y},v{to.x,p.y};
-                if (!pass(u) || !pass(v) || (!n.g && (busy[index(u)] || busy[index(v)]))) continue;
-            }
-            const int g=n.g+(diagonal?14:10)+(busy[index(to)]?32:0);
-            if (cost[index(to)]<=g || !terrain().clear(px(p),px(to),8)) continue;
-            cost[index(to)]=g;
-            open.push({g+heuristic(to),g,to,n.g?n.first:to});
-        }
-    }
-    return answer;
-}
 Cell firstStep(const World& w,int id,Cell goal) {
-    if (w.rule==Rule::modern) return modernStep(w,id,goal);
     const Cell here=w.units[id].at;
     std::array<bool,cols*rows> seen{};
     std::array<Cell,cols*rows> todo{},first{};
@@ -182,6 +132,12 @@ bool World::issue(int team,Order verb,Word mask,Cell c) {
             a.motor.stoppedForFire=false;
             if (verb!=Order::move) continue;
         }
+        if (rule==Rule::modern) {
+            // Atlas spreads the group around one shared destination.
+            if (waypoint && a.job==Order::move) a.route[a.pending++]=c;
+            else { a.job=Order::move; a.target=c; a.motor.stoppedForFire=false; }
+            continue;
+        }
         Cell destSlot{};
         // Nearest distinct arrival cells, with a stable tie break.
         int best=100000;
@@ -273,34 +229,97 @@ int bearing(Cell from,Cell to) {
     return y>0?(x>0?450:1350):(x>0?3150:2250);
 }
 }
-void World::classicStep() {
-    // 80 ms updates on a 60 Hz clock, 16/256 tile per update.
-    if ((tick*5)/24==((tick-1)*5)/24) return;
-    for (int i=0;i<total;++i) {
-        auto& a=units[i];
-        if (!a.active()) continue;
-        auto& m=a.motor;
-        if (!m.moving()) {
-            arrive(a);
-            if (a.job==Order::hold || m.stoppedForFire) { m.wait=0; continue; }
-            const Cell next=firstStep(*this,i,a.target);
-            if (next==a.at) {
-                if (!m.wait) ++m.yields;
-                ++m.wait; continue;
+// The same dispatcher as the Sandbox. Legs are committed on the original
+// 80 ms updates and drawn at 60 Hz in between.
+void World::atlasStep() {
+    const bool update=(tick*5)/24!=((tick-1)*5)/24;
+    if (update) {
+        for (auto& a:units) if (a.active() && a.motor.moving()) {
+            auto& m=a.motor;
+            if (++m.clock.elapsed<m.clock.duration) continue;
+            a.at=a.from=m.to; m.to=off; m.distance=m.speed=0; m.clock={};
+        }
+        static const auto ground=[] {
+            auto map=terrain();
+            for (auto c:hq) map.edit(c.x,c.y,true);
+            return map;
+        }();
+        atlas::Fleet fleet(ground);
+        std::vector<atlas::Request> batch;
+        std::vector<int> ids;
+        atlas::Pullout retreat;
+        bool wanted=false;
+        for (int i=0;i<total;++i) {
+            const auto& a=units[i];
+            const auto& m=a.motor;
+            if (!a.active()) continue;
+            if (!fleet.add(a.at.x,a.at.y,atlas::Kind::heavy)) throw std::logic_error("copper roster");
+            atlas::Request r;
+            if (a.job==Order::move) r.goal=index(a.target);
+            // Any cell two from the HQ will do, all are well inside gun range.
+            if (a.job==Order::assault && !m.stoppedForFire) { r.goal=index(hq[1-i/capacity]); r.reach=2; }
+            r.team=i/capacity; r.tiles=true; r.waited=int(m.wait); r.carry=m.carry;
+            r.speed=a.hp*2<config().unitHP?11:16;
+            r.heading=((m.yaw+225)/450+2)%8;
+            r.press=r.goal>=0?m.press:0;
+            r.waypoint=a.pending>0;
+            if (m.moving()) { r.committed=index(m.to); r.motion=m.clock; }
+            r.soft=r.goal<0 && !m.moving();
+            if (int(a.serial)==escape.member) retreat={int(ids.size()),escape.path};
+            wanted|=r.goal>=0;
+            ids.push_back(i); batch.push_back(r);
+        }
+        if (wanted) {
+            fleet.dispatch(batch,retreat);
+            escape=retreat.member<0?atlas::Pullout{}:
+                atlas::Pullout{int(units[ids[retreat.member]].serial),std::move(retreat.path)};
+            // An order is finished by all of its vehicles together.
+            std::map<std::pair<int,int>,bool> pending;
+            for (int k=0;k<int(ids.size());++k)
+                if (batch[k].goal>=0 && !batch[k].reach && !fleet.parked(k)) pending[{batch[k].team,batch[k].goal}]=true;
+            for (int k=0;k<int(ids.size());++k) {
+                auto& a=units[ids[k]];
+                auto& m=a.motor;
+                const auto& b=fleet.units()[k];
+                if (!m.moving() || batch[k].goal>=0) m.press=fleet.pressure(k);
+                if (m.moving()) continue;
+                if (b.moving()) {
+                    m.to={b.end.x/32,b.end.y/32}; m.clock=b.motion; m.wait=0;
+                    const int cruise=b.motion.duration-b.motion.entry-b.motion.exit;
+                    m.carry=std::clamp(m.carry+cruise*batch[k].speed-
+                        int(std::lround(atlas::length(b.start,b.end)*8)),0,batch[k].speed-1);
+                    continue;
+                }
+                m.speed=0;
+                if (batch[k].goal<0) { m.wait=0; m.press=0; continue; }
+                if (!batch[k].reach && fleet.parked(k)) {
+                    m.wait=0;
+                    if (pending.contains({batch[k].team,batch[k].goal})) continue;
+                    if (!a.pending) { a.job=Order::hold; a.target=a.at; m.press=0; }
+                    else {
+                        a.target=a.route[0];
+                        for (int j=1;j<a.pending;++j) a.route[j-1]=a.route[j];
+                        a.route[--a.pending]={};
+                    }
+                } else if (!batch[k].reach || !fleet.parked(k)) {
+                    if (!m.wait) ++m.yields;
+                    ++m.wait;
+                }
             }
-            m.to=next; m.wait=0;
+        } else {
+            escape={};
+            for (auto& a:units) if (a.active() && !a.motor.moving()) { a.motor.wait=0; a.motor.press=0; }
         }
-        const int delta=(bearing(a.at,m.to)-m.yaw+5400)%3600-1800;
-        if (delta) {
-            m.yaw=(m.yaw+3600+std::clamp(delta,-450,450))%3600;
-            continue;
-        }
-        m.distance+=64;
-        if (m.distance>=a.leg()) {
-            a.at=a.from=m.to;
-            m.to=off; m.distance=0;
-            arrive(a);
-        }
+    }
+    const double between=(tick*5%24)/24.;
+    for (auto& a:units) if (a.active() && a.motor.moving()) {
+        auto& m=a.motor;
+        const int was=m.distance;
+        m.distance=std::max(was,std::min(a.leg()-1,int(std::lround(a.leg()*m.clock.fraction(between)))));
+        m.speed=m.distance-was;
+        const int angle=(int(std::lround(std::atan2(m.to.y-a.at.y,m.to.x-a.at.x)*1800/std::numbers::pi))+3600)%3600;
+        const int delta=(angle-m.yaw+5400)%3600-1800;
+        m.yaw=(m.yaw+3600+std::clamp(delta,-100,100))%3600;
     }
 }
 void World::drive() {
@@ -331,9 +350,7 @@ void World::drive() {
         if (std::abs(delta)>100) { m.speed=std::max(0,m.speed-12); continue; }
         const int room=a.leg()-m.distance;
         const bool stop=a.job==Order::hold || m.to==a.target || m.stoppedForFire;
-        // Modern keeps T-29 cruising speed near Classic and slows damaged tanks.
-        const int topSpeed=rule!=Rule::modern?68:(a.hp*2<config().unitHP?10:14);
-        m.speed=std::min(m.speed+(rule==Rule::modern?1:7),topSpeed);
+        m.speed=std::min(m.speed+7,68);
         if (stop) {
             // Discrete stopping distance for a braking rate of 10 units per tick.
             while (m.speed>1) {
@@ -362,7 +379,7 @@ void World::fight() {
         if (!a.active()) continue;
         if (a.delay) --a.delay;
         const int team=i/capacity,other=1-team;
-        arrive(a);
+        if (rule!=Rule::modern) arrive(a);
         const auto pos=a.location();
         int hit=-1,best=cfg.range*cfg.range+1;
         for (int j=other*capacity;j<(other+1)*capacity;++j) {
@@ -372,8 +389,7 @@ void World::fight() {
             if (dist<best && sight(pos,enemy.location(),cfg.range)) { best=dist; hit=j; }
         }
         if (hit<0 && sight(pos,hq[other],cfg.range)) hit=total+other;
-        const bool ready=rule!=Rule::classic || (!a.motor.moving() && a.job!=Order::move);
-        if (hit>=0 && !a.delay && ready) {
+        if (hit>=0 && !a.delay) {
             a.aim=hit>=total?hq[other]:units[hit].location();
             a.fired=tick; a.delay=cfg.reload;
             damage[hit]+=hit>=total?cfg.vsBase:cfg.vsUnit;
@@ -394,7 +410,7 @@ void World::step() {
     think();
     for (int k=0;k<2;++k) produce(k);
     if (profiled(rule) || tick%beat==1) fight();
-    if (rule==Rule::classic) classicStep();
+    if (rule==Rule::modern) atlasStep();
     else if (motorized(rule)) drive();
     capture();
     if (!base[0].hp || !base[1].hp)

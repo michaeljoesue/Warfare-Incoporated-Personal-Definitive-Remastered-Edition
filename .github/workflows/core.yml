@@ -34,11 +34,11 @@ jobs:
           ./basin --import t06-5.sav
       - name: Check T06 production, combat, replay and save recovery
         run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
           ./copper
           ./copper --write
           ./copper --read
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/copper.cpp src/copper_save.cpp tests/profiles_test.cpp -o profiles
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/profiles_test.cpp -o profiles
           ./profiles
       - name: Read the accepted T06.1 save writer
         uses: actions/checkout@v6
@@ -126,6 +126,8 @@ jobs:
         run: |
           set -euo pipefail
           g++ -std=c++20 -O2 -Wall -Wextra -pedantic -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tools/modern/convoy_atlas.cpp -o bench/convoy_atlas
+          bench/convoy_reference recall | tee results/recall-modern.txt
+          bench/convoy_atlas recall | tee results/recall-atlas.txt
           for set in named random; do
             python3 tools/modern/convoy.py $set > results/$set-scenes.txt
             bench/convoy_reference < results/$set-scenes.txt > results/$set-modern.txt

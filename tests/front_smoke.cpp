@@ -62,7 +62,7 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
         }
     }
     Front app(root); choose(app,0); choose(app,0); app.draw(r,t);
-    check(app.art.active() && app.menu().labels[3].find("73 FRAMES")!=std::string::npos,"frame set");
+    check(app.art.active() && app.menu().labels[2].find("73 FRAMES")!=std::string::npos,"frame set");
     choose(app,0); app.draw(r,t);
     auto pixel=[&] {
         const SDL_Rect area{int(x({4,4})),int(y({4,4})),1,1};
@@ -228,20 +228,19 @@ static void classicArtTest(SDL_Renderer* r,SDL_Texture* t,const std::filesystem:
 }
 static void profilesUI(SDL_Renderer* r,SDL_Texture* t,const std::filesystem::path& root) {
     namespace fs=std::filesystem;
-    for (const auto rule:{Rule::classic,Rule::modern}) {
+    for (const auto rule:{Rule::modern}) {
         Front app(root);
         choose(app,0); choose(app,0);
-        check(app.page==Page::setup && app.rule==Rule::classic,"default profile");
-        if (rule==Rule::modern) choose(app,1);
-        if (rule==Rule::classic) frame(app,r,t,"front-profiles.png");
-        choose(app,3); check(!app.art.enabled,"disable art"); choose(app,3);
+        check(app.page==Page::setup && app.rule==Rule::modern && app.menu().size==4,"only modern rules");
+        frame(app,r,t,"front-profiles.png");
+        choose(app,2); check(!app.art.enabled,"disable art"); choose(app,2);
         choose(app,0);
         check(app.game.world.rule==rule && app.paused,"profile selection");
         key(app,SDLK_C);
         click(app,x(pump[0]),y(pump[0]),true);
         key(app,SDLK_SPACE);
         advance(app,473);
-        frame(app,r,t,rule==Rule::classic?"front-classic.png":"front-modern.png");
+        frame(app,r,t,"front-modern.png");
         app.writeSlot(2);
         Front resume(root);
         choose(resume,1);
@@ -649,8 +648,8 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(f.page==Page::ridge && f.ridge.sim.scenario()==watch::Mode::passes,"T05 route");
     key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
     check(f.page==Page::play && f.focus==1,"back");
-    choose(f,0); choose(f,1); choose(f,1); choose(f,0);
-    check(f.page==Page::combat && !f.rate(),"setup");
+    choose(f,0); choose(f,0);
+    check(f.game.world.rule==Rule::modern && f.page==Page::combat && !f.rate(),"setup");
     frame(f,r,t,"front-deploy.png");
     key(f,SDLK_C);
     for (int i:{0,2}) {
@@ -684,7 +683,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(!mix.shots,"repeated shot on load");
     key(resumed,SDLK_SPACE);
     advance(resumed,540);
-    for (Word i=540;i<5000 && resumed.page==Page::combat;i+=180) {
+    for (Word i=540;i<20000 && resumed.page==Page::combat;i+=180) {
         key(resumed,SDLK_A); key(resumed,SDLK_F);
         for (int n=0;n<180 && resumed.rate();++n) {
             resumed.tick();
@@ -700,17 +699,17 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     frame(resumed,r,t,"front-win.png");
     const auto victory=resumed.game;
     choose(resumed,1);
-    for (int n=0;n<5000 && resumed.tape;++n) resumed.tick();
+    for (int n=0;n<20000 && resumed.tape;++n) resumed.tick();
     check(!resumed.tape && resumed.note=="REPLAY VERIFIED" && resumed.game==victory,"F5 replay");
     choose(resumed,0);
     check(resumed.game.world.tick==0 && resumed.paused && resumed.game.orders.empty(),"restart");
     key(resumed,SDLK_SPACE);
-    for (int n=0;n<5000 && resumed.rate();++n) resumed.tick();
+    for (int n=0;n<20000 && resumed.rate();++n) resumed.tick();
     check(resumed.game.world.result==Result::defeat,"defeat");
     choose(resumed,2); choose(resumed,3); choose(resumed,0);
     check(!resumed.running,"quit");
     Front modern(root);
-    choose(modern,0); choose(modern,0); choose(modern,1); choose(modern,1); choose(modern,1); choose(modern,0);
+    choose(modern,0); choose(modern,0); modern.rule=Rule::drive; choose(modern,0);
     check(modern.game.world.rule==Rule::drive,"continuous rule");
     key(modern,SDLK_C);
     click(modern,x({8,4}),y({8,4}),true);
@@ -767,7 +766,7 @@ void smoke(SDL_Renderer* r,SDL_Texture* t) {
     check(!save(damaged,live).empty() && std::filesystem::file_size(damaged)==10,"corrupt slot overwritten");
     std::filesystem::remove(damaged);
     Front full(root);
-    choose(full,0); choose(full,0); choose(full,1); choose(full,1); choose(full,1); choose(full,0);
+    choose(full,0); choose(full,0); full.rule=Rule::drive; choose(full,0);
     key(full,SDLK_C);
     full.draw(r,t);
     for (int i:{0,2}) {

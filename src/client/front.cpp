@@ -22,8 +22,6 @@ Menu Front::menu() const {
             m.add("03   TWIN PASSES"); m.add("04   BEACON RUN"); break;
         case Page::setup:
             m.add("START   /   COPPER CROSSING");
-            m.add(std::string("RULES   /   ")+(profiled(rule)?rulesFor(rule).name:
-                rule==Rule::drive?"T06 CONTINUOUS":rule==Rule::octile?"T06 8 DIRECTIONS":"T06 4 DIRECTIONS"));
             m.add("SEED   /   "+to_string(seed));
             m.add(std::string("CLASSIC ART   /   ")+art.status()); break;
         case Page::options: case Page::sound: case Page::keys: case Page::moreKeys:
@@ -103,7 +101,11 @@ void Front::choose(int i) {
             if (i==2) {
                 field=std::make_unique<basin::ui::View>(folder);
                 field->reset(1); visit(Page::sandbox);
-            } else visit(i?Page::story:Page::setup);
+            } else {
+                // Opening a T06 slot must not decide the rules of the next match.
+                if (!i) rule=Rule::modern;
+                visit(i?Page::story:Page::setup);
+            }
             break;
         case Page::story: visit(i?Page::custom:Page::missions); break;
         case Page::missions:
@@ -112,15 +114,7 @@ void Front::choose(int i) {
             visit(Page::ridge); break;
         case Page::setup:
             if (!i) begin();
-            else if (i==1) {
-                switch (rule) {
-                    case Rule::classic: rule=Rule::modern; break;
-                    case Rule::modern: rule=Rule::octile; break;
-                    case Rule::octile: rule=Rule::drive; break;
-                    case Rule::drive: rule=Rule::cardinal; break;
-                    case Rule::cardinal: rule=Rule::classic; break;
-                }
-            } else if (i==2) seed=seed%100+1;
+            else if (i==1) seed=seed%100+1;
             else { art.enabled=!art.enabled; art.reset(); }
             break;
         case Page::loading:

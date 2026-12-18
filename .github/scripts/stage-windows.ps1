@@ -29,7 +29,7 @@ $frames = [ordered]@{
     )
     front = @(
         'front-menu', 'front-deploy', 'front-slots', 'front-crossing', 'front-win', 'front-keys',
-        'front-audio', 'front-drive', 'front-profiles', 'front-classic', 'front-modern',
+        'front-audio', 'front-drive', 'front-profiles', 'front-modern',
         'front-basin', 'front-research', 'front-spawn', 'front-basin-guide', 'front-unload',
         'front-field-win', 'front-field-report'
     )

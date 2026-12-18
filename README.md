@@ -23,7 +23,7 @@
 
 [Windows x64 试玩包与云测](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/37) · [中文操作](docs/T06.5-play.txt) · [规则与复验](docs/phase-a/T06.5.md)
 
-运行 **wi_front.exe**，进入 **PLAY → SKIRMISH**。默认 **CLASSIC**，点一次 **RULES** 切为 **MODERN**。同一种子、同一地图、同一辆 T-29，可以比较转向、绕行、移动射击与生产队列。
+运行 **wi_front.exe**，进入 **PLAY → SKIRMISH**。只有 **MODERN** 一套规则，车辆由 Atlas 调度，与沙盒相同。CLASSIC 寻路已删除。
 
 **CLASSIC ART** 单独切换本机画面。显示 **73 FRAMES** 时可预览原版轻坦及总部。程序只读本机指定的 PNG 与动画说明，公开包使用内置图形兜底。T06.4 已搁置，本分支从 T06 直接开始。
 

@@ -93,4 +93,32 @@ template<class Sim> void run(const Scene& s) {
              <<' '<<double(longest)/beat<<' '<<(pairs?100.*close/pairs:0)<<' '
              <<cost[cost.size()*95/100]<<' '<<cost.back()<<' '<<solo<<'\n';
 }
+// How soon does a moving group obey? Everybody is recalled to the start in
+// mid-drive. Delay is the time until a car first gets closer to home.
+template<class Sim> void recall() {
+    for (int n:{1,12,24}) {
+        double sum=0,worst=0; int count=0;
+        for (int t=0;t<24;++t) {
+            Scene s; s.name="recall"; s.w=s.h=64; s.map.assign(64,std::string(64,'.'));
+            for (int i=0;i<n;++i) s.cars.push_back({8+i%6,30+i/6,54,20+t%12});
+            Sim sim(s);
+            const int when=8*sim.perBeat+t*5;
+            for (int k=0;k<when;++k) sim.step();
+            std::vector<float> near(n);
+            std::vector<int> turned(n);
+            auto gap=[&](int i){ const auto p=sim.at(i); return std::hypot(p.first-4,p.second-34); };
+            for (int i=0;i<n;++i) { near[i]=gap(i); sim.order(i,4,34); }
+            for (int k=1;k<40*sim.perBeat;++k) {
+                sim.step();
+                for (int i=0;i<n;++i) if (!turned[i]) {
+                    const float d=gap(i);
+                    if (d<near[i]-.02f) turned[i]=k;
+                    near[i]=d;
+                }
+            }
+            for (int v:turned) { if (!v) v=40*sim.perBeat; sum+=v; worst=std::max(worst,double(v)); ++count; }
+        }
+        std::cout<<"recall-"<<n<<" mean="<<sum/count/Sim::perBeat<<" worst="<<worst/Sim::perBeat<<" beats\n";
+    }
+}
 }

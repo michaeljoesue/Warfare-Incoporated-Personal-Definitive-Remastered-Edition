@@ -101,7 +101,13 @@ struct Actor {
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
-    int location() const { return next>=0 && motion.fraction()>=.5?next:pos; }
+    // The cell under the hull. A leg may cross several.
+    int location() const {
+        if (next<0) return pos;
+        const double f=motion.fraction();
+        auto along=[&](int a,int b){ return a+(b>=a?1:-1)*int((b>=a?b-a:a-b)*f+.5); };
+        return cell(along(col(pos),col(next)),along(row(pos),row(next)));
+    }
     std::array<int,orderMax> route{},orders{},refs{};
     int post=-1,patch=-1,press=0;
     // Turret bearing in sixteenths from north, the target a tower is

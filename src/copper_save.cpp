@@ -9,6 +9,7 @@ namespace {
 using Bytes=std::string;
 constexpr Word version=3;
 constexpr std::size_t ceiling=512*1024;
+constexpr const char* retired="RETIRED T06.5 RULES";
 Word crc(const Bytes& bytes) {
     Word v=~Word{};
     for (unsigned char byte:bytes) {
@@ -73,7 +74,15 @@ Bytes state(const World& w) {
             const auto& m=a.motor;
             p.cell(m.to); p.put(m.distance); p.put(m.speed); p.put(m.yaw);
             p.put(m.wait); p.put(m.yields); p.put(m.stoppedForFire);
+            if (profiled(w.rule)) {
+                p.put(m.clock.duration); p.put(m.clock.elapsed); p.put(m.clock.entry); p.put(m.clock.exit);
+                p.put(m.carry); p.put(m.press);
+            }
         }
+    }
+    if (profiled(w.rule)) {
+        p.put(Word(w.escape.member+1)); p.put(Word(w.escape.path.size()));
+        for (int k:w.escape.path) p.put(Word(k));
     }
     // Empty queues preserve the original 4D / 8D state digest byte for byte.
     if (std::any_of(w.units.begin(),w.units.end(),[](const auto& a){return a.pending>0;}))
@@ -120,9 +129,13 @@ static std::string decode(const std::string& bytes,Session* output,Preview* info
         const Word seed=snapshot.get(),stop=snapshot.get();
         if (!seed || stop>limit) return "INVALID SCENARIO";
         if (format==3) {
-            if (!profiled(movement)) return "INVALID PROFILE";
             snapshot.get(); // PRNG state
-            if (snapshot.get()!=rulesFor(movement).revision) return "UNSUPPORTED RULE REVISION";
+            const auto revision=snapshot.get();
+            // CLASSIC, and MODERN before it drove through Atlas.
+            if ((movement==Rule(4) && revision==0x65010001) || (movement==Rule::modern && revision==0x65020001))
+                return retired;
+            if (!profiled(movement)) return "INVALID PROFILE";
+            if (revision!=rulesFor(movement).revision) return "UNSUPPORTED RULE REVISION";
         } else if (movement!=Rule::cardinal && movement!=Rule::octile && (format<2 || movement!=Rule::drive))
             return "INVALID SCENARIO";
         Session input(movement,seed),fresh(movement,seed);
@@ -199,11 +212,13 @@ std::string save(const std::filesystem::path& path,const Session& s) {
         if (!load(tmp,verified).empty() || verified!=s) return "VERIFY ERROR";
         Session previous;
         const auto priorError=load(path,previous);
-        if (!priorError.empty() && priorError!="EMPTY SLOT") {
+        // A retired slot is sound, so it moves to the backup like any other.
+        const bool old=priorError==retired;
+        if (!priorError.empty() && priorError!="EMPTY SLOT" && !old) {
             std::filesystem::remove(tmp);
             return "SLOT UNREADABLE - PICK ANOTHER";
         }
-        if (priorError.empty()) {
+        if (priorError.empty() || old) {
             std::filesystem::copy_file(path,prior,std::filesystem::copy_options::overwrite_existing);
             std::filesystem::rename(prior,backup);
         }

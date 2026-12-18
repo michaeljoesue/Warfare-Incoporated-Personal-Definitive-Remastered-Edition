@@ -20,6 +20,7 @@ struct Sim {
             if (!s.cars[i].parked() && world.direct(ids[i],b::cell(s.cars[i].tx,s.cars[i].ty)))
                 throw std::runtime_error("order refused in "+s.name);
     }
+    void order(int i,int x,int y) { if (world.direct(ids[i],b::cell(x,y))) throw std::runtime_error("recall refused"); }
     void step() { world.step(); }
     std::pair<float,float> at(int i) const {
         const auto& a=*world.get(ids[i]);
@@ -29,7 +30,8 @@ struct Sim {
     }
 };
 }
-int main() {
+int main(int argc,char** argv) {
+    if (argc>1 && std::string(argv[1])=="recall") { convoy::recall<Sim>(); return 0; }
     convoy::Scene s;
     while (convoy::read(std::cin,s)) convoy::run<Sim>(s);
 }

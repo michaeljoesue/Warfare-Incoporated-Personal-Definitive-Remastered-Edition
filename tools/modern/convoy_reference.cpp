@@ -35,6 +35,7 @@ struct Sim {
         for (std::size_t i=0;i<s.cars.size();++i)
             if (!s.cars[i].parked()) world->orderMove(0,ids[i],s.cars[i].tx,s.cars[i].ty);
     }
+    void order(int i,int x,int y) { world->orderMove(0,ids[i],x,y); }
     void step() { world->tick(); }
     std::pair<float,float> at(int i) const {
         const auto& u=*world->unit(0,ids[i]);
@@ -42,7 +43,8 @@ struct Sim {
     }
 };
 }
-int main() {
+int main(int argc,char** argv) {
+    if (argc>1 && std::string(argv[1])=="recall") { convoy::recall<Sim>(); return 0; }
     convoy::Scene s;
     while (convoy::read(std::cin,s)) convoy::run<Sim>(s);
 }

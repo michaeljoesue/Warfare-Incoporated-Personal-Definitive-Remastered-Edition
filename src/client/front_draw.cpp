@@ -149,11 +149,10 @@ void menuDraw(Canvas& c,const Front& f) {
     else if (p==Page::sound)
         info("AUDIO MIXER","CLICK TO CHANGE IN 25% STEPS.","MASTER CONTROLS ALL CHANNELS.","0% MUTES THE CHANNEL.");
     else if (p==Page::setup) {
-        const bool classic=f.rule==Rule::classic;
         const auto cfg=rulesFor(f.rule);
         if (profiled(f.rule)) {
             info(std::string(cfg.name)+"   /   T-29 BROADSWORD",
-                 classic?"TURN THEN MOVE   /   HALT TO FIRE":"STEER AND FIRE   /   REROUTE",
+                 "STEER AND FIRE   /   ATLAS TRAFFIC",
                  "450 CR   /   16 SEC   /   QUEUE "+to_string(cfg.queueMax),
                  "125 HP   /   RANGE 3   /   HQ 500");
         } else info("T06   /   ORIGINAL TRIAL","4D AND 8D USE GRID MOVES.","CONTINUOUS ADDS TURN AND BRAKE.","SAVED GAMES KEEP THEIR RULES.");
