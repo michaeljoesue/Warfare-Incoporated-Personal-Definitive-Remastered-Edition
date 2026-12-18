@@ -79,7 +79,7 @@ bool Front::load(int i,bool old) {
 void Front::start(const Setup& wanted) {
     Setup s=wanted;
     // Every battle runs its own way. The number is kept with the save.
-    s.seed=int(SDL_GetTicksNS()/1000%1000000)+1;
+    s.seed=fixedSeed?fixedSeed:int(SDL_GetTicksNS()/1000%1000000)+1;
     auto next=std::make_unique<basin::ui::View>(folder);
     if (field) next->art=field->art;
     next->fit(screen); next->begin(s); next->speed=prefs.speed;

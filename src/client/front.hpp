@@ -37,6 +37,8 @@ struct Front {
     SDL_Window* window=nullptr;
     Setup setup{Mode::skirmish,0,1,5000,2,1};
     int slot=0;
+    // For tests. Battles otherwise draw their own number.
+    int fixedSeed=0;
     bool backup=false;
     std::array<std::string,slotCount> slots{};
     int pendingMode=2,rebind=-1;

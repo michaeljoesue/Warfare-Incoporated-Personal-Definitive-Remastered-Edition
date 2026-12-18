@@ -534,7 +534,7 @@ static void displayCheck(const std::filesystem::path& root) {
 static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     namespace b=wi::basin;
     Front f(root);
-    f.fit(r);
+    f.fit(r); f.fixedSeed=3;
     choose(f,0); choose(f,0);
     frame(f,r,"front-skirmish-menu.png");
     choose(f,1); check(f.setup.map==1,"map"); choose(f,1);
@@ -580,7 +580,7 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
 
     for (int n=0;n<b::missions;++n) {
         Front s(root);
-        s.fit(r);
+        s.fit(r); s.fixedSeed=3;
         choose(s,0); choose(s,1);
         if (!n) frame(s,r,"front-missions.png");
         choose(s,n);
