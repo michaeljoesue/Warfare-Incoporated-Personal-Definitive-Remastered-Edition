@@ -134,7 +134,6 @@ struct Actor {
     bool ready() const { return alive() && builder==0; }
     const Spec& def() const { return spec[kind]; }
     bool covers(int p) const;
-    int distance(int p) const;
     int range(int p) const;
     bool operator==(const Actor&) const=default;
 };

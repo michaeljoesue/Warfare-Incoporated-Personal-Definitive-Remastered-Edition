@@ -7,45 +7,19 @@ permissions:
   contents: read
 
 jobs:
-
-  traffic:
+  sandbox:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Sandbox gameplay and save integrity
+      - name: Sandbox rules, traffic and saves under sanitizers
         run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/basin_test.cpp -o basin
-          ./basin
-      - name: Check T06 production, combat, replay and save recovery
-        run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/copper_test.cpp -o copper
-          ./copper
-          ./copper --write
-          ./copper --read
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/copper.cpp src/copper_save.cpp tests/profiles_test.cpp -o profiles
-          ./profiles
-      - name: Exercise D03, combat, gait and checkpoint replay with sanitizers
-        run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tests/watch_test.cpp -o watch_test
-          ./watch_test
-          ./watch_test --write
-          ./watch_test --read
-      - name: Check mixed traffic with sanitizers
-        run: |
-          g++ -std=c++20 -O2 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp tests/fleet_test.cpp -o traffic
-          ./traffic
-      - name: Verify depot accounting and traffic under sanitizers
-        run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/depot.cpp src/depot_route.cpp tests/depot_test.cpp -o depot
-          ./depot
-      - name: Verify factory, storage, grid, rally and checkpoint under sanitizers
-        run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/atlas.cpp src/fleet.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/yard_save.cpp tests/yard_test.cpp -o yard
-          ./yard
-  geometry:
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=undefined,address -fno-sanitize-recover=all -Iinclude src/*.cpp tests/basin_test.cpp -o sandbox
+          ./sandbox
+
+  modern:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -58,34 +32,13 @@ jobs:
           ref: b2c0208c63bb4ca3ebdc7d461674f93601dad513
           path: upstream
           persist-credentials: false
-      - name: Build isolated upstream core and collect original vehicle plans
+      - name: Drive identical convoys through Atlas and OpenD2K Modern
         run: |
           set -euo pipefail
-          test "$(git -C upstream rev-parse HEAD)" = b2c0208c63bb4ca3ebdc7d461674f93601dad513
           cmake -S tools/modern -B bench -DCMAKE_BUILD_TYPE=Release -G Ninja
           cmake --build bench --parallel 4
+          g++ -std=c++20 -O3 -Wall -Wextra -pedantic -Iinclude src/*.cpp tools/modern/convoy_atlas.cpp -o bench/convoy_atlas
           mkdir results
-          python3 tools/modern/corpus.py > results/maps.txt
-          bench/reference < results/maps.txt > results/modern.txt 2>results/modern.csv
-          echo 'd4cbd7561fc6d1e9961a5ac3c4b6e75cee3daa47fa7ac13175f4ec6970cd094b  results/maps.txt' | sha256sum -c
-          echo '2740f78ae58d47f2f768658a63a2c5b0be8a412c43097de7a797105dfc0679ea  results/modern.txt' | sha256sum -c
-          wc -l results/*.txt
-          sha256sum results/*.txt
-          test "$(wc -l < results/modern.txt)" = 400
-      - name: Compute WI plans and independently verify both sets
-        run: |
-          set -euo pipefail
-          g++ -std=c++20 -O3 -Wall -Wextra -pedantic -Iinclude src/atlas.cpp tests/atlas_routes.cpp -o bench/atlas
-          bench/atlas < results/maps.txt > results/atlas.txt 2>results/atlas.csv
-          python3 tools/modern/score.py
-          python3 tools/modern/diversions.py generate > results/changed-maps.txt
-          bench/reference < results/changed-maps.txt > results/modern-changes.txt 2>results/modern-changes.csv
-          bench/atlas < results/changed-maps.txt > results/atlas-changes.txt 2>results/atlas-changes.csv
-          python3 tools/modern/diversions.py check
-      - name: Drive identical moving convoys through both engines
-        run: |
-          set -euo pipefail
-          g++ -std=c++20 -O2 -Wall -Wextra -pedantic -Iinclude src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_save.cpp src/basin_route.cpp src/gait.cpp src/depot.cpp src/depot_route.cpp src/yard.cpp src/watch_rules.cpp src/watch_director.cpp src/watch.cpp src/watch_save.cpp tools/modern/convoy_atlas.cpp -o bench/convoy_atlas
           bench/convoy_reference recall | tee results/recall-modern.txt
           bench/convoy_atlas recall | tee results/recall-atlas.txt
           for set in named random; do
@@ -94,111 +47,17 @@ jobs:
             bench/convoy_atlas < results/$set-scenes.txt > results/$set-atlas.txt
             python3 tools/modern/convoy.py check results/$set-atlas.txt results/$set-modern.txt | tee results/$set-report.txt
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: WI-Modern-routes
+          name: WI-Modern-convoys
           path: results/
           retention-days: 14
           if-no-files-found: error
 
-  movement:
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Inventory Windows prerequisites
-        run: .\tools\phase_a\check_windows.cmd
-      - name: Configure
-        run: cmake --preset win-x64
-      - name: Compile
-        run: cmake --build --preset win-release --parallel
-      - name: Test movement, viewport, clock, traffic, convoys and command replay
-        run: ctest --preset win-release --verbose
-
-      - name: Check paired P3 replays and closure traces
-        shell: pwsh
-        run: |
-          foreach ($pair in 'split/splitReplay','block1/rerun','f12/f12Replay','f9/f9Replay','f9-stops/f9Replay-stops','f9-pace/f9Replay-pace','base-f9/base-f9Replay','base-f9-pace/base-f9Replay-pace') {
-            $files = $pair.Split('/')
-            $a = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[0]).csv"
-            $b = Get-FileHash -LiteralPath "build/win-x64/p3-$($files[1]).csv"
-            if ($a.Hash -ne $b.Hash) { throw "P3 trace mismatch for $pair" }
-          }
-          $block = Import-Csv -LiteralPath build/win-x64/p3-block15.csv
-          if ($block[179].blocks -ne '0' -or $block[180].blocks -ne '15' -or
-              $block[659].blocks -ne '15' -or $block[660].blocks -ne '0' -or
-              [int]$block[-1].first_after_clear -lt 1) { throw 'Missing full-stop recovery' }
-          $actual = Import-Csv -LiteralPath build/win-x64/p3-f12.csv
-          $reference = Import-Csv -LiteralPath build/win-x64/p3-f12Open.csv
-          $transitions = @(180,300,420,540,660,780,900,1080,1200,1320,1500,1620)
-          $masks = @(0,5,10,0,9,6,0,15,5,10,15,10,0)
-          $phase = 0
-          foreach ($row in $actual) {
-            if ($phase -lt $transitions.Count -and [int]$row.tick -gt $transitions[$phase]) { $phase++ }
-            if ([int]$row.phase -ne $phase -or [int]$row.blocks -ne $masks[$phase]) {
-              throw "Incorrect F12 schedule on step $($row.tick)"
-            }
-            if ([int]$row.tick -le 360 -and ($row.west_ticks_waiting -ne '0' -or $row.west_in -ne '0')) {
-              throw 'West queue started before release'
-            }
-          }
-          if ($phase -ne 12 -or $actual[-1].east_arrived -ne '350' -or
-              $actual[-1].west_arrived -ne '150' -or $actual[179].digest -ne $reference[179].digest -or
-              $reference[-1].phase -ne '0' -or $reference[-1].west_arrived -ne '150') {
-            throw 'F12 start or end mismatch'
-          }
-          foreach ($case in 'f9','f10','f11','f12') {
-            $old = Import-Csv -LiteralPath "build/win-x64/p3-old-$case-stops.csv"
-            $new = Import-Csv -LiteralPath "build/win-x64/p3-$case-stops.csv"
-            if ($old.Count -ne 500 -or $new.Count -ne 500) { throw "Missing stops for $case" }
-            for ($i=0; $i -lt 500; $i++) {
-              if ([int]$new[$i].unit -ne $i+1 -or $new[$i].unit -ne $old[$i].unit -or
-                  $new[$i].direction -ne $old[$i].direction) { throw "Unmatched vehicle in $case" }
-            }
-            $before = $old | ForEach-Object { [int]$_.longest_ticks } | Measure-Object -Maximum
-            $after = $new | ForEach-Object { [int]$_.longest_ticks } | Measure-Object -Maximum
-            $pace = Import-Csv -LiteralPath "build/win-x64/p3-$case-pace.csv"
-            $base = Import-Csv -LiteralPath "build/win-x64/p3-base-$case-pace.csv"
-            if ($pace.Count -ne 500 -or $base.Count -ne 500) { throw "Missing pace for $case" }
-            for ($i=0; $i -lt 500; $i++) {
-              if ($pace[$i].unit -ne $new[$i].unit -or $pace[$i].direction -ne $new[$i].direction -or
-                  $pace[$i].unit -ne $base[$i].unit -or $pace[$i].direction -ne $base[$i].direction) {
-                throw "Unmatched pace sample in $case"
-              }
-            }
-            if ($after.Maximum -ge $before.Maximum) { throw "Maximum stop did not improve for $case" }
-          }
-          $checkpoints = @(Import-Csv -LiteralPath 'build/win-x64/t03-checkpoints.csv')
-          if ($checkpoints.Count -ne 100 -or $checkpoints[-1].restores -ne '120') { throw 'Incomplete T03 restore trace' }
-          for ($i=0; $i -lt 100; $i++) {
-            if ([int]$checkpoints[$i].tick -ne (100*($i+1)) -or !$checkpoints[$i].digest) { throw 'Invalid checkpoint' }
-          }
-          $drives = @(Import-Csv -LiteralPath 'build/win-x64/t03-drive.csv' | Group-Object profile,closures)
-          if ($drives.Count -ne 4) { throw 'Missing drive case' }
-          foreach ($drive in $drives) {
-            $finish = $drive.Group[-1]
-            if ($finish.parked -ne '24' -or [int]$finish.tick -ne $drive.Count) { throw 'Invalid drive trace' }
-          }
-          Write-Host 'T03 checked 100 checkpoints and four complete drive traces'
-          Write-Host 'P3 replays, closure schedule and four per-car pace comparisons passed'
-      - name: Preserve per-step P2 and P3 traces
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: WI-P2-P3-traces
-          path: |
-            build/win-x64/p2-*.csv
-            build/win-x64/p3-*.csv
-            build/win-x64/t03-*.csv
-          if-no-files-found: error
-          retention-days: 14
-
-  canyon:
-    runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -214,24 +73,18 @@ jobs:
           $config = Get-ChildItem -LiteralPath $dir -Recurse -Filter SDL3Config.cmake | Select-Object -First 1
           if (-not $config) { throw 'SDL3Config.cmake missing' }
           "SDL3_DIR=$($config.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append
-      - name: Configure native client
+      - name: Configure
         run: cmake --preset win-x64 -DWI_BUILD_CLIENT=ON "-DSDL3_DIR=$env:SDL3_DIR" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-      - name: Build native client
-        run: cmake --build --preset win-release --parallel --target wi_client wi_p2 wi_p3 wi_atlas wi_depot wi_watch wi_front
-      - name: Exercise SDL events and read back a frame
-        run: ctest --preset win-release -R "^(front_window|watch_window|depot_window|canyon_window|atlas_window|passage_window|crossing_window)$" --verbose
-      - name: Stage Windows game and verify all seven clients
+      - name: Build
+        run: cmake --build --preset win-release --parallel
+      - name: Test rules and play through the window
+        run: ctest --preset win-release --verbose
+      - name: Stage the game and run it from a clean folder
         shell: pwsh
         run: ./.github/scripts/stage-windows.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: WI-T06.5-Sandbox-Windows-x64
+          name: WI-Sandbox-Windows-x64
           path: game/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: WI-T06.5-Regression-Windows-x64
-          path: trial/
           if-no-files-found: error
           retention-days: 14

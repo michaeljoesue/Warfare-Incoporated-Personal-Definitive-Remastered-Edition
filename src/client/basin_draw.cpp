@@ -1,11 +1,11 @@
 #include "basin_view.hpp"
-#include "atlas_view.hpp"
+#include "canvas.hpp"
 #include <algorithm>
 #include <cmath>
 namespace wi::basin::ui {
 namespace {
-using atlas::ui::Canvas;
-using atlas::ui::Color;
+using wi::ui::Canvas;
+using wi::ui::Color;
 using std::to_string;
 constexpr Color ink=0x0c181f,slate=0x162c34,edge=0x29434a,muted=0x9eb9ba,
     paper=0xf7eed5,gold=0xfeb55d,blue=0x63e4c6,red=0xff8172,light=0x6acbed;
@@ -646,10 +646,10 @@ void View::draw(SDL_Renderer* r) {
     }
     if (showArt) art.load(r,folder);
     Canvas c(r);
-    c.color(ink); atlas::ui::require(SDL_RenderClear(r));
+    c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=focus();
     const SDL_Rect clip{ox,oy,across*tile,downMap*tile};
-    atlas::ui::require(SDL_SetRenderClipRect(r,&clip));
+    wi::ui::require(SDL_SetRenderClipRect(r,&clip));
     terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
@@ -679,7 +679,7 @@ void View::draw(SDL_Renderer* r) {
             outline(c,float(v.px(p)),float(v.py(p)),95,63,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
-    atlas::ui::require(SDL_SetRenderClipRect(r,nullptr));
+    wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     control(c,*this,a);
     if (world.result) button(c,ox+345,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";

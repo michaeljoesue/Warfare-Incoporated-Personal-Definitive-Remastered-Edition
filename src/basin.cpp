@@ -53,10 +53,6 @@ bool Actor::covers(int p) const {
     const int x=col(p)-col(pos),y=row(p)-row(pos);
     return x>=0 && y>=0 && x<def().w && y<def().h;
 }
-int Actor::distance(int p) const {
-    const int x=col(pos),y=row(pos);
-    return sq(std::clamp(col(p),x,x+def().w-1)-col(p))+sq(std::clamp(row(p),y,y+def().h-1)-row(p));
-}
 int Actor::range(int p) const {
     const int x=col(pos),y=row(pos);
     return metric(std::clamp(col(p),x,x+def().w-1)-col(p),std::clamp(row(p),y,y+def().h-1)-row(p));

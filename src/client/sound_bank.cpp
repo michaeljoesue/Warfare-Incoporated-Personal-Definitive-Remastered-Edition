@@ -5,7 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace wi::copper::ui {
+namespace wi::ui {
 namespace {
 namespace fs=std::filesystem;
 std::string slurp(const fs::path& path,std::uintmax_t max) {

@@ -5,7 +5,7 @@
 #include <memory>
 #include <vector>
 
-namespace wi::copper::ui {
+namespace wi::ui {
 // Only the main thread touches the world. SDL consumes queued PCM samples.
 class Mixer {
     struct Voice {
@@ -22,11 +22,7 @@ class Mixer {
     unsigned options=0;
     SDL_AudioStream* stream=nullptr;
     Uint64 phase=0;
-    unsigned epoch=0;
-    Word prior=0;
     int basinTick=-1,basinIncome=0,basinResult=0,basinTech=0,basinSide=0;
-    std::array<int,2> wells{-1,-1};
-    bool ready=false;
 public:
     static constexpr int sampleRate=24000;
     Mixer()=default;

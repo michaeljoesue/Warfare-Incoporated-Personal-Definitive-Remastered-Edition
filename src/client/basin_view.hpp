@@ -107,6 +107,7 @@ struct View {
     void clearTool();
     void choose(int k);
     void reset(int layout);
+    bool restore(bool backup);
     void tell(std::string msg);
     void command(int which);
     void apply(int p);

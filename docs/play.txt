@@ -1,6 +1,6 @@
 T06.5    BASIN    64 × 64 自由沙盒    Windows x64
 
-完整解压 WI-T06.5-Sandbox-Windows-x64，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
+完整解压 WI-Sandbox-Windows-x64，运行 wi_front.exe，选 SANDBOX。LOAD SAVED GAME 直接读取上次的存档。
 默认进入暂停的 OUTPOSTS。F1 打开帮助，按任意键关闭。左上角返回箭头或 Esc 退出前需确认。
 没有战略 AI，没有计时胜负。两边由你指挥。武器仍会自动还击和索敌，矿车仍会自动工作。
 
@@ -24,7 +24,7 @@ J 跳到本方最近一次受攻击的位置。
 Ctrl 加右键持续对地射击，可击中己方单位和建筑。S 清除命令并恢复原地警戒。选中工厂后 T 追加上次订单，C 切换重复生产。
 F7 暂停并打开本方战报。查看开支、交矿、生产、复制、接管、击杀和损失，任意键关闭。
 F5 从本次开局或最近读档重演，Tab 调速，F5 或 Esc 结束。回放使用独立副本，结束后原局暂停。
-本次输入记录最多 65,536 条，仅在运行期间保留。按键说明为默认配置。
+本次输入记录最多 65,536 条，仅在运行期间保留。按键说明为默认配置，OPTIONS 里可改键、音量、窗口大小和起始速度。
 
 双基地快速试玩
 1. 空格运行，Tab 调至 4 倍或 8 倍。观察蓝色矿石旁的 Bullpup。每次可装 100，满车值 1,000。
@@ -78,6 +78,4 @@ data\all.sfx 与 data\sounds\soundeffects（文件夹或 soundeffects.zip）提�
 可选自备 32 × 32 PNG 地形置于关联目录的 terrain 子目录，文件名为 ground.png、road.png 和 ridge.png。
 F6 写入 %APPDATA%\WI\CopperCrossing\basin-v6.sav，F9 载入，Shift + F9 读取上一次有效备份。
 V5 及更早的沙盒存档不再读取，文件留在原处，可以自行删除。
-读档后暂停，选区和临时编组清空。沙盒不会改写原来三个遭遇战存档。
-原有 SKIRMISH 和 STORY MISSION 仍从 PLAY 进入。遭遇战另见 T06.5-Skirmish.txt。
-旧试场、参考截图和采样文件单独存放在 WI-T06.5-Regression-Windows-x64。游玩无需下载该包。
+读档后暂停，选区和临时编组清空。

@@ -90,6 +90,12 @@ void View::reset(int layout) {
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
+bool View::restore(bool backup) {
+    if (!read(slot(folder,backup),world)) return false;
+    selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
+    clearTool(); recordFromHere();
+    return true;
+}
 void View::recordFromHere() {
     tape.clear(); overflow=replayOk=false;
     anchor=std::make_unique<World>(world);
@@ -210,10 +216,8 @@ void View::command(int which) {
     }
     if (which==7 || which==10) {
         if (!anchor) return;
-        if (!read(slot(folder,which==10),world)) { tell("SLOT MISSING OR INVALID"); return; }
-        selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
-        clearTool(); recordFromHere();
-        tell("SANDBOX RESTORED   /   PAUSED"); return;
+        tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":"SLOT MISSING OR INVALID");
+        return;
     }
     clearTool();
     if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
