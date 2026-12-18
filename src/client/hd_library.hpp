@@ -31,6 +31,7 @@ class HdLibrary {
         std::array<std::shared_ptr<SDL_Texture>,liveries> ready{};
         float made=0;
     };
+    Uint64 limit=0;
     struct Strip {
         std::vector<std::shared_ptr<Picture>> pictures[2];
         std::vector<int> forward,back;
@@ -40,9 +41,12 @@ class HdLibrary {
     std::map<int,Strip> strips;
     std::map<std::string,std::map<std::string,std::shared_ptr<Picture>>> packs;
     bool open(const std::filesystem::path& dir,const std::string& name);
-    SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery);
+    SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery,bool icon);
 public:
     int packsRead=0,pictures=0,broken=0;
+    // Start of a picture. After a change of zoom, only so much time goes into
+    // remaking sprites. Until their turn comes the old ones are stretched.
+    void frame() { limit=SDL_GetTicksNS()+6000000; }
     using Resolver=std::function<int(const std::string& document,const std::string& strip)>;
     void load(const std::filesystem::path& dir,const Resolver& code);
     void clear() { *this={}; }

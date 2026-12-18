@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include "wi/yard.hpp"
 
 namespace wi::basin {
 namespace {
@@ -53,10 +52,6 @@ void Actor::onward() {
 bool Actor::covers(int p) const {
     const int x=col(p)-col(pos),y=row(p)-row(pos);
     return x>=0 && y>=0 && x<def().w && y<def().h;
-}
-int Actor::distance(int p) const {
-    const int x=col(pos),y=row(pos);
-    return sq(std::clamp(col(p),x,x+def().w-1)-col(p))+sq(std::clamp(row(p),y,y+def().h-1)-row(p));
 }
 int Actor::range(int p) const {
     const int x=col(pos),y=row(pos);
@@ -181,16 +176,9 @@ const char* World::order(int id,int k,int pos) {
     if (factory(a->kind)) a->last=k;
     return nullptr;
 }
-int World::refundable(int side) const {
-    int total=0;
-    for (const auto& a:all) if (a.alive() && a.side==side) total+=a.paid;
-    return total;
-}
 void World::book(int side,int amount,bool refund) {
     auto& s=team[side];
-    depot::Account bank{grid(side).storage,s.credits,refund?0:amount,refundable(side)};
-    depot::postTo(bank,refund?depot::Line::refund:depot::Line::charge,amount);
-    s.credits=bank.balance;
+    s.credits+=refund?amount:-amount;
     s.spent+=refund?-amount:amount;
 }
 bool World::cancel(int id) {
@@ -297,7 +285,7 @@ void World::produce(Actor& a) {
     const int k=a.queue[0],time=duration(k);
     auto* site=get(a.site);
     if (a.work<time) {
-        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):depot::installment(a.work+1,cost(k),time);
+        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):cost(k)*(a.work+1)/time;
         if (s.credits<payment-a.paid) return;
         book(a.side,payment-a.paid,false);
         if (site) {
@@ -380,10 +368,35 @@ bool World::protect(int id,int p,bool patrolRoute,int ally) {
 void World::move(Actor& a,int to,int range,int object) {
     if (!valid(to)) return;
     auto& request=requests[&a-all.data()];
-    request.goal=to; request.reach=range; request.tiles=true;
+    request.goal=to; request.reach=range;
     if (auto* b=get(object)) {
         request.width=b->def().w; request.height=b->def().h;
     }
+}
+// The place nearest to the goal that can be driven to, the goal itself if so.
+int World::approach(int from,int goal) const {
+    std::vector<char> shut(tiles);
+    for (int p=0;p<tiles;++p) shut[p]=char(rock[p]!=0);
+    for (const auto& a:all) if (a.alive() && !portable(a.kind))
+        for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x)
+            if (const int q=offset(a.pos,x,y);valid(q)) shut[q]=1;
+    const auto solid=shut;
+    std::vector<int> open{from};
+    shut[from]=1;
+    int best=from;
+    for (std::size_t i=0;i<open.size();++i) {
+        const int p=open[i];
+        if (p==goal) return goal;
+        if (dist(p,goal)<dist(best,goal)) best=p;
+        for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+            const int q=offset(p,x,y);
+            // Corners cannot be cut.
+            if (!valid(q) || shut[q]) continue;
+            if (x && y && (solid[offset(p,x,0)] || solid[offset(p,0,y)])) continue;
+            shut[q]=1; open.push_back(q);
+        }
+    }
+    return best;
 }
 int World::docked(int id) const {
     const auto* plant=get(id);
@@ -449,7 +462,17 @@ void World::gather(Actor& a) {
             a.wait=0;
             a.goal=findOre(a);
             if (a.goal<0) {
-                if (a.cargo) { a.action=haul; a.home=0; }
+                if (a.cargo) { a.action=haul; a.home=0; return; }
+                // Nothing to do, but not on somebody's doorstep.
+                for (const auto& b:all) if (b.ready() && b.kind==processor) {
+                    const int pad=offset(b.pos,1,2);
+                    if (!valid(pad) || span(a.pos,pad)>3) continue;
+                    // Once on its way out it goes all the way.
+                    if (a.next>=0 && a.bound!=pad && valid(a.bound) && span(a.bound,pad)<=4) { move(a,a.bound,0); return; }
+                    if (span(a.pos,pad)>1) continue;
+                    for (const auto& [x,y]:{std::pair{3,1},{-3,1},{2,2},{-2,2},{0,3},{4,0},{-4,0}})
+                        if (const int out=offset(pad,x,y);valid(out) && fits(a.kind,out)) { move(a,out,0); return; }
+                }
                 return;
             }
             a.patch=a.goal;
@@ -491,14 +514,25 @@ void World::gather(Actor& a) {
         // Only its head comes up to the door, and drives in once the truck
         // inside is on its way.
         constexpr int apron=4,threshold=1;
-        if (span(a.pos,pad)>apron) { move(a,pad,apron); return; }
+        // With a ticket it keeps its place, even where the way in first leads
+        // out again round whoever stands in between.
+        if (!a.ticket && span(a.pos,pad)>apron) { move(a,pad,apron); return; }
         if (!a.ticket) a.ticket=nextTicket++;
-        depot::DockQueue queue;
+        // The oldest ticket goes first.
+        int first=0,oldest=0;
         for (const auto& b:all) if (b.alive() && b.home==a.home && b.action==haul)
-            queue.offer(b.id,b.ticket);
-        if (queue.first!=a.id) return;
+            if (b.ticket && (!oldest || b.ticket<oldest)) { first=b.id; oldest=b.ticket; }
+        if (first!=a.id) return;
         const auto* inside=get(at(pad));
-        if (!inside || inside->next>=0) move(a,pad,0);
+        // Anybody but a truck at work is asked to leave the bay.
+        if (inside && inside->side==a.side && inside->action==idle && inside->next<0) {
+            for (const auto& [x,y]:{std::pair{-2,1},{2,1},{0,2},{-3,0},{3,0}})
+                if (const int out=offset(pad,x,y);valid(out) && fits(inside->kind,out)) {
+                    auto* b=get(inside->id);
+                    b->action=travel; b->goal=out; break;
+                }
+        }
+        if (!inside || inside->next>=0 || inside->id!=docked(a.home)) move(a,pad,0);
         else if (span(a.pos,pad)>threshold) move(a,pad,threshold);
         return;
     }
@@ -605,7 +639,8 @@ void World::alarm(Actor& a,int assailant) {
 
 void World::impacts() {
     std::erase_if(effects,[&](auto& e){return e.end<=ticks;});
-    copper::Volley<limit> damage;
+    // Everything that lands in an update does so at once.
+    std::array<int,limit> damage{};
     std::array<int,limit> hostile{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
@@ -616,7 +651,7 @@ void World::impacts() {
     }
     for (int i=0;i<limit;++i) if (damage[i] && all[i].alive()) {
         auto& a=all[i];
-        const int left=damage.remaining(i,a.hp);
+        const int left=std::max(0,a.hp-damage[i]);
         if (left) {
             const bool sound=a.hp*2>=a.def().hp;
             a.hp=left;
@@ -705,6 +740,16 @@ void World::act(Actor& a) {
             }
         }
         return;
+    }
+    if ((a.action==travel || a.action==sweep) && a.wait>=40 && valid(a.goal)) {
+        // Twenty seconds in a crowd this close to the place count as arrival.
+        if (a.wait>=250 && a.next<0 && span(a.pos,a.goal)<=3) { a.onward(); return; }
+        // Shut in by rock, or somebody built there. The closest it can get
+        // has to do.
+        if (a.wait%50==40 && a.next<0) if (const int near=approach(a.pos,a.goal);near!=a.goal) {
+            if (near==a.pos) { a.onward(); return; }
+            a.goal=near;
+        }
     }
     if (a.action==travel) { move(a,a.goal,0); return; }
     if (a.action==settling) {

@@ -4,12 +4,12 @@
 
 | 模式 | 入口 | 现状 |
 | --- | --- | --- |
-| 遭遇战 | PLAY → SKIRMISH | 铜河渡口一张图，对战电脑。[操作](docs/skirmish.txt) |
-| 故事任务 | PLAY → STORY MISSION → STORY | 山脊哨站四关。[操作](docs/missions.txt) |
-| 自定义任务 | PLAY → STORY MISSION → CUSTOM | 只有入口，还不能导入任务 |
-| 自由沙盒 | PLAY → SANDBOX | 64 × 64，同时指挥两个阵营，25 种单位和建筑。[操作](docs/sandbox.txt) · [规则与参数](docs/sandbox.md) |
+| 遭遇战 | PLAY → SKIRMISH | 两张图，三档电脑对手，会采矿、建造和进攻。[操作](docs/skirmish.txt) |
+| 故事任务 | PLAY → STORY MISSIONS | 山脊哨站四关。[操作](docs/missions.txt) |
+| 自定义任务 | PLAY → CUSTOM MISSIONS | 只有入口，还不能导入任务 |
+| 自由沙盒 | PLAY → SANDBOX | 同时指挥两个阵营。[操作](docs/sandbox.txt) · [规则与参数](docs/sandbox.md) |
 
-遭遇战和故事任务各有一套较早的简化规则，还没有用上沙盒的单位、建筑和高清素材。遭遇战与沙盒共用[车队调度](docs/modern.md)。
+所有模式用同一套规则、25 种单位和建筑、迷雾、素材和[车队调度](docs/modern.md)。地图、任务目标和触发条件在 [match.cpp](src/match.cpp)，电脑对手在 [commander.cpp](src/commander.cpp)。
 
 ## 试玩
 

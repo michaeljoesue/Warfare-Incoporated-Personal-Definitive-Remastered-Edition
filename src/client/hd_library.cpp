@@ -191,7 +191,8 @@ int HdLibrary::length(int code) const {
     const auto it=strips.find(code);
     return it==strips.end()?0:int(it->second.pictures[0].size());
 }
-SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery) {
+SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon) {
+    if (icon && p.ready[livery]) return p.ready[livery].get();
     // Window pixels per logical pixel. A resize remakes what is on screen.
     SDL_FRect view{};
     int lw=0,lh=0;
@@ -199,7 +200,10 @@ SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery) {
     float zoom=1;
     if (SDL_GetRenderLogicalPresentation(r,&lw,&lh,&mode) && lw>0 && SDL_GetRenderLogicalPresentationRect(r,&view) && view.w>0)
         zoom=view.w/float(lw);
-    zoom=std::max(.5f,zoom);
+    float magnified=1;
+    if (SDL_GetRenderScale(r,&magnified,nullptr)) zoom*=magnified;
+    zoom=std::max(.25f,zoom);
+    if (std::abs(p.made-zoom)>.001f && p.ready[livery] && limit && SDL_GetTicksNS()>limit) return p.ready[livery].get();
     if (std::abs(p.made-zoom)>.001f) { p.ready={}; p.made=zoom; }
     auto& slot=p.ready[livery];
     if (slot) return slot.get();
@@ -237,7 +241,7 @@ bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,
     else if (n==count || count<1) i=int(frame);
     else i=int(frame*n/count);
     auto& p=*list[std::clamp(i,0,n-1)];
-    auto* texture=prepare(r,p,livery);
+    auto* texture=prepare(r,p,livery,fitW>0);
     if (!texture) return false;
     int w=0,h=0; qoiSize(p.image,w,h);
     SDL_FRect dst{x+p.x,y+p.y,w/p.scale,h/p.scale};

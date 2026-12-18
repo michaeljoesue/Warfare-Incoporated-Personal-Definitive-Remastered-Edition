@@ -271,11 +271,11 @@ int Art::length(int k,int strip) const {
 void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool glow) {
     // Added over itself the picture flares up in its own shape.
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
-    if (glow) client::require(SDL_GetTextureBlendMode(texture,&plain) && SDL_SetTextureBlendMode(texture,
+    if (glow) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain) && SDL_SetTextureBlendMode(texture,
         plain==SDL_BLENDMODE_BLEND?SDL_BLENDMODE_ADD:SDL_BLENDMODE_ADD_PREMULTIPLIED));
     const bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
-    if (glow) client::require(SDL_SetTextureBlendMode(texture,plain));
-    client::require(drawn);
+    if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
+    wi::ui::require(drawn);
 }
 SDL_FPoint Art::mount(int k,int strip,int frame) const {
     const auto it=strips.find(code(k,strip));
@@ -315,7 +315,7 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
         const float scale=std::min(w/f.w,h/f.h);
         dst={x-scale*f.w*.5f,y-scale*f.h*.5f,scale*f.w,scale*f.h};
     }
-    if (!icon && !glow && f.shade) client::require(SDL_RenderTexture(r,f.shade.get(),nullptr,&dst));
+    if (!icon && !glow && f.shade) wi::ui::require(SDL_RenderTexture(r,f.shade.get(),nullptr,&dst));
     if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
     auto dye=[&](const auto& layer) {
         return (side==eastPaint && layer.opposing?layer.opposing:side==sitePaint && layer.site?layer.site:layer.image).get();
@@ -323,7 +323,7 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
     glowing(r,dye(f),dst,glow);
     if (!icon) for (const auto& layer:f.overlays) {
         const SDL_FRect bounds{x+layer.x*f.zoom,y+layer.y*f.zoom,layer.w*f.zoom,layer.h*f.zoom};
-        if (layer.shade && !glow) client::require(SDL_RenderTexture(r,layer.shade.get(),nullptr,&bounds));
+        if (layer.shade && !glow) wi::ui::require(SDL_RenderTexture(r,layer.shade.get(),nullptr,&bounds));
         glowing(r,dye(layer),bounds,glow);
     }
     return true;

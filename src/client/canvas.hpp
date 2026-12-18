@@ -4,34 +4,43 @@
 #include <stdexcept>
 #include <string>
 
-namespace wi::client {
+namespace wi::ui {
 inline void require(bool ok) { if (!ok) throw std::runtime_error(SDL_GetError()); }
 using Color=Uint32;
-// Flat boxes, lines and the built-in font. Everything the menus, the small
-// maps and the built-in picture set are made of.
-struct Canvas {
+// Flat boxes, lines and the built-in font. Everything the menus and the
+// built-in picture set are made of.
+class Canvas {
+    float zoom=1,left=0,top=0;
+    // Real pixels per layout unit.
+    float density=1;
+    // Edges fall on whole pixels, so neighbours neither gap nor blur.
+    float snap(float v) const { const float n=density*zoom; return std::floor(v*n+.05f)/n; }
+    float size(float v) const {
+        const float n=density*zoom;
+        return n==1?std::ceil(v):(std::ceil(v*n-.05f)+.06f)/n;
+    }
+public:
     SDL_Renderer* r;
-    explicit Canvas(SDL_Renderer* renderer):r(renderer) {}
+    explicit Canvas(SDL_Renderer* renderer,float pixels=1):density(pixels),r(renderer) {}
+    // Everything after this is drawn larger or smaller about the corner.
+    void magnify(float by) { zoom=by; require(SDL_SetRenderScale(r,by,by)); }
+    // Where the origin of everything after this lies.
+    void move(float x,float y) { left=x; top=y; }
+    float offsetX() const { return left; }
     void color(Color c) { require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),255)); }
     void box(float x,float y,float w,float h,Color c) {
         color(c);
-        SDL_FRect b{std::floor(x),std::floor(y),std::ceil(w),std::ceil(h)};
+        SDL_FRect b{snap(x+left),snap(y+top),size(w),size(h)};
         require(SDL_RenderFillRect(r,&b));
     }
     void line(float x,float y,float xx,float yy,Color c) {
-        color(c); require(SDL_RenderLine(r,x,y,xx,yy));
+        color(c); require(SDL_RenderLine(r,x+left,y+top,xx+left,yy+top));
     }
     void label(float x,float y,const std::string& s,Color c,int scale=1) {
         color(c);
-        if (scale>1) require(SDL_SetRenderScale(r,float(scale),float(scale)));
-        require(SDL_RenderDebugText(r,x/scale,y/scale,s.c_str()));
-        if (scale>1) require(SDL_SetRenderScale(r,1,1));
-    }
-    void mark(float x,float y,float s,Color c) {
-        for (float i:{-1.f,1.f}) for (float j:{-1.f,1.f}) {
-            line(x+i*s,y+j*s,x+i*s*.42f,y+j*s,c);
-            line(x+i*s,y+j*s,x+i*s,y+j*s*.42f,c);
-        }
+        if (scale>1) require(SDL_SetRenderScale(r,zoom*scale,zoom*scale));
+        require(SDL_RenderDebugText(r,(x+left)/scale,(y+top)/scale,s.c_str()));
+        if (scale>1) require(SDL_SetRenderScale(r,zoom,zoom));
     }
 };
 }

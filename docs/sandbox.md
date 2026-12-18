@@ -12,6 +12,8 @@
 | 移动接入、视野、胜负 | [basin_route.cpp](../src/basin_route.cpp) |
 | 车队调度、地形净空 | [fleet.cpp](../src/fleet.cpp) · [atlas.cpp](../src/atlas.cpp) |
 | 存档 | [basin_save.cpp](../src/basin_save.cpp) |
+| 遭遇战、任务、地图 | [match.cpp](../src/match.cpp) |
+| 电脑对手 | [commander.cpp](../src/commander.cpp) |
 | 沙盒输入、画面、素材 | [basin_input.cpp](../src/client/basin_input.cpp) · [basin_draw.cpp](../src/client/basin_draw.cpp) · [basin_art.cpp](../src/client/basin_art.cpp) |
 | 菜单、设置、混音 | [front.cpp](../src/client/front.cpp) · [front_options.cpp](../src/client/front_options.cpp) · [front_audio.cpp](../src/client/front_audio.cpp) |
 
@@ -104,4 +106,4 @@
 
 窗口回归直接从菜单开场，通过键鼠建成六座建筑、训练两种单位、升级、采矿并跨图作战。无放置、加钱或开图，胜利后重演整局并读回战报。运行 wi_front.exe --check-library 可在本机逐帧试绘并检查交货和战斗。带检查功能的试玩构建还支持 --review-library，在当前目录创建独立的 Field-review 文件夹，以本机素材重跑窗口回归。两项操作都不会使用正式存档写入路径。
 
-[逻辑检查](../tests/basin_test.cpp)覆盖各兵种、双向窄道、24 单位恢复、经济、双车交货、生产、科技、同轮摧毁、中途存档和总部开局到胜利。[窗口检查](../tests/front_smoke.cpp)从菜单进入并使用鼠标键盘操作，检查小地图、视野、回放、研究、编组、倒矿和备份。沙盒 500 与 1,000 单位各执行 80 次更新并检查行驶间距和保存恢复，不能据此推断整局帧率。
+[逻辑检查](../tests/basin_test.cpp)覆盖各兵种、双向窄道、24 单位恢复、经济、双车交货、生产、科技、同轮摧毁、中途存档和总部开局到胜利。[对局检查](../tests/match_test.cpp)让电脑互相打完 24 局并通关四个任务，核对存档接续、迷雾公平、收支平衡和最长等待。[窗口检查](../tests/front_smoke.cpp)在八种屏幕形状和四档界面大小下核对铺满与点击位置，再从菜单进入并使用鼠标键盘操作，检查小地图、视野、回放、研究、编组、倒矿和备份。沙盒 500 与 1,000 单位各执行 80 次更新并检查行驶间距和保存恢复，不能据此推断整局帧率。

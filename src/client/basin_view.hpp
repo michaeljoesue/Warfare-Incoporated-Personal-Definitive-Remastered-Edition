@@ -1,13 +1,17 @@
 #pragma once
-#include "wi/basin.hpp"
+#include "wi/match.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
 #include <vector>
 #include <map>
 #include "hd_library.hpp"
 namespace wi::basin::ui {
-constexpr int ox=24,oy=92,tile=32,panel=1072;
-constexpr int across=32,downMap=22,miniX=1081,miniY=448,miniScale=2;
+// The layout is made for 1440 by 900 units and grows with the window. The map
+// takes whatever the frame leaves, the panel keeps to the right edge.
+constexpr int tile=32,designW=1440,designH=900;
+constexpr float ox=24,oy=92;
+constexpr int panel=1072,miniX=1081,miniY=448,miniScale=2;
+// For a point in panel coordinates, which are those of a 1440 wide window.
 inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
@@ -51,12 +55,35 @@ struct Art {
 };
 enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap,unfold };
 struct Item { int k; std::string title,detail; };
+// What the player looks at: the map pixel in the upper left corner, and how
+// many layout units one map pixel takes.
+struct Camera { float x=0,y=0,zoom=1; };
+struct Screen { float w=designW,h=designH,density=1; };
 struct View {
-    World world=World::start(1);
-    int leftCol=0,topRow=0;
-    bool scrolling=false;
-    int px(int p) const { return ox+tile*(col(p)-leftCol); }
-    int py(int p) const { return oy+tile*(row(p)-topRow); }
+    Match match;
+    World& world=match.world;
+    Camera cam;
+    Screen screen;
+    bool scrolling=false,grabbing=false;
+    float mapW() const { return screen.w-(designW-panel)-2*ox; }
+    float mapH() const { return screen.h-oy-104; }
+    float shift() const { return screen.w-designW; }
+    float leastZoom() const;
+    // The zoom rounded so that a tile is a whole number of real pixels.
+    float scale() const;
+    // Where the map's upper left corner falls, in map pixels.
+    SDL_FPoint base() const;
+    SDL_FPoint toMap(float u,float v) const { return {u/scale(),v/scale()}; }
+    SDL_FPoint toScreen(SDL_FPoint p) const { return {p.x*scale(),p.y*scale()}; }
+    float px(int p) const { return base().x+tile*col(p); }
+    float py(int p) const { return base().y+tile*row(p); }
+    void fit(Screen to);
+    void aim(float mx,float my);
+    void clampView();
+    void zoomAt(float u,float v,float steps);
+    // Looking around never touches the game, so it is not recorded.
+    bool look(const SDL_Event& e);
+    void glide(float seconds);
     int locate(float u,float v) const;
     int pick(float u,float v) const;
     void center(int p);
@@ -73,18 +100,20 @@ struct View {
     std::array<std::array<std::vector<int>,10>,2> groups;
     // Playback uses a private view and the same input interpreter. It
     // cannot write slots, restart the live field or advance its clock.
-    struct Input { int time; SDL_Event event; SDL_Keymod modifiers; float subTick; };
+    struct Input { int time; SDL_Event event; SDL_Keymod modifiers; float subTick; Camera cam; Screen screen; };
     std::vector<Input> tape;
     std::unique_ptr<View> playback;
-    std::unique_ptr<World> anchor;
+    std::unique_ptr<Match> anchor;
     std::size_t cursor=0;
     std::vector<int> initialSelection;
-    int initialSide=0,initialLeft=0,initialTop=0;
+    int initialSide=0;
     bool replayOk=false,overflow=false;
     void recordFromHere();
     void replayTick();
     void process(const SDL_Event& e,SDL_Keymod modifiers);
-    bool exitRequested=false;
+    // What the menus around it have to do next.
+    enum Wish { none,leaveField,openMenu,quickSave,quickLoad,quickBackup };
+    Wish wish=none;
     bool paused=true,drag=false,brush=false,assault=false,help=false,leave=false,showArt=true;
     bool report=false;
     int directive=0;
@@ -107,6 +136,8 @@ struct View {
     void clearTool();
     void choose(int k);
     void reset(int layout);
+    void begin(const Setup& setup) { adopt(Match::begin(setup)); }
+    void adopt(Match next);
     bool restore(bool backup);
     void tell(std::string msg);
     void command(int which);

@@ -1,5 +1,6 @@
 #include "wi/basin.hpp"
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <set>

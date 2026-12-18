@@ -4,8 +4,8 @@
 #include <cmath>
 namespace wi::basin::ui {
 namespace {
-using client::Canvas;
-using client::Color;
+using wi::ui::Canvas;
+using wi::ui::Color;
 using std::to_string;
 constexpr Color ink=0x0c181f,slate=0x162c34,edge=0x29434a,muted=0x9eb9ba,
     paper=0xf7eed5,gold=0xfeb55d,blue=0x63e4c6,red=0xff8172,light=0x6acbed;
@@ -60,10 +60,12 @@ void ridge(Canvas& c,const World& w,int p,float x,float y,int n) {
     }
 }
 void terrain(Canvas& c,const View& v) {
-    c.box(ox-2,oy-2,across*tile+4,downMap*tile+4,edge);
-    for (int j0=0;j0<downMap;++j0) for (int i0=0;i0<across;++i0) {
-        const int p=cell(v.leftCol+i0,v.topRow+j0);
-        const float x=float(v.px(p)),y=float(v.py(p));
+    const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
+    const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
+    const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
+    for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
+        const int p=cell(i0,j0);
+        const float x=base.x+tile*i0,y=base.y+tile*j0;
         if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
         const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
         constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
@@ -130,12 +132,17 @@ void terrain(Canvas& c,const View& v) {
         }
     }
 }
+// Further than some pixels outside the part of the map on screen.
+bool off(const View& v,float x,float y,float margin) {
+    const auto from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
+    return x<from.x-margin || y<from.y-margin || x>to.x+margin || y>to.y+margin;
+}
 void scars(Canvas& c,const View& v) {
     for (const auto& m:v.world.scars) {
         const int p=cell(m.x/32,m.y/32);
         if (!v.world.known(v.side,p)) continue;
-        const float x=ox+float(m.x-v.leftCol*32),y=oy+float(m.y-v.topRow*32);
-        if (x<ox || x>ox+across*32 || y<oy || y>oy+downMap*32) continue;
+        const float x=v.base().x+m.x,y=v.base().y+m.y;
+        if (off(v,x,y,64)) continue;
         if (!v.showArt || !v.art.show(c.r,symbol,3+m.kind,0,x,y,0))
             for (int i=-1;i<2;++i) c.box(x-6-m.kind*3,y+i*(3+m.kind),12.f+m.kind*6,2.f+m.kind,0x3a322a);
     }
@@ -251,7 +258,7 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
 void drawActor(Canvas& c,const View& v,const Actor& a) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
-    if (x<ox-225 || x>=ox+across*32+64 || y<oy-195 || y>=oy+downMap*32+64) return;
+    if (off(v,x,y,225)) return;
     const auto& w=v.world;
     const bool chosen=std::find(v.selected.begin(),v.selected.end(),a.id)!=v.selected.end();
     const Color color=a.side?red:blue;
@@ -474,10 +481,18 @@ void control(Canvas& c,View& v,Actor* a) {
     const auto& w=v.world;
     const auto g=w.grid(v.side);
     const auto& s=w.team[v.side];
-    c.box(0,0,1440,77,slate);
+    // The frame covers whatever the map drew past its edges.
+    const float W=v.screen.w,H=v.screen.h,right=ox+v.mapW(),low=oy+v.mapH();
+    c.box(0,0,W,oy-2,ink); c.box(0,oy-2,ox-2,H-oy+2,ink); c.box(right+2,oy-2,W-right,H-oy+2,ink); c.box(0,low+2,W,H-low,ink);
+    for (float n:{1.f,2.f}) outline(c,ox-n,oy-n,v.mapW()+2*n-1,v.mapH()+2*n-1,edge);
+    c.box(0,0,W,77,slate);
     button(c,24,20,40,48,"<",edge,paper,2);
-    c.label(83,19,"BASIN",paper,3);
-    c.label(84,52,"SANDBOX   /   NO AI",muted);
+    const bool free=v.match.free();
+    const auto title=v.match.title();
+    const bool brief=title.size()<8;
+    c.label(83,brief?19.f:21.f,title,paper,brief?3:1);
+    c.label(84,brief?52.f:39.f,free?"SANDBOX   /   NO AI":v.match.story()?"STORY MISSION":"SKIRMISH",muted);
+    if (!free) c.label(84,55,levelNames[v.match.setup.level],gold);
     auto stat=[&](float x,const char* label,std::string value,Color tint) {
         c.label(x,17,label,muted); c.label(x,39,value,tint,2);
     };
@@ -486,20 +501,22 @@ void control(Canvas& c,View& v,Actor* a) {
     stat(679,"UNITS / BASE",to_string(g.mobiles)+"/"+to_string(g.structures),paper);
     stat(842,"GAME TIME",timeText(w.ticks),paper);
     c.label(965,17,"TICK",muted); c.label(965,44,to_string(w.ticks),muted);
+    // From here on in panel coordinates.
+    c.move(v.shift(),0);
     button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
     button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
-    button(c,1272,20,144,48,v.side?"EAST F2":"WEST F2",v.side?red:blue,ink,2);
+    button(c,1272,20,144,48,!free?"WEST":v.side?"EAST F2":"WEST F2",v.side?red:blue,ink,2);
     constexpr const char* titles[]{"BUILD","TRAIN","TECH","SPAWN","TOOLS"};
-    for (int j=0;j<5;++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    for (int j=0;j<(free?5:3);++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
     int n=0;
     for (const auto& entry:v.items()) {
         const float x=float(panel+n%2*172),y=144.f+(n/2)*58;
-        const bool active=entry.k==v.tool,hot=v.x>=x && v.x<x+168 && v.y>=y && v.y<y+54;
+        const bool active=entry.k==v.tool,hot=v.x-v.shift()>=x && v.x-v.shift()<x+168 && v.y>=y && v.y<y+54;
         const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
         c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
         c.box(x,y,3,54,active?paper:lock?muted:v.tab>=3?gold:blue);
-        const bool image=v.showArt && v.tab<4 && v.art.portrait(c.r,entry.k,x+20,y+26,v.side!=0);
+        const bool image=v.showArt && v.tab<4 && v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,v.side!=0);
         const int scale=entry.title.size()<=(image?7u:9u)?2:1;
         const float left=x+(image?37:11);
         c.label(left,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);
@@ -529,15 +546,18 @@ void control(Canvas& c,View& v,Actor* a) {
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
               b.kind==replicator?gold:b.side?red:blue);
     }
-    outline(c,float(miniX+2*v.leftCol),float(miniY+2*v.topRow),2*across-1,2*downMap-1,paper);
-    c.label(1223,454,"BASIN   64 X 64",gold);
-    c.label(1223,476,"CLICK MAP TO PAN",paper);
-    c.label(1223,496,"HOME BASE    END UNIT",muted);
+    if (const auto* story=v.match.story();story && valid(story->beacon) && !v.match.linked)
+        outline(c,miniX+2.f*col(story->beacon)-4,miniY+2.f*row(story->beacon)-4,9,9,w.ticks/6%2?gold:paper);
+    const float z=v.scale();
+    outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
+    c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
+    c.label(1223,476,"WHEEL TO ZOOM",paper);
+    c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
     c.label(1223,516,a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
     if (v.tab==3) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
-    } else button(c,1220,540,194,38,w.fog==2?"F4  CLASSIC FOG":w.fog?"F4   MODERN FOG":"F4   FULL VISION",edge,blue);
+    } else button(c,1220,540,194,38,std::string(free?"F4   ":"")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,free?blue:muted);
     c.box(panel,594,344,131,slate);
     if (a) {
         const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
@@ -584,8 +604,35 @@ void control(Canvas& c,View& v,Actor* a) {
     const char* commands[]{"S   STOP",a && a->kind==dominion?"D   DEPLOY":a && a->kind==bullpup?"M   MINE":"F   ADVANCE",
         "R   REPAIR","SELL","X   CANCEL",a && a->kind==replicator?"H   POWER":"H   FIRE MODE","F6  SAVE","F9  LOAD"};
     for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
+    c.move(0,0);
+}
+void objectives(Canvas& c,const View& v) {
+    const auto* story=v.match.story();
+    if (!story) return;
+    const auto& m=v.match;
+    const float x=ox+10,top=oy+10,tall=14+22*float(story->goals.size());
+    c.box(x,top,372,tall,ink); c.box(x,top,3,tall,gold);
+    int limit=0;
+    for (const auto& r:story->rules) if (r.when==When::clock && r.then==Then::lose) limit=r.value;
+    float y=top+11;
+    for (const auto& g:story->goals) {
+        const bool done=m.done(g);
+        std::string state;
+        const int now=m.progress(g.when);
+        switch (g.when) {
+            case When::relayLost: state=to_string(now)+"%"; break;
+            case When::clock: state=timeText(std::max(0,g.value-now)); break;
+            case When::holding: state=done?"LINKED":now?to_string(now*100/g.value)+"%":timeText(std::max(0,limit-m.world.ticks)); break;
+            default: if (g.value>0) state=to_string(std::min(g.value,now))+"/"+to_string(g.value);
+        }
+        c.box(x+12,y-1,9,9,done?blue:edge);
+        c.label(x+30,y,g.text,done?blue:paper);
+        c.label(x+360-8*float(state.size()),y,state,gold);
+        y+=22;
+    }
 }
 void overlay(Canvas& c,const View& v) {
+    c.move(std::floor(v.shift()/2),std::floor((v.screen.h-designH)/2));
     if (v.report) {
         const auto& s=v.world.team[v.side];
         const auto g=v.world.grid(v.side);
@@ -612,9 +659,9 @@ void overlay(Canvas& c,const View& v) {
     if (v.help) {
         c.box(246,149,948,602,ink);
         outline(c,246,149,948,602,blue);
-        c.label(286,185,"BASIN   /   FIELD GUIDE",gold,3);
+        c.label(286,185,v.match.title()+"   /   FIELD GUIDE",gold,3);
         const char* lines[]{
-            "SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM",
+            v.match.free()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
             "BUILD FROM HQ    TRAIN VIA HRC / VTS    TECH VIA R&D",
@@ -622,9 +669,9 @@ void overlay(Canvas& c,const View& v) {
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
-            "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
+            v.match.free()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
-            "ARROWS PAN   HOME BASE   END UNIT   F4 FOG   ESC BACK",
+            "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
             "G GUARD OR ESCORT    P PATROL    F7 FIELD REPORT"};
         for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
     } else {
@@ -640,16 +687,21 @@ void overlay(Canvas& c,const View& v) {
 void View::draw(SDL_Renderer* r) {
     if (playback) {
         playback->draw(r);
-        Canvas badge(r);
-        button(badge,ox+310,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
+        Canvas badge(r,screen.density);
+        button(badge,ox+mapW()/2-200,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
         return;
     }
     if (showArt) art.load(r,folder);
-    Canvas c(r);
-    c.color(ink); client::require(SDL_RenderClear(r));
+    Canvas c(r,screen.density);
+    c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=focus();
-    const SDL_Rect clip{ox,oy,across*tile,downMap*tile};
-    client::require(SDL_SetRenderClipRect(r,&clip));
+    clampView();
+    art.hd.frame();
+    // The map has its own magnification. The frame drawn later tidies its edge.
+    c.magnify(scale());
+    const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
+    const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
+    wi::ui::require(SDL_SetRenderClipRect(r,&clip));
     terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
@@ -664,7 +716,16 @@ void View::draw(SDL_Renderer* r) {
     std::stable_sort(order.begin(),order.end(),[](auto& l,auto& r){return l.first<r.first;});
     for (const auto& [depth,b]:order) drawActor(c,*this,*b);
     effects(c,*this,false);
-    if (drag) outline(c,startX,startY,x-startX,y-startY,blue);
+    if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {
+        const float reach=32.f*story->reach+16,bx=px(story->beacon)+16,by=py(story->beacon)+16;
+        const float pulse=float(world.ticks%25)*.3f;
+        outline(c,bx-reach,by-reach,2*reach,2*reach,gold); outline(c,bx-8-pulse,by-8-pulse,16+2*pulse,16+2*pulse,paper);
+        button(c,bx-34,by-reach-18,68,16,"BEACON",ink,gold);
+    }
+    if (drag) {
+        const auto at=toMap(x,y),b=base();
+        outline(c,b.x+startX,b.y+startY,at.x-b.x-startX,at.y-b.y-startY,blue);
+    }
     const int p=locate(x,y);
     const auto& v=*this;
     if (valid(p)) {
@@ -679,17 +740,20 @@ void View::draw(SDL_Renderer* r) {
             outline(c,float(v.px(p)),float(v.py(p)),95,63,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
-    client::require(SDL_SetRenderClipRect(r,nullptr));
+    wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
+    c.magnify(1);
     control(c,*this,a);
-    if (world.result) button(c,ox+345,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
-    std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":paused?"PAUSED   /   SPACE TO RUN    . STEP    F2 SWITCH TEAM":"RIGHT CLICK TO MOVE, MINE OR ATTACK    F2 SWITCH TEAM";
+    objectives(c,*this);
+    if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
+    std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
+        std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":"ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
     if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==unfold?"HEADQUARTERS":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
-    if (x>=panel && x<1416 && y>=144 && y<434) {
-        const int hover=2*(int(y-144)/58)+int(x-panel)/172;
+    if (const float rx=x-shift();rx>=panel && rx<1416 && y>=144 && y<434) {
+        const int hover=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();
         if (hover<int(list.size()) && list[hover].k<count) {
             const auto& item=list[hover];
@@ -700,11 +764,13 @@ void View::draw(SDL_Renderer* r) {
         }
     }
     if (SDL_GetTicks()<until) tip=message;
-    if (tip.size()>63) tip.resize(63);
-    c.label(24,816,tip,tool>=0?gold:paper,2);
+    const auto room=std::size_t((mapW()-12)/16);
+    if (tip.size()>room) tip.resize(room);
+    const float foot=screen.h-designH;
+    c.label(24,foot+816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
-    c.label(24,863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   F2 TEAM   CTRL + 0-9 GROUP    ESC BACK",muted);
-    button(c,884,850,164,36,"F1   GUIDE",slate,blue);
+    c.label(24,foot+863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL + 0-9 GROUP    ESC "+(match.free()?"BACK":"MENU"),muted);
+    button(c,884,foot+850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
 }
 }

@@ -1,0 +1,358 @@
+#include "wi/match.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace wi::basin {
+namespace {
+int far(int a,int b) { return std::max(std::abs(col(a)-col(b)),std::abs(row(a)-row(b))); }
+bool armed(const Actor& a) { return a.alive() && portable(a.kind) && a.def().period && a.kind!=raider; }
+int worth(const Actor& a) { return a.def().price*a.hp/a.def().hp; }
+// How often it looks, how big its army gets, when it first attacks, how long
+// it rests, how many trucks work each processor and how many towers it wants.
+struct Style { int pace,army,first,rest,trucks,towers,group; };
+// An advance needs open ground. Beside a building will do.
+void advance(World& w,int id,int to) {
+    const auto* self=w.get(id);
+    if (!self) return;
+    for (int r=0;r<5;++r) for (int y=-r;y<=r;++y) for (int x=-r;x<=r;++x) {
+        if (std::max(std::abs(x),std::abs(y))!=r) continue;
+        const int p=offset(to,x,y);
+        if (valid(p) && !w.rock[p]) if (const auto* b=w.get(w.at(p));!b || portable(b->kind)) {
+            // A tile with somebody on it would turn this into an attack.
+            if (b && b->side!=self->side) continue;
+            w.direct(id,p,false,true); return;
+        }
+    }
+}
+constexpr Style styles[levels]{{38,14,3750,2400,1,1,4},{20,28,2600,1500,2,3,6},{10,48,1900,800,3,5,8}};
+}
+int Commander::roll(int n) {
+    random^=random<<13; random^=random>>17; random^=random<<5;
+    return n>0?int(random%unsigned(n)):0;
+}
+int Commander::home(const World& w) const {
+    if (const auto* a=w.get(w.first(side,hq))) return offset(a->pos,1,1);
+    for (const auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind)) return a.pos;
+    for (const auto& a:w.all) if (a.alive() && a.side==side) return a.pos;
+    return -1;
+}
+// Bases face each other, so an unseen one is looked for straight across.
+int Commander::guess(const World& w) const {
+    const int at=home(w);
+    return at<0?-1:cell(width-1-col(at),std::abs(2*row(at)-height)>height/3?height-1-row(at):row(at));
+}
+int Commander::front(const World& w) const {
+    const int at=home(w),to=guess(w);
+    if (at<0 || to<0) return -1;
+    const double n=std::max(1.,std::hypot(col(to)-col(at),row(to)-row(at)));
+    for (int d:{9,8,10,7,11,6}) {
+        const int p=cell(std::clamp(int(std::lround(col(at)+(col(to)-col(at))*d/n)),1,width-2),
+                         std::clamp(int(std::lround(row(at)+(row(to)-row(at))*d/n)),1,height-2));
+        const auto* b=w.get(w.at(p));
+        if (!w.rock[p] && (!b || portable(b->kind))) return p;
+    }
+    return at;
+}
+// No field worth a trip that it knows of.
+bool Commander::dry(const World& w) const {
+    for (int p=0;p<tiles;++p) if (w.ore[p]>=20 && w.known(side,p)) return false;
+    return true;
+}
+void Commander::observe(const World& w) {
+    // A place in view without the building is a building gone.
+    std::erase_if(known,[&](const Contact& c) {
+        const auto* a=w.get(c.id);
+        return w.visible(side,c.pos) && (!a || a->side==side);
+    });
+    infantry=infantry*31/32; vehicles=vehicles*31/32;
+    for (const auto& a:w.all) if (a.alive() && a.side!=side && a.kind!=replicator && w.seen(side,a)) {
+        if (portable(a.kind)) { (a.kind<eagle?infantry:vehicles)+=a.def().price; continue; }
+        if (std::none_of(known.begin(),known.end(),[&](auto& c){return c.id==a.id;})) known.push_back({a.pos,a.kind,a.id});
+    }
+}
+int Commander::place(const World& w,int kind) const {
+    const int at=home(w);
+    if (at<0) return -1;
+    // 1 blocks a footprint, 2 only spoils the lane we like to leave around it.
+    std::vector<char> map(tiles);
+    std::vector<const Actor*> base;
+    for (int p=0;p<tiles;++p) map[p]=w.rock[p]?1:w.ore[p]?1:0;
+    for (const auto& a:w.all) if (a.alive() && !portable(a.kind)) {
+        const int under=a.def().h+int(factory(a.kind) || a.kind==processor)+int(factory(a.kind) || a.kind==processor);
+        for (int y=0;y<under;++y) for (int x=0;x<a.def().w;++x) if (const int p=offset(a.pos,x,y);valid(p)) map[p]=1;
+        if (a.side==side && a.ready() && !tower(a.kind)) base.push_back(&a);
+    }
+    int anchor=at;
+    const int to=guess(w);
+    if (kind==processor) {
+        int best=1<<30;
+        for (int p=0;p<tiles;++p) if (w.ore[p]>=30 && w.known(side,p)) {
+            int n=far(p,at);
+            for (const auto* a:base) if (a->kind==processor && far(a->pos,p)<8) n+=20;
+            if (n<best) { best=n; anchor=p; }
+        }
+    } else if (tower(kind)) {
+        anchor=front(w);
+        // Spread them along the front.
+        int count=0;
+        for (const auto& a:w.all) if (a.alive() && a.side==side && tower(a.kind)) ++count;
+        const int slide=(count%2?1:-1)*((count+1)/2)*3;
+        if (const int p=std::abs(col(to)-col(at))>std::abs(row(to)-row(at))?offset(anchor,0,slide):offset(anchor,slide,0);valid(p)) anchor=p;
+    } else if (factory(kind)) anchor=front(w);
+    const int wide=spec[kind].w,high=spec[kind].h+int(factory(kind) || kind==processor),reach=buildReach(kind);
+    std::vector<std::pair<int,int>> list;
+    for (int p=0;p<tiles;++p) if (far(p,at)<24) {
+        const int x=col(p),y=row(p);
+        if (x<1 || y<1 || x+wide>=width || y+high+1>=height) continue;
+        bool close=false;
+        for (const auto* a:base) if (col(a->pos)<x+wide+reach && col(a->pos)+a->def().w>x-reach &&
+            row(a->pos)<y+spec[kind].h+reach && row(a->pos)+a->def().h>y-reach) { close=true; break; }
+        if (!close) continue;
+        bool open=true; int tight=0;
+        for (int j=-1;j<=high && open;++j) for (int i=-1;i<=wide;++i) {
+            const bool under=i>=0 && j>=0 && i<wide && j<high;
+            if (const char v=map[offset(p,i,j)]) { if (under) { open=false; break; } ++tight; }
+        }
+        if (!open) continue;
+        const int cx=x+wide/2,cy=y+high/2;
+        int n=4*(std::abs(cx-col(anchor))+std::abs(cy-row(anchor)))+(tower(kind)?tight:tight*60);
+        // Quiet buildings keep away from the front.
+        if (!factory(kind) && !tower(kind) && kind!=processor) n+=2*(48-far(p,to));
+        if (kind==processor && far(offset(p,1,2),anchor)<3) n+=20;
+        list.emplace_back(n,p);
+    }
+    std::sort(list.begin(),list.end());
+    for (std::size_t i=0;i<list.size() && i<40;++i)
+        if (w.fits(kind,list[i].second) && w.near(side,list[i].second,kind)) return list[i].second;
+    return -1;
+}
+void Commander::build(World& w) {
+    auto& s=w.team[side];
+    for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall && a.kind!=replicator)
+        if (!a.repair && a.hp*10<a.def().hp*8 && s.credits>300) a.repair=1;
+    auto* yard=w.get(w.first(side,hq));
+    if (!yard || yard->n) return;
+    std::array<int,count> have{};
+    for (const auto& a:w.all) if (a.alive() && a.side==side) ++have[std::size_t(a.kind)];
+    const auto g=w.grid(side);
+    const auto& style=styles[level];
+    const int towers=have[gatling]+have[rocket];
+    int want=-1;
+    if (!have[generator]) want=generator;
+    else if (!have[processor]) want=processor;
+    else if (!have[hrc]) want=hrc;
+    else if (!have[vts]) want=vts;
+    else if (s.credits*10>g.storage*8 && have[warehouse]<2) want=warehouse;
+    else if (!have[radar]) want=radar;
+    else if (towers<std::min(style.towers,1+waves)) want=towers%2?rocket:gatling;
+    else if (level && !have[lab]) want=lab;
+    else if (level && have[processor]<2) want=processor;
+    else if (towers<style.towers) want=towers%2?rocket:gatling;
+    else if (level==2 && have[vts]<2) want=vts;
+    else if (level==2 && have[processor]<3 && w.ticks>9000) want=processor;
+    else if (level==2 && have[hrc]<2) want=hrc;
+    // Broke, and without a truck or anything to mine: sell what does not
+    // earn, and make soldiers of it.
+    if ((!have[bullpup] || dry(w)) && s.credits<300) for (int k:{lab,radar,warehouse,gatling,rocket})
+        if (const int id=w.first(side,k)) { w.sell(id); break; }
+    if (want<0) return;
+    if (want!=generator && g.power<g.load-spec[want].watts) want=generator;
+    // The first five are worth waiting for. The rest must not starve the army.
+    const bool vital=!have[vts] || want==generator;
+    if (s.credits<(vital?spec[want].price/2:spec[want].price+400)) return;
+    if (w.requirement(side,want)) return;
+    if (const int p=place(w,want);valid(p)) w.order(yard->id,want,p);
+}
+int Commander::choose(const World& w,int where) {
+    const int men=200+infantry,cars=250+vehicles;
+    auto rate=[](int from,int to){ return hitOn(from,to)*100/std::max(1,interval(from)); };
+    int best=-1,top=0;
+    for (int k=where==hrc?int(guard):int(eagle);k<=(where==hrc?int(trooper):int(cyclops));++k) {
+        if (w.requirement(side,k)) continue;
+        const int harm=(rate(k,guard)*men+rate(k,broadsword)*cars)/(men+cars)+rate(k,hq)/2;
+        const int n=harm*(spec[k].hp+40)*(spec[k].range+1)/spec[k].price*(60+roll(80));
+        if (n>top) { top=n; best=k; }
+    }
+    return best;
+}
+void Commander::train(World& w) {
+    auto& s=w.team[side];
+    const auto& style=styles[level];
+    int trucks=0,plants=0,army=0,factories=0;
+    for (const auto& a:w.all) if (a.alive() && a.side==side) {
+        if (a.kind==bullpup) ++trucks;
+        if (a.kind==processor) ++plants;
+        if (armed(a)) ++army;
+        if (a.kind==vts || a.kind==hrc) {
+            ++factories;
+            for (int i=0;i<a.n;++i) (a.queue[std::size_t(i)]==bullpup?trucks:army)+=1;
+        }
+    }
+    // New trucks stop at the rally point, and somebody has to send them on.
+    for (auto& a:w.all) if (a.alive() && a.side==side && a.kind==bullpup && a.action==idle) a.action=a.cargo?haul:seek;
+    const int rally=front(w);
+    const bool poor=(!w.first(side,vts) || !plants) && !dry(w);
+    for (auto& a:w.all) if (a.ready() && a.side==side) {
+        if (a.kind==lab && !a.n && factories>1 && level) {
+            for (int k:{count+1,int(count)}) if (!w.requirement(side,k) && s.credits>cost(k)+500) { w.order(a.id,k); break; }
+            continue;
+        }
+        if (!factory(a.kind)) continue;
+        if (valid(rally) && a.rally!=rally) w.direct(a.id,rally);
+        if (a.n>1) continue;
+        if (a.kind==vts && trucks<plants*style.trucks && !w.requirement(side,bullpup)) {
+            if (!w.order(a.id,bullpup)) ++trucks;
+            continue;
+        }
+        // Until the base can make vehicles, a few guards are all it affords.
+        if (army>=(poor?4:style.army) || a.n>0 || s.credits<(poor?1200:250)) continue;
+        if (const int k=choose(w,a.kind);k>=0 && !w.order(a.id,k)) ++army;
+    }
+}
+void Commander::attack(World& w,const std::vector<int>& ids,int at) {
+    raid.insert(raid.end(),ids.begin(),ids.end());
+    phase=2; target=at; since=w.ticks;
+    for (int id:ids) advance(w,id,at);
+}
+int Commander::pick(const World& w) {
+    const int at=home(w);
+    int best=-1,top=-(1<<30);
+    for (const auto& c:known) {
+        const int value=c.kind==hq?30:c.kind==processor?24:c.kind==vts?18:c.kind==command?26:tower(c.kind)?-6:10;
+        const int n=value*2-(at<0?0:far(c.pos,at))+roll(level==2?24:12);
+        if (n>top) { top=n; best=c.pos; }
+    }
+    return best>=0?best:guess(w);
+}
+void Commander::guardBase(World& w) {
+    // The nearest visible trouble to anything that earns or builds.
+    const int at=home(w);
+    int worst=-1,close=1<<30;
+    for (const auto& e:w.all) if (e.alive() && e.side!=side && portable(e.kind) && e.kind!=bullpup && e.kind!=dominion && w.seen(side,e))
+        for (const auto& a:w.all) if (a.alive() && a.side==side && (!portable(a.kind) || a.kind==bullpup) &&
+            a.range(e.pos)<=(portable(a.kind)?5:8)) {
+            if (const int n=far(e.pos,at);n<close) { close=n; worst=e.pos; }
+            break;
+        }
+    const int post=front(w);
+    int k=0;
+    for (auto& a:w.all) if (armed(a) && a.side==side && a.id!=scout && std::find(raid.begin(),raid.end(),a.id)==raid.end()) {
+        ++k;
+        if (valid(worst)) {
+            if (a.action==idle || (a.action==travel && far(a.goal,worst)>6)) advance(w,a.id,worst);
+        } else if (a.action==idle && valid(post) && far(a.pos,post)>7) {
+            // Stand loosely around the post rather than on one tile.
+            const int p=cell(std::clamp(col(post)+k%5-2,0,width-1),std::clamp(row(post)+(k/5)%5-2,0,height-1));
+            w.direct(a.id,w.rock[p]?post:p);
+        }
+    }
+}
+void Commander::campaign(World& w) {
+    const auto& style=styles[level];
+    const bool running=!raid.empty();
+    std::erase_if(raid,[&](int id){ const auto* a=w.get(id); return !a || a->side!=side; });
+    if (running && raid.empty()) {
+        ++broken; phase=0; nextRaid=w.ticks+style.rest;
+    }
+    if (raid.empty()) {
+        if (!builds || w.ticks<nextRaid || w.ticks<style.first) return;
+        std::vector<int> ready;
+        for (const auto& a:w.all) if (armed(a) && a.side==side && a.id!=scout && a.action==idle) ready.push_back(a.id);
+        // With the ground mined out, or nobody new for long, it goes as it is.
+        const int need=(w.team[side].credits<300 && dry(w)) || w.ticks>std::max(nextRaid,style.first)+3000?2:std::min(style.group+waves*(1+level),style.army/2);
+        if (int(ready.size())<need) return;
+        // Every fourth stays at home, the rest go.
+        for (std::size_t i=0;i<ready.size();++i) if (i%4!=3) raid.push_back(ready[i]);
+        target=pick(w); phase=1; since=w.ticks; ++waves;
+        // Gather two thirds of the way, along the shortest walk there.
+        const int from=home(w);
+        std::vector<int> back(tiles,-1),queue{target};
+        back[target]=target;
+        for (std::size_t i=0;i<queue.size() && back[from]<0;++i)
+            for (int d=0;d<8;++d) {
+                constexpr int dx[]{1,-1,0,0,1,1,-1,-1},dy[]{0,0,1,-1,1,-1,1,-1};
+                const int p=queue[i],q=offset(p,dx[d],dy[d]);
+                if (!valid(q) || back[q]>=0 || w.rock[q] || (d>3 && (w.rock[offset(p,dx[d],0)] || w.rock[offset(p,0,dy[d])]))) continue;
+                back[q]=p; queue.push_back(q);
+            }
+        std::vector<int> path;
+        if (back[from]>=0) for (int p=from;p!=target && path.size()<tiles;p=back[p]) path.push_back(p);
+        stage=path.size()>18?path[path.size()*11/20]:-1;
+        if (!valid(stage)) phase=2;
+        for (int id:raid) advance(w,id,phase==1?stage:target);
+        return;
+    }
+    int mine=0,theirs=0,x=0,y=0,here=0;
+    for (int id:raid) { const auto& a=*w.get(id); mine+=worth(a); x+=col(a.pos); y+=row(a.pos); if (valid(stage) && far(a.pos,stage)<=6) ++here; }
+    const int middle=cell(x/int(raid.size()),y/int(raid.size()));
+    if (phase==1) {
+        if (here*10<int(raid.size())*7 && w.ticks-since<1100) {
+            for (int id:raid) if (auto& a=*w.get(id);a.action==idle && far(a.pos,stage)>6) advance(w,id,stage);
+            return;
+        }
+        phase=2; since=w.ticks;
+        for (int id:raid) advance(w,id,target);
+        return;
+    }
+    std::vector<const Actor*> guns,walls;
+    for (const auto& e:w.all) if (e.alive() && e.side!=side && e.kind!=replicator && e.kind!=wall && w.seen(side,e)) {
+        if ((armed(e) || (tower(e.kind) && e.ready())) && far(e.pos,middle)<=10) theirs+=worth(e);
+        (portable(e.kind)?guns:walls).push_back(&e);
+    }
+    if (builds && level && theirs>mine*3 && w.ticks-since>100) {
+        const int post=front(w);
+        for (int id:raid) w.direct(id,valid(post)?post:home(w));
+        raid.clear(); phase=0; ++broken; nextRaid=w.ticks+style.rest;
+        return;
+    }
+    auto nearest=[&](const std::vector<const Actor*>& list,const Actor& a,int within) {
+        const Actor* best=nullptr; int n=within+1;
+        for (const auto* e:list) if (const int d=e->range(a.pos);d<n) { n=d; best=e; }
+        return best;
+    };
+    bool busy=false;
+    for (int id:raid) {
+        auto& a=*w.get(id);
+        const auto* b=w.get(a.target);
+        if (a.action==basin::attack) {
+            busy=true;
+            // Somebody shooting back comes before a building.
+            if (b && !portable(b->kind)) if (const auto* e=nearest(guns,a,a.def().range+1)) if (armed(*e)) w.direct(id,e->pos);
+            continue;
+        }
+        if (const auto* e=nearest(guns,a,5)) { busy=true; if (a.action==idle) w.direct(id,e->pos); continue; }
+        if (const auto* e=nearest(walls,a,9)) { busy=true; w.direct(id,e->pos); continue; }
+        if (far(a.pos,target)>5) { busy=true; if (a.action==idle) advance(w,id,target); }
+    }
+    if (busy && w.ticks-since<6000) return;
+    // Nothing left here. Go on to the next place, or look for one.
+    since=w.ticks;
+    if (!known.empty()) target=pick(w);
+    else if (const int p=guess(w);valid(p) && !w.visible(side,p)) target=p;
+    else for (int n=0;n<60;++n) { target=roll(tiles); if (!w.rock[target] && !w.visible(side,target)) break; }
+    if (w.rock[target]) target=guess(w);
+    for (int id:raid) advance(w,id,target);
+}
+void Commander::think(World& w) {
+    const auto& style=styles[level];
+    if (w.ticks%style.pace) return;
+    observe(w);
+    if (builds) {
+        build(w); train(w); guardBase(w);
+        // Mined out: somebody goes to find the next field.
+        if (w.ticks/style.pace%16==0) {
+            if (dry(w)) for (auto& a:w.all) if (armed(a) && a.side==side && a.action==idle && a.id!=scout) {
+                int to=-1;
+                for (int n=0;n<40 && to<0;++n) if (const int p=roll(tiles);!w.rock[p] && !(w.sight[p]&(1<<side))) to=p;
+                if (to>=0) advance(w,a.id,to);
+                break;
+            }
+        }
+        // One fast look at the other side tells the first attack where to go.
+        if (level && !scout && w.ticks>900)
+            if (const int id=w.first(side,eagle)) { scout=id; w.direct(id,guess(w)); }
+        if (scout && w.ticks>style.first+2000) { if (w.get(scout)) scout=0; if (!scout) scout=w.serial; }
+    }
+    campaign(w);
+}
+}
