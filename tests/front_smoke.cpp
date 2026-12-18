@@ -537,16 +537,50 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     f.fit(r); f.fixedSeed=3;
     choose(f,0); choose(f,0);
     frame(f,r,"front-skirmish-menu.png");
-    choose(f,1); check(f.setup.map==1,"map"); choose(f,1);
+    for (int i=1;i<=b::fields;++i) { choose(f,1); check(f.setup.map==i%b::fields,"map"); }
     choose(f,2); check(f.setup.level==2,"level"); choose(f,2); choose(f,2);
     choose(f,0);
     check(f.page==Page::field && f.field && !f.field->match.free() && f.field->paused && f.slot==0,"skirmish");
     f.draw(r); frame(f,r,"front-skirmish.png");
     auto* v=f.field.get();
-    // None of the Sandbox's powers work here.
-    const auto before=v->match;
-    key(f,SDLK_F2); key(f,SDLK_F4); click(f,1090.f+3*69,103); click(f,1350,556); click(f,1330,40);
-    check(v->side==0 && v->tab==0 && v->match==before,"no free powers");
+    // All of the Sandbox's powers work here, and the computer plays on.
+    key(f,SDLK_F4); check(v->world.fog==1,"fog switch");
+    key(f,SDLK_F4); check(!v->world.fog,"full map");
+    key(f,SDLK_F4); check(v->world.fog==2,"original fog back");
+    key(f,SDLK_F2); check(v->side==1,"look at the east");
+    click(f,1090.f+4*69,103); click(f,1135.f,158.f+58*2);
+    check(v->world.team[1].credits==10000 && v->world.team[0].credits==5000,"credits for the east");
+    key(f,SDLK_F2); check(v->side==0,"and back");
+    click(f,1135.f,158.f+58*4); check(v->confirm==2,"another map is asked for"); frame(f,r,"front-skirmish-tools.png");
+    key(f,SDLK_ESCAPE); check(!v->confirm && v->match.setup.map==0,"or not");
+    {
+        // The same opponent on the outposts, with a gun put there for nothing.
+        Front g(root); g.fit(r); g.fixedSeed=3; g.setup=f.setup;
+        g.start(g.setup);
+        auto& u=*g.field;
+        u.tab=4; u.choose(b::ui::readyMap); key(g,SDLK_RETURN);
+        check(u.match.setup.map==2 && u.match.cpu.builds && u.world.first(1,b::vts) && u.match.setup.level==f.setup.level && u.paused,"outposts with a computer");
+        u.tab=3; u.choose(b::cyclops); u.apply(b::cell(20,16)); u.clearTool();
+        check(u.world.first(0,b::cyclops),"free unit in a battle");
+        key(g,SDLK_SPACE); for (int i=0;i<5*1400;++i) g.tick(); key(g,SDLK_SPACE);
+        check(u.world.team[1].trained>0,"the computer trains there");
+        u.recordFromHere();
+        click(g,1090.f+4*69,103); click(g,1135.f,158.f+58*2);
+        key(g,SDLK_SPACE); for (int i=0;i<500;++i) g.tick(); key(g,SDLK_SPACE);
+        const auto now=u.match;
+        key(g,SDLK_F5); for (int i=0;i<4000 && u.playback;++i) g.tick();
+        check(u.replayOk && u.match==now,"replay with tools and a computer");
+        u.tab=4; u.choose(b::ui::blankMap); key(g,SDLK_RETURN);
+        check(!u.world.first(0,b::hq) && !u.world.first(1,b::hq) && u.match.title()=="EMPTY MAP","empty map");
+        std::printf("SKIRMISH tools=ok outposts=ok empty=ok replay=ok\n");
+    }
+    {
+        Front g(root); g.start({b::Mode::story,0,1,3000,2,1});
+        auto& u=*g.field; const auto before=u.match;
+        key(g,SDLK_F2); key(g,SDLK_F4); click(g,1090.f+3*69,103); click(g,1350,556); click(g,1330,40);
+        check(u.side==0 && u.tab==0 && u.match==before,"missions without free powers");
+    }
+    click(f,1090.f,103);
     click(f,1135.f,158.f); click(f,40.f+32*(b::col(v->world.get(v->world.first(0,b::hq))->pos))+0.f,0.f);
     v->clearTool();
     key(f,SDLK_SPACE);

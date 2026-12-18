@@ -185,6 +185,14 @@ void View::adopt(Match next) {
     cam.x=cam.y=0; subTick=0; until=0; home(); recordFromHere();
 }
 void View::reset(int layout) {
+    if (!match.free()) {
+        // The same opponent on another map.
+        auto next=match.setup;
+        next.map=layout+1;
+        adopt(Match::begin(next));
+        tell(next.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"NEW MAP   /   SPACE TO START");
+        return;
+    }
     cam.x=cam.y=0; scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear();
     preset=layout; match={}; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
@@ -273,6 +281,7 @@ void View::apply(int p) {
         if (!id) { tell("CHECK SPACE, EXITS AND FIELD LIMIT"); return; }
         selected={id};
         if (tool==bullpup) world.get(id)->action=seek;
+        if (tool==hq && !match.free()) match.survey();
         tell("PLACED   /   RIGHT CLICK TO FINISH"); return;
     }
     if (tool==damage) {
@@ -327,7 +336,7 @@ void View::command(int which) {
         return;
     }
     clearTool();
-    if (which==8 && !match.free()) return;
+    if (which==8 && !match.tools()) return;
     if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
@@ -450,7 +459,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
         if (code==SDLK_PERIOD && paused && anchor) step();
         if (code==SDLK_B && match.signal()) tell("SIGNAL SENT");
-        if (code==SDLK_F4 && match.free()) {
+        if (code==SDLK_F4 && match.tools()) {
             world.reveal(); world.fog=(world.fog+2)%3;
             tell(world.fog==2?"ORIGINAL FOG   /   EXPLORED GROUND STAYS VISIBLE":world.fog?"MODERN FOG   /   EXPLORED GROUND GOES DARK":"FULL MAP");
         }
@@ -528,7 +537,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (inside(x,foot,884,850,164,36)) { command(9); return; }
         if (inside(rx,y,panel,oy,345,42)) {
             const int n=int(rx-panel)/69;
-            if (n>2 && !match.free()) return;
+            if (n>2 && !match.tools()) return;
             tab=n; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
         }
         if (inside(rx,y,panel,144,344,290)) {
@@ -537,7 +546,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             return;
         }
         if (inside(rx,y,1220,540,196,38)) {
-            if (!match.free()) return;
+            if (!match.tools()) return;
             if (tab!=3) { world.reveal(); world.fog=(world.fog+2)%3; return; }
             page=(page+(rx<1318?2:1))%3; tool=-1; return;
         }

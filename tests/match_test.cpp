@@ -31,7 +31,7 @@ int duel(int map,int a,int b,int seed,int& longest) {
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
-    for (int seed=1;seed<3;++seed) for (int map=0;map<fields;++map)
+    for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map)
         for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b) {
             const int won=duel(map,a,b,seed,longest);
             check(won==1 || won==2,"every battle ends");
@@ -98,8 +98,9 @@ void honest() {
     std::cout<<"HONEST hidden units ignored, books balance\n";
 }
 void unattended() {
-    for (int map=0;map<fields;++map) for (int level=0;level<levels;++level) {
-        auto m=Match::begin({Mode::skirmish,map,level,5000,1+map,3});
+    // The last map is empty, so there is nobody to lose.
+    for (int map=0;map<fields-1;++map) for (int level=0;level<levels;++level) {
+        auto m=Match::begin({Mode::skirmish,map,level,5000,1+map%2,3});
         Match half;
         while (!m.world.result && m.world.ticks<20000) { m.step(); if (m.world.ticks==2000) check(decode(encode(m),half),"half way"); }
         check(m.world.result==2,"an idle player loses");
@@ -148,9 +149,33 @@ void files() {
     std::filesystem::remove(file); std::filesystem::remove(old);
     std::cout<<"FILES damage=refused backup=ok\n";
 }
+// The player's free tools next to a computer that plays on.
+void workshop() {
+    auto m=Match::begin({Mode::skirmish,3,1,5000,2,9});
+    for (int i=0;i<500;++i) m.step();
+    check(!m.world.result && std::none_of(m.world.all.begin(),m.world.all.end(),[](auto& a){return a.alive();}),"an empty map waits");
+    auto& w=m.world;
+    check(w.spawn(0,hq,cell(4,30)) && w.spawn(1,hq,cell(56,30)),"headquarters");
+    m.survey();
+    for (int x=46;x<52;++x) w.paint(cell(x,38),50);
+    for (int i=0;i<4000;++i) m.step();
+    check(w.team[1].builtCount>=3 && w.team[1].delivered>0,"the computer settles a map made by hand");
+    check(w.team[0].builtCount==0 && w.team[0].credits==5000,"and leaves the player's side alone");
+    // Units given to it join its army, and any fog can be saved.
+    const int gift=w.spawn(1,cyclops,cell(50,20));
+    check(gift!=0,"gift");
+    Match copy;
+    for (int fog:{0,1,2}) { w.fog=fog; w.reveal(); check(decode(encode(m),copy) && copy==m,"save under any fog"); }
+    for (int i=0;i<9000 && !w.result;++i) m.step();
+    check(w.result==2 && w.safe(),"it still goes for the player");
+    auto story=Match::begin({Mode::story,0,1,3000,2,1});
+    story.world.fog=0;
+    check(!story.tools() && !decode(encode(story),copy),"missions keep their fog");
+    std::cout<<"WORKSHOP empty map=played fog=saved\n";
+}
 }
 int main(int argc,char**) {
-    // Any argument leaves out the long games.
-    try { files(); traffic(); honest(); unattended(); stories(); if (argc==1) ladder(); }
+// Any argument leaves out the long games.
+    try { files(); traffic(); honest(); workshop(); unattended(); stories(); if (argc==1) ladder(); }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

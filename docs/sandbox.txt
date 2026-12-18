@@ -3,7 +3,7 @@
 完整解压 WI-Windows-x64，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
 LOAD SAVED GAME → SANDBOX SAVE 直接读取上次的沙盒存档。
 默认进入暂停的 OUTPOSTS。F1 打开帮助，按任意键关闭。左上角返回箭头或 Esc 退出前需确认。
-没有战略 AI，没有计时胜负。两边由你指挥。武器仍会自动还击和索敌，矿车仍会自动工作。
+没有战略 AI，没有计时胜负。两边由你指挥。想带着电脑对手用同样的工具，选 SKIRMISH。武器仍会自动还击和索敌，矿车仍会自动工作。
 
 先打一局
 选 TOOLS → HQ START，按 Enter 确认。你在西北，对方在东南。默认是原版迷雾，走过的地方一直可见，F4 切换视野规则。

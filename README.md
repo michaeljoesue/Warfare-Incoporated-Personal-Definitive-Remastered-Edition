@@ -4,7 +4,7 @@
 
 | 模式 | 入口 | 现状 |
 | --- | --- | --- |
-| 遭遇战 | PLAY → SKIRMISH | 两张图，三档电脑对手，会采矿、建造和进攻。[操作](docs/skirmish.txt) |
+| 遭遇战 | PLAY → SKIRMISH | 四张图，三档电脑对手，会采矿、建造和进攻。可以用沙盒的全部工具。[操作](docs/skirmish.txt) |
 | 故事任务 | PLAY → STORY MISSIONS | 山脊哨站四关。[操作](docs/missions.txt) |
 | 自定义任务 | PLAY → CUSTOM MISSIONS | 只有入口，还不能导入任务 |
 | 自由沙盒 | PLAY → SANDBOX | 同时指挥两个阵营。[操作](docs/sandbox.txt) · [规则与参数](docs/sandbox.md) |

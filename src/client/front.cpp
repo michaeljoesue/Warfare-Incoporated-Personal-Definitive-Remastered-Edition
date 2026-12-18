@@ -88,7 +88,7 @@ void Front::start(const Setup& wanted) {
     std::error_code error;
     for (int i=0;i<slotCount;++i) if (!std::filesystem::exists(file(i),error)) { slot=i; break; }
     enter();
-    field->tell(s.mode==Mode::story?field->match.story()->brief.front():"DESTROY THE EAST HEADQUARTERS");
+    field->tell(s.mode==Mode::story?field->match.story()->brief.front():s.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"DESTROY THE EAST HEADQUARTERS");
 }
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);
