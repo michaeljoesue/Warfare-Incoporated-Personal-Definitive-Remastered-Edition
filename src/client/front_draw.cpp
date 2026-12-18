@@ -99,7 +99,7 @@ void drawMenu(Canvas& c,const Front& f) {
     c.label(80,110,"COPPER",ivory,8);
     c.label(80,183,"CROSSING",amber,8);
     const char* title[]{"MAIN MENU","PLAY","SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","LOAD SAVED GAME","SAVE GAME",
-        "OPTIONS","DISPLAY","KEEP THESE SETTINGS?","AUDIO MIXER","KEY BINDINGS  1 / 2","KEY BINDINGS  2 / 2","QUIT TO DESKTOP?",
+        "OPTIONS","DISPLAY","AUDIO MIXER","KEY BINDINGS  1 / 2","KEY BINDINGS  2 / 2","QUIT TO DESKTOP?",
         "PAUSED","AFTER ACTION","START OVER?","LEAVE THIS BATTLE?",""};
     c.label(mx,264,title[int(f.page)],aqua,2);
     const auto rows=f.menu();
@@ -143,12 +143,9 @@ void drawMenu(Canvas& c,const Front& f) {
             info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW","WEST  "+line(0),"EAST  "+line(1),m->title()); break;
         }
         case Page::options:
-            info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","AUTOMATIC SIZE FOLLOWS WINDOWS.","TAB CHANGES SPEED IN THE GAME."); break;
+            info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.","TAB CHANGES SPEED IN THE GAME."); break;
         case Page::video:
-            info("DISPLAY","PICK A MODE THEN RUN THE TEST.","KEEP TO SAVE OR ESC TO RESTORE.","THE TEST TIMES OUT IN 12 SEC."); break;
-        case Page::confirm:
-            info("DISPLAY TEST","KEEP ONLY IF THE SCREEN IS CLEAR.",
-                "RESTORING IN "+to_string(now<f.deadline?(f.deadline-now+999)/1000:0)+" SECONDS","ESC RESTORES PREVIOUS MODE."); break;
+            info("DISPLAY","CHANGES APPLY AT ONCE.","AUTOMATIC SIZE FOLLOWS WINDOWS.","THE INTERFACE ALWAYS FITS THE WINDOW"); break;
         case Page::keys: case Page::moreKeys:
             info("CONTROLS","CHOOSE A ROW AND PRESS A KEY.","DUPLICATE KEYS ARE SWAPPED.","ESC CANCELS"); break;
         case Page::sound:

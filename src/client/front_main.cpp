@@ -76,10 +76,10 @@ int run(bool test,bool audit,bool review) {
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }
     front.window=window.get();
-    if (!front.setVideo(front.prefs.video)) {
-        front.prefs.video=front.pendingMode=2;
-        front.setVideo(2);
-        front.tell("USING WINDOWED DEFAULT");
+    if (!front.showWindow()) {
+        front.prefs.full=false;
+        front.showWindow();
+        front.tell("FULL SCREEN UNAVAILABLE");
     }
     Mixer audio;
     audio.start();
@@ -87,7 +87,6 @@ int run(bool test,bool audit,bool review) {
     while (front.running) {
         const auto now=SDL_GetTicksNS();
         front.fit(r.get());
-        front.expire(SDL_GetTicks());
         const int speed=front.rate();
         SDL_Event event{};
         while (SDL_PollEvent(&event)) {

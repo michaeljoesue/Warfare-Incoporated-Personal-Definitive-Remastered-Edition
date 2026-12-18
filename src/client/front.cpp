@@ -25,7 +25,7 @@ void Front::fit(SDL_Renderer* r) {
     require(SDL_GetRenderOutputSize(r,&w,&h));
     if (w<1 || h<1) return;
     constexpr int dw=basin::ui::designW,dh=basin::ui::designH;
-    const float most=std::min(w/float(dw),h/float(dh));
+    most=std::min(w/float(dw),h/float(dh));
     const float system=window?std::max(.5f,SDL_GetWindowDisplayScale(window)):1.f;
     const float wanted=prefs.size?prefs.size/100.f:system*1.25f;
     const float density=std::min(most,wanted);
@@ -205,7 +205,6 @@ void Front::event(const SDL_Event& e) {
     }
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
         rebind=-1;
-        if (page==Page::confirm) cancelPreview();
         return;
     }
     const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
@@ -217,8 +216,7 @@ void Front::event(const SDL_Event& e) {
     if (key) {
         const auto k=e.key.key;
         if (k==SDLK_ESCAPE) {
-            if (page==Page::confirm) cancelPreview();
-            else if (page==Page::home) visit(Page::quit);
+            if (page==Page::home) visit(Page::quit);
             else back();
         }
         if (k==SDLK_UP) focus=(focus+n-1)%n;

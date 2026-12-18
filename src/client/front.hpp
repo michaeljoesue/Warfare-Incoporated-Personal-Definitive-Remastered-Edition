@@ -8,7 +8,7 @@
 namespace wi::ui {
 using basin::Match,basin::Mode,basin::Setup;
 constexpr float mx=84,my=301,mw=554,mh=55,pitch=65;
-enum class Page { home,play,skirmish,story,custom,loading,saving,options,video,confirm,sound,keys,moreKeys,
+enum class Page { home,play,skirmish,story,custom,loading,saving,options,video,sound,keys,moreKeys,
     quit,paused,finished,restart,abandon,field };
 inline constexpr int slotCount=4;
 enum Binding { repeatKey,loopKey,attack,hold,cancel,selectAll,pause,rateKey,replayKey,saveKey,loadKey,bindCount };
@@ -20,7 +20,10 @@ inline constexpr const char* bindNames[]{"BUILD SAME AGAIN","LOOP PRODUCTION","A
 std::string keyName(SDL_Keycode key);
 inline constexpr int sizes[][2]{{960,600},{1152,720},{1280,800},{1440,900},{1600,1000},{1920,1080}};
 struct Prefs {
-    int speed=1,video=2;
+    int speed=1;
+    // The window size to use when not in full screen.
+    int video=2;
+    bool full=false;
     // Layout units per real pixel in percent. Zero follows Windows.
     int size=0;
     std::array<SDL_Keycode,bindCount> key=defaults;
@@ -41,8 +44,8 @@ struct Front {
     int fixedSeed=0;
     bool backup=false;
     std::array<std::string,slotCount> slots{};
-    int pendingMode=2,rebind=-1;
-    Uint64 deadline=0,until=0;
+    int rebind=-1;
+    Uint64 until=0;
     bool running=true;
     // Part of the current 60 Hz tick that has passed.
     float fraction=1;
@@ -64,13 +67,12 @@ struct Front {
     bool load(int i,bool old);
     // Follows the window: how much the layout shows and how large.
     void fit(SDL_Renderer* r);
-    float fitted=0;
+    // The largest interface this window has room for.
+    float most=2.5f;
     basin::ui::Screen screen;
     void settings(int row);
     void storePrefs();
-    bool setVideo(int mode);
-    void cancelPreview();
-    void expire(Uint64 now);
+    bool showWindow();
     void bind(SDL_Keycode code);
     void event(const SDL_Event& event);
     void tick(int pulses=5);

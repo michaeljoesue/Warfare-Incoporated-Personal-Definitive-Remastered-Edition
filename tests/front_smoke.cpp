@@ -643,7 +643,7 @@ void smoke(SDL_Renderer* r) {
         for (int i=0;i<bindCount;++i) old<<" "<<(i==0?SDLK_Q:defaults[i]);
         old<<" 100 50 75 50 75 0\n"; old.close();
         const auto p=Front(root).prefs;
-        check(p.speed==2 && p.video==3 && p.key[0]==SDLK_Q && p.gain[0]==100 && p.gain[5]==0,"older settings kept");
+        check(p.speed==2 && p.video==3 && !p.full && p.key[0]==SDLK_Q && p.gain[0]==100 && p.gain[5]==0,"older settings kept");
     }
     choose(f,2); choose(f,2); choose(f,0); key(f,SDLK_F);
     check(f.hot(repeatKey)=="F" && f.hot(attack)=="T","swap keys");
@@ -663,26 +663,37 @@ void smoke(SDL_Renderer* r) {
     key(f,SDLK_ESCAPE);
     choose(f,3); check(Front(root).prefs.speed==2,"starting speed");
     choose(f,3); choose(f,3); choose(f,3); check(f.prefs.speed==1,"speed cycle");
-    choose(f,4); check(Front(root).prefs.size==75,"interface size");
-    for (int i=0;i<8;++i) choose(f,4);
-    check(!f.prefs.size,"size back to automatic");
     choose(f,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> previewWindow(
         SDL_CreateWindow("Display test",1280,800,SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
     check(bool(previewWindow),"test window");
     f.window=previewWindow.get();
-    choose(f,0); choose(f,1);
-    check(f.page==Page::confirm && f.prefs.video==2,"unconfirmed preview");
-    f.expire(f.deadline);
+    // Every row of the display page takes effect at once.
     int width=0,height=0;
     SDL_Rect room{};
     check(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&room),"display bounds");
-    check(SDL_GetWindowSize(f.window,&width,&height) && width==std::min(1280,room.w) && height==std::min(800,room.h-32) &&
-        f.page==Page::video && f.prefs.video==2,"display timeout");
-    choose(f,0); choose(f,1); choose(f,0);
-    check(Front(root).prefs.video==3 && f.page==Page::video,"display confirmed");
-    choose(f,0); choose(f,1); key(f,SDLK_ESCAPE);
-    check(f.prefs.video==3 && f.pendingMode==3 && f.page==Page::video,"display rollback");
+    auto shaped=[&](int mode) {
+        return SDL_SyncWindow(f.window) && SDL_GetWindowSize(f.window,&width,&height) &&
+            width==std::min(sizes[mode][0],room.w) && height==std::min(sizes[mode][1],room.h-32);
+    };
+    choose(f,1);
+    check(Front(root).prefs.video==3 && !f.prefs.full && shaped(3),"window size");
+    choose(f,0); SDL_SyncWindow(f.window);
+    check(Front(root).prefs.full && (SDL_GetWindowFlags(f.window)&SDL_WINDOW_FULLSCREEN),"full screen");
+    choose(f,0);
+    check(!Front(root).prefs.full && shaped(3),"back to the same window");
+    choose(f,0); choose(f,1);
+    check(!f.prefs.full && f.prefs.video==4 && shaped(4),"a window size leaves full screen");
+    f.most=1.2f;
+    choose(f,2); choose(f,2); check(Front(root).prefs.size==100,"interface size");
+    choose(f,2); check(!f.prefs.size,"sizes without room are skipped");
+    frame(f,r,"front-display.png");
+    key(f,SDLK_ESCAPE); check(f.page==Page::options,"leave display");
+    choose(f,0);
+    { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-4 1 6 0";
+      for (auto k:defaults) old<<" "<<k;
+      old<<" 75 50 75 50 75 25\n"; }
+    check(Front(root).prefs.full && Front(root).prefs.video==2,"older full screen kept");
     f.window=nullptr;
     displayCheck(root);
     f.window=previewWindow.get();
