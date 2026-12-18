@@ -573,7 +573,11 @@ static int markerProbe(SDL_Renderer* r,const std::filesystem::path& root,float d
                 const int weight=std::max(0,int(g)-0x53);
                 sum+=weight; moment+=(box.x+i+.5f)*weight;
             }
-            check(sum>0 && std::abs(moment/sum-mark.x*density)<.05f,"radar subpixel position");
+            if (!sum || std::abs(moment/sum-mark.x*density)>=.05f) {
+                std::fprintf(stderr,"RADAR scale=%.5f kind=%d frame=%d target=%.5f measured=%.5f intensity=%.2f\n",
+                    density,kind,n,mark.x*density,sum?moment/sum:-1.f,sum);
+                check(false,"radar subpixel position");
+            }
             if (n && moment/sum>prior+.001f) ++changes;
             prior=moment/sum;
             ++frames;
@@ -615,7 +619,7 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     const auto original=w;
     for (int p=0;p<b::tiles;++p) if (!w.rock[p]) {
         bool exit=false;
-        for (int dir:{-1,1}) for (int q:{b::offset(p,dir,0),b::offset(p,0,dir)})
+        for (int sign:{-1,1}) for (int q:{b::offset(p,sign,0),b::offset(p,0,sign)})
             if (b::valid(q) && !w.rock[q]) exit=true;
         check(exit,"isolated TwinFords tile");
     }

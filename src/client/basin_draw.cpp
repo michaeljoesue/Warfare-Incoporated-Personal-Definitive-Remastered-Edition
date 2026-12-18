@@ -495,14 +495,17 @@ void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
     // Work in physical pixels. At fractional UI sizes two logical pixel
     // boxes can otherwise snap to the same pixel and overpaint one another.
     struct Span { float first,length,weight; };
-    auto split=[&](float atPixel) {
-        const float lo=std::floor(atPixel),end=atPixel+std::max(1.f,miniScale*density),hi=std::ceil(end);
-        return std::array<Span,3>{{{lo,1,lo+1-atPixel},{lo+1,hi-lo-2,1},{hi-1,1,end-hi+1}}};
+    // Keep the physical width integral but the centre fractional. Otherwise
+    // the two partly covered edges vary the visual speed as they cross pixels.
+    const float size=std::max(2.f,std::round(miniScale*density));
+    auto split=[&](float centre) {
+        const float start=centre*density-size*.5f,lo=std::floor(start),fraction=start-lo;
+        return std::array<Span,3>{{{lo,1,1-fraction},{lo+1,size-1,1},{lo+size,1,fraction}}};
     };
-    const auto xs=split((x+c.offsetX())*density),ys=split(y*density);
+    const auto xs=split(x+c.offsetX()+miniScale*.5f),ys=split(y+miniScale*.5f);
     for (auto u:xs) for (auto v:ys) {
-        if (u.length<=0 || v.length<=0) continue;
         const float a=u.weight*v.weight;
+        if (a<=0) continue;
         c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,
               tint,Uint8(std::lround(a*255)));
     }
