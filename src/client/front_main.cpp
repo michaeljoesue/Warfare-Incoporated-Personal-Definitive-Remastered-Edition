@@ -67,7 +67,7 @@ int run(bool test,bool audit,bool review) {
         const int decoded=mixer.audit();
         const int grass=art.ground[0].templates(),desert=art.ground[1].templates();
         const SDL_FRect preview{0,0,512,512};
-        const bool ground=art.ground[0].draw(r.get(),w.rock,preview) && art.ground[1].draw(r.get(),w.rock,preview);
+        const bool ground=art.ground[0].draw(r.get(),w,preview) && art.ground[1].draw(r.get(),w,preview);
         std::printf("TERRAIN grassy=%d desert=%d drawn=%d\n",grass,desert,int(ground));
         std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d packs=%d hd=%d hdDrawn=%d hdBroken=%d sounds=%u names=%d decoded=%d delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,

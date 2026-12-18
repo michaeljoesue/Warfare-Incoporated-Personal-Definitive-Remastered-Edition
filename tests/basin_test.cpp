@@ -24,6 +24,35 @@ int burst(World& w,int shooter,int target) {
     for (int t=0;t<9;++t) w.step();
     return before-w.get(target)->hp;
 }
+void waterways() {
+    World w;
+    check(encode(w).starts_with("BASIN-6 "),"old world encoding");
+    for (int y=0;y<height;++y) for (int x=24;x<=28;++x)
+        check(w.landscape(cell(x,y),'~'),"river");
+    for (int x=24;x<=28;++x) for (int y=16;y<=18;++y)
+        check(w.landscape(cell(x,y),'='),"bridge deck");
+    check(!w.landscape(cell(1,1),'=') && !w.fits(generator,cell(25,16)) &&
+          w.fits(bullpup,cell(25,16)) && !w.fits(guard,cell(25,15)),"bridge and river rules");
+    check(encode(w).starts_with("BASIN-7 "),"custom world encoding");
+    for (int kind:{guard,broadsword,bullpup}) {
+        auto test=w;
+        const int id=test.spawn(0,kind,cell(19,17)),goal=cell(34,17);
+        check(id && test.direct(id,cell(26,15)) && !test.direct(id,goal),"crossing order");
+        bool over=false;
+        for (int i=0;i<300 && test.get(id)->pos!=goal;++i) {
+            test.step();
+            const int p=test.get(id)->pos;
+            check(!test.rock[p] && test.safe(),"unsafe bridge movement");
+            if (!over && test.surface(p)=='=') {
+                check(!test.landscape(p,'~'),"painting under a crossing unit");
+                resume(test,10);
+                over=true;
+            }
+        }
+        check(over && test.get(id)->pos==goal,"cross via Atlas");
+    }
+    std::cout<<"WATER river=blocked bridge=guard+tank+miner save=continued\n";
+}
 void building() {
     auto w=World::start();
     const int id=w.first(0,hq);
@@ -616,7 +645,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(waterways),CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(WIEngine VERSION 0.1.0 DESCRIPTION "Warfare Incoporated Personal Definitive Remastered Edition" LANGUAGES CXX)
 
-add_library(wi_core src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_route.cpp src/basin_save.cpp src/match.cpp src/commander.cpp)
+add_library(wi_core src/atlas.cpp src/fleet.cpp src/basin.cpp src/basin_route.cpp src/basin_save.cpp src/basin_map.cpp src/match.cpp src/commander.cpp)
 target_include_directories(wi_core PUBLIC include)
 target_compile_features(wi_core PUBLIC cxx_std_20)
 if(MSVC)
@@ -29,6 +29,9 @@ if(WI_BUILD_CLIENT)
     src/client/basin_input.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp
     src/client/terrain.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
+  add_custom_command(TARGET wi_front POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/TwinFords.map"
+      "$<TARGET_FILE_DIR:wi_front>/TwinFords.map" VERBATIM)
   # Private assets are optional on the build machine. Installed copies
   # always look beside the executable, even when launched from elsewhere.
   if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets")

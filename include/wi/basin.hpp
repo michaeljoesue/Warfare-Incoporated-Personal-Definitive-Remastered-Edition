@@ -158,6 +158,12 @@ struct World {
     int ticks=0,serial=1,regrowth=0;
     std::array<Faction,2> team{};
     std::vector<int> ore=std::vector<int>(tiles),rock=ore,vein=ore;
+    // Maps carry ground, roads, water and bridge decks. Atlas still uses rock.
+    // An empty layer means the original, generated layout.
+    std::string land;
+    char surface(int p) const;
+    bool horizontalBridge(int p) const;
+    bool landscape(int p,char material);
     std::vector<Actor> all=std::vector<Actor>(limit);
     int transit=0,legs=0,following=0,yields=0;
     atlas::Pullout escape;
@@ -234,4 +240,6 @@ std::string encode(const World& w);
 bool decode(const std::string& bytes,World& out);
 bool write(const std::filesystem::path& file,const World& w);
 bool read(const std::filesystem::path& file,World& w);
+bool readMap(const std::filesystem::path& file,World& w);
+bool writeMap(const std::filesystem::path& file,const World& w);
 }

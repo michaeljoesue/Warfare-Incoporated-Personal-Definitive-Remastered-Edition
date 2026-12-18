@@ -8,6 +8,7 @@ New-Item -ItemType Directory -Path game | Out-Null
 Copy-Item -LiteralPath "$build/Release/wi_front.exe","$build/Release/SDL3.dll" -Destination game
 Copy-Item -LiteralPath $license.FullName -Destination game/SDL-LICENSE.txt
 Copy-Item -LiteralPath docs/sandbox.txt,docs/skirmish.txt,docs/missions.txt -Destination game
+Copy-Item -LiteralPath maps/TwinFords.map -Destination game
 
 $env:SDL_VIDEODRIVER = 'dummy'
 $env:SDL_AUDIO_DRIVER = 'dummy'
@@ -23,5 +24,5 @@ foreach ($image in $images) {
         throw "$($image.Name) differs from the build"
     }
 }
-if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 6) { throw 'Unexpected game payload' }
+if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 7) { throw 'Unexpected game payload' }
 Write-Host 'Game staged and replayed'
