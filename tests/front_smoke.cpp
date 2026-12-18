@@ -676,14 +676,20 @@ void smoke(SDL_Renderer* r) {
         return SDL_SyncWindow(f.window) && SDL_GetWindowSize(f.window,&width,&height) &&
             width==std::min(sizes[mode][0],room.w) && height==std::min(sizes[mode][1],room.h-32);
     };
-    choose(f,1);
-    check(Front(root).prefs.video==3 && !f.prefs.full && shaped(3),"window size");
+    f.prefs.video=3; check(f.showWindow() && shaped(3),"window size");
     choose(f,0); SDL_SyncWindow(f.window);
     check(Front(root).prefs.full && (SDL_GetWindowFlags(f.window)&SDL_WINDOW_FULLSCREEN),"full screen");
     choose(f,0);
     check(!Front(root).prefs.full && shaped(3),"back to the same window");
+    // The test screen has room for the smallest only.
     choose(f,0); choose(f,1);
-    check(!f.prefs.full && f.prefs.video==4 && shaped(4),"a window size leaves full screen");
+    check(!f.prefs.full && Front(root).prefs.video==0 && shaped(0),"a window size leaves full screen");
+    auto largest=[](Desk d) { int mode=0; while (const int n=nextSize(mode,d)) mode=n; return windowSize(mode,d); };
+    using Size=std::array<int,2>;
+    check(largest({1,1920,1000})==Size{1600,1000} && largest({1,2560,1360})==Size{1920,1080},"HD and QHD screens");
+    check(largest({1,3840,2080})==Size{3200,1800} && largest({1.5f,3840,2040})==Size{2880,1620} &&
+        largest({2,3840,2000})==Size{3200,2000},"4K screens");
+    check(largest({1,5120,2800})==Size{3840,2160},"5K screen");
     f.most=1.2f;
     choose(f,2); choose(f,2); check(Front(root).prefs.size==100,"interface size");
     choose(f,2); check(!f.prefs.size,"sizes without room are skipped");

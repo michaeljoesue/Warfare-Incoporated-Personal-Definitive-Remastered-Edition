@@ -23,7 +23,7 @@ bool parse(std::istream& file,Prefs& p) {
     else if (id!="WI-FRONT-5" || !(file>>p.video>>p.full>>p.size)) return false;
     // Full screen used to be one more window size.
     if (id!="WI-FRONT-5" && p.video==6) { p.full=true; p.video=2; }
-    if (p.video<0 || p.video>5 || p.size<0 || p.size>300 || p.size%25 ||
+    if (p.video<0 || p.video>=sizeCount || p.size<0 || p.size>300 || p.size%25 ||
         (p.speed!=1 && p.speed!=2 && p.speed!=4 && p.speed!=8)) return false;
     std::set<SDL_Keycode> used;
     for (auto& code:p.key) if (!(file>>code) || !allowed(code) || !used.insert(code).second) return false;
@@ -60,6 +60,25 @@ void Front::storePrefs() {
         std::filesystem::rename(folder/"front.new",folder/"front.ini");
     } catch (...) { tell("SETTINGS NOT SAVED"); }
 }
+std::array<int,2> windowSize(int mode,const Desk& desk) {
+    return {std::min(int(sizes[mode][0]*desk.grow),desk.w),std::min(int(sizes[mode][1]*desk.grow),desk.h)};
+}
+// The next size with room for all of it, then the smallest again.
+int nextSize(int mode,const Desk& desk) {
+    const int next=mode+1;
+    return next<sizeCount && sizes[next][0]*desk.grow<=desk.w && sizes[next][1]*desk.grow<=desk.h?next:0;
+}
+Desk Front::desk() const {
+    Desk d;
+    if (!window) return d;
+    d.grow=std::max(1.f,SDL_GetWindowDisplayScale(window)/std::max(.1f,SDL_GetWindowPixelDensity(window)));
+    SDL_Rect room{};
+    // The title bar needs a strip of its own.
+    if (const auto on=SDL_GetDisplayForWindow(window);on && SDL_GetDisplayUsableBounds(on,&room) && room.w>640 && room.h>480) {
+        d.w=room.w; d.h=room.h-int(32*d.grow);
+    }
+    return d;
+}
 bool Front::showWindow() {
     if (!window) return false;
     if (prefs.full) return SDL_SetWindowFullscreen(window,true);
@@ -68,15 +87,7 @@ bool Front::showWindow() {
         SDL_SyncWindow(window);
     }
     if (SDL_GetWindowFlags(window)&SDL_WINDOW_MAXIMIZED) { SDL_RestoreWindow(window); SDL_SyncWindow(window); }
-    // Sizes are meant at 100%. On a scaled desktop the window grows with the
-    // rest, but never past the screen it is on.
-    const float density=std::max(.1f,SDL_GetWindowPixelDensity(window));
-    const float grow=std::max(1.f,SDL_GetWindowDisplayScale(window)/density);
-    int w=int(sizes[prefs.video][0]*grow),h=int(sizes[prefs.video][1]*grow);
-    SDL_Rect room{};
-    if (const auto screenId=SDL_GetDisplayForWindow(window);screenId && SDL_GetDisplayUsableBounds(screenId,&room) && room.w>640 && room.h>480) {
-        w=std::min(w,room.w); h=std::min(h,room.h-32);
-    }
+    const auto [w,h]=windowSize(prefs.video,desk());
     if (!SDL_SetWindowSize(window,w,h)) return false;
     // A window that grew keeps its title bar and edges on the screen.
     SDL_SyncWindow(window);
@@ -123,10 +134,12 @@ std::vector<std::string> Front::menu() const {
         case Page::quit: m={"EXIT GAME"}; break;
         case Page::options:
             m={"DISPLAY","AUDIO MIXER","KEY BINDINGS","STARTING SPEED   /   "+to_string(prefs.speed)+"X"}; break;
-        case Page::video: 
+        case Page::video: {
+            const auto real=windowSize(prefs.video,desk());
             m={std::string("FULL SCREEN   /   ")+(prefs.full?"ON":"OFF"),
-               "WINDOW SIZE   /   "+to_string(sizes[prefs.video][0])+" X "+to_string(sizes[prefs.video][1]),
+               "WINDOW SIZE   /   "+to_string(real[0])+" X "+to_string(real[1]),
                "INTERFACE SIZE   /   "+(prefs.size?to_string(prefs.size)+"%":std::string("AUTOMATIC"))}; break;
+        }
         case Page::sound: {
             const char* names[]{"MASTER","INTERFACE","BATTLE","ORDERS","ALERTS","MUSIC"};
             for (int i=0;i<6;++i) m.push_back(std::string(names[i])+"   /   "+to_string(prefs.gain[i])+"%");
@@ -152,7 +165,7 @@ void Front::settings(int i) {
         } else {
             const auto before=prefs;
             if (i==0) prefs.full=!prefs.full;
-            else { prefs.video=(prefs.video+1)%6; prefs.full=false; }
+            else { prefs.video=nextSize(prefs.video,desk()); prefs.full=false; }
             if (!showWindow()) { prefs=before; showWindow(); tell("DISPLAY UNAVAILABLE"); return; }
         }
     } else if (page==Page::sound) {

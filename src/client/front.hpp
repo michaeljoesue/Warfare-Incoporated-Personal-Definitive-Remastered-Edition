@@ -1,6 +1,7 @@
 #pragma once
 #include "basin_view.hpp"
 #include <array>
+#include <iterator>
 #include <utility>
 
 // The menus around the game, its save slots, and the settings kept between
@@ -18,7 +19,14 @@ inline constexpr std::array<SDL_Keycode,bindCount> defaults{
 inline constexpr const char* bindNames[]{"BUILD SAME AGAIN","LOOP PRODUCTION","ATTACK MOVE","STOP","CANCEL JOB",
     "SELECT ALL","PAUSE","SPEED","REPLAY","SAVE","LOAD"};
 std::string keyName(SDL_Keycode key);
-inline constexpr int sizes[][2]{{960,600},{1152,720},{1280,800},{1440,900},{1600,1000},{1920,1080}};
+inline constexpr int sizes[][2]{{960,600},{1152,720},{1280,800},{1440,900},{1600,1000},{1920,1080},
+    {2560,1440},{3200,1800},{3840,2160}};
+inline constexpr int sizeCount=int(std::size(sizes));
+// Sizes are meant at 100%. On a scaled desktop the window grows with the
+// rest, but never past the room there is on the screen.
+struct Desk { float grow=1; int w=1<<20,h=1<<20; };
+std::array<int,2> windowSize(int mode,const Desk& desk);
+int nextSize(int mode,const Desk& desk);
 struct Prefs {
     int speed=1;
     // The window size to use when not in full screen.
@@ -73,6 +81,7 @@ struct Front {
     void settings(int row);
     void storePrefs();
     bool showWindow();
+    Desk desk() const;
     void bind(SDL_Keycode code);
     void event(const SDL_Event& event);
     void tick(int pulses=5);
