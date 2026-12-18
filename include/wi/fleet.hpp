@@ -33,6 +33,8 @@ struct Request {
     int speed=16,carry=0;
     // More stops follow, so there is no need to settle here.
     bool waypoint=false;
+    // Has business at that very place. Others sent there are not its group.
+    bool visitor=false;
     // A resting ally may be asked to step aside. press is the remaining time
     // for which a blocked driver keeps its claim on the lane ahead.
     bool soft=false;
@@ -73,7 +75,7 @@ class Fleet {
     std::vector<Request> live;
     std::vector<int> strength;
     std::vector<int> owner,queue,priority;
-    std::vector<unsigned char> taken;
+    std::vector<unsigned char> taken,doors;
     int yielding=-1;
     std::vector<int> escape;
     int id(Point p) const { return p.y/32*w+p.x/32; }
@@ -121,6 +123,8 @@ public:
     explicit Fleet(Terrain);
     // Drivers under way may share a cell, at different corners of it.
     void enlist(Point at,Kind type);
+    // Doorsteps. Nobody in a group is given a place to stop there.
+    void keepClear(int x,int y) { if (ground.open(x,y)) doors[y*w+x]=1; }
     void dispatch(const std::vector<Request>& batch,Pullout& pullout);
     bool parked(int i) const;
     // The driver was given a new leg in this dispatch.

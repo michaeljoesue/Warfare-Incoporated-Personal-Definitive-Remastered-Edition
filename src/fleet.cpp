@@ -90,7 +90,7 @@ bool safePair(const Body& a,const Body& b,int spare) {
 }
 
 Fleet::Fleet(Terrain map): field(std::move(map)),ground(field),w(field.width()),h(field.height()),
-    owner(w*h,-1),taken(w*h,0) {
+    owner(w*h,-1),taken(w*h,0),doors(w*h,0) {
     queue.reserve(w*h);
 }
 
@@ -115,7 +115,7 @@ void Fleet::leave(int i,int k) {
 void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     if (batch.size()!=cars.size() || !live.empty())
         throw std::logic_error("Atlas dispatch requires a fresh roster");
-    using Key=std::tuple<int,int,int,int,int>;
+    using Key=std::tuple<int,int,int,int,int,bool>;
     std::map<Key,int> groups;
     live=batch;
     fresh.assign(cars.size(),0);
@@ -132,7 +132,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
             a.end=r.to; a.motion=r.motion;
             if (a.motion.remaining()<=0 || !a.moving()) throw std::logic_error("Invalid committed leg");
         }
-        Key key{r.goal,r.reach,r.width,r.height,r.team};
+        Key key{r.goal,r.reach,r.width,r.height,r.team,r.visitor};
         const int g=groups.emplace(key,int(groups.size())).first->second;
         if (g>=int(orders.size())) {
             auto& o=orders.emplace_back();
@@ -158,7 +158,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         field.edit(seats[i]%w,seats[i]/w,true);
     for (const auto& [key,g]:groups) {
         auto& o=orders[g];
-        const auto [goal,r,bw,bh,side]=key;
+        const auto [goal,r,bw,bh,side,visitor]=key;
         o.crowd=!r && goal>=0 && strength[g]>1;
         if (!r || goal<0) continue;
         // All valid firing, harvesting or capture positions are equivalent.
@@ -201,6 +201,11 @@ bool Fleet::parked(int i) const {
 }
 
 void Fleet::buildBays() {
+    auto gap=[&](int k) {
+        const int x=k%w,y=k/w;
+        return (!ground.open(x-1,y) && !ground.open(x+1,y)) || (!ground.open(x,y-1) && !ground.open(x,y+1));
+    };
+    std::vector<int> spareRoom;
     std::fill(taken.begin(),taken.end(),0);
     for (int i=0;i<int(cars.size());++i) if (orders[cars[i].group].goal<0) taken[seats[i]]=1;
     for (int g=0;g<int(orders.size());++g) {
@@ -212,9 +217,14 @@ void Fleet::buildBays() {
         int left=int(std::count_if(cars.begin(),cars.end(),[g](const auto& a){return a.group==g;}));
         std::fill(o.distance.begin(),o.distance.end(),inf);
         queue.clear(); queue.push_back(o.goal); o.distance[o.goal]=0;
+        spareRoom.clear();
         for (std::size_t i=0;i<queue.size() && left;++i) {
             int k=queue[i];
-            if (!taken[k]) { o.bay[k]=1; taken[k]=1; --left; }
+            if (!taken[k]) {
+                // A group leaves doorsteps and one-lane gaps free.
+                if ((strength[g]>1 || k!=o.goal) && (doors[k] || gap(k))) spareRoom.push_back(k);
+                else { o.bay[k]=1; taken[k]=1; --left; }
+            }
             adjacent(field,k,[&](int v) {
                 if (o.distance[v]==inf) {
                     o.distance[v]=o.distance[k]+1;
@@ -222,6 +232,8 @@ void Fleet::buildBays() {
                 }
             });
         }
+        // Unless there is nowhere else.
+        for (int k:spareRoom) if (left) { o.bay[k]=1; taken[k]=1; --left; }
     }
 }
 
@@ -614,7 +626,7 @@ bool Fleet::push(int i) {
             if (c<0) {
                 if (taken[v]) return;
                 from[v]=open[n];
-                if (claim[v]<0 || !senior(claim[v],cars[j].group)) hole=v;
+                if (!doors[v] && (claim[v]<0 || !senior(claim[v],cars[j].group))) hole=v;
                 else if (spare<0) spare=v;
             } else if (pushable(c,g)) { from[v]=open[n]; open.push_back(v); }
         });

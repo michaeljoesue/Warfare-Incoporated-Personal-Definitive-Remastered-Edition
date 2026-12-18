@@ -532,7 +532,10 @@ void World::gather(Actor& a) {
                     b->action=travel; b->goal=out; break;
                 }
         }
-        if (!inside || inside->next>=0 || inside->id!=docked(a.home)) move(a,pad,0);
+        if (!inside || inside->next>=0 || inside->id!=docked(a.home)) {
+            move(a,pad,0);
+            requests[&a-all.data()].visitor=true;
+        }
         else if (span(a.pos,pad)>threshold) move(a,pad,threshold);
         return;
     }
@@ -742,8 +745,8 @@ void World::act(Actor& a) {
         return;
     }
     if ((a.action==travel || a.action==sweep) && a.wait>=40 && valid(a.goal)) {
-        // Twenty seconds in a crowd this close to the place count as arrival.
-        if (a.wait>=250 && a.next<0 && span(a.pos,a.goal)<=3) { a.onward(); return; }
+        // Twelve seconds in a crowd this close to the place count as arrival.
+        if (a.wait>=150 && a.next<0 && span(a.pos,a.goal)<=3) { a.onward(); return; }
         // Shut in by rock, or somebody built there. The closest it can get
         // has to do.
         if (a.wait%50==40 && a.next<0) if (const int near=approach(a.pos,a.goal);near!=a.goal) {

@@ -97,6 +97,10 @@ void World::route(const std::vector<atlas::Request>& intents) {
         return;
     }
     atlas::Fleet fleet(ground(*this));
+    // Trucks and new units come and go here.
+    for (const auto& a:all) if (a.ready() && (a.kind==processor || factory(a.kind)))
+        for (int y=0;y<(a.kind==processor?2:1);++y) for (int x=0;x<a.def().w;++x)
+            if (const int p=offset(a.pos,x,a.def().h+y);valid(p)) fleet.keepClear(col(p),row(p));
     std::vector<Actor*> units;
     std::vector<atlas::Request> batch;
     // Pullouts persist by serial, never by a roster index which may be
@@ -135,7 +139,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
     // last unclaimed bay. Release the order atomically per destination.
     std::vector<bool> pending(2*tiles);
     for (int i=0;i<int(units.size());++i)
-        if (batch[i].goal>=0 && !batch[i].reach && !fleet.parked(i))
+        if (batch[i].goal>=0 && !batch[i].reach && !batch[i].visitor && !fleet.parked(i))
             pending[batch[i].team*tiles+batch[i].goal]=true;
     for (int i=0;i<int(units.size());++i) {
         auto& a=*units[i];

@@ -52,6 +52,19 @@ void traffic() {
     w.team[0].credits=0; w.get(truck)->cargo=100; w.get(truck)->action=haul;
     for (int i=0;i<400;++i) w.step();
     check(plant && w.team[0].delivered>=1000,"a blocked bay clears");
+    // A whole company sent to the loading bay stops around it, not in it.
+    std::vector<int> company;
+    for (int i=0;i<20;++i) company.push_back(w.spawn(0,i%2?broadsword:guard,cell(20+i%5,28+i/5)));
+    for (int id:company) check(id && !w.direct(id,cell(11,22)),"company order");
+    w.get(truck)->cargo=100; w.get(truck)->action=haul;
+    const int before=w.team[0].delivered;
+    int queued=0;
+    for (int i=0;i<1200;++i) { w.step(); queued=std::max(queued,w.get(truck)->wait); }
+    check(w.team[0].delivered>before && queued<125,"trucks get past a company");
+    for (int id:company) {
+        const int x=col(w.get(id)->pos),y=row(w.get(id)->pos);
+        check(!(x>=10 && x<=12 && y>=22 && y<=23),"nobody parks on the doorstep");
+    }
     // Shut in behind rock: as near as it gets, then the order is over.
     for (int y=38;y<=42;++y) for (int x=38;x<=42;++x) if (x==38 || x==42 || y==38 || y==42) w.paint(cell(x,y),-1);
     const int scoutCar=w.spawn(0,eagle,cell(30,40));
