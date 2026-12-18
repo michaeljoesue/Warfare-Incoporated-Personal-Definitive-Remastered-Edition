@@ -647,7 +647,7 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
         };
         shot("fords-grass.png");
         key(f,SDLK_F10); shot("fords-desert.png");
-        v.cam.zoom=v.leastZoom(); v.center(b::cell(32,32));
+        v.cam.zoom=v.leastZoom; v.center(b::cell(32,32));
         shot("fords-desert-wide.png"); key(f,SDLK_F10);
         shot("fords-grass-wide.png");
         v.cam={};
@@ -705,7 +705,7 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
         key(f,SDLK_F10);
         shot("terrain-desert.png");
         check(v.desert && grass && grass!=art.ground[1].color(p),"different terrain sets");
-        v.cam.zoom=v.leastZoom();
+        v.cam.zoom=v.leastZoom;
         v.center(b::cell(32,32));
         shot("terrain-desert-wide.png");
         click(f,779,860);
@@ -782,7 +782,18 @@ static void displayCheck(const std::filesystem::path& root) {
     key(f,SDLK_BACKSPACE); check(v.cam.zoom==1,"natural size");
     wheel.wheel.y=-1;
     for (int i=0;i<30;++i) f.event(wheel);
-    check(v.cam.zoom<.5f && v.locate(40,100)!=b::cell(63,63),"whole map");
+    check(v.cam.zoom==1,"natural size is the least");
+    // The same limits in every window, however finely the wheel turns.
+    for (auto [w,h]:{std::pair{1440.f,900.f},{3072.f,1728.f},{5120.f,2880.f}}) {
+        v.fit({w,h,1});
+        for (float turn:{.1f,-.1f,.25f,-1.f}) {
+            wheel.wheel.y=turn;
+            for (int i=0;i<200;++i) { f.event(wheel); check(v.cam.zoom>=1 && v.cam.zoom<=3,"zoom limits"); }
+            check(v.cam.zoom==(turn<0?1.f:3.f),"zoom reaches its ends");
+        }
+        key(f,SDLK_PAGEDOWN); check(v.cam.zoom==1,"no further by key");
+    }
+    v.fit({1440,900,1});
     std::printf("DISPLAY shapes=8 sizes=4 clicks=%d filled=ok zoom=ok\n",checked);
 }
 static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {

@@ -72,7 +72,8 @@ struct View {
     float mapW() const { return screen.w-(designW-panel)-2*ox; }
     float mapH() const { return screen.h-oy-104; }
     float shift() const { return screen.w-designW; }
-    float leastZoom() const;
+    // Natural size is as far out as it goes.
+    static constexpr float leastZoom=1,mostZoom=3;
     // The zoom rounded so that a tile is a whole number of real pixels.
     float scale() const;
     // Where the map's upper left corner falls, in map pixels.
