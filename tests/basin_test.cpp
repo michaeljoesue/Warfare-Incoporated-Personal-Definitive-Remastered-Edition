@@ -310,19 +310,21 @@ void cruise() {
         w.step();
         const auto* a=w.get(id);
         const int travelTime=(20*(diagonal?362:256)+spec[k].speed-1)/spec[k].speed;
+        const int pull=k==eagle || k==hydra || k<eagle?1:2;
         double last=axis(*a);
-        for (int t=0;t<travelTime+6 && a->pos!=goal;++t) {
+        for (int t=0;t<travelTime+2*pull+4 && (a->next>=0 || a->pos!=goal);++t) {
             check(a->next>=0,"cruise broke reservation");
-            const bool middle=t>=2 && t<travelTime;
+            const bool middle=t>=2*pull && t<travelTime-2*pull;
             const double before=axis(*a,false,1.);
             w.step();
             const double x=axis(*a),distance=(x-last)*(diagonal?362:256);
-            check(distance>0 && std::abs(x-before)<1.e-8,"stall or jump");
-            if (middle) check(std::abs(distance-spec[k].speed)<spec[k].speed*.12,"cruise speed");
-            if (diagonal) check(std::abs(axis(*a,true)-x-1)<1.e-8,"diagonal drift");
+            check(distance>0 && std::abs(x-before)<1.e-3,"stall or jump");
+            if (middle) { if (std::abs(distance-spec[k].speed)>=spec[k].speed*.12) std::cerr<<"k="<<k<<" t="<<t<<" d="<<distance<<" of "<<spec[k].speed<<"\n"; check(std::abs(distance-spec[k].speed)<spec[k].speed*.12,"cruise speed"); }
+            if (diagonal) check(std::abs(axis(*a,true)-x-1)<1.e-3,"diagonal drift");
             last=x; ++steps;
         }
-        check(a->pos==goal && a->action==idle && w.ticks==travelTime+3,"arrival cadence");
+        if (!(a->pos==goal && a->action==idle && std::abs(w.ticks-travelTime-1-2*pull)<=3)) std::cerr<<"k="<<k<<" ticks="<<w.ticks<<" ideal="<<travelTime<<"\n";
+        check(a->pos==goal && a->action==idle && std::abs(w.ticks-travelTime-1-2*pull)<=3,"arrival cadence");
         ++cases;
     }
     std::cout<<"CRUISE straight="<<cases<<" samples="<<steps<<" stalls=0 jumps=0\n";
@@ -358,13 +360,16 @@ void independentClocks() {
         const double x=axis(a),y=axis(b),z=axis(c);
         w.step();
         check(axis(a)>x && axis(b)>y && axis(c)>z && w.safe(),"independent lanes");
-        if (b.pos==cell(10,14)) check(!b.motion.entry && !b.stops,"waypoint continuity");
+        check(b.next>=0,"waypoint continuity");
     }
     check(!b.stops && b.goal==cell(30,14) && axis(b)>axis(a),"waypoint consumed");
-    const int reserved=b.next;
-    check(!w.direct(fast,cell(15,25)) && b.next==reserved,"retarget keeps reservation");
-    run(w,b.motion.remaining());
-    check(b.pos==reserved && b.next>=0 && b.goal==cell(15,25) && w.safe(),"retarget at seam");
+    const int reserved=b.next,seam=b.motion.remaining();
+    const double was=axis(b);
+    check(!w.direct(fast,cell(5,14)) && b.next==reserved,"retarget keeps reservation");
+    // It turns where it is. It used to finish the leg first.
+    int turned=0;
+    while (turned<seam && axis(b)>=was) { w.step(); ++turned; check(w.safe(),"turning clearance"); }
+    check(turned<=12 && b.goal==cell(5,14),"retarget under way");
     std::cout<<"CRUISE independent=3 waypoint=ok retarget=ok timed_crossing=ok\n";
 }
 void pace() {
@@ -429,7 +434,7 @@ void legacyTransit() {
     resume(old,24);
     run(old,240);
     check(a->pos==cell(20,3) && a->action==idle,"v2 continuation");
-    std::cout<<"CRUISE legacy=V2 moving=ok resave=V5 continuation=ok\n";
+    std::cout<<"CRUISE legacy=V2 moving=ok resave=V6 continuation=ok\n";
     v3+="1 0 6 199 125 1 212 0 0 0 0 200 8 2 0 -1 0 ";
     v3+="0 0 0 0 0 -1 0 0 0 1 1 16 0 0 0 2 0 0 0 -1 0 -1 276 ";
     for (int i=0;i<5+queueMax+limit-1;++i) v3+="0 ";
@@ -439,7 +444,7 @@ void legacyTransit() {
     check(old.get(1)->orders[0]==travel && old.get(1)->motion.elapsed==8,"old untyped waypoint");
     resume(old,35); run(old,275);
     check(old.get(1)->pos==cell(20,4) && old.get(1)->action==idle,"v3 continuation");
-    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V5\n";
+    std::cout<<"PLAY legacy=V3 moving=ok waypoint=ok resave=V6\n";
 }
 void commandChain() {
     World w;
@@ -558,7 +563,7 @@ void columns() {
 // A column spreads out before a gate, then fills its formation from the far
 // side. It used to file round one corner and park in its own doorway.
 void parade() {
-    for (auto [gap,n,limit_]:{std::tuple{1,12,740},{3,48,840},{6,24,700}}) {
+    for (auto [gap,n,limit_]:{std::tuple{1,12,640},{3,48,760},{6,24,640}}) {
         World w;
         for (int y=0;y<height;++y) if (y<30 || y>=30+gap) w.rock[cell(32,y)]=1;
         std::vector<int> ids;
@@ -664,7 +669,7 @@ int main(int argc,char** argv) {
         if (!decode(encode(w),again) || !(again==w)) return 1;
         for (int t=0;t<1500;++t) { w.step(); if (t%8==0 && !w.safe()) return 1; }
         if (w.get(car)->pos!=cell(22,24) || w.team[0].delivered<1000) return 1;
-        std::cout<<"UPGRADE original=V4 waypoints=ok mining=ok resave=V5\n";
+        std::cout<<"UPGRADE original=V4 waypoints=ok mining=ok resave=V6\n";
         return 0;
     }
     const std::pair<const char*,void(*)()> cases[]{

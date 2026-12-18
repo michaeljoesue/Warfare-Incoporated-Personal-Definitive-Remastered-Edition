@@ -62,7 +62,7 @@ template<class W,class F> void fields(W& w,F visit,int version=6) {
         for (int n=0;n<chain;++n) visit(a.route[n]);
         for (auto& v:a.queue) visit(v);
         if (version>=5) visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
-        if (version>=6) visit(a.from.x,a.from.y,a.to.x,a.to.y,a.lean.x,a.lean.y,a.bound,a.within);
+        if (version>=6) visit(a.from.x,a.from.y,a.to.x,a.to.y,a.lean.x,a.lean.y,a.bound,a.within,a.slip.x,a.slip.y);
         if (version>=4) {
             visit(a.post,a.patch);
             for (int n=0;n<chain;++n) visit(a.orders[n]);
@@ -129,9 +129,10 @@ bool sane(const World& w) {
         if (a.press<0 || a.press>40 || a.turret<0 || a.turret>15 || a.lock<0 || a.lock>=w.serial ||
             a.alarm<0 || a.alarm>w.ticks || (a.action==settling && a.kind!=dominion)) return false;
         if (a.next>=0?a.lean!=atlas::Point{} || !within(a.from,-1) || !within(a.to,a.next) || a.from==a.to:
-            a.from!=atlas::Point{} || a.to!=atlas::Point{} || std::abs(a.lean.x)>16 || std::abs(a.lean.y)>16 ||
+            a.from!=atlas::Point{} || a.slip!=atlas::Point{} || a.to!=atlas::Point{} || std::abs(a.lean.x)>16 || std::abs(a.lean.y)>16 ||
             (!portable(a.kind) && a.lean!=atlas::Point{})) return false;
-        if (a.next>=0 && cellOf(a.place())!=a.pos) return false;
+        if (a.next>=0 && cellOf(a.track())!=a.pos) return false;
+        if (std::abs(a.slip.x)>512 || std::abs(a.slip.y)>512) return false;
         if (a.within<0 || a.within>16 || (a.next<0 && (a.bound!=-1 || a.within))) return false;
         for (int p:{a.bound,a.next,a.goal,a.rally,a.aim,a.post,a.patch,a.avoid}) if (p!=-1 && !valid(p)) return false;
         for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
@@ -240,7 +241,7 @@ bool decode(const std::string& bytes,World& out) {
     if (version<6) for (auto& a:w.all) if (a.id && a.next>=0) {
         if (!valid(a.next) || !valid(a.pos)) return false;
         a.from=atlas::centre(col(a.pos),row(a.pos)); a.to=atlas::centre(col(a.next),row(a.next));
-        a.pos=cellOf(a.place());
+        a.pos=cellOf(a.track());
         if (a.action==travel || a.action==sweep || a.action==patrol) a.bound=a.goal;
     }
     if (!sane(w) || (version==6 && encode(w)!=bytes)) return false;

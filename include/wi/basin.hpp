@@ -108,7 +108,17 @@ struct Actor {
     atlas::Point from{},to{},lean{};
     int bound=-1,within=0;
     struct Spot { double x,y; };
+    // New legs begin on a whole pixel. What that rounds away, in 1/256 of a
+    // pixel, fades out over the first few updates instead of showing.
+    atlas::Point slip{};
+    static constexpr int settleIn=8;
     Spot place(double offset=0) const {
+        auto p=track(offset);
+        const double left=std::max(0.,1-(motion.elapsed+offset)/settleIn)/256;
+        if (next>=0) { p.x+=slip.x*left; p.y+=slip.y*left; }
+        return p;
+    }
+    Spot track(double offset=0) const {
         if (next<0) return {col(pos)*32.+16+lean.x,row(pos)*32.+16+lean.y};
         const double f=motion.fraction(offset);
         return {from.x+(to.x-from.x)*f,from.y+(to.y-from.y)*f};

@@ -10,6 +10,10 @@ atlas::Point rest(const Actor& a) {
     const auto c=centreOf(a.pos);
     return {c.x+a.lean.x,c.y+a.lean.y};
 }
+// How far the time given to a leg at full speed would go beyond it.
+int surplus(const Actor& a) {
+    return (a.motion.duration-a.motion.entry-a.motion.exit)*a.def().speed-int(std::lround(atlas::length(a.from,a.to)*8));
+}
 atlas::Terrain ground(const World& world) {
     std::vector<std::string> rows(height,std::string(width,'.'));
     for (int k=0;k<tiles;++k) if (world.rock[k]) rows[row(k)][col(k)]='#';
@@ -118,6 +122,11 @@ void World::route(const std::vector<atlas::Request>& intents) {
         r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
             r.committed=a.next; r.motion=a.motion; r.to=a.to;
+            // Should the leg be replaced now, it starts from a whole pixel.
+            const auto p=a.track();
+            const double gained=((std::lround(p.x)-p.x)*(a.to.x-a.from.x)+(std::lround(p.y)-p.y)*(a.to.y-a.from.y))/
+                atlas::length(a.from,a.to)*8;
+            r.carry=std::clamp(a.credit-int(std::lround((1-a.motion.fraction())*surplus(a)+gained)),0,a.def().speed-1);
             r.turned=r.goal!=a.bound || (r.goal>=0 && r.reach!=a.within);
         }
         units.push_back(&a); batch.push_back(r);
@@ -146,14 +155,15 @@ void World::route(const std::vector<atlas::Request>& intents) {
             } else a.wait=std::min(10000000,a.wait+1);
             continue;
         }
+        const auto shown=a.place();
+        a.slip={std::clamp(int(std::lround((shown.x-b.start.x)*256)),-512,512),
+                std::clamp(int(std::lround((shown.y-b.start.y)*256)),-512,512)};
         a.pos=cell(b.start.x/32,b.start.y/32); a.next=cell(b.end.x/32,b.end.y/32);
         a.from=b.start; a.to=b.end; a.lean={}; a.bound=batch[i].goal; a.within=batch[i].reach;
         a.motion=b.motion;
-        const int cruise=a.motion.duration-a.motion.entry-a.motion.exit;
-        const int distance=int(std::lround(atlas::length(b.start,b.end)*8));
         // Carry only sub-tick rounding. Queuing behind a slower leader
         // must never build up a burst of free movement.
-        a.credit=std::clamp(a.credit+cruise*a.def().speed-distance,0,a.def().speed-1);
+        a.credit=std::clamp(batch[i].carry+surplus(a),0,a.def().speed-1);
         a.oldDir=a.dir;
         a.dir=(10+int(std::lround(b.turn*4/std::numbers::pi)))%8;
         a.wait=0;

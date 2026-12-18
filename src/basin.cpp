@@ -792,10 +792,10 @@ void World::step() {
         if (!a.motion.remaining()) {
             a.pos=a.next; a.next=-1; a.oldDir=a.dir;
             const auto c=atlas::centre(col(a.pos),row(a.pos));
-            a.lean={a.to.x-c.x,a.to.y-c.y}; a.from=a.to={}; a.bound=-1; a.within=0;
+            a.lean={a.to.x-c.x,a.to.y-c.y}; a.from=a.to=a.slip={}; a.bound=-1; a.within=0;
             if (through) a.onward();
         } else {
-            const auto at=a.place();
+            const auto at=a.track();
             a.pos=cell(int(std::lround(at.x))/32,int(std::lround(at.y))/32);
             transit=std::max(transit,a.motion.remaining());
             // Round a waypoint without braking for it.
