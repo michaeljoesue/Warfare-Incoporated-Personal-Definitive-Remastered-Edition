@@ -220,7 +220,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         }
         orders[g].goal=r.goal; a.group=g; a.wait=r.waited;
     }
-    strength.assign(orders.size(),0);
+    strength.assign(orders.size(),0); places.assign(orders.size(),{});
     lead.assign(orders.size(),inf);
     pressed.assign(cars.size(),0); claim.assign(w*h,-1);
     for (int i=0;i<int(cars.size());++i) {
@@ -326,6 +326,12 @@ void Fleet::wave(Order& o) {
             return orders[cars[j].group].goal<0?9:3;
         };
         if (o.crowd) {
+            std::int64_t sx=0,sy=0; int outside=0;
+            for (const auto& a:cars) if (&orders[a.group]==&o && !o.bay[id(a.end)]) { sx+=a.start.x; sy+=a.start.y; ++outside; }
+            if (outside) o.middle={int(sx/outside),int(sy/outside)};
+            auto& list=places[&o-orders.data()];
+            list.clear();
+            for (int k=0;k<w*h;++k) if (o.bay[k]) list.push_back(k);
             // Depth is the walk from the nearest driver still outside.
             o.rest.assign(w*h,0);
             std::vector<int> depth(w*h,-1);
@@ -483,6 +489,26 @@ bool Fleet::renew(int i) {
     return moved;
 }
 
+// Coming into the open, everybody picks the farthest free place of its own
+// file rather than all of them the same one.
+Point Fleet::berth(int i,Point nearest) const {
+    const auto& a=cars[i];
+    const auto& o=orders[a.group];
+    const Point goal=pos(o.goal);
+    const double x=goal.x-o.middle.x,y=goal.y-o.middle.y,far=std::hypot(x,y);
+    if (far<32*std::sqrt(double(strength[a.group]))) return nearest;
+    auto file=[&](Point p){ return (x*(p.y-goal.y)-y*(p.x-goal.x))/far; };
+    const double own=file(a.start);
+    Point best=nearest;
+    double least=inf;
+    for (int k:places[a.group]) {
+        if (taken[k] || (owner[k]>=0 && !cars[owner[k]].moving())) continue;
+        const double cost=o.rest[k]*3.2+std::abs(file(pos(k))-own);
+        if (cost<least && ground.clear(a.start,pos(k),a.radius())) { least=cost; best=pos(k); }
+    }
+    return best;
+}
+
 // Head straight for the farthest point of the shared descent in plain view.
 bool Fleet::glide(int i) {
     const auto& a=cars[i];
@@ -496,9 +522,9 @@ bool Fleet::glide(int i) {
     const bool whole=o.step[k]==k;
     int seen=int(chain.size())-1;
     while (seen>0 && !field.clear(a.start,pos(chain[seen]),a.radius())) seen-=seen>12?3:1;
-    const Point mark=pos(chain[seen]);
-    const double span=length(a.start,mark);
     const bool last=whole && seen==int(chain.size())-1;
+    const Point mark=last && o.crowd?berth(i,pos(k)):pos(chain[seen]);
+    const double span=length(a.start,mark);
     const int far=a.range()*32;
     const double here=o.distance[start];
     for (int n=std::min(far,int(std::ceil(span/32))*32);n>=32;n-=n>64?32:16) {

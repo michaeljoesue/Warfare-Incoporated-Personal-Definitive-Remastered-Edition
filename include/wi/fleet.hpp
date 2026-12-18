@@ -77,6 +77,8 @@ class Fleet {
         // the doorway. rest prices a free place by how near the door it is.
         bool crowd=false;
         std::vector<int> rest;
+        // Where the drivers still outside are, on average.
+        Point middle{};
     };
     // Already in place, with nothing better left further in.
     bool settled(int car) const;
@@ -97,6 +99,7 @@ class Fleet {
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }
     // The cell a driver answers for. A nimble one may stand off its centre.
+    std::vector<std::vector<int>> places;
     std::vector<int> seats,peer;
     void enter(int car,int cell);
     void leave(int car,int cell);
@@ -108,6 +111,7 @@ class Fleet {
     bool due(int car) const;
     bool renew(int car);
     bool glide(int car);
+    Point berth(int car,Point nearest) const;
     bool halt(int car);
     void buildBays();
     void wave(Order&);
