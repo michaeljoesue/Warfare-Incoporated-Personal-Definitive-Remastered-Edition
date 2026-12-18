@@ -14,7 +14,7 @@ class Canvas {
     // Real pixels per layout unit.
     float density=1;
     // Edges fall on whole pixels, so neighbours neither gap nor blur.
-    float snap(float v) const { const float n=density*zoom; return std::floor(v*n+.05f)/n; }
+    float snap(float v) const { const float n=density*zoom; return (std::floor(v*n+.05f)+(n==1?0:.03f))/n; }
     float size(float v) const {
         const float n=density*zoom;
         return n==1?std::ceil(v):(std::ceil(v*n-.05f)+.06f)/n;
