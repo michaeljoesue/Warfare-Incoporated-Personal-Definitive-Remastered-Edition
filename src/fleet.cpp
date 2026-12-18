@@ -330,7 +330,12 @@ void Fleet::wave(Order& o) {
         std::fill(o.distance.begin(),o.distance.end(),inf);
         // A straight step costs five and a diagonal one seven.
         constexpr int span=64;
-        std::array<std::vector<int>,span> ring;
+        // Scratch space only. Nothing in it outlives the call.
+        static thread_local std::array<std::vector<int>,span> ring;
+        static thread_local std::vector<unsigned char> toll,awaited;
+        static thread_local std::vector<int> depth;
+        static thread_local std::vector<std::pair<int,int>> free;
+        for (auto& r:ring) r.clear();
         int left=0;
         if (links.empty()) {
             links.resize(w*h);
@@ -341,7 +346,7 @@ void Fleet::wave(Order& o) {
             }
         }
         const int near[]{1,w,-1,-w,1+w,w-1,-1-w,1-w};
-        std::vector<unsigned char> toll(w*h,1),awaited(w*h);
+        toll.assign(w*h,1); awaited.assign(w*h,0);
         int seeking=0;
         for (int i=0;i<int(cars.size());++i) {
             const auto& a=cars[i];
@@ -357,7 +362,7 @@ void Fleet::wave(Order& o) {
             for (int k=0;k<w*h;++k) if (o.bay[k]) list.push_back(k);
             // Depth is the walk from the nearest driver still outside.
             o.rest.assign(w*h,0);
-            std::vector<int> depth(w*h,-1);
+            depth.assign(w*h,-1);
             queue.clear();
             for (const auto& a:cars) {
                 const int k=id(a.end);
@@ -367,11 +372,14 @@ void Fleet::wave(Order& o) {
             for (std::size_t i=0;i<queue.size() && places;++i) {
                 const int k=queue[i];
                 if (o.bay[k]) { --places; deepest=depth[k]; }
-                adjacent(field,k,[&](int v){ if (depth[v]<0) { depth[v]=depth[k]+1; queue.push_back(v); } });
+                for (int set=links[k];set;set&=set-1) {
+                    const int v=k+near[std::countr_zero(unsigned(set))];
+                    if (depth[v]<0) { depth[v]=depth[k]+1; queue.push_back(v); }
+                }
             }
             for (int k=0;k<w*h;++k) if (o.bay[k] && depth[k]>=0) o.rest[k]=10*(deepest-depth[k]);
         }
-        std::vector<std::pair<int,int>> free;
+        free.clear();
         for (int k=0;k<w*h;++k)
             if (o.bay[k] && (owner[k]<0 || &orders[cars[owner[k]].group]!=&o)) {
                 free.push_back({o.crowd?std::max(0,o.rest[k]):0,k}); ++left;
