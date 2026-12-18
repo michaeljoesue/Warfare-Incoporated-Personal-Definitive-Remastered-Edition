@@ -547,7 +547,7 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
         v.reset(1);
         const auto before=v.match;
         const auto events=v.tape.size();
-        const int p=b::cell(0,0);
+        const int p=b::cell(20,0);
         auto shot=[&](const char* name){
             v.until=0;
             frame(f,r,(root/name).string().c_str());
@@ -563,10 +563,17 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
         click(f,779,860);
         shot("terrain-grass-wide.png");
         check(!v.desert && v.match==before && events==v.tape.size(),"skin changed simulation or replay");
-        check(v.world.paint(p,-1) && !v.world.fits(b::guard,p),"block a cell");
+        auto available=[&](bool free){
+            for (int kind:{b::guard,b::bullpup,b::generator})
+                check(v.world.fits(kind,p)==free,"unit, miner and building footprints");
+        };
+        available(true);
+        check(v.world.paint(p,-1),"block a cell");
+        available(false);
         f.draw(r);
         check(art.ground[0].color(p)!=grass,"rock did not appear");
-        check(v.world.paint(p,0) && v.world.fits(b::guard,p),"clear a cell");
+        check(v.world.paint(p,0),"clear a cell");
+        available(true);
         f.draw(r);
         check(art.ground[0].color(p)==grass && v.match==before,"ground did not recover");
         v.step();
@@ -575,7 +582,7 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
         check(v.playback && v.playback->desert,"terrain in replay");
         for (int i=0;i<3 && v.playback;++i) v.replayTick();
         check(v.replayOk && !v.playback,"replay after switching terrain");
-        std::printf("TERRAIN review=passed toggle=keyboard+mouse edit=block+clear replay=verified\n");
+        std::printf("TERRAIN review=passed toggle=keyboard+mouse edit=block+clear footprints=unit+miner+building replay=verified\n");
     }
     sandboxCheck(r,root,&art);
     gallery(r,root,art);

@@ -70,9 +70,6 @@ bool terrain(Canvas& c,const View& v) {
         const float x=base.x+tile*i0,y=base.y+tile*j0;
         if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
         const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
-        constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
-        const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
-            std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
         const bool road=row(p)==11 || row(p)==52;
         const int d=col(p)-row(p);
         const bool junction=row(p)>10 && row(p)<53 && std::abs(d)<=1;
@@ -80,6 +77,9 @@ bool terrain(Canvas& c,const View& v) {
         const int variant=cliff?2:road?1:0;
         const bool textured=native || (v.showArt && v.art.show(c.r,count+4+variant,40,0,x,y,false));
         if (!textured) {
+            constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
+            const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
+                std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
             c.box(x,y,32,32,earth[band]);
             if (!cliff && junction) {
                 for (int i=0;i<32;i+=2) {
@@ -677,7 +677,7 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
-            "G GUARD OR ESCORT    P PATROL    F7 FIELD REPORT"};
+            "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN"};
         for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
     } else {
         c.box(405,339,630,240,ink);
@@ -774,7 +774,7 @@ void View::draw(SDL_Renderer* r) {
     const float foot=screen.h-designH;
     c.label(24,foot+816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
-    c.label(24,foot+863,"F3 ART   "+artLabel+"    F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL + 0-9 GROUP    ESC "+(match.free()?"BACK":"MENU"),muted);
+    c.label(24,foot+863,"F3 "+artLabel+"   F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL+0-9 GROUP   ESC "+(match.free()?"BACK":"MENU"),muted);
     button(c,704,foot+850,166,36,native?(desert?"F10   DESERT":"F10   GRASSLAND"):"F10   DEFAULT",slate,native?gold:muted);
     button(c,884,foot+850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
