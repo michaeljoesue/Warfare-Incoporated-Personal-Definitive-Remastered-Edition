@@ -56,6 +56,7 @@ bool Front::save(int i) {
     slot=i; return true;
 }
 void Front::enter() {
+    field->desert=desert;
     field->fit(screen);
     page=Page::field; focus=0; until=0;
     stack={{Page::home,0}};
@@ -190,6 +191,7 @@ void Front::event(const SDL_Event& e) {
             }
         }
         field->event(input);
+        desert=field->desert;
         using View=basin::ui::View;
         const auto wish=std::exchange(field->wish,View::none);
         if (wish==View::leaveField) { leave(); visit(Page::play); focus=3; }

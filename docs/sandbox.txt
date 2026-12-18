@@ -3,7 +3,19 @@
 完整解压 WI-Windows-x64，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
 LOAD SAVED GAME → SANDBOX SAVE 直接读取上次的沙盒存档。
 默认进入暂停的 OUTPOSTS。F1 打开帮助，按任意键关闭。左上角返回箭头或 Esc 退出前需确认。
+离线包默认显示草地。按 F10 或点击底栏地形按钮可切换沙漠和草地，当前选择保留到退出程序。
+切换只影响地面和小地图，矿区、道路位置、建筑占地和通行规则不变。F3 切回内置画面时地形也使用内置绘制。
 没有战略 AI，没有计时胜负。两边由你指挥。想带着电脑对手用同样的工具，选 SKIRMISH。武器仍会自动还击和索敌，矿车仍会自动工作。
+
+地图编辑与试玩
+按 F11，或在 TOOLS 中点击 F11 MAPS。首次选择的 TwinFords.map 随程序提供，点击 OPEN MAP 后按 Enter。
+也可以从资源管理器把 .map 拖到沙盒窗口，按 Enter 确认。Esc 取消。打开地图会重新开局，原对局可先用 F6 保存。
+RIVER 添加不可通行水面，BRIDGE 将已有水面改成可通行桥面。桥上不能建造。ROAD 自动连接相邻道路和桥面。
+CLIFF 添加阻挡，GALAXITE 添加矿石，ERASE 擦除单位或地形。选工具后点击格子，右键结束。SPAWN 可以布置双方单位。
+PREV 和 NEXT 选择文件。SAVE MAP 保存为 Basin-1.map 到 Basin-9.map，默认写入 1 号，覆盖前保留 .bak。
+位置为 %APPDATA%\WI\CopperCrossing\maps。内置 TwinFords.map 不会被覆盖。
+.map 记录地图布局、矿量、开局资金、升级、迷雾和已完成单位的位置。进行中的命令、在建工程和战损请用 F6 保存。
+存档与地图分别管理。含自定义地形层的存档需使用本版或之后支持该地形的版本打开，旧存档仍可读取。
 
 先打一局
 选 TOOLS → HQ START，按 Enter 确认。你在西北，对方在东南。默认是原版迷雾，走过的地方一直可见，F4 切换视野规则。
@@ -72,15 +84,15 @@ HIT 三项依次是对步兵、车辆、建筑的伤害。RNG 表示射程。MOV
 
 画面与存档
 F3 依次切换高清素材、原版素材、内置画面，重新开启时重读。左下显示 25/25 HD 或 25/25 CLASSIC。
-F8 查看本机动画检查。完整的旧项目应显示 DOCS 38、BAD 0，高清包 22 个。
-沿用 %APPDATA%\WI\CopperCrossing\classic-path.txt 的一行绝对路径，指向旧项目 tools\hd\classic。
-同一项目的 data\art824 提供全部单位、建筑和特效的原版动画，data\hd 提供高清版本，
-data\all.sfx 与 data\sounds\soundeffects（文件夹或 soundeffects.zip）提供 174 个音效，含单位应答和警报。
-只读本机文件，缺失的部分使用内置表现。个人图像和声音不随包分发。
+F8 检查动画。完整素材应显示 DOCS 38、BAD 0。
+游戏只读 wi_front.exe 同目录下的 assets，忽略旧的 classic-path.txt。解压或搬动时保留整个目录。
+classic、icons、sequences 提供原版图像和动画，hd 提供高清包和 manifest.txt，
+all.sfx 和 sounds 提供 174 个音效事件，含单位应答和警报。
+本机完整包附带素材和清单，直接加载两套 .tc 地形。公开构建使用内置画面。levels 的 .ld 未接入。
 命令行参数 --check-library 可逐帧试绘、运行交货与战斗检查，不读写存档。
 --review-library 会额外创建独立的 Field-review 目录，在其中重跑整局并留存本机截图，
 其中 gallery 开头的图是全部单位建筑、混战、卸矿和施工，高清与原版各一张。
-可选自备 32 × 32 PNG 地形置于关联目录的 terrain 子目录，文件名为 ground.png、road.png 和 ridge.png。
+可选自备 32 × 32 PNG 地形置于 assets/terrain，文件名为 ground.png、road.png 和 ridge.png。
 F6 写入 %APPDATA%\WI\CopperCrossing\basin-v6.sav，F9 载入，Shift + F9 读取上一次有效备份。
 V5 及更早的沙盒存档不再读取，文件留在原处，可以自行删除。
 读档后暂停，选区和临时编组清空。

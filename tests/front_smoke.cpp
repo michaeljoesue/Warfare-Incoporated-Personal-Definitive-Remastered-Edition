@@ -26,14 +26,58 @@ void frame(Front& f,SDL_Renderer* r,const char* name) {
     check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
 }
 }
+// The public build exercises the same reader with two solid-color stamps.
+static void terrainTest(SDL_Renderer* r) {
+    namespace b=wi::basin;
+    std::string data="HTMDOC\r\n\x1a\x01";
+    auto byte=[&](int n){data.push_back(char(n));};
+    auto number=[&](int n){for (int i=0;i<4;++i) byte((n>>(8*i))&255);};
+    auto name=[&](std::string s){byte(int(s.size())); data+=s;};
+    auto field=[&](std::string s,int tag){name(s); byte(tag);};
+    number(1); byte(20); name("m.TemplateDoc"); number(4);
+    field("Cookie",8); number(5004); field("TileTemplates",18); number(2);
+    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(
+        SDL_CreateSurface(24,24,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+    check(bool(image),"test terrain surface");
+    for (int i=0;i<2;++i) {
+        byte(20); name("m.Template"); number(5);
+        field("Name",15); name(i?"cliff14":"Background");
+        field("OccupancyMap",17); name("System.Boolean"); number(2); number(1); number(1);
+        byte(2); byte(1);
+        field("TerrainMap",17); name("m.TerrainTypes"); number(2); number(1); number(1);
+        byte(16); name("m.TerrainTypes"); number(i); number(0);
+        std::array<char,16384> png{};
+        std::unique_ptr<SDL_IOStream,decltype(&SDL_CloseIO)> stream(
+            SDL_IOFromMem(png.data(),png.size()),SDL_CloseIO);
+        check(stream && SDL_FillSurfaceRect(image.get(),nullptr,SDL_MapSurfaceRGB(image.get(),i?255:0,i?0:255,0))
+              && SDL_SavePNG_IO(image.get(),stream.get(),false),"test terrain PNG");
+        const auto n=SDL_TellIO(stream.get());
+        check(n>0 && n<=int(png.size()),"test terrain size");
+        field("Bitmap",22); number(int(n)); data.append(png.data(),size_t(n));
+        field("TerrainColors",0);
+    }
+    field("NameBackground",15); name("Background"); field("TileSize",24); number(24); number(24);
+    b::ui::Terrain t;
+    b::World walls;
+    const SDL_FRect area{0,0,256,256};
+    check(t.load(data) && t.templates()==2 && t.draw(r,walls,area) && t.color(0)==0x00ff00,"terrain load");
+    walls.rock[0]=1;
+    check(t.draw(r,walls,area) && t.color(0)==0xff0000 && t.color(1)==0x00ff00,"terrain refresh");
+    check(!t.load(data.substr(0,data.size()-1)) && !t.draw(r,walls,area),"truncated terrain");
+    check(!t.load(data+"x") && !t.load("") && !t.load("not a collection"),"malformed terrain");
+    auto damaged=data;
+    damaged.at(damaged.find("System.Boolean")+18)=char(127);
+    check(!t.load(damaged),"oversized terrain");
+    damaged=data;
+    damaged.at(damaged.find("IHDR")+7)=char(25);
+    check(!t.load(damaged) && !t.templates(),"terrain dimension mismatch");
+}
 // Synthetic pixels exercise the file contract without packaging personal art.
 static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     namespace fs=std::filesystem;
-    const auto dir=root/"art fixtures";
-    check(fs::create_directory(dir),"art directory");
-    const auto link=root/"classic-path.txt";
-    const auto path=fs::absolute(dir).u8string();
-    { std::ofstream out(link); out<<std::string(path.begin(),path.end())<<"\n"; }
+    const auto dir=fs::absolute(root/"art fixtures"/"assets");
+    const auto classic=dir/"classic";
+    check(fs::create_directories(classic),"art directory");
     std::vector<fs::path> files;
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> png(
         SDL_CreateSurface(14,12,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
@@ -41,14 +85,14 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     for (std::string name:{"ltank","HQ"}) {
         const bool tank=name=="ltank";
         const auto stem=name+".anir";
-        files.push_back(dir/(stem+".txt"));
+        files.push_back(classic/(stem+".txt"));
         std::ofstream out(files.back());
         for (int strip=0;strip<(tank?24:3);++strip) {
             const int n=tank?(strip<8?1:3):(strip<2?8:1);
             out<<"strip "<<strip<<" 'test' frames "<<n<<" delay 0\n";
             for (int i=0;i<n;++i) {
                 out<<"  frame "<<i<<" bounds -7 -6 7 6 hold "<<i<<" special 0 0\n";
-                files.push_back(dir/(stem+"_"+std::to_string(strip)+"_"+std::to_string(i)+".png"));
+                files.push_back(classic/(stem+"_"+std::to_string(strip)+"_"+std::to_string(i)+".png"));
                 const auto file=files.back().u8string();
                 check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),Uint8(40+strip),Uint8(200-i),100))
                       && SDL_SavePNG(png.get(),std::string(file.begin(),file.end()).c_str()),"fixture PNG");
@@ -61,16 +105,26 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     const auto icon=icons/"ShortRangeInfantry.png";
     const auto iconName=icon.u8string();
     check(SDL_SavePNG(png.get(),std::string(iconName.begin(),iconName.end()).c_str()),"editor PNG");
-    const auto smokeStrip=dir/"proc.anir.txt";
+    const auto smokeStrip=classic/"proc.anir.txt";
     { std::ofstream out(smokeStrip);
       out<<"strip 0 'test' frames 2 delay 0\n"
          <<"  frame 0 bounds 0 0 14 12 hold 0 special 0 0\n"
          <<"  frame 1 bounds 0 0 0 0 hold 5 special 0 0\n";
     }
-    const auto firstPuff=dir/"proc.anir_0_0.png";
+    const auto firstPuff=classic/"proc.anir_0_0.png";
     std::filesystem::copy_file(icon,firstPuff);
     b::ui::Art fieldArt;
-    fieldArt.load(r,root);
+    fieldArt.loadFrom(r,dir);
+    check(fieldArt.audio==dir/"sounds" && fieldArt.cues==dir/"all.sfx","bundled sound paths");
+    {
+        std::ofstream cues(fieldArt.cues);
+        cues<<"ksfxGood\nOk.WAV\nksfxOutside\n../external.wav\nksfxDrive\nF:\\other.wav\n";
+        cues.close();
+        SoundBank bank;
+        bank.open(fieldArt.audio,fieldArt.cues);
+        check(bank.names()==1,"sound cues must name a bundled file");
+        fs::remove(fieldArt.cues);
+    }
     check(fieldArt.types==4 && fieldArt.loaded==75 && fieldArt.blanks==1,"sandbox frame inventory");
     auto puffPixel=[&](int tick) {
         check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r),"clear timed fixture");
@@ -191,11 +245,15 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     std::printf("PLAY sequences=ok layers=2 hold=4 pixels=ok partial=ok invalid=ok teams=ok alpha=ok\n");
     fs::remove(icon); fs::remove(icons); fs::remove(firstPuff); fs::remove(smokeStrip);
     { std::ofstream out(files.back()); out<<"invalid"; }
-    fieldArt={}; fieldArt.load(r,root);
+    fieldArt={}; fieldArt.loadFrom(r,dir);
     check(fieldArt.loaded==72 && fieldArt.missing && fieldArt.draw(r,*tank,fieldWorld,65,65),"sandbox per-frame fallback");
     std::printf("BASIN art synthetic=75 blank=ok editor=ok partial=72 recovery=ok\n");
     for (const auto& file:files) fs::remove(file);
-    fs::remove(dir); fs::remove(link);
+    fs::remove(classic);
+    fs::remove(dir);
+    fs::remove(dir.parent_path());
+    fieldArt={}; fieldArt.loadFrom(r,dir);
+    check(fieldArt.tried && !fieldArt.types && fieldArt.audio.empty(),"missing assets use built-in art");
     std::printf("SPRITES synthetic=73 anchor=ok east=ok north=ok missing=ok invalid=ok state=ok\n");
 }
 static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
@@ -291,7 +349,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     const int runner=w.first(0,b::broadsword);
     check(runner && w.get(runner)->goal==b::cell(27,8),"straight drive");
     key(f,SDLK_SPACE);
-    float previous=0;
+    float previous=0,previousRadar=0;
     int samples=0,pixels=0;
     // Deliberately offset frames from the simulation by half a 60 Hz tick.
     Uint64 debt=500000000;
@@ -303,6 +361,10 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         const auto* unit=w.get(runner);
         if (!(frameNo%12)) f.draw(r); else v.present(f.fraction);
         const auto pos=v.point(*unit);
+        const auto marker=v.radarPoint(*unit);
+        check(std::abs((marker.x-b::ui::miniX)*16.f-(pos.x-v.base().x))<.002f,"minimap follows the sprite");
+        if (previousRadar) check(marker.x>previousRadar && marker.x-previousRadar<.03f,"minimap stall or jump");
+        previousRadar=marker.x;
         if (previous) {
             check(pos.x>previous && pos.x-previous<.46f,"frame stall or jump");
             if (frameNo>=25)
@@ -330,6 +392,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     const int oldX=car->from.x/32;
     f.fraction=.99f; f.draw(r);
     check(v.point(*car).x==here.x && here.x>40+oldX*32+16,"paused between cells");
+    check(v.radarPoint(*car).x==previousRadar,"minimap paused between cells");
     point(oldX,8); check(!v.focus(),"ghost at reserved cell");
     click(f,here.x,here.y); check(v.focus()==car,"moving pick");
     point(24,10,true); check(car->goal==b::cell(24,10),"retarget picked car");
@@ -477,9 +540,200 @@ static void gallery(SDL_Renderer* r,const std::filesystem::path& root,const wi::
     for (int n=0;n<40;++n) w.step();
     shot("gallery-base",0,0);
 }
+// Measure the green channel at the actual rendered minimap pixels. A marker
+// snapped to either the reservation or integer screen pixels fails this test.
+static int markerProbe(SDL_Renderer* r,const std::filesystem::path& root,float density) {
+    namespace b=wi::basin;
+    Front f(root);
+    f.screen.density=density;
+    choose(f,0); choose(f,3);
+    auto& v=*f.field;
+    v.showArt=false;
+    int frames=0;
+    for (int kind:{b::broadsword,b::bullpup}) {
+        v.reset(2);
+        auto& w=v.world;
+        const int id=w.spawn(0,kind,b::cell(4,8));
+        check(id && !w.direct(id,b::cell(26,8)),"marker order");
+        for (int i=0;i<10 && w.get(id)->next<0;++i) v.step();
+        check(w.get(id)->next>=0,"marker moving");
+        float prior=0;
+        int changes=0;
+        for (int n=0;n<20;++n) {
+            if (n && !(n%4)) v.step();
+            v.subTick=.25f*(n%4);
+            f.draw(r);
+            const auto mark=v.radarPoint(*w.get(id));
+            const SDL_Rect box{int(mark.x*density)-3,int(mark.y*density)-2,7,5};
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> s(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
+            float sum=0,moment=0;
+            for (int j=0;j<box.h;++j) for (int i=0;i<box.w;++i) {
+                Uint8 red=0,g=0,blue=0,a=0;
+                check(s && SDL_ReadSurfacePixel(s.get(),i,j,&red,&g,&blue,&a),"radar pixel");
+                const int weight=std::max(0,int(g)-0x53);
+                sum+=weight; moment+=(box.x+i+.5f)*weight;
+            }
+            if (!sum || std::abs(moment/sum-mark.x*density)>=.05f) {
+                std::fprintf(stderr,"RADAR scale=%.5f kind=%d frame=%d target=%.5f measured=%.5f intensity=%.2f\n",
+                    density,kind,n,mark.x*density,sum?moment/sum:-1.f,sum);
+                check(false,"radar subpixel position");
+            }
+            if (n && moment/sum>prior+.001f) ++changes;
+            prior=moment/sum;
+            ++frames;
+        }
+        check(changes>=12,"marker stops between cells");
+    }
+    return frames;
+}
+static void markerCheck(SDL_Renderer* r,const std::filesystem::path& root) {
+    int frames=markerProbe(r,root,1);
+    for (int width:{1280,1800}) {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixels(
+            SDL_CreateSurface(width,width*5/8,SDL_PIXELFORMAT_ARGB8888),SDL_DestroySurface);
+        check(bool(pixels),"minimap test surface");
+        std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> scaled(
+            SDL_CreateSoftwareRenderer(pixels.get()),SDL_DestroyRenderer);
+        check(scaled && SDL_SetRenderDrawBlendMode(scaled.get(),SDL_BLENDMODE_BLEND) &&
+              SDL_SetRenderLogicalPresentation(scaled.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH),
+              "minimap display scale");
+        frames+=markerProbe(scaled.get(),root,width/1440.f);
+    }
+    std::printf("RADAR pixels=%d vehicles=tank+miner motion=subpixel widths=1280+1440+1800\n",frames);
+}
+static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art* library=nullptr) {
+    namespace b=wi::basin;
+    namespace fs=std::filesystem;
+    const auto dir=root/"map-test";
+    check(fs::create_directory(dir),"map test directory");
+    Front f(dir);
+    choose(f,0); choose(f,3);
+    auto& v=*f.field;
+    if (library) v.art=*library;
+    auto item=[&](int n){click(f,1135.f+172*(n%2),158.f+58*(n/2));};
+    auto point=[&](int x,int y){click(f,40.f+x*32,108.f+y*32);};
+    auto& w=v.world;
+    key(f,SDLK_F11); item(8); key(f,SDLK_RETURN);
+    check(w.land.size()==b::tiles && w.surface(b::cell(27,15))=='=' && w.surface(b::cell(27,13))=='~'
+          && w.first(0,b::processor) && w.first(1,b::bullpup) && w.safe(),"load TwinFords.map");
+    const auto original=w;
+    for (int p=0;p<b::tiles;++p) if (!w.rock[p]) {
+        bool exit=false;
+        for (int sign:{-1,1}) for (int q:{b::offset(p,sign,0),b::offset(p,0,sign)})
+            if (b::valid(q) && !w.rock[q]) exit=true;
+        check(exit,"isolated TwinFords tile");
+    }
+    for (int side:{0,1}) {
+        auto crossing=w;
+        auto at=[&](int x){return side?b::cell(63-x,48):b::cell(x,15);};
+        const int id=crossing.spawn(side,b::broadsword,at(21));
+        check(id && !crossing.direct(id,at(36)),"order across TwinFords");
+        bool deck=false;
+        for (int i=0;i<300 && crossing.get(id)->pos!=at(36);++i) {
+            crossing.step();
+            check(crossing.safe(),"TwinFords movement");
+            deck|=crossing.surface(crossing.get(id)->pos)=='=';
+        }
+        check(deck && crossing.get(id)->pos==at(36),"TwinFords bridge not traversed");
+    }
+    if (library) {
+        v.x=550; v.y=410;
+        v.center(b::cell(28,16));
+        auto shot=[&](const char* file) {
+            v.until=0;
+            frame(f,r,(root/file).string().c_str());
+            const auto& set=v.art.ground[v.desert];
+            check(set.color(b::cell(27,15))==0xe1be78 && set.color(b::cell(27,13))==0x287b99,"native bridge and river");
+        };
+        shot("fords-grass.png");
+        key(f,SDLK_F10); shot("fords-desert.png");
+        v.cam.zoom=v.leastZoom; v.center(b::cell(32,32));
+        shot("fords-desert-wide.png"); key(f,SDLK_F10);
+        shot("fords-grass-wide.png");
+        v.cam={};
+    }
+    key(f,SDLK_F11);
+    if (library) { v.until=0; frame(f,r,(root/"map-editor.png").string().c_str()); }
+    item(0); point(3,3); check(w.surface(b::cell(3,3))=='~',"paint water");
+    item(1); point(3,3); check(w.surface(b::cell(3,3))=='=',"paint bridge");
+    item(2); point(2,3); check(w.surface(b::cell(2,3))=='+',"paint road");
+    const auto edited=w;
+    item(9); key(f,SDLK_RETURN);
+    const auto file=dir/"maps"/"Basin-1.map";
+    check(fs::exists(file) && v.mapSlot==1,"map saved");
+    item(5); point(3,3); check(w.surface(b::cell(3,3))=='.',"erase bridge");
+    item(8); key(f,SDLK_RETURN);
+    check(w==edited && v.paused && w!=original,"map roundtrip");
+    key(f,SDLK_F11); item(9); key(f,SDLK_RETURN);
+    check(fs::exists(dir/"maps"/"Basin-1.map.bak"),"previous map preserved");
+    auto broken=dir/"maps"/"Basin-2.map";
+    { std::ofstream out(broken); out<<"...#...\n.."; }
+    item(7); item(8); key(f,SDLK_RETURN);
+    check(w==edited && v.message.find("INVALID")!=std::string::npos,"bad map preserved game");
+    const auto dropped=file.u8string();
+    const std::string path(dropped.begin(),dropped.end());
+    SDL_Event drop{}; drop.type=SDL_EVENT_DROP_FILE; drop.drop.data=path.c_str();
+    f.event(drop); key(f,SDLK_RETURN);
+    check(w==edited && v.tab==0 && v.anchor && *v.anchor==v.match,"dropped map");
+    for (int i=0;i<30;++i) v.step();
+    key(f,SDLK_F5);
+    for (int i=0;i<35 && v.playback;++i) v.replayTick();
+    check(v.replayOk && !v.playback && w.safe(),"map replay");
+    fs::remove(file); fs::remove(broken); fs::remove(dir/"maps"/"Basin-1.map.bak");
+    fs::remove(dir/"maps"); fs::remove(dir);
+    std::printf("MAP TwinFords=ok brushes=ok roundtrip=ok backup=ok invalid=refused drop=ok replay=ok bridges=2\n");
+}
 void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
     const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"new isolated review folder");
+    {
+        namespace b=wi::basin;
+        Front f(root);
+        choose(f,0); choose(f,3);
+        auto& v=*f.field;
+        v.art=art;
+        v.reset(1);
+        const auto before=v.match;
+        const auto events=v.tape.size();
+        const int p=b::cell(20,0);
+        auto shot=[&](const char* name){
+            v.until=0;
+            frame(f,r,(root/name).string().c_str());
+        };
+        shot("terrain-grass.png");
+        const auto grass=art.ground[0].color(p);
+        key(f,SDLK_F10);
+        shot("terrain-desert.png");
+        check(v.desert && grass && grass!=art.ground[1].color(p),"different terrain sets");
+        v.cam.zoom=v.leastZoom;
+        v.center(b::cell(32,32));
+        shot("terrain-desert-wide.png");
+        click(f,779,860);
+        shot("terrain-grass-wide.png");
+        check(!v.desert && v.match==before && events==v.tape.size(),"skin changed simulation or replay");
+        auto available=[&](bool free){
+            for (int kind:{b::guard,b::bullpup,b::generator})
+                check(v.world.fits(kind,p)==free,"unit, miner and building footprints");
+        };
+        available(true);
+        check(v.world.paint(p,-1),"block a cell");
+        available(false);
+        f.draw(r);
+        check(art.ground[0].color(p)!=grass,"rock did not appear");
+        check(v.world.paint(p,0),"clear a cell");
+        available(true);
+        f.draw(r);
+        check(art.ground[0].color(p)==grass && v.match==before,"ground did not recover");
+        v.step();
+        key(f,SDLK_F5);
+        key(f,SDLK_F10);
+        check(v.playback && v.playback->desert,"terrain in replay");
+        for (int i=0;i<3 && v.playback;++i) v.replayTick();
+        check(v.replayOk && !v.playback,"replay after switching terrain");
+        std::printf("TERRAIN review=passed toggle=keyboard+mouse edit=block+clear footprints=unit+miner+building replay=verified\n");
+    }
+    markerCheck(r,root);
+    mapCheck(r,root,&art);
     sandboxCheck(r,root,&art);
     gallery(r,root,art);
     std::printf("LIBRARY review=%s\n",root.string().c_str());
@@ -774,6 +1028,9 @@ void smoke(SDL_Renderer* r) {
     check(!f.running,"quit");
     std::filesystem::remove(root/"front.ini");
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
+    terrainTest(r);
+    markerCheck(r,root);
+    mapCheck(r,root);
     artTest(r,root);
     sandboxCheck(r,root);
     battleCheck(r,root);

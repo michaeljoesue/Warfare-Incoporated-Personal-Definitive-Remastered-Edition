@@ -174,19 +174,28 @@ std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
+    if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return "BASIN-6 "+std::to_string(digest(data))+"\n"+data;
+    return (w.land.empty()?"BASIN-6 ":"BASIN-7 ")+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
-    if (bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
+    const bool hasLand=bytes.substr(0,pos)=="BASIN-7 "+hash;
+    if (!hasLand && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     fields(w,[&](auto&... x){ ((in>>x),...); });
+    if (hasLand) {
+        if (!(in>>w.land) || w.land.size()!=tiles || w.land.find_first_not_of(".+~=")!=std::string::npos) return false;
+        for (int p=0;p<tiles;++p) {
+            if (w.land[p]!='.' && ((w.land[p]=='~')!=bool(w.rock[p]))) return false;
+            if ((w.land[p]=='=' || w.land[p]=='~') && w.vein[p]) return false;
+        }
+    }
     if (!in || !sane(w) || encode(w)!=bytes) return false;
     out=w; return true;
 }

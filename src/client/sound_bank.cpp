@@ -110,7 +110,13 @@ void SoundBank::open(const fs::path& dir,const fs::path& list) {
     std::string line,name;
     while (std::getline(in,line)) {
         while (!line.empty() && line.back()=='\r') line.pop_back();
-        if (!name.empty()) { if (line.size()>4) files[name]=lower(line); name.clear(); }
+        if (!name.empty()) {
+            // Only leaf names inside the bundled sound bank are valid.
+            if (line.size()>4 && line.find_first_of("/\\:")==std::string::npos &&
+                line.find('\0')==std::string::npos && lower(line).ends_with(".wav"))
+                files[name]=lower(line);
+            name.clear();
+        }
         else if (line.starts_with("ksfx")) name=line.substr(4);
     }
     if (folder.empty() || fs::is_directory(folder)) return;
