@@ -165,7 +165,9 @@ void World::route(const std::vector<atlas::Request>& intents) {
         // must never build up a burst of free movement.
         a.credit=std::clamp(batch[i].carry+surplus(a),0,a.def().speed-1);
         a.oldDir=a.dir;
-        a.dir=(10+int(std::lround(b.turn*4/std::numbers::pi)))%8;
+        // Eight drawn bearings. Near the edge between two, keep the one shown.
+        const double eighths=b.turn*4/std::numbers::pi;
+        if (std::abs(std::remainder(eighths-(a.dir-2),8.))>.65) a.dir=(10+int(std::lround(eighths)))%8;
         a.wait=0;
         ++legs; transit=std::max(transit,a.motion.duration);
     }

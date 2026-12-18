@@ -257,6 +257,11 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         yielding=pullout.member; escape=pullout.path;
     }
     tick();
+    if (yielding>=0 && !escape.empty()) {
+        // A new order may have sent the driver elsewhere meanwhile.
+        const Point at=cars[yielding].end,on=pos(escape.back());
+        if (std::abs(at.x/32-on.x/32)>1 || std::abs(at.y/32-on.y/32)>1) { yielding=-1; escape.clear(); }
+    }
     pullout={yielding,escape};
 }
 
