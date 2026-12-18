@@ -290,6 +290,8 @@ void Fleet::buildBays() {
         auto& o=orders[g];
         std::fill(o.bay.begin(),o.bay.end(),0);
         if (o.goal<0 || !field.open(o.goal%w,o.goal/w)) continue;
+        // Coming within reach of a place does not book it.
+        if (!live.empty() && live[lead[g]].reach) continue;
         int left=int(std::count_if(cars.begin(),cars.end(),[g](const auto& a){return a.group==g;}));
         std::fill(o.distance.begin(),o.distance.end(),inf);
         queue.clear(); queue.push_back(o.goal); o.distance[o.goal]=0;
@@ -435,6 +437,7 @@ void Fleet::wave(Order& o) {
 
 bool Fleet::reserve(int i,int k,Point to) {
     Body& a=cars[i];
+    if (nimble(i) && separation(a.start,to)>square(32*a.range())) return false;
     if (a.start==to || taken[k] || !(nimble(i)?ground:field).clear(a.start,to,a.radius())) return false;
     if (!live.empty()) {
         const auto& r=live[i];

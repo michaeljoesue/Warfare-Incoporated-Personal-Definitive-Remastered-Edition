@@ -298,9 +298,8 @@ void finalDelivery() {
     std::cout<<"FIELD dock=2 empty_field=ok credits=2000 receipts=100\n";
 }
 double axis(const Actor& a,bool vertical=false,double offset=0) {
-    auto coordinate=[&](int p){return vertical?row(p):col(p);};
-    const int x=coordinate(a.pos);
-    return x+(a.next<0?0.:(coordinate(a.next)-x)*a.motion.fraction(offset));
+    const auto p=a.place(offset);
+    return (vertical?p.y:p.x)/32-.5;
 }
 void cruise() {
     int cases=0,steps=0;
