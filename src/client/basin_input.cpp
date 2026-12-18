@@ -43,12 +43,6 @@ int View::locate(float u,float v) const {
     const auto at=toMap(u,v),b=base();
     return cell(int(std::floor((at.x-b.x)/tile)),int(std::floor((at.y-b.y)/tile)));
 }
-float View::leastZoom() const {
-    // Far enough out to see the whole map, in whole pixels. A window with room
-    // to spare still goes down to half size.
-    const float pixels=tile*screen.density,fit=std::min(mapW()/(width*tile),mapH()/(height*tile));
-    return std::clamp(std::floor(fit*pixels+.001f)/pixels,.3f,.5f);
-}
 float View::scale() const {
     return std::max(1.f,std::round(tile*cam.zoom*screen.density))/(tile*screen.density);
 }
@@ -61,7 +55,7 @@ SDL_FPoint View::base() const {
     return {along(ox,mapW(),width*tile,cam.x),along(oy,mapH(),height*tile,cam.y)};
 }
 void View::clampView() {
-    cam.zoom=std::clamp(cam.zoom,leastZoom(),3.f);
+    cam.zoom=std::clamp(cam.zoom,leastZoom,mostZoom);
     const float z=scale();
     cam.x=std::clamp(cam.x,0.f,std::max(0.f,width*tile-mapW()/z));
     cam.y=std::clamp(cam.y,0.f,std::max(0.f,height*tile-mapH()/z));
@@ -82,11 +76,7 @@ void View::zoomAt(float u,float v,float steps) {
     if (!inside(u,v,ox,oy,mapW(),mapH())) { u=ox+mapW()/2; v=oy+mapH()/2; }
     const auto before=toMap(u,v),b=base();
     const float mx=before.x-b.x,my=before.y-b.y,old=cam.zoom;
-    cam.zoom=std::clamp(old*std::pow(1.15f,steps),leastZoom(),3.f);
-    // Natural size is a place to stop at on the way past, not one to be stuck
-    // in. A fine wheel takes many small steps to leave it.
-    const float was=std::abs(old-1),now=std::abs(cam.zoom-1);
-    if ((old-1)*(cam.zoom-1)<0 || (now<.06f && now<was)) cam.zoom=1;
+    cam.zoom=std::clamp(old*std::pow(1.15f,steps),leastZoom,mostZoom);
     const float z=scale();
     cam.x=mx-(u-ox)/z; cam.y=my-(v-oy)/z;
     clampView();

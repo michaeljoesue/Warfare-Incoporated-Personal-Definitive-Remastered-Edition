@@ -528,22 +528,16 @@ static void displayCheck(const std::filesystem::path& root) {
     key(f,SDLK_BACKSPACE); check(v.cam.zoom==1,"natural size");
     wheel.wheel.y=-1;
     for (int i=0;i<30;++i) f.event(wheel);
-    check(v.cam.zoom<.5f && v.locate(40,100)!=b::cell(63,63),"whole map");
-    // Fine wheels and touch pads send many small turns. Natural size holds
-    // the map once on the way past, and lets go again. Big windows too.
+    check(v.cam.zoom==1,"natural size is the least");
+    // The same limits in every window, however finely the wheel turns.
     for (auto [w,h]:{std::pair{1440.f,900.f},{3072.f,1728.f},{5120.f,2880.f}}) {
-        v.fit({w,h,1}); v.cam.zoom=1; v.clampView();
-        check(v.cam.zoom==1,"natural size fits every window");
-        v.cam.zoom=3;
-        for (float turn:{-.1f,.1f,-1.f,.25f}) {
+        v.fit({w,h,1});
+        for (float turn:{.1f,-.1f,.25f,-1.f}) {
             wheel.wheel.y=turn;
-            const bool out=turn<0;
-            bool held=false;
-            for (int i=0;i<400;++i) { f.event(wheel); held|=v.cam.zoom==1; }
-            check(out?v.cam.zoom<=.5f:v.cam.zoom==3,"zoom reaches its ends");
-            check(held,"natural size on the way");
-            if (out) check(32*64*v.scale()<=v.mapW()+1 && 32*64*v.scale()<=v.mapH()+1,"whole map in view");
+            for (int i=0;i<200;++i) { f.event(wheel); check(v.cam.zoom>=1 && v.cam.zoom<=3,"zoom limits"); }
+            check(v.cam.zoom==(turn<0?1.f:3.f),"zoom reaches its ends");
         }
+        key(f,SDLK_PAGEDOWN); check(v.cam.zoom==1,"no further by key");
     }
     v.fit({1440,900,1});
     std::printf("DISPLAY shapes=8 sizes=4 clicks=%d filled=ok zoom=ok\n",checked);
