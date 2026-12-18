@@ -563,7 +563,7 @@ void columns() {
 // A column spreads out before a gate, then fills its formation from the far
 // side. It used to file round one corner and park in its own doorway.
 void parade() {
-    for (auto [gap,n,limit_]:{std::tuple{1,12,640},{3,48,760},{6,24,640}}) {
+    for (auto [gap,n,limit_]:{std::tuple{1,12,640},{3,48,760},{6,24,680}}) {
         World w;
         for (int y=0;y<height;++y) if (y<30 || y>=30+gap) w.rock[cell(32,y)]=1;
         std::vector<int> ids;

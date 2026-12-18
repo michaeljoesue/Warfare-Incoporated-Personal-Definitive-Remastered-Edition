@@ -63,7 +63,8 @@ struct Pullout {
     bool operator==(const Pullout&) const=default;
 };
 double ease(double fraction);
-bool safePair(const Body& a,const Body& b);
+// spare asks for more room than the two need.
+bool safePair(const Body& a,const Body& b,int spare=0);
 class Fleet {
     // ground is the bare map. field also has walls for resting strangers.
     Terrain field,ground;
@@ -110,7 +111,11 @@ class Fleet {
     bool nimble(int i) const { return !live.empty() && live[i].nimble; }
     bool due(int car) const;
     bool renew(int car);
+    // Room kept between hulls under way, beyond what they need, in pixels.
+    static constexpr int comfort=3;
+    int spare=0;
     bool glide(int car);
+    bool cruise(int car,bool waiting);
     Point berth(int car,Point nearest) const;
     bool halt(int car);
     void buildBays();

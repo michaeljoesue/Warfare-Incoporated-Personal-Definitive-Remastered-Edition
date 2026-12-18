@@ -74,12 +74,12 @@ bool timedPair(const Body& a,const Body& b,int radius) {
 }
 }
 
-bool safePair(const Body& a,const Body& b) {
+bool safePair(const Body& a,const Body& b,int spare) {
     // A common monotone progress curve means the relative motion sweeps
     // exactly one segment. Test its minimum, including non-integral times.
     const int x=a.start.x-b.start.x,y=a.start.y-b.start.y;
     const int u=a.end.x-b.end.x-x,v=a.end.y-b.end.y-y;
-    const int radius=a.radius()+b.radius()+1;
+    const int radius=a.radius()+b.radius()+1+spare;
     if (a.motion!=b.motion && (a.motion.elapsed || b.motion.elapsed || (a.moving() && b.moving())))
         return timedPair(a,b,radius);
     const int denom=u*u+v*v, dot=-x*u-y*v;
@@ -485,7 +485,7 @@ bool Fleet::reserve(int i,int k,Point to) {
     int top=std::max(0,std::min(y,k/w)-8),bottom=std::min(h-1,std::max(y,k/w)+8);
     for (int yy=top;yy<=bottom;++yy) for (int xx=left;xx<=right;++xx) {
         for (int j=owner[yy*w+xx];j>=0;j=peer[j])
-            if (i!=j && !safePair(a,cars[j])) { a.end=a.start; a.motion={}; return false; }
+            if (i!=j && !safePair(a,cars[j],cars[j].moving()?spare:0)) { a.end=a.start; a.motion={}; return false; }
     }
     if (owner[k]>=0 && owner[k]!=i) ++stats.follows;
     taken[k]=1;
@@ -522,7 +522,7 @@ bool Fleet::renew(int i) {
     if (was!=now) { leave(i,was); seats[i]=now; enter(i,now); }
     course[i]=std::atan2(double(old.end.y-old.start.y),double(old.end.x-old.start.x));
     rolling[i]=1;
-    const bool moved=orders[a.group].goal<0?halt(i):glide(i);
+    const bool moved=orders[a.group].goal<0?halt(i):cruise(i,live[i].turned || old.motion.remaining()<=2*old.motion.exit+1);
     rolling[i]=0;
     if (!moved) {
         a=old; taken[held]=1;
@@ -549,6 +549,15 @@ Point Fleet::berth(int i,Point nearest) const {
         if (cost<least && ground.clear(a.start,pos(k),a.radius())) { least=cost; best=pos(k); }
     }
     return best;
+}
+
+// Keep a comfortable distance while there is a choice.
+bool Fleet::cruise(int i,bool waiting) {
+    if (!rolling[i] && cars[i].wait) return glide(i);
+    spare=comfort;
+    const bool moved=glide(i);
+    spare=0;
+    return moved || (waiting && glide(i));
 }
 
 // Head straight for the farthest point of the shared descent in plain view.
@@ -627,7 +636,7 @@ bool Fleet::steer(int i) {
 bool Fleet::advance(int i) {
     const auto& a=cars[i];
     const auto& o=orders[a.group];
-    if (nimble(i)) return glide(i);
+    if (nimble(i)) return cruise(i,true);
     int start=id(a.start),k=start;
     const int d=o.distance[k];
     if (d==inf || o.step[k]==k) return false;
@@ -822,7 +831,7 @@ void Fleet::begin() {
             if (a.moving()?!due(i):(nimble(i) && a.start!=pos(seat(i))?false:o.goal<0 || settled(i))) continue;
             if (o.goal<0) { priority.push_back(i); continue; }
             if (o.distance[seat(i)]==inf) ++stats.unreachable;
-            else priority.push_back(i);
+            if (o.distance[seat(i)]!=inf || (nimble(i) && !a.moving() && a.start!=pos(seat(i)))) priority.push_back(i);
         }
         const auto key=[&](int i) {
             const auto& a=cars[i];
@@ -852,7 +861,8 @@ void Fleet::begin() {
             }
             for (int i:priority) if (i!=yielding || cars[i].moving()) {
                 if (cars[i].moving()?!fresh.empty() && !fresh[i] && live[i].nimble && renew(i):
-                    orders[cars[i].group].goal<0 || settled(i)?reserve(i,seat(i)):advance(i)) any=true;
+                    orders[cars[i].group].goal<0 || settled(i) || (nimble(i) && orders[cars[i].group].distance[seat(i)]==inf)?
+                    reserve(i,seat(i)):advance(i)) any=true;
             }
             if (!live.empty()) for (int i:priority)
                 if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
