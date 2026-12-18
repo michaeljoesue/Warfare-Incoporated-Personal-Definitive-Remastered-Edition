@@ -137,4 +137,4 @@ foreach ($name in $frames.Keys) {
 }
 
 if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 5) { throw 'Unexpected game payload' }
-Write-Host 'Sandbox stage verified: seven clients, 89 images, two traces'
+Write-Host 'Sandbox stage verified: seven clients, 88 images, two traces'
