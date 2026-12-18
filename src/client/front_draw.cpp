@@ -123,10 +123,12 @@ void drawMenu(Canvas& c,const Front& f) {
     using std::to_string;
     const auto* m=f.field?&f.field->match:nullptr;
     auto clock=[](int t) { t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60); };
+    constexpr const char* about[basin::fields]{"ONE RIDGE WITH A PASS AT EACH END.","TWO BASINS IN OPPOSITE CORNERS.",
+        "BOTH SIDES START WITH A FULL BASE.","NOTHING BUT GROUND. YOU SET IT UP."};
     switch (f.page) {
         case Page::skirmish:
-            info(std::string(basin::fieldNames[f.setup.map])+"   /   64 X 64",f.setup.map?"TWO BASINS IN OPPOSITE CORNERS.":"ONE RIDGE WITH A PASS AT EACH END.",
-                "DESTROY THE EAST HQ TO WIN.","THE COMPUTER MINES AND PAYS LIKE YOU"); break;
+            info(std::string(basin::fieldNames[f.setup.map])+"   /   64 X 64",about[f.setup.map],
+                f.setup.map==3?"SPAWN AN HQ FOR EACH SIDE. F2 SWAPS.":"DESTROY THE EAST HQ TO WIN.","SPAWN AND TOOLS WORK HERE TOO"); break;
         case Page::story: {
             const auto& s=basin::mission(std::min(f.focus,basin::missions-1));
             info(s.title,s.brief[0],s.brief[1],s.brief[2]); break;

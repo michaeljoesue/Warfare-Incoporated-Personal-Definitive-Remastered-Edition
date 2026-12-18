@@ -30,12 +30,6 @@ int put(World& w,int side,int kind,int x,int y) {
     if (kind==bullpup) w.get(id)->action=seek;
     return id;
 }
-// Both commanders know the ground around their own headquarters.
-void survey(World& w) {
-    for (int side=0;side<2;++side) if (const auto* base=w.get(w.first(side,hq)))
-        for (int p=0;p<tiles;++p) if (sq(col(p)-col(base->pos)-1)+sq(row(p)-row(base->pos))<=sq(15)) w.sight[p]|=1<<side;
-    w.reveal();
-}
 std::vector<Mission> makeMissions() {
     using enum When;
     using enum Then;
@@ -96,7 +90,7 @@ Match Match::begin(const Setup& s) {
         throw std::invalid_argument("match setup");
     m.cpu.level=s.level; m.cpu.random=std::uint32_t(s.seed)*2654435761u|1u;
     w.regrowth=1;
-    if (s.mode==Mode::skirmish && s.map==1) w=World::start(0);
+    if (s.mode==Mode::skirmish && s.map) w=World::start(s.map-1);
     else {
         w=World::start(2);
         crossing(w);
@@ -107,7 +101,8 @@ Match Match::begin(const Setup& s) {
     for (auto& t:w.team) t.credits=s.funds;
     if (s.mode==Mode::skirmish) {
         m.cpu.builds=true;
-        for (int side=0;side<2;++side) {
+        // Outposts start complete. The empty map waits for what the player puts there.
+        if (s.map<2) for (int side=0;side<2;++side) {
             const auto* base=w.get(w.first(side,hq));
             const int x=side?col(base->pos)-2:col(base->pos)+4,y=row(base->pos);
             put(w,side,eagle,x,y); put(w,side,guard,x,y+1); put(w,side,guard,x,y-1);
@@ -132,9 +127,14 @@ Match Match::begin(const Setup& s) {
         }
     }
     w.fog=s.fog;
-    survey(w);
+    m.survey();
     w.settle();
     return m;
+}
+void Match::survey() {
+    for (int side=0;side<2;++side) if (const auto* base=world.get(world.first(side,hq)))
+        for (int p=0;p<tiles;++p) if (sq(col(p)-col(base->pos)-1)+sq(row(p)-row(base->pos))<=sq(15)) world.sight[p]|=1<<side;
+    world.reveal();
 }
 bool Match::signal() {
     const auto* s=story();
@@ -248,7 +248,7 @@ bool sane(const Match& m) {
     for (const auto& k:c.known) if (!valid(k.pos) || k.kind<hrc || k.kind>=count || k.id<0) return false;
     for (int v:{c.since,c.nextRaid,c.waves,c.broken,c.scout,c.infantry,c.vehicles,m.relay,m.held,m.signals,m.linked}) if (v<0) return false;
     for (int v:m.fired) if (v<0 || v>m.world.ticks) return false;
-    return m.linked<=1 && m.world.fog==s.fog;
+    return m.linked<=1 && (m.tools() || m.world.fog==s.fog);
 }
 }
 std::string encode(const Match& m) {

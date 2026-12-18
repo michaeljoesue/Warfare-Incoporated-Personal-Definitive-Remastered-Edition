@@ -487,7 +487,7 @@ void control(Canvas& c,View& v,Actor* a) {
     for (float n:{1.f,2.f}) outline(c,ox-n,oy-n,v.mapW()+2*n-1,v.mapH()+2*n-1,edge);
     c.box(0,0,W,77,slate);
     button(c,24,20,40,48,"<",edge,paper,2);
-    const bool free=v.match.free();
+    const bool free=v.match.free(),tools=v.match.tools();
     const auto title=v.match.title();
     const bool brief=title.size()<8;
     c.label(83,brief?19.f:21.f,title,paper,brief?3:1);
@@ -505,9 +505,9 @@ void control(Canvas& c,View& v,Actor* a) {
     c.move(v.shift(),0);
     button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
     button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
-    button(c,1272,20,144,48,!free?"WEST":v.side?"EAST F2":"WEST F2",v.side?red:blue,ink,2);
+    button(c,1272,20,144,48,!tools?"WEST":v.side?"EAST F2":"WEST F2",v.side?red:blue,ink,2);
     constexpr const char* titles[]{"BUILD","TRAIN","TECH","SPAWN","TOOLS"};
-    for (int j=0;j<(free?5:3);++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    for (int j=0;j<(tools?5:3);++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
     int n=0;
     for (const auto& entry:v.items()) {
@@ -557,7 +557,7 @@ void control(Canvas& c,View& v,Actor* a) {
     if (v.tab==3) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
-    } else button(c,1220,540,194,38,std::string(free?"F4   ":"")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,free?blue:muted);
+    } else button(c,1220,540,194,38,std::string(tools?"F4   ":"")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,tools?blue:muted);
     c.box(panel,594,344,131,slate);
     if (a) {
         const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
@@ -661,7 +661,7 @@ void overlay(Canvas& c,const View& v) {
         outline(c,246,149,948,602,blue);
         c.label(286,185,v.match.title()+"   /   FIELD GUIDE",gold,3);
         const char* lines[]{
-            v.match.free()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
+            v.match.tools()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
             "BUILD FROM HQ    TRAIN VIA HRC / VTS    TECH VIA R&D",
@@ -669,7 +669,7 @@ void overlay(Canvas& c,const View& v) {
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
-            v.match.free()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
+            v.match.tools()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
             "G GUARD OR ESCORT    P PATROL    F7 FIELD REPORT"};
@@ -746,7 +746,7 @@ void View::draw(SDL_Renderer* r) {
     objectives(c,*this);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
-        std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":"ESC MENU");
+        std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.tools()?"F2 TEAM   ESC MENU":"ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
     if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));

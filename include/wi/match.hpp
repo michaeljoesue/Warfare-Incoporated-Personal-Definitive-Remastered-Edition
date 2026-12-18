@@ -8,8 +8,8 @@
 // who plays it. Here are the maps, the computer commander and the missions.
 namespace wi::basin {
 enum class Mode { sandbox,skirmish,story };
-inline constexpr int fields=2,levels=3,missions=4;
-inline constexpr const char* fieldNames[fields]{"COPPER CROSSING","TWIN BASINS"};
+inline constexpr int fields=4,levels=3,missions=4;
+inline constexpr const char* fieldNames[fields]{"COPPER CROSSING","TWIN BASINS","OUTPOSTS","EMPTY MAP"};
 inline constexpr const char* levelNames[levels]{"EASY","NORMAL","HARD"};
 struct Setup {
     Mode mode=Mode::sandbox;
@@ -86,7 +86,11 @@ struct Match {
     static Match begin(const Setup& s);
     const Mission* story() const { return setup.mode==Mode::story?&mission(setup.map):nullptr; }
     bool free() const { return setup.mode==Mode::sandbox; }
+    // Free placement, money, terrain, either side and any fog. Missions do without.
+    bool tools() const { return setup.mode!=Mode::story; }
     bool signal();
+    // Both commanders know the ground around their own headquarters.
+    void survey();
     bool done(const Goal& g) const { return g.rule>0 && fired[g.rule-1]; }
     int progress(When what) const;
     std::string title() const;
