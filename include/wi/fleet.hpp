@@ -115,6 +115,9 @@ class Fleet {
     bool halt(int car);
     void buildBays();
     void wave(Order&);
+    // Passable neighbours of each cell as bits, for the live waves.
+    std::vector<unsigned char> links;
+    bool waiting(int group) const;
     bool reserve(int car,int target) { return reserve(car,target,pos(target)); }
     bool reserve(int car,int target,Point stop);
     bool advance(int car);

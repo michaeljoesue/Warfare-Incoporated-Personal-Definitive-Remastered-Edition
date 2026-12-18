@@ -1,5 +1,6 @@
 #include "wi/fleet.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <tuple>
@@ -220,6 +221,8 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
         }
         orders[g].goal=r.goal; a.group=g; a.wait=r.waited;
     }
+    for (int i=0;i<int(cars.size());++i) leave(i,seats[i]);
+    for (int i=0;i<int(cars.size());++i) enter(i,seats[i]);
     strength.assign(orders.size(),0); places.assign(orders.size(),{});
     lead.assign(orders.size(),inf);
     pressed.assign(cars.size(),0); claim.assign(w*h,-1);
@@ -308,6 +311,15 @@ void Fleet::buildBays() {
     }
 }
 
+// Does anybody in this group have a decision to make now?
+bool Fleet::waiting(int g) const {
+    for (int i=0;i<int(cars.size());++i) if (cars[i].group==g) {
+        const auto& a=cars[i];
+        if (!a.moving() || (nimble(i) && (live[i].turned || a.motion.remaining()<=2*a.motion.exit+3))) return true;
+    }
+    return false;
+}
+
 // Build a shared descent field from unclaimed places. A place vacated in
 // this round is eligible again on the next one. Idle obstacles are hard.
 void Fleet::wave(Order& o) {
@@ -320,11 +332,22 @@ void Fleet::wave(Order& o) {
         constexpr int span=64;
         std::array<std::vector<int>,span> ring;
         int left=0;
-        auto toll=[&](int k) {
-            const int j=owner[k];
-            if (j<0 || cars[j].moving() || &orders[cars[j].group]==&o) return 1;
-            return orders[cars[j].group].goal<0?9:3;
-        };
+        if (links.empty()) {
+            links.resize(w*h);
+            for (int k=0;k<w*h;++k) {
+                const int x=k%w,y=k/w;
+                for (int i=0;i<8;++i)
+                    if (field.open(x+dx[i],y+dy[i]) && (i<4 || (field.open(x+dx[i],y) && field.open(x,y+dy[i])))) links[k]|=1<<i;
+            }
+        }
+        const int near[]{1,w,-1,-w,1+w,w-1,-1-w,1-w};
+        std::vector<unsigned char> toll(w*h,1),awaited(w*h);
+        int seeking=0;
+        for (int i=0;i<int(cars.size());++i) {
+            const auto& a=cars[i];
+            if (&orders[a.group]!=&o) { if (!a.moving()) toll[seats[i]]=orders[a.group].goal<0?9:3; }
+            else for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
+        }
         if (o.crowd) {
             std::int64_t sx=0,sy=0; int outside=0;
             for (const auto& a:cars) if (&orders[a.group]==&o && !o.bay[id(a.end)]) { sx+=a.start.x; sy+=a.start.y; ++outside; }
@@ -364,9 +387,12 @@ void Fleet::wave(Order& o) {
             for (std::size_t i=0;i<now.size();++i,--left) {
                 const int k=now[i];
                 if (o.distance[k]!=d) continue;
-                const int rate=toll(k);
-                adjacent(field,k,[&](int v) {
-                    const bool slant=k%w!=v%w && k/w!=v/w;
+                // Nobody looks uphill, so stop once every driver is reached.
+                if (awaited[k]) { awaited[k]=0; if (!--seeking) return; }
+                const int rate=toll[k];
+                for (int set=links[k];set;set&=set-1) {
+                    const int side=std::countr_zero(unsigned(set)),v=k+near[side];
+                    const bool slant=side>3;
                     const int next=d+rate*(slant?7:5);
                     if (next<o.distance[v]) {
                         o.distance[v]=next; o.step[v]=k;
@@ -376,7 +402,7 @@ void Fleet::wave(Order& o) {
                         // after another at the corner.
                         o.step[v]=k;
                     }
-                });
+                }
             }
             now.clear();
         }
@@ -772,7 +798,7 @@ void Fleet::begin() {
     } else {
         std::fill(taken.begin(),taken.end(),0);
         if (!live.empty()) for (const auto& a:cars) if (a.moving()) taken[id(a.end)]=1;
-        for (auto& o:orders) if (o.goal>=0) wave(o);
+        for (int g=0;g<int(orders.size());++g) if (orders[g].goal>=0 && (live.empty() || waiting(g))) wave(orders[g]);
         priority.clear();
         for (int i=0;i<int(cars.size());++i) {
             const auto& a=cars[i];
