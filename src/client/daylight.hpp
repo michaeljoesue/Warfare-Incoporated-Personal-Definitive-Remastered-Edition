@@ -18,11 +18,6 @@ Atmosphere sky(double phase);
 constexpr float lampLevel(float darkness) {
     return darkness*darkness*(3-2*darkness);
 }
-// The Generator has continuous work lights. The yard derives its local
-// surface response from the per-pose light map instead.
-constexpr float surfaceShade(float darkness,bool powered) {
-    return powered?darkness-.60f*lampLevel(darkness):darkness;
-}
 float intensity(const Actor&,bool shortage,double ticks);
 struct Lighting {
     struct Buffer;
@@ -37,6 +32,7 @@ struct GeneratorClock {
 };
 struct GeneratorLamp {
     enum Tint { ice,amber,signal } tint;
+    bool foot;
     float x,y,radius;
     std::array<float,60> emission{};
 };

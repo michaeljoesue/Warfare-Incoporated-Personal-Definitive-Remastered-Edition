@@ -138,16 +138,14 @@ struct Lighting::Buffer {
                     const int state=int(2*a.hp<a.def().hp);
                     const GeneratorClock clock(ticks-a.born);
                     const auto& art=v.art.reactor;
-                    // Overlapping work lights cover the 2x2 pad. Let their
-                    // spill fade out less than a tile beyond its edge.
-                    glow(x,y,58,workLight,f*.39f);
                     for (const auto& point:art.lamps(state)) {
                         const float px=x+point.x,py=y+point.y,level=point.emission[clock.rotor];
                         if (point.tint==GeneratorLamp::signal)
                             glow(px,py,point.radius,signal,art.beacon(clock,night)*.48f*level);
-                        // Recessed lamps light the sprite, never the terrain.
-                        else if (point.tint==GeneratorLamp::amber)
-                            glow(px,py,std::min(54.f,point.radius*1.18f+2.f),amber,f*.64f*level);
+                        // Only the two low sconces reach the ground. Aim each
+                        // pool just ahead of its lens, away from the doorway.
+                        else if (point.foot)
+                            glow(px+std::copysign(1.5f,point.x),py+6,point.radius,amber,f*.48f*level);
                     }
                 } else {
                     glow(x,y-12,53,workLight,f*.36f);

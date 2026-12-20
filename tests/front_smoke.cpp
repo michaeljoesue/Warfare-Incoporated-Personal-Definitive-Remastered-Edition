@@ -1008,8 +1008,15 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear max_rgb_delta=%d raw_differences=%d\n",
                 maxGroundDelta,rawDifferences);
     for (int state:{0,1}) {
-        for (const auto& point:reactor.lamps(state))
+        int feet=0;
+        for (const auto& point:reactor.lamps(state)) {
             check(point.emission.front()>0,"lamp without emission");
+            if (point.foot) {
+                check(point.tint==b::ui::GeneratorLamp::amber && point.y>20,"misplaced generator foot lamp");
+                feet|=point.x<0?1:2;
+            }
+        }
+        check(feet==3,"missing generator foot lamp");
         for (float night:{0.f,1.f}) {
             const auto first=sample(state,night,1,0,fan);
             auto previous=first;
@@ -1130,27 +1137,28 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     v.biome=b::ui::Biome::grass;
     // Compare the same rotor and beacon phase in the composed world.
-    // Probe the fan, both shoulders, lower casing, spill and distant grass.
+    // At 300%, the damaged twin is 288 pixels to the right. Keep the
+    // rear, both flanks and the two pools separate in the regression.
+    enum Probe { well,grille,entry,plateL,plateR,footL,footR,between,rear,leftGrass,rightGrass,farGround,
+                 damagedL,damagedR,damagedEntry };
     auto lightLevels=[&](int side) {
         f.draw(r);
-        const SDL_Rect area{25,210+288*side,300,180};
+        const SDL_Rect area{25,210+288*side,600,230};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
         check(img && img->w==area.w && img->h==area.h,"generator light area");
-        auto brightness=[&](int x,int y) {
+        auto brightness=[&](int x,int y,int radius=4) {
             int total=0;
-            for (int j=y-6;j<y+6;++j) for (int i=x-6;i<x+6;++i) {
+            for (int j=y-radius;j<y+radius;++j) for (int i=x-radius;i<x+radius;++i) {
                 Uint8 red,green,blue,alpha;
                 check(SDL_ReadSurfacePixel(img.get(),i,j,&red,&green,&blue,&alpha),"generator light pixel");
                 total+=red+2*green+blue;
             }
-            return total/(4*12*12);
+            return total/(16*radius*radius);
         };
-        // Grass between the rotor and the health bar used to pick up a
-        // blue pool from the recessed fan. Measure the change over ambient.
-        Uint8 red{},green{},blue{},alpha{};
-        check(SDL_ReadSurfacePixel(img.get(),174,3,&red,&green,&blue,&alpha),"rotor spill pixel");
-        return std::array{brightness(174,41),brightness(107,104),brightness(241,104),
-                          brightness(174,148),brightness(65,104),brightness(12,165),int(red),int(blue)};
+        return std::array{brightness(174,41),brightness(174,90),brightness(174,120),
+                          brightness(99,115),brightness(248,115),brightness(133,186),brightness(215,186),
+                          brightness(174,186),brightness(174,3,2),brightness(65,104),brightness(283,104),
+                          brightness(12,165),brightness(421,186),brightness(503,186),brightness(462,120)};
     };
     // Isolate the work light on the same ground before and after a
     // brownout. The other grid stays powered throughout this comparison.
@@ -1159,7 +1167,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         phaseAt(i);
         const float peak=reactor.beacon(GeneratorClock(w.ticks),dark[i]);
         check(peak==b::ui::lampLevel(dark[i]),"beacon out of phase with building lights");
-        litPad[i]=lightLevels(0)[4];
+        litPad[i]=lightLevels(0)[footL];
         shot("pad-"+std::to_string(i));
     }
     phaseAt(6);
@@ -1177,19 +1185,24 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         check(w.grid(side).brownout(),"generator grid still powered");
         const auto off=lightLevels(side);
         const auto& on=side?redLit:blueLit;
-        for (int i=0;i<5;++i) check(on[i]>off[i]+5,"generator light coverage");
-        check(std::abs(on[5]-off[5])<=1,"generator spill too far");
-        const int redGain=on[6]-off[6],blueGain=on[7]-off[7];
-        check(redGain>blueGain && blueGain>=0,"blue light outside rotor well");
-        std::printf("GENERATOR SPILL side=%d red_gain=%d blue_gain=%d\n",side,redGain,blueGain);
-        std::printf("GENERATOR LIGHT side=%d fan=+%d left=+%d right=+%d base=+%d spill=+%d far=%d\n",
-                    side,on[0]-off[0],on[1]-off[1],on[2]-off[2],on[3]-off[3],on[4]-off[4],on[5]-off[5]);
+        auto gain=[&](Probe p){return on[p]-off[p];};
+        std::printf("GENERATOR LIGHT side=%d fan=%d grille=%d entry=%d plates=%d,%d feet=%d,%d gap=%d "
+                    "rear=%d sides=%d,%d far=%d damaged_feet=%d,%d damaged_entry=%d\n",
+                    side,gain(well),gain(grille),gain(entry),gain(plateL),gain(plateR),gain(footL),gain(footR),
+                    gain(between),gain(rear),gain(leftGrass),gain(rightGrass),gain(farGround),
+                    gain(damagedL),gain(damagedR),gain(damagedEntry));
+        for (auto p:{well,grille,entry,footL,footR,damagedL,damagedR})
+            check(gain(p)>15,"generator local lamp missing");
+        for (auto p:{rear,leftGrass,rightGrass,farGround})
+            check(std::abs(gain(p))<=1,"generator radial glow on unlit ground");
+        check(gain(between)<6 && gain(plateL)<5 && gain(plateR)<5,"generator uniform fill returned");
+        check(gain(entry)>gain(damagedEntry)+25,"damaged generator entry still lit");
     };
     overload(0);
-    const int peakSpill=blueLit[4]-lightLevels(0)[4];
+    const int peakSpill=blueLit[footL]-lightLevels(0)[footL];
     for (int i=0;i<8;++i) {
         phaseAt(i);
-        const int spill=litPad[i]-lightLevels(0)[4];
+        const int spill=litPad[i]-lightLevels(0)[footL];
         std::printf("WORK LIGHT slot=%d gain=%d\n",i,spill);
         check(std::abs(spill-peakSpill*b::ui::lampLevel(dark[i]))<=3,"work light off daylight curve");
     }
@@ -1356,9 +1369,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
             if (zoom==3) {
                 shot(load?"yard-pair-outage":"yard-pair");
-                if (!load) for (auto biome:b::ui::biomes) {
+                for (auto biome:b::ui::biomes) {
                     v.biome=biome;
-                    shot(std::string("yard-ground-")+b::ui::terrainName(biome));
+                    shot(std::string(load?"yard-outage-ground-":"yard-ground-")+b::ui::terrainName(biome));
                 }
                 v.biome=b::ui::Biome::grass;
             }

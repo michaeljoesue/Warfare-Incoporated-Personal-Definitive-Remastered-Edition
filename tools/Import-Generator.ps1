@@ -69,6 +69,8 @@ foreach ($state in 'Normal','Damaged','Ruin') {
         $lamps = @($mapping.states.$state)
         $signals = @($lights.states.$state | Where-Object circuit -eq 'beacon')
         if ($lamps.Count -ne $(if ($state -eq 'Normal') {9} else {5}) -or $signals.Count -ne 2) { throw 'Lamp count' }
+        if ($lamps[-2].id -cne 'foot-L' -or $lamps[-1].id -cne 'foot-R' -or
+            $lamps[-2].tint -cne 'amber' -or $lamps[-1].tint -cne 'amber') { throw 'Unexpected R11 foot lamps' }
         foreach ($point in ($lamps + $signals)) {
             $match = @($lights.states.$state | Where-Object id -eq $point.id)
             if ($match.Count -ne 1 -or ($point.centroidPx -join ',') -ne ($match[0].centroidPx -join ',')) { throw 'Lamp position' }

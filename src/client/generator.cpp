@@ -143,6 +143,7 @@ struct Frame {
 struct Layers {
     Phase day,night;
     Image beacon;
+    Reflections<canvas> local;
     std::vector<float> reflected;
     std::vector<GeneratorLamp> points;
     std::vector<int> animated;
@@ -153,7 +154,11 @@ struct Layers {
             verify(bool(in>>tint>>x>>y) && x>=0 && x<canvas && y>=0 && y<canvas);
             verify(i<lamps?(tint=="ice" || tint=="amber"):tint=="signal");
             const auto tone=tint=="signal"?GeneratorLamp::signal:tint=="ice"?GeneratorLamp::ice:GeneratorLamp::amber;
-            points.push_back({tone,x*extent/canvas-half,y*extent/canvas-half,0,{}});
+            // R11's last two power entries are foot-L and foot-R in both
+            // states. The importer checks these slots against the lamp IDs.
+            const bool foot=i==lamps-2 || i==lamps-1;
+            verify(!foot || tone==GeneratorLamp::amber);
+            points.push_back({tone,foot,x*extent/canvas-half,y*extent/canvas-half,0,{}});
         }
         day.load(in,path/"Day",lamps!=0);
         night.load(in,path/"Night",lamps!=0);
@@ -187,6 +192,22 @@ struct Layers {
     // Average only the indirect light over a turn. Direct lamp emission and
     // moving blade occlusion still use the current frame.
     void mapLights(const Image& weights,const Image& mask,int lamps) {
+        // Cache diffuse bounce over one revolution. The moving direct
+        // light still samples the actual Power patch of each rotor frame.
+        local.build([&](int p) {
+            auto color=night.power[p];
+            const int offset=night.current.index(p);
+            if (offset>=0) {
+                int r=0,g=0,b=0;
+                for (int start:night.current.start) {
+                    const auto q=night.current.pixels[start+offset];
+                    r+=q.r; g+=q.g; b+=q.b;
+                }
+                color={channel(r/60.f),channel(g/60.f),channel(b/60.f),255};
+            }
+            color.a=night.off[p].a;
+            return color;
+        });
         reflected.assign(sizePx*sizePx,0.f);
         for (int p=0;p<canvas*canvas;++p) {
             if (mask[p].r) points[lamps+int(p%canvas>=canvas/2)].emission[0]+=mask[p].r/255.f;
@@ -229,22 +250,24 @@ struct Layers {
         if (!a.a) return {};
         const auto b=night.blades.sample(night.off,p,frame);
         const float n=k.night/255.f;
-        // Surface shading follows the sky. Recover metal detail in
-        // proportion to the same work light that illuminates the pad.
         const float lamps=lampLevel(n);
-        const float shade=surfaceShade(n,k.powered);
-        auto surface=[shade](int u,int v){return channel(u+shade*(v-u));};
-        auto mix=[lamps](int u,int v){return u+lamps*(v-u);};
-        Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
-        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?2:k.side);
         Pixel u{},v{};
         if (k.powered) {
             u=day.current.sample(day.power,p,frame);
             v=night.current.sample(night.power,p,frame);
         }
+        const auto light=k.powered && k.night?illuminate(n,lamps,v,local.sample(p)):SurfaceLight{n,{}};
+        auto surface=[&](int from,int to){return channel(from+light.shade*(to-from));};
+        Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
+        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?2:k.side);
         const auto red=beacon[p];
-        return {channel(base.r+mix(u.r,v.r)+pulse*red.r),channel(base.g+mix(u.g,v.g)+pulse*red.g),
-                channel(base.b+mix(u.b,v.b)+pulse*red.b),a.a};
+        const float response=reflectance(base);
+        auto lit=[&](int c,int dayPower,int nightPower,float bounce,int signal) {
+            const float direct=dayPower+lamps*(nightPower-dayPower);
+            return channel(c+response*bounce+direct+pulse*signal);
+        };
+        return {lit(base.r,u.r,v.r,light.bounce.r,red.r),lit(base.g,u.g,v.g,light.bounce.g,red.g),
+                lit(base.b,u.b,v.b,light.bounce.b,red.b),a.a};
     }
     Pixel filtered(int i,const Key& k,int frame,float pulse) const {
         const int p=i/sizePx*2*canvas+i%sizePx*2;

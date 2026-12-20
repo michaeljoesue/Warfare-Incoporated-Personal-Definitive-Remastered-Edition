@@ -95,82 +95,28 @@ struct Key {
     float pulse;
     bool operator==(const Key&) const=default;
 };
-struct Radiance {
-    float r=0,g=0,b=0;
-    float level() const { return (r+2*g+b)*.25f; }
-    Radiance operator+(Radiance v) const { return {r+v.r,g+v.g,b+v.b}; }
-    Radiance operator*(float v) const { return {r*v,g*v,b*v}; }
-};
-// The artist's Power plane includes beam direction, shadows and moving
-// occluders. Use it at full resolution for direct light. A short filtered
-// copy supplies only the softer coloured light reflected by nearby surfaces.
-struct Reflections {
-    static constexpr int block=8,side=sizePx/block;
-    using Grid=std::array<Radiance,side*side>;
-    Grid field{},temp{};
-    static void spread(const Grid& input,Grid& output) {
-        // Separable triangular kernel. Transpose each pass so both are
-        // contiguous reads. The light falls to zero within about 20 world px.
-        for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
-            Radiance total;
-            for (int k=std::max(-8,-x);k<=std::min(8,side-1-x);++k)
-                total=total+input[side*y+x+k]*float(9-std::abs(k));
-            output[side*x+y]=total*(1.f/81);
-        }
-    }
-    void build(const Bytes& night) {
-        for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
-            int r=0,g=0,b=0;
-            for (int j=0;j<block;++j) for (int k=0;k<block;++k) {
-                const int i=(block*y+j)*sizePx+block*x+k;
-                const int a=night[4*i+3],p=4*N+3*i;
-                r+=a*night[p]; g+=a*night[p+1]; b+=a*night[p+2];
-            }
-            constexpr float scale=1.f/(255*block*block);
-            field[side*y+x]={r*scale,g*scale,b*scale};
-        }
-        spread(field,temp);
-        spread(temp,field);
-    }
-    Radiance sample(int i) const {
-        const float u=std::clamp((float(i%sizePx)+.5f)/block-.5f,0.f,float(side-1));
-        const float v=std::clamp((float(i/sizePx)+.5f)/block-.5f,0.f,float(side-1));
-        const int x=std::min(int(u),side-2),y=std::min(int(v),side-2);
-        auto row=[&](int j) {
-            const int k=j*side+x;
-            return field[k]*(1-(u-x))+field[k+1]*(u-x);
-        };
-        return row(y)*(1-(v-y))+row(y+1)*(v-y);
-    }
-};
 struct Frame {
     Key key;
     Image pixels=Image(N);
     Texture sprite;
-    void shade(const Bytes& day,const Bytes& night,Reflections& reflected) {
+    void shade(const Bytes& day,const Bytes& night,Reflections<sizePx>& reflected) {
         const float n=key.night/255.f,lamp=lampLevel(n);
         const bool litSurface=key.power && key.night>0;
-        if (litSurface) reflected.build(night);
+        auto incident=[&](int i) {
+            const int p=4*N+3*i;
+            return Pixel{night[p],night[p+1],night[p+2],night[4*i+3]};
+        };
+        if (litSurface) reflected.build(incident);
         for (int i=0;i<N;++i) {
             const int a=4*i,b=3*i;
             if (!day[a+3]) { pixels[i]={}; continue; }
             auto mix=[&](int j,float f) { return day[j]+(night[j]-day[j])*f; };
-            float shade=n;
-            Radiance bounce;
-            if (litSurface) {
-                const int j=4*N+b;
-                const float direct=(night[j]+2*night[j+1]+night[j+2])*.25f;
-                const Radiance local=reflected.sample(i);
-                const float indirect=local.level();
-                // No incident light means no daytime fill. Saturate gently
-                // near a lens to keep the metal and weld detail visible.
-                shade-=lamp*(.34f*direct/(direct+9)+.32f*indirect/(indirect+7));
-                bounce=local*(lamp*9/(20+indirect));
-            }
+            const auto light=litSurface?illuminate(n,lamp,incident(i),reflected.sample(i)):SurfaceLight{n,{}};
+            const auto& [shade,bounce]=light;
             Pixel p{channel(mix(a,shade)),channel(mix(a+1,shade)),channel(mix(a+2,shade)),day[a+3]};
             p=paint(p,channel(mix(7*N+i,shade)),key.side);
             if (key.state!=2) {
-                const float response=std::min(1.f,(p.r+2*p.g+p.b)/184.f);
+                const float response=reflectance(p);
                 auto lit=[&](int j,Uint8 v,float reflectedLight) {
                     // Welding and its negative correction are authored into
                     // the work pose. A blackout cuts only the Power plane.
@@ -190,7 +136,7 @@ struct YardArt::Pack {
     std::array<float,30> blink{};
     std::array<YardLamp,7> fixed{};
     std::array<YardLights,360> tracks{};
-    Reflections reflected;
+    Reflections<sizePx> reflected;
     Bank bank[3][2];
     std::list<Frame> cache;
     // Only Work can change the silhouette. Keep references from this draw
