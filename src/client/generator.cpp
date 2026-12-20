@@ -11,11 +11,14 @@
 
 namespace wi::basin::ui {
 GeneratorClock::GeneratorClock(double age) {
-    // 25 simulation ticks are two seconds. Deriving both indices from age
+    // 25 simulation ticks are two seconds. Deriving all indices from age
     // avoids drift at fractional speeds, after a pause or when seeking a replay.
     const double cycle=std::fmod(std::max(0.,age),25.);
     rotor=int(cycle*60/12.5+1e-6)%60;
-    // The R11 pulse straddles sample zero. Hold the dark midpoint for
+    // Entrance lamps play the six artist samples once, then stay dark
+    // for four 8-frame gaps. This period must not restart at a fan wrap.
+    cool=int(std::fmod(std::max(0.,age)*30/12.5,coolPeriod)+1e-6)%coolPeriod;
+    // The red pulse straddles sample zero. Hold the dark midpoint for
     // one extra second so the rise and fall keep their original duration.
     const int sample=int(cycle*30/12.5+1e-6)%60;
     blink=sample<45?std::min(sample,15):sample-30;
@@ -88,13 +91,14 @@ using namespace material;
 namespace {
 struct Patch {
     Image pixels;
-    int width=0,x=0,y=0,w=0,h=0;
+    int stride=0,width=0,x=0,y=0,w=0,h=0;
     std::array<int,60> start{};
-    void load(std::istream& in,const fs::path& path) {
+    void load(std::istream& in,const fs::path& path,int size) {
+        stride=size;
         int rows=0;
         verify(bool(in>>width>>rows>>x>>y>>w>>h));
         verify(width>0 && rows>0 && width<=4096 && rows<=4096 && w>0 && h>0 &&
-               w<=canvas && h<=canvas && x>=0 && y>=0 && x<=canvas-w && y<=canvas-h);
+               w<=size && h<=size && x>=0 && y>=0 && x<=size-w && y<=size-h);
         for (auto& offset:start) {
             int u,v;
             verify(bool(in>>u>>v) && u>=0 && v>=0 && u<=width-w && v<=rows-h);
@@ -103,7 +107,8 @@ struct Patch {
         pixels=picture(path/"0000.png",width,rows);
     }
     int index(int p) const {
-        const int i=p%canvas-x,j=p/canvas-y;
+        if (!stride) return -1;
+        const int i=p%stride-x,j=p/stride-y;
         return i>=0 && j>=0 && i<w && j<h?j*width+i:-1;
     }
     Pixel sample(const Image& base,int p,int frame) const {
@@ -114,61 +119,110 @@ struct Patch {
     }
 };
 struct Phase {
-    Image off,power,emissive,team;
+    Image off,power,emissive,team,cool;
     Patch blades,current,light;
-    void load(std::istream& in,const fs::path& path,bool moving) {
-        off=picture(path/"Off.png");
-        team=picture(path/"TeamColor.png");
-        power=picture(path/"Power.png");
-        emissive=picture(path/"Emissive.png");
+    void load(std::istream& in,const fs::path& path,int size,bool moving,bool entrance) {
+        off=picture(path/"Off.png",size,size);
+        team=picture(path/"TeamColor.png",size,size);
+        power=picture(path/"Power.png",size,size);
+        if (entrance) cool=picture(path/"Cool.png",size,size);
         if (!moving) return;
         const auto root=path/"Sheets"/"Rotor";
-        blades.load(in,root/"Off");
-        current.load(in,root/"Power");
-        light.load(in,root/"Emissive");
+        blades.load(in,root/"Off",size);
+        current.load(in,root/"Power",size);
+        light.load(in,root/"Emissive",size);
+        if (size==canvas) emissive=picture(path/"Emissive.png");
     }
 };
 struct Key {
-    int state,side,night;
+    int state,side,night,level;
     bool powered,reflections;
     bool operator==(const Key&) const=default;
 };
+struct Pose {
+    int rotor;
+    float pulse,cold;
+    bool operator==(const Pose&) const=default;
+};
 struct Frame {
     Key key;
-    int rotor=-1;
-    float pulse=-1;
-    Image pixels=Image(sizePx*sizePx);
+    Pose pose{};
+    Image pixels;
     Texture sprite;
 };
-struct Layers {
+struct Sheet {
     Phase day,night;
     Image beacon;
-    std::vector<float> reflected;
-    std::vector<GeneratorLamp> points;
+    int size=0;
     std::vector<int> animated;
-    void load(std::istream& in,const fs::path& path,int lamps,const fs::path& weights) {
+    Texture cutout;
+    int reference(int p) const {
+        const int step=canvas/size;
+        return ((p/size)*step+step/2)*canvas+(p%size)*step+step/2;
+    }
+};
+struct Layers {
+    Sheet sheets[3];
+    Reflections<canvas> local;
+    std::vector<float> reflected,doorDay,doorNight;
+    std::vector<GeneratorLamp> points;
+    static int fieldIndex(int p) { return (p/canvas/2)*sizePx+(p%canvas/2); }
+    void load(std::istream& in,const fs::path& path,int lamps,const fs::path& weights,int level,bool entrance) {
+        auto& sheet=sheets[level];
+        const int size=sheet.size=canvas>>level;
         if (lamps) for (int i=0;i<lamps+2;++i) {
             std::string tint;
             float x,y;
-            verify(bool(in>>tint>>x>>y) && x>=0 && x<canvas && y>=0 && y<canvas);
+            verify(bool(in>>tint>>x>>y) && x>=0 && x<size && y>=0 && y<size);
             verify(i<lamps?(tint=="ice" || tint=="amber"):tint=="signal");
             const auto tone=tint=="signal"?GeneratorLamp::signal:tint=="ice"?GeneratorLamp::ice:GeneratorLamp::amber;
-            points.push_back({tone,x*extent/canvas-half,y*extent/canvas-half,0,{}});
+            const bool foot=i==lamps-2 || i==lamps-1;
+            verify(!foot || tone==GeneratorLamp::amber);
+            if (!level) points.push_back({tone,foot,x*extent/size-half,y*extent/size-half,0,{}});
+            else verify(points[i].tint==tone && std::abs(points[i].x-(x*extent/size-half))<.1f &&
+                        std::abs(points[i].y-(y*extent/size-half))<.1f);
         }
-        day.load(in,path/"Day",lamps!=0);
-        night.load(in,path/"Night",lamps!=0);
-        beacon=picture(path/"Night"/"Beacon.png");
-        if (lamps) {
-            mapLights(picture(weights),picture(path/"Night"/"BeaconMask.png"),lamps);
-            for (int i=0;i<canvas*canvas;++i) {
-                const auto b=beacon[i];
-                if (b.r || b.g || b.b || day.blades.index(i)>=0 || night.blades.index(i)>=0 ||
-                    day.current.index(i)>=0 || night.current.index(i)>=0)
-                    animated.push_back((i/canvas/2)*sizePx+(i%canvas/2));
+        auto& day=sheet.day;
+        auto& night=sheet.night;
+        day.load(in,path/"Day",size,lamps!=0,entrance);
+        night.load(in,path/"Night",size,lamps!=0,entrance);
+        sheet.beacon=picture(path/"Night"/"Beacon.png",size,size);
+        if (!lamps) return;
+        // All scales use one set of world-space fixtures and the same
+        // reflected-light field, sampled at the centre of each texel.
+        if (!level) {
+            if (entrance) {
+                doorDay=entranceLight(picture(path/"Day"/"CoolMask.png"));
+                doorNight=entranceLight(picture(path/"Night"/"CoolMask.png"));
             }
-            std::sort(animated.begin(),animated.end());
-            animated.erase(std::unique(animated.begin(),animated.end()),animated.end());
+            mapLights(picture(weights),picture(path/"Night"/"BeaconMask.png"),lamps);
         }
+        for (int i=0;i<size*size;++i) {
+            const auto b=sheet.beacon[i];
+            const auto emits=[](Pixel v){return v.r || v.g || v.b;};
+            const int at=fieldIndex(sheet.reference(i));
+            if (emits(b) || day.blades.index(i)>=0 || night.blades.index(i)>=0 ||
+                day.current.index(i)>=0 || night.current.index(i)>=0 ||
+                (entrance && (emits(day.cool[i]) || emits(night.cool[i]) || doorDay[at]>0 || doorNight[at]>0)))
+                sheet.animated.push_back(i);
+        }
+    }
+    // A short reflection on the entrance metal. Never put this track in
+    // the steady power field or project it onto the ground.
+    static std::vector<float> entranceLight(const Image& mask) {
+        std::vector<float> glow(sizePx*sizePx);
+        constexpr int radius=16;
+        for (int p=0;p<canvas*canvas;++p) {
+            if (!mask[p].r) continue;
+            const int x=p%canvas/2,y=p/canvas/2;
+            for (int j=std::max(0,y-radius);j<=std::min(sizePx-1,y+radius);++j)
+                for (int i=std::max(0,x-radius);i<=std::min(sizePx-1,x+radius);++i) {
+                    const float f=std::max(0.f,1.f-float((i-x)*(i-x)+(j-y)*(j-y))/(radius*radius));
+                    glow[j*sizePx+i]+=mask[p].r/255.f*f*f*f;
+                }
+        }
+        for (auto& x:glow) x=x/(x+3.f);
+        return glow;
     }
     // Bake the narrow highlight and the softer reflection around the actual
     // emitting arcs once per damage state, in the 256px sprite's coordinates.
@@ -187,6 +241,24 @@ struct Layers {
     // Average only the indirect light over a turn. Direct lamp emission and
     // moving blade occlusion still use the current frame.
     void mapLights(const Image& weights,const Image& mask,int lamps) {
+        const auto& day=sheets[0].day;
+        const auto& night=sheets[0].night;
+        // Cache diffuse bounce over one revolution. The moving direct
+        // light still samples the actual Power patch of each rotor frame.
+        local.build([&](int p) {
+            auto color=night.power[p];
+            const int offset=night.current.index(p);
+            if (offset>=0) {
+                int r=0,g=0,b=0;
+                for (int start:night.current.start) {
+                    const auto q=night.current.pixels[start+offset];
+                    r+=q.r; g+=q.g; b+=q.b;
+                }
+                color={channel(r/60.f),channel(g/60.f),channel(b/60.f),255};
+            }
+            color.a=night.off[p].a;
+            return color;
+        });
         reflected.assign(sizePx*sizePx,0.f);
         for (int p=0;p<canvas*canvas;++p) {
             if (mask[p].r) points[lamps+int(p%canvas>=canvas/2)].emission[0]+=mask[p].r/255.f;
@@ -209,12 +281,13 @@ struct Layers {
         // filtering then cannot spread the reflection onto the ground or
         // through a hole in a damaged housing.
         for (int i=0;i<sizePx*sizePx;++i) {
-            if (reflected[i]<=0) continue;
+            if (reflected[i]<=0 && (doorDay.empty() || (doorDay[i]==0 && doorNight[i]==0))) continue;
             const int x=2*(i%sizePx),y=2*(i/sizePx);
             bool solid=x>=4 && y>=4 && x+5<canvas && y+5<canvas;
             for (int j=y-4;solid && j<=y+5;++j)
                 for (int k=x-4;k<=x+5;++k)
                     if (day.off[j*canvas+k].a!=255) { solid=false; break; }
+            if (!solid && !doorDay.empty()) doorDay[i]=doorNight[i]=0;
             reflected[i]=solid?1.f-std::exp(-reflected[i]):0.f;
         }
         for (auto& lamp:points) {
@@ -224,108 +297,135 @@ struct Layers {
             if (peak>0) for (auto& value:lamp.emission) value/=peak;
         }
     }
-    Pixel native(int p,const Key& k,int frame,float pulse) const {
-        const auto a=day.blades.sample(day.off,p,frame);
+    Pixel native(int p,const Sheet& sheet,const Key& k,Pose pose) const {
+        const auto& day=sheet.day;
+        const auto& night=sheet.night;
+        const auto a=day.blades.sample(day.off,p,pose.rotor);
         if (!a.a) return {};
-        const auto b=night.blades.sample(night.off,p,frame);
-        const float n=k.night/255.f;
-        // Surface shading follows the sky. Recover metal detail in
-        // proportion to the same work light that illuminates the pad.
-        const float lamps=lampLevel(n);
-        const float shade=surfaceShade(n,k.powered);
-        auto surface=[shade](int u,int v){return channel(u+shade*(v-u));};
-        auto mix=[lamps](int u,int v){return u+lamps*(v-u);};
+        const auto b=night.blades.sample(night.off,p,pose.rotor);
+        const float n=k.night/255.f,lamps=lampLevel(n);
+        Pixel u{},v{},coldDay{},coldNight{};
+        if (k.powered) {
+            u=day.current.sample(day.power,p,pose.rotor);
+            v=night.current.sample(night.power,p,pose.rotor);
+        }
+        const int ref=sheet.reference(p),at=fieldIndex(ref);
+        float halo=0;
+        if (pose.cold>0) {
+            coldDay=day.cool[p];
+            coldNight=night.cool[p];
+            if (a.a==255) halo=pose.cold*(doorDay[at]*(1-n)+doorNight[at]*n)*(.18f+.82f*lamps);
+        }
+        const auto light=k.powered && k.night?illuminate(n,lamps,v,local.sample(ref)):SurfaceLight{n,{}};
+        auto surface=[&](int from,int to){return channel(from+light.shade*(to-from));};
         Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
         base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?2:k.side);
-        Pixel u{},v{};
-        if (k.powered) {
-            u=day.current.sample(day.power,p,frame);
-            v=night.current.sample(night.power,p,frame);
-        }
-        const auto red=beacon[p];
-        return {channel(base.r+mix(u.r,v.r)+pulse*red.r),channel(base.g+mix(u.g,v.g)+pulse*red.g),
-                channel(base.b+mix(u.b,v.b)+pulse*red.b),a.a};
-    }
-    Pixel filtered(int i,const Key& k,int frame,float pulse) const {
-        const int p=i/sizePx*2*canvas+i%sizePx*2;
-        int a=0,r=0,g=0,b=0;
-        for (int offset:{0,1,canvas,canvas+1}) {
-            const auto pixel=native(p+offset,k,frame,pulse);
-            a+=pixel.a; r+=pixel.a*pixel.r; g+=pixel.a*pixel.g; b+=pixel.a*pixel.b;
-        }
-        if (!a) return {};
-        Pixel out{Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+2)/4)};
-        if (k.reflections && a==4*255 && reflected[i]>0) {
-            // Bright metal catches more light than the dark vents.
-            const float response=.5f+std::min(.55f,(out.r+out.g+out.b)/560.f);
-            const float light=reflected[i]*lampLevel(k.night/255.f)*response;
-            out.r=channel(out.r+light*14);
-            out.g=channel(out.g+light*83);
-            out.b=channel(out.b+light*105);
+        const auto red=sheet.beacon[p];
+        const float response=reflectance(base);
+        auto lit=[&](int c,int dayPower,int nightPower,float bounce,int signal,int cd,int cn,float tint) {
+            const float direct=dayPower+lamps*(nightPower-dayPower);
+            const float entrance=pose.cold*(cd+n*(cn-cd))+response*halo*tint;
+            return channel(c+response*bounce+direct+pose.pulse*signal+entrance);
+        };
+        Pixel out{lit(base.r,u.r,v.r,light.bounce.r,red.r,coldDay.r,coldNight.r,3),
+                  lit(base.g,u.g,v.g,light.bounce.g,red.g,coldDay.g,coldNight.g,25),
+                  lit(base.b,u.b,v.b,light.bounce.b,red.b,coldDay.b,coldNight.b,34),a.a};
+        if (k.reflections && a.a==255 && reflected[at]>0) {
+            const float metal=.5f+std::min(.55f,(out.r+out.g+out.b)/560.f);
+            const float lightGain=reflected[at]*lamps*metal;
+            out.r=channel(out.r+lightGain*14);
+            out.g=channel(out.g+lightGain*83);
+            out.b=channel(out.b+lightGain*105);
         }
         return out;
     }
 };
 }
 struct GeneratorArt::Pack {
+    bool r21=false;
     std::array<float,30> blink{};
+    std::array<float,GeneratorClock::coolPeriod> cold{};
     Layers layers[3];
     Texture icons[2];
-    // R11 blades rotate inside the housing without changing its alpha.
-    Texture cutouts[3];
     std::list<Frame> recent;
-    SDL_Texture* get(SDL_Renderer* r,const Key& key,int rotor,float pulse) {
+    SDL_Texture* get(SDL_Renderer* r,const Key& key,Pose pose) {
         auto it=std::find_if(recent.begin(),recent.end(),[&](const auto& f){return f.key==key;});
         const auto& set=layers[key.state%3];
+        const auto& sheet=set.sheets[key.level];
         if (it==recent.end()) {
-            // Cache the stationary pixels at this light level. Only the
-            // rotor, moving power layer and beacons change between poses.
             if (recent.size()>=16) recent.pop_back();
             auto& f=recent.emplace_front();
             f.key=key;
-            for (int i=0;i<sizePx*sizePx;++i) f.pixels[i]=set.filtered(i,key,rotor,pulse);
-            f.sprite=texture(r,f.pixels,sizePx);
+            try {
+                f.pixels.resize(sheet.size*sheet.size);
+                for (int i=0;i<sheet.size*sheet.size;++i) f.pixels[i]=set.native(i,sheet,key,pose);
+                f.sprite=texture(r,f.pixels,sheet.size);
+            } catch (...) { recent.pop_front(); throw; }
         } else {
             recent.splice(recent.begin(),recent,it);
             auto& f=recent.front();
-            if (rotor==f.rotor && pulse==f.pulse) return f.sprite.get();
-            for (int i:set.animated) f.pixels[i]=set.filtered(i,key,rotor,pulse);
-            verify(SDL_UpdateTexture(f.sprite.get(),nullptr,f.pixels.data(),4*sizePx));
+            if (pose==f.pose) return f.sprite.get();
+            for (int i:sheet.animated) f.pixels[i]=set.native(i,sheet,key,pose);
+            verify(SDL_UpdateTexture(f.sprite.get(),nullptr,f.pixels.data(),4*sheet.size));
         }
-        recent.front().rotor=rotor;
-        recent.front().pulse=pulse;
+        recent.front().pose=pose;
         return recent.front().sprite.get();
+    }
+    void loadLevel(const fs::path& dir,int level) {
+        std::istringstream in(readFile(dir/"rig.txt"));
+        in.imbue(std::locale::classic());
+        std::string tag;
+        verify(bool(in>>tag) && (tag=="Generator-R21" || (!level && tag=="Generator-R11")));
+        if (!level) r21=tag=="Generator-R21";
+        auto gain=[&](float& value) {
+            float v=0;
+            verify(bool(in>>v) && v>=0 && v<=1 && (!level || value==v));
+            value=v;
+        };
+        for (auto& value:blink) gain(value);
+        if (r21) {
+            // The source contains one pulse and one gap. The extra three
+            // gaps stay zero, leaving all six fade samples untouched.
+            for (int i=0;i<GeneratorClock::coolPulse+GeneratorClock::coolGap;++i) {
+                gain(cold[i]);
+                verify((cold[i]>0)==(i<GeneratorClock::coolPulse));
+            }
+        }
+        for (int i=0;i<3;++i) {
+            const std::string state=i==2?"Ruin":i?"Damaged":"Normal";
+            layers[i].load(in,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"),level,r21 && i==0);
+        }
+        verify(!(in>>tag));
     }
 };
 void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
     pack.reset();
     try {
         auto next=std::make_shared<Pack>();
-        std::istringstream in(readFile(dir/"rig.txt"));
-        in.imbue(std::locale::classic());
-        std::string tag;
-        verify(bool(in>>tag) && tag=="Generator-R11");
-        for (auto& value:next->blink) verify(bool(in>>value) && value>=0 && value<=1);
-        material::icons(r,dir/"Icons"/"128",next->icons);
-        for (int i=0;i<3;++i) {
-            const std::string state=i==2?"Ruin":i?"Damaged":"Normal";
-            next->layers[i].load(in,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"));
+        next->loadLevel(dir,0);
+        if (next->r21) {
+            next->loadLevel(dir/"256x256",1);
+            next->loadLevel(dir/"128x128",2);
         }
-        verify(!(in>>tag));
+        material::icons(r,dir/"Icons"/"128",next->icons);
         pack=std::move(next);
     } catch (const std::exception& e) {
         std::error_code error;
-        if (fs::exists(dir/"rig.txt",error)) SDL_Log("Generator R11 load failed: %s (%s)",e.what(),SDL_GetError());
+        if (fs::exists(dir/"rig.txt",error)) SDL_Log("Generator load failed: %s (%s)",e.what(),SDL_GetError());
     }
+}
+bool GeneratorArt::hasEntrance() const { return pack && pack->r21; }
+float GeneratorArt::entrance(GeneratorClock clock,int state,bool powered) const {
+    return pack && !state && powered?pack->cold[clock.cool]:0.f;
 }
 bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect area{x-15,y-15,30,30};
     return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&area);
 }
 float GeneratorArt::coverage(int state,float x,float y) const {
-    if (!pack || x<-half || y<-half || x>=half || y>=half) return 0;
+    if (!pack || state<0 || state>2 || x<-half || y<-half || x>=half || y>=half) return 0;
     const int u=std::min(canvas-1,int((x+half)*canvas/extent)),v=std::min(canvas-1,int((y+half)*canvas/extent));
-    return pack->layers[state].day.off[v*canvas+u].a/255.f;
+    return pack->layers[state].sheets[0].day.off[v*canvas+u].a/255.f;
 }
 const std::vector<GeneratorLamp>& GeneratorArt::lamps(int state) const {
     static const std::vector<GeneratorLamp> empty;
@@ -340,17 +440,19 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
     const GeneratorClock clock(state<2?age:0);
     const int night=state==3?0:channel(darkness*255);
     const bool powered=state<2 && power>0;
-    const Key key{state,side,night,powered,powered && night>0 && coolReflections};
+    const int level=pack->r21?material::tier(r,extent,128):0;
+    const Key key{state,side,night,level,powered,powered && night>0 && coolReflections};
     const float pulse=state<2?beacon(clock,darkness):0;
-    // Keep the 512px canvas centred on the existing two-by-two footprint.
+    // Keep every canvas centred on the existing two-by-two footprint.
     const SDL_FRect dst{x+32-half,y+32-half,extent,extent};
     try {
-        auto* t=pack->get(r,key,clock.rotor,pulse);
+        auto* t=pack->get(r,key,{clock.rotor,pulse,entrance(clock,state,powered)});
         // The grey construction site uses day art only and still needs
         // the world tint. The placement preview is drawn after lighting.
         if (darkness>0 && state!=3 && masks && !ghost && !flash) {
-            auto& alpha=pack->cutouts[state];
-            if (!alpha) alpha=silhouette(r,pack->recent.front().pixels,sizePx);
+            auto& sheet=pack->layers[state].sheets[level];
+            auto& alpha=sheet.cutout;
+            if (!alpha) alpha=silhouette(r,pack->recent.front().pixels,sheet.size);
             masks->push_back({alpha,dst});
         }
         SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
