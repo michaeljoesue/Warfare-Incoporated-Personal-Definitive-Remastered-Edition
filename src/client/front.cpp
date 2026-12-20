@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <stdexcept>
 
 namespace wi::ui {
 using std::to_string;
@@ -83,13 +84,23 @@ void Front::start(const Setup& wanted) {
     s.seed=fixedSeed?fixedSeed:int(SDL_GetTicksNS()/1000%1000000)+1;
     auto next=std::make_unique<basin::ui::View>(folder);
     if (field) next->art=field->art;
-    next->fit(screen); next->begin(s); next->speed=prefs.speed;
+    next->fit(screen);
+    if (s.fourWay()) {
+        const char* base=SDL_GetBasePath();
+        if (!base) { tell("GAME DIRECTORY UNAVAILABLE"); return; }
+        const std::string dir(base);
+        try { next->adopt(Match::begin(s,std::filesystem::path(std::u8string(dir.begin(),dir.end())))); }
+        catch (const std::runtime_error&) { tell("FOURRIVERS.MAP MISSING OR INVALID"); return; }
+    } else next->begin(s);
+    next->speed=prefs.speed;
     field=std::move(next);
     // The quick save goes to the first free slot, so nothing is lost to it.
     std::error_code error;
     for (int i=0;i<slotCount;++i) if (!std::filesystem::exists(file(i),error)) { slot=i; break; }
     enter();
-    field->tell(s.mode==Mode::story?field->match.story()->brief.front():s.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"DESTROY THE EAST HEADQUARTERS");
+    field->tell(s.mode==Mode::story?field->match.story()->brief.front():
+        s.fourWay()?"YOU ARE CYAN   /   DEFEAT ALL THREE RIVALS   /   NO ALLIANCES":
+        s.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"DESTROY THE EAST HEADQUARTERS");
 }
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);

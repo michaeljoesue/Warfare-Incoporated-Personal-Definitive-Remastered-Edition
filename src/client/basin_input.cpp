@@ -197,6 +197,7 @@ void View::reset(int layout) {
 bool View::restore(bool backup) {
     if (!read(slot(folder,backup),world)) return false;
     match.setup={};
+    if (side>=world.sides()) side=0;
     selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
     clearTool(); recordFromHere();
     return true;
@@ -382,9 +383,9 @@ void View::command(int which) {
         tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":"SLOT MISSING OR INVALID");
         return;
     }
+    if (which==8 && (!match.tools() || match.setup.fourWay())) return;
     clearTool();
-    if (which==8 && !match.tools()) return;
-    if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
+    if (which==8) { side=(side+1)%world.sides(); selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
     if (which==0) {

@@ -124,9 +124,15 @@ void drawMenu(Canvas& c,const Front& f) {
     const auto* m=f.field?&f.field->match:nullptr;
     auto clock=[](int t) { t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60); };
     constexpr const char* about[basin::fields]{"ONE RIDGE WITH A PASS AT EACH END.","TWO BASINS IN OPPOSITE CORNERS.",
-        "BOTH SIDES START WITH A FULL BASE.","NOTHING BUT GROUND. YOU SET IT UP."};
+        "BOTH SIDES START WITH A FULL BASE.","NOTHING BUT GROUND. YOU SET IT UP.",
+        "RICH ORE   /   FOUR CORNER BASES"};
     switch (f.page) {
         case Page::skirmish:
+            if (f.setup.map==basin::fourRivers) {
+                info("FOUR RIVERS   /   64 X 64",about[f.setup.map],
+                     "YOU VS 3 AI   /   FREE FOR ALL","NO ALLIANCES. LAST BASE STANDING.");
+                break;
+            }
             info(std::string(basin::fieldNames[f.setup.map])+"   /   64 X 64",about[f.setup.map],
                 f.setup.map==3?"SPAWN AN HQ FOR EACH SIDE. F2 SWAPS.":"DESTROY THE EAST HQ TO WIN.","SPAWN AND TOOLS WORK HERE TOO"); break;
         case Page::story: {
@@ -141,6 +147,14 @@ void drawMenu(Canvas& c,const Front& f) {
             info(m->title(),std::string("COMPUTER   ")+basin::levelNames[m->setup.level],"GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
         case Page::finished: {
             const auto& w=m->world;
+            if (m->setup.fourWay()) {
+                auto row=[&](int i) {
+                    return std::string(basin::riverColors[i])+" "+std::to_string(w.team[i].kills)+"K "+(w.active(i)?"IN":"OUT");
+                };
+                info(std::string(w.result==1?"VICTORY":w.result==2?"DEFEAT":"DRAW")+"   /   "+clock(w.ticks),
+                     row(0)+"    "+row(1),row(2)+"    "+row(3),"FOUR RIVERS   /   K = KILLS");
+                break;
+            }
             auto line=[&](int s) { const auto& t=w.team[s]; return to_string(t.kills)+" KILLS  "+to_string(t.trained)+" TRAINED  "+to_string(t.delivered)+" CR"; };
             info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW","WEST  "+line(0),"EAST  "+line(1),m->title()); break;
         }

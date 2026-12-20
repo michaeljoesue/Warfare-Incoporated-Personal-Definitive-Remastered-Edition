@@ -19,6 +19,7 @@ template<class W,class F> void fields(W& w,F visit) {
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
     for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
     visit(w.fog,w.bases,w.result);
+    if (w.sides()>2) visit(w.eliminated);
     int effects=int(w.effects.size());
     visit(effects);
     if (effects<0 || effects>limit*8) return;
@@ -59,9 +60,10 @@ bool within(atlas::Point p,int k) {
     return p.x>=0 && p.y>=0 && p.x<32*width && p.y<32*height && (k<0 || cell(p.x/32,p.y/32)==k);
 }
 bool sane(const World& w) {
-    if (w.bases<0 || w.bases>3 || w.result<0 || w.result>3) return false;
+    if (w.bases<0 || w.bases>w.sideMask() || w.result<0 || w.result>3 ||
+        (w.eliminated & ~w.bases) || (w.eliminated && w.bases!=w.sideMask())) return false;
     if (w.fog<0 || w.fog>2) return false;
-    for (int v:w.sight) if (v<0 || v>15) return false;
+    for (int v:w.sight) if (v<0 || v>=(1<<(2*w.sides()))) return false;
     if (w.transit<0 || w.transit>128 || w.legs<0 || w.following<0 || w.yields<0 ||
         w.legs>1000000000 || w.following>1000000000 || w.yields>1000000000 ||
         w.nextTicket<1 || w.nextTicket>100000000 || w.receipts<0 || w.receipts>100000000) return false;
@@ -89,7 +91,7 @@ bool sane(const World& w) {
         for (int n:{b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies})
             if (n<0 || n>10000000) return false;
     for (const auto& e:w.effects)
-        if (e.kind<0 || e.kind>=count || e.side<0 || e.side>1 || !valid(e.origin) ||
+        if (e.kind<0 || e.kind>=count || e.side<0 || e.side>=w.sides() || !valid(e.origin) ||
             !valid(e.dest) || e.start<0 || e.start>w.ticks+8 || e.due<e.start || e.due>e.start+32 ||
             e.end<=w.ticks || e.end>e.due+corpse || e.from<0 || e.from>=w.serial || e.target<0 || e.target>=w.serial ||
             (e.damage<destroyed || e.damage>wounded)) return false;
@@ -97,7 +99,7 @@ bool sane(const World& w) {
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
-            a.side<0 || a.side>1 || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
+            !w.active(a.side) || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
             a.dir<0 || a.dir>7 || a.action<idle || a.action>settling || a.n<0 || a.n>queueMax ||
             a.stops<0 || a.stops>orderMax || a.cargo<0 || a.cargo>100 ||
             a.timer<0 || a.timer>8 || a.wait<0 || a.wait>10000000 || a.delay<0 || a.delay>1000 ||
@@ -174,11 +176,11 @@ std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
-    const bool lighting=w.light!=Daylight{};
+    const bool lighting=w.sides()>2 || w.light!=Daylight{};
     if (lighting) out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return (lighting?"BASIN-8 ":w.land.empty()?"BASIN-6 ":"BASIN-7 ")+std::to_string(digest(data))+"\n"+data;
+    return (w.sides()==4?"BASIN-9 ":lighting?"BASIN-8 ":w.land.empty()?"BASIN-6 ":"BASIN-7 ")+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
@@ -186,9 +188,11 @@ bool decode(const std::string& bytes,World& out) {
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
     bool hasLand=bytes.substr(0,pos)=="BASIN-7 "+hash;
-    const bool lighting=bytes.substr(0,pos)=="BASIN-8 "+hash;
+    const bool four=bytes.substr(0,pos)=="BASIN-9 "+hash;
+    const bool lighting=four || bytes.substr(0,pos)=="BASIN-8 "+hash;
     if (!lighting && !hasLand && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
     World w;
+    if (four) w.team.resize(4);
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     fields(w,[&](auto&... x){ ((in>>x),...); });

@@ -74,7 +74,7 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
     // Team paint uses five fixed palette shades. Swap just those.
     Shade now[5];
     for (int n=0;n<5;++n) now[n]=ramps[westPaint][n];
-    for (int livery:{int(eastPaint),int(sitePaint)}) {
+    for (int livery=eastPaint;livery<liveries;++livery) {
         bool painted=false;
         each([&](Uint8* p) {
             for (int n=0;n<5;++n) if (p[3] && p[0]==now[n][0] && p[1]==now[n][1] && p[2]==now[n][2]) {
@@ -83,7 +83,7 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
             }
         });
         if (!painted) break;
-        auto& target=livery==eastPaint?f.opposing:f.site;
+        auto& target=f.colors[livery];
         if (!upload(target)) { f.image.reset(); return false; }
         for (int n=0;n<5;++n) now[n]=ramps[livery][n];
     }
@@ -125,7 +125,7 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
                         complete=false; break;
                     }
                     if (!f.image) { f=image; f.x=part.x; f.y=part.y; }
-                    else f.overlays.push_back({image.image,image.opposing,image.site,part.x,part.y,image.w,image.h});
+                    else f.overlays.push_back({image.image,image.colors,part.x,part.y,image.w,image.h});
                 }
                 if (!complete) break;
                 f.blank=frame.layers.empty();
@@ -285,7 +285,7 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
     }
     if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
     auto dye=[&](const auto& layer) {
-        return (side==eastPaint && layer.opposing?layer.opposing:side==sitePaint && layer.site?layer.site:layer.image).get();
+        return (layer.colors[side]?layer.colors[side]:layer.image).get();
     };
     glowing(r,dye(f),dst,glow);
     if (!icon) for (const auto& layer:f.overlays) {

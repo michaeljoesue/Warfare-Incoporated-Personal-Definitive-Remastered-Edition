@@ -31,7 +31,7 @@ bool World::seen(int side,const Actor& a) const {
     return false;
 }
 void World::reveal() {
-    for (auto& v:sight) v&=3;
+    for (auto& v:sight) v&=sideMask();
     // The original stencils: nine tiles across for units, eleven for
     // buildings. Terrain does not block them.
     static constexpr int unit[]{2,3,4,4,4,4,4,3,2},building[]{2,4,4,5,5,5,5,5,4,4,2};
@@ -41,7 +41,7 @@ void World::reveal() {
         const int x=col(p)+a.def().w/2,y=row(p)+a.def().h/2;
         for (int j=-r;j<=r;++j) {
             const int half=large?building[j+r]:unit[j+r];
-            for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=5<<a.side;
+            for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=sightBits(a.side);
         }
     }
 }
@@ -50,7 +50,22 @@ void World::settle() {
     int live=0;
     for (const auto& a:all) if (a.ready() && (a.kind==hq || a.kind==dominion)) live|=1<<a.side;
     bases|=live;
-    if (bases!=3 || live==3 || !ticks) return;
+    if (bases!=sideMask() || live==bases || !ticks) return;
+    if (sides()>2) {
+        // A captured yard counts for its new owner. A deployed or mobile
+        // reserve HQ keeps a side in play. Resolve all losses together.
+        const int lost=bases & ~live & ~eliminated;
+        if (lost) {
+            eliminated|=lost;
+            for (auto& a:all) if (a.alive() && (lost&(1<<a.side))) retire(a);
+            reveal();
+        }
+        // Four-way skirmishes end for the human when their last base falls.
+        if (!live) result=3;
+        else if (!(live&1)) result=2;
+        else if (live==1) result=1;
+        return;
+    }
     // One for the west, two for the east. Simultaneous losses draw.
     result=live?live:3;
 }
@@ -137,7 +152,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
     // Settled front ranks must stay in the formation while Atlas shifts
     // vacancies through them. Turning them into idle walls can seal the
     // last unclaimed bay. Release the order atomically per destination.
-    std::vector<bool> pending(2*tiles);
+    std::vector<bool> pending(sides()*tiles);
     for (int i=0;i<int(units.size());++i)
         if (batch[i].goal>=0 && !batch[i].reach && !batch[i].visitor && !fleet.parked(i))
             pending[batch[i].team*tiles+batch[i].goal]=true;

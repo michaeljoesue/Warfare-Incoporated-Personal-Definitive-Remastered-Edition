@@ -55,7 +55,7 @@ std::string layout(const World& w) {
         out<<w.surface(p);
         if (col(p)==width-1) out<<'\n';
     }
-    out<<"setup "<<w.fog<<' '<<w.regrowth;
+    out<<(w.sides()==4?"setup4 ":"setup ")<<w.fog<<' '<<w.regrowth;
     for (auto& team:w.team) out<<' '<<team.credits<<' '<<team.tech;
     out<<'\n';
     if (w.light!=Daylight{}) out<<"light "<<w.light.start<<' '<<w.light.minutes<<'\n';
@@ -97,8 +97,9 @@ bool parse(const std::string& bytes,World& out) {
         fields.imbue(std::locale::classic());
         std::string op,extra;
         fields>>op;
-        if (op=="setup" && !setup && !started) {
+        if ((op=="setup" || op=="setup4") && !setup && !started) {
             setup=true;
+            if (op=="setup4") w.team.resize(4);
             if (!(fields>>w.fog>>w.regrowth) || w.fog<0 || w.fog>2 || w.regrowth<0 || w.regrowth>2) return false;
             for (auto& t:w.team)
                 if (!(fields>>t.credits>>t.tech) || t.credits<0 || t.credits>100000000 || t.tech<0 || t.tech>3) return false;

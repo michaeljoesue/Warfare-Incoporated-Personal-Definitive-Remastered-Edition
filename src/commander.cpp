@@ -39,10 +39,20 @@ int Commander::home(const World& w) const {
 // Bases face each other, so an unseen one is looked for straight across.
 int Commander::guess(const World& w) const {
     const int at=home(w);
+    if (w.sides()==4) {
+        // Search an adjacent start first, then the other flank. All three
+        // commanders use the same rule, with no preference for player zero.
+        const int d=waves%2?3:1;
+        for (int offsetSide:{d,4-d,2}) {
+            const int enemy=(side+offsetSide)%4;
+            if (w.active(enemy)) return offset(riverStart[enemy],1,1);
+        }
+        return at;
+    }
     return at<0?-1:cell(width-1-col(at),std::abs(2*row(at)-height)>height/3?height-1-row(at):row(at));
 }
 int Commander::front(const World& w) const {
-    const int at=home(w),to=guess(w);
+    const int at=home(w),to=w.sides()==4?cell(31,31):guess(w);
     if (at<0 || to<0) return -1;
     const double n=std::max(1.,std::hypot(col(to)-col(at),row(to)-row(at)));
     for (int d:{9,8,10,7,11,6}) {
@@ -350,7 +360,11 @@ void Commander::think(World& w) {
         }
         // One fast look at the other side tells the first attack where to go.
         if (level && !scout && w.ticks>900)
-            if (const int id=w.first(side,eagle)) { scout=id; w.direct(id,guess(w)); }
+            if (const int id=w.first(side,eagle)) {
+                scout=id;
+                if (w.sides()==4) advance(w,id,guess(w));
+                else w.direct(id,guess(w));
+            }
         if (scout && w.ticks>style.first+2000) { if (w.get(scout)) scout=0; if (!scout) scout=w.serial; }
     }
     campaign(w);

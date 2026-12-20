@@ -7,6 +7,7 @@
 
 namespace wi::basin {
 constexpr int width=64,height=64,tiles=width*height,limit=1100,queueMax=50;
+constexpr int maxSides=4;
 constexpr int cell(int x,int y) { return x>=0 && x<width && y>=0 && y<height?y*width+x:-1; }
 constexpr bool valid(int p) { return p>=0 && p<tiles; }
 constexpr int col(int p) { return p%width; }
@@ -182,7 +183,11 @@ struct Daylight {
 struct World {
     Daylight light;
     int ticks=0,serial=1,regrowth=0;
-    std::array<Faction,2> team{};
+    std::vector<Faction> team=std::vector<Faction>(2);
+    int sides() const { return int(team.size()); }
+    int sideMask() const { return (1<<sides())-1; }
+    int eliminated=0;
+    bool active(int side) const { return side>=0 && side<sides() && !(eliminated&(1<<side)); }
     std::vector<int> ore=std::vector<int>(tiles),rock=ore,vein=ore;
     // Maps carry ground, roads, water and bridge decks. Atlas still uses rock.
     // An empty layer means the original, generated layout.
@@ -203,7 +208,9 @@ struct World {
     bool fireAt(int id,int dest);
     bool protect(int id,int p,bool patrolRoute=false,int ally=0);
     std::vector<int> sight=std::vector<int>(tiles);
-    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&((fog==2?5:4)<<side))); }
+    // Low bits remember exploration, high bits are the current sight of each side.
+    int sightBits(int side) const { return ((1<<sides())|1)<<side; }
+    bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(fog==2?sightBits(side):1<<(sides()+side)))); }
     bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
     bool seen(int side,const Actor& a) const;
     void reveal();

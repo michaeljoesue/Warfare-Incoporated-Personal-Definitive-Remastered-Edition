@@ -175,6 +175,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         check(snap && SDL_ReadSurfacePixel(snap.get(),0,0,&red,&g,&b0,&alpha) && red!=7,"layer pixels");
     }
     check(multi.show(r,b::guard,18,0,120,150,true,false,3),"east paint composition");
+    check(multi.show(r,b::guard,18,0,120,184,2,false,3) &&
+          multi.show(r,b::guard,18,0,120,218,3,false,3),"gold and violet paint composition");
     auto color=[&](int sx,int sy) {
         const SDL_Rect rect{sx,sy,1,1};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> snap(SDL_RenderReadPixels(r,&rect),SDL_DestroySurface);
@@ -184,6 +186,7 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     };
     for (int x0:{111,132}) {
         check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82000,"team swatch");
+        check(color(x0+2,180)==0xf6b612 && color(x0+2,214)==0xbb62ff,"four team swatches");
         check(color(x0+10,112)==0x7d7d7d && color(x0+10,146)==0x7d7d7d,"neutral paint");
         check(color(x0+17,112)==0x070809 && color(x0+17,146)==0x070809,"transparent key");
         check(color(x0+3,117)==0x0c1014 && color(x0+3,151)==0x0c1014,"dark sprite detail");
@@ -217,6 +220,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         check(multi.hd.packsRead==1 && multi.hd.pictures==1 && multi.hd.broken==2 && multi.hd.has(18) && !multi.hd.has(19),"HD manifest");
         check(multi.show(r,b::guard,18,0,200,200,0,false,0) && color(203,207)==0x0074e8 && color(212,207)==0x5a5a5a,"HD west");
         check(multi.show(r,b::guard,18,0,200,220,1,false,0) && color(203,227)==0xe82000 && color(212,227)==0x5a5a5a,"HD east");
+        check(multi.show(r,b::guard,18,0,200,280,2,false,0) && color(203,287)==0xf6b612,"HD gold");
+        check(multi.show(r,b::guard,18,0,200,300,3,false,0) && color(203,307)==0xbb62ff,"HD violet");
         check(color(194,205)==0x070809 && color(194,225)==0x070809,"classic shadow under HD sprite");
         multi.sharp=false;
         check(multi.show(r,b::guard,18,0,200,240,0,false,0) && color(194,236)==0x0074e8 && color(202,236)==0x7d7d7d,"classic switch");
@@ -985,7 +990,7 @@ static void healthBarCheck(SDL_Renderer* r,const std::filesystem::path& root) {
             const auto pos=v.toScreen(v.point(*w.get(id)));
             const SDL_Rect at{int(pos.x)-10,int(pos.y)-18,1,1};
             std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&at),SDL_DestroySurface);
-            Uint8 red,green,blue,alpha;
+            Uint8 red=0,green=0,blue=0,alpha=0;
             check(sample && SDL_ReadSurfacePixel(sample.get(),0,0,&red,&green,&blue,&alpha),"HP readback");
             return red==0x63 && green==0xe4 && blue==0xc6;
         };
@@ -1013,6 +1018,39 @@ static void healthBarCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     std::filesystem::remove(folder);
     std::printf("HEALTH BARS menu+key=ok selected+hover+damage+repair=ok replay=ok\n");
 }
+static void fourPlayerCheck(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
+    namespace b=wi::basin;
+    Front f(root);
+    f.fixedSeed=37;
+    choose(f,0); choose(f,0);
+    for (int i=0;i<b::fourRivers;++i) choose(f,1);
+    check(f.setup.map==b::fourRivers && f.menu()[2].starts_with("3 COMPUTERS"),"four way menu");
+    if (pictures) frame(f,r,(root/"rivers-menu.png").string().c_str());
+    choose(f,0);
+    check(f.field && f.field->match.setup.fourWay() && f.field->world.sides()==4 && f.field->paused,"four way launch");
+    auto& v=*f.field;
+    if (pictures) frame(f,r,(root/"rivers-start.png").string().c_str());
+    key(f,SDLK_F2); click(f,1310,40);
+    check(v.side==0,"no CPU takeover");
+    key(f,SDLK_F4); key(f,SDLK_F4);
+    check(!v.world.fog,"four way full vision");
+    for (int i=0;i<4;++i) {
+        v.center(b::riverStart[i]);
+        if (pictures) frame(f,r,(root/("rivers-base-"+std::to_string(i)+".png")).string().c_str());
+        else f.draw(r);
+    }
+    for (int i=0;i<45;++i) v.step();
+    key(f,SDLK_F5); check(bool(v.playback),"four way replay started");
+    for (int i=0;i<50 && v.playback;++i) v.replayTick();
+    check(v.replayOk && !v.playback,"four way replay");
+    for (int i=1;i<4;++i) {
+        check(v.world.erase(v.world.first(i,b::hq)),"remove rival");
+        v.step();
+        check((v.world.result==1)==(i==3),"last rival wins");
+    }
+    f.visit(Page::finished); f.draw(r);
+    std::printf("RIVERS UI 1P+3AI locked=ok replay=ok last_base=ok\n");
+}
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -1024,6 +1062,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     SDL_GetRenderVSync(r,&vsync);
     std::printf("RENDER driver=%s vsync=%d directory=%s\n",name,vsync,root.string().c_str());
     healthBarCheck(r,root);
+    fourPlayerCheck(r,root,true);
     Front f(root);
     choose(f,0); choose(f,3);
     auto& v=*f.field;
@@ -2246,6 +2285,7 @@ void smoke(SDL_Renderer* r) {
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
     terrainTest(r);
     healthBarCheck(r,root);
+    fourPlayerCheck(r,root,false);
     markerCheck(r,root);
     mapCheck(r,root);
     daylightCheck(r,root);

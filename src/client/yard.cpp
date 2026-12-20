@@ -190,7 +190,7 @@ struct Frame {
 };
 }
 struct YardArt::Pack {
-    material::Texture icons[2];
+    material::Texture icons[maxSides];
     std::array<float,30> blink{};
     std::array<YardLamp,7> fixed{};
     std::array<YardLights,360> tracks{};
@@ -290,7 +290,7 @@ float YardArt::entrance(YardClock clock,int state,bool powered) const {
 }
 bool YardArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect dst{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&dst);
+    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&dst);
 }
 bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock clock,float darkness,
                    bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {

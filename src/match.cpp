@@ -81,7 +81,7 @@ const Mission& mission(int n) {
     static const auto all=makeMissions();
     return all.at(std::size_t(n));
 }
-Match Match::begin(const Setup& s) {
+Match Match::begin(const Setup& s,const std::filesystem::path& maps) {
     Match m;
     m.setup=s;
     auto& w=m.world;
@@ -89,8 +89,18 @@ Match Match::begin(const Setup& s) {
     if (s.map<0 || s.map>=(s.mode==Mode::story?missions:fields) || s.level<0 || s.level>=levels || s.seed<1 || s.fog<1 || s.fog>2)
         throw std::invalid_argument("match setup");
     m.cpu.level=s.level; m.cpu.random=std::uint32_t(s.seed)*2654435761u|1u;
-    w.regrowth=1;
-    if (s.mode==Mode::skirmish && s.map) w=World::start(s.map-1);
+    if (s.fourWay()) {
+        if (!readMap(maps/"FourRivers.map",w) || w.sides()!=4) throw std::runtime_error("FourRivers.map");
+        for (int i=0;i<4;++i) {
+            const auto* yard=w.get(w.first(i,hq));
+            if (!yard || yard->pos!=riverStart[i]) throw std::runtime_error("FourRivers.map start");
+        }
+        for (int i=0;i<2;++i) {
+            auto& ai=m.rivals[i];
+            ai.side=i+2; ai.level=s.level; ai.builds=true;
+            ai.random=(m.cpu.random^((i+1)*2246822519u))|1u;
+        }
+    } else if (s.mode==Mode::skirmish && s.map) w=World::start(s.map-1);
     else {
         w=World::start(2);
         crossing(w);
@@ -133,8 +143,14 @@ Match Match::begin(const Setup& s) {
     return m;
 }
 void Match::survey() {
-    for (int side=0;side<2;++side) if (const auto* base=world.get(world.first(side,hq)))
-        for (int p=0;p<tiles;++p) if (sq(col(p)-col(base->pos)-1)+sq(row(p)-row(base->pos))<=sq(15)) world.sight[p]|=1<<side;
+    for (int side=0;side<world.sides();++side) if (const auto* base=world.get(world.first(side,hq))) {
+        const int x=col(base->pos),y=row(base->pos);
+        for (int p=0;p<tiles;++p) {
+            const bool known=setup.fourWay()?sq(2*(col(p)-x)-3)+sq(2*(row(p)-y)-3)<=sq(30):
+                                             sq(col(p)-x-1)+sq(row(p)-y)<=sq(15);
+            if (known) world.sight[p]|=1<<side;
+        }
+    }
     world.reveal();
 }
 bool Match::signal() {
@@ -211,9 +227,15 @@ void Match::script() {
 }
 void Match::step() {
     news.clear();
+    const int previous=world.eliminated;
     world.step();
-    if (setup.mode==Mode::sandbox || world.result) return;
-    cpu.think(world);
+    if (free() || world.result) return;
+    if (world.active(1)) cpu.think(world);
+    if (setup.fourWay()) {
+        for (auto& ai:rivals) if (world.active(ai.side)) ai.think(world);
+        for (int i=1;i<4;++i) if ((world.eliminated^previous)&(1<<i))
+            news.push_back(std::string(riverColors[i])+" ELIMINATED");
+    }
     if (setup.mode==Mode::story) script();
 }
 
@@ -224,30 +246,41 @@ std::uint32_t digest(const std::string& s) {
     return v;
 }
 // Everything but the world, as plain numbers.
-template<class M,class F> void numbers(M& m,F visit) {
-    int mode=int(m.setup.mode),builds=m.cpu.builds;
-    visit(mode); visit(m.setup.map); visit(m.setup.level); visit(m.setup.funds); visit(m.setup.fog); visit(m.setup.seed);
-    auto& c=m.cpu;
+template<class C,class F> void commanderNumbers(C& c,F visit) {
+    int builds=c.builds;
     visit(builds); visit(c.side); visit(c.level); visit(c.random);
-    if constexpr (!std::is_const_v<M>) { m.setup.mode=Mode(mode); c.builds=builds!=0; }
+    if constexpr (!std::is_const_v<C>) c.builds=builds!=0;
     for (auto* v:{&c.phase,&c.stage,&c.target,&c.since,&c.nextRaid,&c.waves,&c.broken,&c.scout,&c.infantry,&c.vehicles}) visit(*v);
     int n=int(c.raid.size()),k=int(c.known.size());
     visit(n); visit(k);
     if (n<0 || n>limit || k<0 || k>tiles) throw std::runtime_error("match sizes");
-    if constexpr (!std::is_const_v<M>) { c.raid.resize(std::size_t(n)); c.known.resize(std::size_t(k)); }
+    if constexpr (!std::is_const_v<C>) { c.raid.resize(std::size_t(n)); c.known.resize(std::size_t(k)); }
     for (auto& v:c.raid) visit(v);
     for (auto& v:c.known) { visit(v.pos); visit(v.kind); visit(v.id); }
+}
+template<class M,class F> void numbers(M& m,F visit) {
+    int mode=int(m.setup.mode);
+    visit(mode); visit(m.setup.map); visit(m.setup.level); visit(m.setup.funds); visit(m.setup.fog); visit(m.setup.seed);
+    if constexpr (!std::is_const_v<M>) m.setup.mode=Mode(mode);
+    commanderNumbers(m.cpu,visit);
+    if (m.setup.fourWay()) for (auto& ai:m.rivals) commanderNumbers(ai,visit);
     for (auto& v:m.fired) visit(v);
     for (auto* v:{&m.relay,&m.held,&m.signals,&m.linked}) visit(*v);
 }
 bool sane(const Match& m) {
     const auto& s=m.setup;
-    const auto& c=m.cpu;
     if ((s.mode!=Mode::skirmish && s.mode!=Mode::story) || s.map<0 || s.map>=(s.mode==Mode::story?missions:fields) ||
         s.level<0 || s.level>=levels || s.fog<1 || s.fog>2 || s.seed<1 || s.funds<0 || s.funds>1000000) return false;
-    if (c.level!=s.level || c.side!=1 || !c.random || c.phase<0 || c.phase>2 || (c.stage!=-1 && !valid(c.stage)) || (c.target!=-1 && !valid(c.target))) return false;
-    for (const auto& k:c.known) if (!valid(k.pos) || k.kind<hrc || k.kind>=count || k.id<0) return false;
-    for (int v:{c.since,c.nextRaid,c.waves,c.broken,c.scout,c.infantry,c.vehicles,m.relay,m.held,m.signals,m.linked}) if (v<0) return false;
+    if (m.world.sides()!=(s.fourWay()?4:2)) return false;
+    for (int side=1;side<m.world.sides();++side) {
+        const auto& c=side==1?m.cpu:m.rivals[side-2];
+        if (c.level!=s.level || c.side!=side || !c.random || c.phase<0 || c.phase>2 ||
+            (c.stage!=-1 && !valid(c.stage)) || (c.target!=-1 && !valid(c.target)) ||
+            (s.fourWay() && !c.builds)) return false;
+        for (const auto& k:c.known) if (!valid(k.pos) || k.kind<hrc || k.kind>=count || k.id<0) return false;
+        for (int v:{c.since,c.nextRaid,c.waves,c.broken,c.scout,c.infantry,c.vehicles}) if (v<0) return false;
+    }
+    for (int v:{m.relay,m.held,m.signals,m.linked}) if (v<0) return false;
     for (int v:m.fired) if (v<0 || v>m.world.ticks) return false;
     return m.linked<=1 && (m.tools() || m.world.fog==s.fog);
 }

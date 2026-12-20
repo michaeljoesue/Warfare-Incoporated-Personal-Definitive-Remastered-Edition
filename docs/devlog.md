@@ -1,5 +1,21 @@
 # 开发日志
 
+## 2026-12-21 · 四河富矿区四人遭遇战合并记录
+
+[PR #49](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/49) 新增 [FourRivers.map](../maps/FourRivers.map)。在 `PLAY → SKIRMISH → MAP` 选择 `FOUR RIVERS / 4P`，点 `START` 后按空格开始。离线试玩包 `WI-FourRivers-eda64bc574.zip` 对应 [`eda64bc574`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/eda64bc5747e6f2f56a0f94cbf36034c8450c254)。本次补记仅更新开发日志。
+
+### 四方混战规则
+
+- 玩家在西北角（青），三台电脑分别在东北角（红）、东南角（金）和西南角（紫）。四方互为敌人，资金、供电、视野和侦察情报各自独立。电脑自行采矿、扩建、训练和进攻。所有单位与采矿车沿用 T03 八方向寻路。
+- 64×64 地图共有 684 格满矿，四个象限各 171 格，矿脉会恢复。各方开局都有建造厂、发电站、加工厂、仓库、采矿车、一辆 EAGLE 和两名 GUARD。加工厂卸矿口统一朝南，因此调整了南侧两座加工厂的位置。按开局静态地形与建筑计算，四个卸矿口到最近矿格均为 3 步，12 步内各有 93 格矿。
+- 失去全部建造厂和 DOMINION 的一方出局。玩家存活时，淘汰前两家电脑后对局继续，淘汰最后一家即获胜。四方同时失去基地则平局。右上角和小地图使用四种阵营色。此图禁用 F2 接管电脑，F4 切换全图时所有阵营都能看到全图。
+- 四人存档保留三台电脑的指挥状态、各方视野和出局记录。双人地图、任务和旧存档沿用原有格式。Windows 发行包随程序提供 `FourRivers.map`。
+
+### 验证结果与范围
+
+- [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/50680327839)通过了对局规则、Windows 构建与窗口测试、OpenD2K Modern 车队对照。普通难度、现代迷雾、起始资金 5,000、随机种子 37 的无人操作对局中，三台电脑均完成采矿交付、建造和训练。第 1,267 个模拟步（约 101 秒）出现首次电脑间射击，到第 3,434 步共记录 707 次，三家均开过火。另测三对电脑的六个攻击方向，全部能互相锁定。射击次数来自这一局，未统计多局胜率。
+- 存读档后继续模拟、回放、击杀归属、DOMINION 保留阵营、逐家淘汰和胜负判定均通过。重新解压离线包并逐项核对 2,777 个文件，其中 2,768 项为本机素材。Direct3D 11 实机检查覆盖四方基地与小地图。建造厂 360 帧施工循环、发电站断电灯光、卸矿入账与小地图平滑移动回归通过。个人素材和实机截图仅保存在本机。
+
 ## 2026-12-21 · T06.7 建筑光晕、血条与夜间渲染合并记录
 
 [PR #48](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/48) 合并了夜间烟雾修复、建造厂绘制优化、建筑光晕修复和血条显示设置。对应的离线试玩包为 `WI-T06.7-Offline-cfa4e8f433.zip`，游戏代码对应 [`cfa4e8f433`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/cfa4e8f43303c5eed96755caef3a42482f13d54a)。本次补记仅修改开发日志。

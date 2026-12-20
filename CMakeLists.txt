@@ -12,6 +12,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+  configure_file(maps/FourRivers.map maps/FourRivers.map COPYONLY)
   add_executable(wi_tests tests/basin_test.cpp)
   target_link_libraries(wi_tests PRIVATE wi_core)
   add_test(NAME sandbox COMMAND wi_tests)
@@ -30,6 +31,8 @@ if(WI_BUILD_CLIENT)
     src/client/terrain.cpp src/client/generator.cpp src/client/yard.cpp src/client/daylight.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
   add_custom_command(TARGET wi_front POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/FourRivers.map"
+      "$<TARGET_FILE_DIR:wi_front>/FourRivers.map"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/TwinFords.map"
       "$<TARGET_FILE_DIR:wi_front>/TwinFords.map" VERBATIM)
   # Private assets are optional on the build machine. Installed copies

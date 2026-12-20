@@ -97,9 +97,88 @@ void honest() {
     }
     std::cout<<"HONEST hidden units ignored, books balance\n";
 }
+void freeForAll() {
+    const Setup setup{Mode::skirmish,fourRivers,1,5000,1,37};
+    auto m=Match::begin(setup);
+    auto& w=m.world;
+    check(w.bases==15 && w.sides()==4 && w.safe() && !w.result,"four starting positions");
+    check(m.cpu.side==1 && m.rivals[0].side==2 && m.rivals[1].side==3 &&
+          m.cpu.random!=m.rivals[0].random && m.rivals[0].random!=m.rivals[1].random,"independent commanders");
+    int ore=0;
+    for (int p=0;p<tiles;++p) {
+        ore+=w.ore[p];
+        check(w.ore[p]==w.ore[cell(63-col(p),row(p))] && w.ore[p]==w.ore[cell(col(p),63-row(p))],"equal ore");
+    }
+    check(ore>=30000 && w.regrowth,"rich ore");
+    for (int s=0;s<4;++s) {
+        check(w.first(s,hq) && w.first(s,bullpup) && w.first(s,processor) && w.first(s,generator) &&
+              w.team[s].credits==setup.funds && !w.grid(s).brownout(),"four economies");
+        const auto pad=offset(w.get(w.first(s,processor))->pos,1,2);
+        check(w.get(w.first(s,bullpup))->pos==pad,"truck starts at its own unloading bay");
+        for (int i=0;i<4;++i)
+            check(w.visible(s,riverStart[i])==(s==i) && w.known(s,riverStart[i])==(s==i),"private sight");
+    }
+    Match saved;
+    int cpuShots=0,attackers=0,firstShot=0;
+    // No orders or extra units. Observe projectiles actually fired at other computers.
+    while (!w.result && w.ticks<6000) {
+        m.step();
+        if (w.ticks==1400) check(decode(encode(m),saved) && saved==m,"four way save");
+        if (w.ticks>1400 && w.ticks<=1450) {
+            saved.step(); check(saved==m,"four way deterministic continuation");
+        }
+        for (const auto& e:w.effects) if (e.start==w.ticks && e.damage==shot && e.side>0) {
+            const auto* victim=w.get(e.target);
+            if (victim && victim->side>0 && victim->side!=e.side) {
+                if (!firstShot) firstShot=w.ticks;
+                ++cpuShots; attackers|=1<<e.side;
+            }
+        }
+        if (!(w.ticks%250)) check(w.safe(),"four way traffic");
+        if (w.ticks>=3500 && cpuShots>=10 && (attackers&(attackers-1))) break;
+    }
+    std::cout<<"RIVERS ore="<<ore<<" ticks="<<w.ticks<<" CPU shots="<<cpuShots
+             <<" attackers="<<attackers<<" first="<<firstShot<<std::endl;
+    check(cpuShots>0 && (attackers&(attackers-1)),"computers fought each other");
+    for (int i=1;i<4;++i) check(w.team[i].builtCount && w.team[i].trained && w.team[i].delivered,"each AI built, trained and mined");
+    check(!w.team[0].trained && !w.team[0].builtCount,"human retains control");
+    check(decode(encode(m),saved) && saved==m,"raid state saved");
+    for (int i=0;i<50;++i) { m.step(); saved.step(); check(m==saved,"raid resume"); }
+
+    // Verify both directions for every pair, even if one base falls before they meet.
+    m=Match::begin(setup);
+    int units[4]{};
+    for (int s=1;s<4;++s) {
+        units[s]=w.spawn(s,guard,cell(29+s,31));
+        check(units[s]!=0,"crossfire guard");
+    }
+    w.reveal();
+    for (int s=1;s<4;++s) for (int t=1;t<4;++t) if (s!=t) {
+        check(!w.direct(units[s],w.get(units[t])->pos) && w.get(units[s])->action==attack &&
+              w.get(units[s])->target==units[t],"all computer pairs are hostile");
+    }
+    m=Match::begin(setup);
+    const int tank=w.spawn(3,broadsword,cell(30,31)),enemy=w.spawn(2,guard,cell(31,31));
+    check(tank && enemy,"crossfire units");
+    w.get(enemy)->hp=1;
+    for (int i=0;i<30 && w.get(enemy);++i) w.step();
+    check(!w.get(enemy) && w.team[3].kills==1 && w.team[2].lost==1 && !w.team[0].kills,"AI kill attribution");
+    const int reserve=w.spawn(2,dominion,cell(35,32));
+    check(reserve && w.erase(w.first(2,hq)),"loss of one base");
+    m.step(); check(!w.result && w.active(2),"mobile reserve keeps faction alive");
+    w.erase(reserve); m.step();
+    check(!w.result && !w.active(2) && !w.first(2,processor) && !w.spawn(2,guard,cell(32,32)),"one defeated");
+    check(decode(encode(m),saved) && saved==m,"elimination saved");
+    w.erase(w.first(1,hq)); m.step(); check(!w.result && w.active(3),"two defeated");
+    w.erase(w.first(3,hq)); m.step(); check(w.result==1,"last base wins");
+    m=Match::begin(setup); w.erase(w.first(0,hq)); m.step(); check(w.result==2,"human defeat");
+    m=Match::begin(setup);
+    for (int s=0;s<4;++s) w.erase(w.first(s,hq));
+    m.step(); check(w.result==3,"four way draw");
+}
 void unattended() {
-    // The last map is empty, so there is nobody to lose.
-    for (int map=0;map<fields-1;++map) for (int level=0;level<levels;++level) {
+    // The three populated duel maps. Empty Map and Four Rivers have their own tests.
+    for (int map:{0,1,2}) for (int level=0;level<levels;++level) {
         auto m=Match::begin({Mode::skirmish,map,level,5000,1+map%2,3});
         Match half;
         while (!m.world.result && m.world.ticks<20000) { m.step(); if (m.world.ticks==2000) check(decode(encode(m),half),"half way"); }
@@ -176,6 +255,6 @@ void workshop() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { files(); traffic(); honest(); workshop(); unattended(); stories(); if (argc==1) ladder(); }
+    try { freeForAll(); files(); traffic(); honest(); workshop(); unattended(); stories(); if (argc==1) ladder(); }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }
