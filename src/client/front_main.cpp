@@ -74,7 +74,7 @@ int run(bool test,bool audit,bool review) {
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
         std::printf("GENERATOR ready=%d R21=%d\n",int(art.reactor.ready()),int(art.reactor.hasEntrance()));
-        std::printf("YARD R13=%d\n",int(art.yard.ready()));
+        std::printf("YARD ready=%d T24=%d\n",int(art.yard.ready()),int(art.yard.hasEntrance()));
         if (review) reviewField(r.get(),art);
 #else
         (void)review;

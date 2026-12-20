@@ -17,6 +17,19 @@ Texture texture(SDL_Renderer*,const Image&,int size);
 Texture silhouette(SDL_Renderer*,const Image&,int size);
 void icons(SDL_Renderer*,const std::filesystem::path&,Texture (&out)[2]);
 
+// Include the window's logical presentation in the projected sprite size.
+// Both building packs keep at least 4/3 source texels per pixel at a switch.
+inline int tier(SDL_Renderer* r,float extent,int smallest) {
+    float zoom=1;
+    SDL_GetRenderScale(r,&zoom,nullptr);
+    int w=0,h=0;
+    SDL_FRect view{};
+    SDL_RendererLogicalPresentation mode{};
+    if (SDL_GetRenderLogicalPresentation(r,&w,&h,&mode) && w>0 &&
+        SDL_GetRenderLogicalPresentationRect(r,&view) && view.w>0) zoom*=view.w/w;
+    return extent*zoom<=smallest*.75f?2:extent*zoom<=smallest*1.5f?1:0;
+}
+
 struct Radiance {
     float r=0,g=0,b=0;
     float level() const { return (r+2*g+b)*.25f; }
@@ -26,8 +39,8 @@ struct Radiance {
 // The artist's Power plane includes beam direction, shadows and moving
 // occluders. Use it at full resolution for direct light. A short filtered
 // copy supplies only the softer coloured light reflected by nearby surfaces.
-template<int sizePx> struct Reflections {
-    static constexpr int block=8,side=sizePx/block;
+template<int sizePx,int block=8> struct Reflections {
+    static constexpr int side=sizePx/block;
     static_assert(sizePx%block==0 && side>=2);
     using Grid=std::array<Radiance,side*side>;
     Grid field{},temp{};

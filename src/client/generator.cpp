@@ -418,18 +418,6 @@ bool GeneratorArt::hasEntrance() const { return pack && pack->r21; }
 float GeneratorArt::entrance(GeneratorClock clock,int state,bool powered) const {
     return pack && !state && powered?pack->cold[clock.cool]:0.f;
 }
-static int generatorLevel(SDL_Renderer* r) {
-    // About 1.33 or more source texels per output pixel at the two
-    // transition points. Logical size and world anchor never change.
-    float zoom=1;
-    SDL_GetRenderScale(r,&zoom,nullptr);
-    int w=0,h=0;
-    SDL_FRect view{};
-    SDL_RendererLogicalPresentation mode{};
-    if (SDL_GetRenderLogicalPresentation(r,&w,&h,&mode) && w>0 &&
-        SDL_GetRenderLogicalPresentationRect(r,&view) && view.w>0) zoom*=view.w/w;
-    return extent*zoom<=96?2:extent*zoom<=192?1:0;
-}
 bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect area{x-15,y-15,30,30};
     return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&area);
@@ -452,7 +440,7 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
     const GeneratorClock clock(state<2?age:0);
     const int night=state==3?0:channel(darkness*255);
     const bool powered=state<2 && power>0;
-    const int level=pack->r21?generatorLevel(r):0;
+    const int level=pack->r21?material::tier(r,extent,128):0;
     const Key key{state,side,night,level,powered,powered && night>0 && coolReflections};
     const float pulse=state<2?beacon(clock,darkness):0;
     // Keep every canvas centred on the existing two-by-two footprint.
