@@ -24,10 +24,11 @@ struct Lighting {
     std::shared_ptr<Buffer> buffer;
     void paint(SDL_Renderer*,const View&,Atmosphere);
 };
-// Both tracks use simulation ticks, including the interpolated fraction.
-// One revolution per second at 60 RPM, one warning pulse every two seconds.
+// Independent tracks follow simulation age, including the interpolated fraction.
+// The door pulse is six samples at 30 Hz, followed by four eight-frame gaps.
 struct GeneratorClock {
-    int rotor,blink;
+    static constexpr int coolPulse=6,coolGap=8,coolPeriod=coolPulse+4*coolGap;
+    int rotor,blink,cool;
     explicit GeneratorClock(double age);
 };
 struct GeneratorLamp {
@@ -52,6 +53,8 @@ public:
     bool icon(SDL_Renderer*,float x,float y,int side) const;
     float coverage(int state,float x,float y) const;
     const std::vector<GeneratorLamp>& lamps(int state) const;
+    bool hasEntrance() const;
+    float entrance(GeneratorClock clock,int state,bool powered) const;
     float beacon(GeneratorClock clock,float darkness) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,double age,
               float darkness,float power,bool flash=false,bool ghost=false,

@@ -24,7 +24,7 @@ Atmosphere sky(double phase) {
 }
 float intensity(const Actor& a,bool shortage,double ticks) {
     if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
-    // The R11 damaged artwork already has a different set of working lamps.
+    // The damaged Generator artwork already has a different set of working lamps.
     if (a.kind==generator || a.kind==hq) return shortage?0.f:1.f;
     const double phase=ticks+a.id*3.17;
     float gain=1;
