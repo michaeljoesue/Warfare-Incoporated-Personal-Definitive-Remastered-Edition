@@ -920,9 +920,22 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     check(v.art.reactor.hasEntrance() && v.art.yard.hasEntrance(),"missing R21 or T24 art");
     smokeBoundary(r,v,root);
     nightMaterialCheck(r,v);
-    auto save=[&](const std::string& stem) {
+    std::vector<Uint8> firstZoom;
+    auto save=[&](const std::string& stem,int visit=0) {
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
         check(image && SDL_SavePNG(image.get(),(root/(stem+".png")).string().c_str()),"review scene");
+        if (visit!=1 && visit!=5) return;
+        image.reset(SDL_ConvertSurface(image.get(),SDL_PIXELFORMAT_RGBA32));
+        check(image && image->w==1440 && image->h==900,"zoom review surface");
+        // Ignore UI timestamps, platform alpha and row padding.
+        std::vector<Uint8> rgb;
+        rgb.reserve(1022*700*3);
+        for (int y=94;y<794;++y) {
+            const auto* row=static_cast<Uint8*>(image->pixels)+y*image->pitch;
+            for (int x=25;x<1047;++x) for (int k=0;k<3;++k) rgb.push_back(row[x*4+k]);
+        }
+        if (visit==1) firstZoom.swap(rgb);
+        else check(rgb==firstZoom,"yard zoom round trip changed pixels");
     };
     auto scene=[&] {
         v.reset(2); v.cam.zoom=3; v.center(b::cell(11,7)); v.x=1050; v.y=99; w.light={3,0};
@@ -943,10 +956,12 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
             v.cam.zoom=percent*.01f;
             v.center(b::cell(11,7));
             f.draw(r);
-            save("crane-"+std::to_string(pose)+"-"+std::to_string(percent)+(++visit==5?"-repeat":""));
+            ++visit;
+            save("crane-"+std::to_string(pose)+"-"+std::to_string(percent)+(visit==5?"-repeat":""),visit);
             check(SDL_RenderPresent(r),"pose present");
         }
     }
+    std::printf("CRANE poses=4 scales=100,150,200,300,100 map_rgb=identical\n");
     for (int native=0;native<=(gpu?1:0);++native) {
         if (native) {
             const auto* desktop=SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window));
