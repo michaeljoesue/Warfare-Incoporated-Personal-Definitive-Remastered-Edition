@@ -12,12 +12,12 @@ constexpr float mx=84,my=301,mw=554,mh=55,pitch=65;
 enum class Page { home,play,skirmish,story,custom,loading,saving,options,video,sound,keys,moreKeys,
     quit,paused,finished,restart,abandon,field };
 inline constexpr int slotCount=4;
-enum Binding { repeatKey,loopKey,attack,hold,cancel,selectAll,pause,rateKey,replayKey,saveKey,loadKey,bindCount };
+enum Binding { repeatKey,loopKey,attack,hold,cancel,selectAll,pause,rateKey,replayKey,saveKey,loadKey,barsKey,bindCount };
 inline constexpr std::array<SDL_Keycode,bindCount> defaults{
-    SDLK_T,SDLK_C,SDLK_F,SDLK_S,SDLK_X,SDLK_A,SDLK_SPACE,SDLK_TAB,SDLK_F5,SDLK_F6,SDLK_F9
+    SDLK_T,SDLK_C,SDLK_F,SDLK_S,SDLK_X,SDLK_A,SDLK_SPACE,SDLK_TAB,SDLK_F5,SDLK_F6,SDLK_F9,SDLK_V
 };
 inline constexpr const char* bindNames[]{"BUILD SAME AGAIN","LOOP PRODUCTION","ATTACK MOVE","STOP","CANCEL JOB",
-    "SELECT ALL","PAUSE","SPEED","REPLAY","SAVE","LOAD"};
+    "SELECT ALL","PAUSE","SPEED","REPLAY","SAVE","LOAD","TOGGLE HEALTH BARS"};
 std::string keyName(SDL_Keycode key);
 inline constexpr int sizes[][2]{{960,600},{1152,720},{1280,800},{1440,900},{1600,1000},{1920,1080},
     {2560,1440},{3200,1800},{3840,2160}};
@@ -34,6 +34,7 @@ struct Prefs {
     bool full=false;
     // Layout units per real pixel in percent. Zero follows Windows.
     int size=0;
+    bool alwaysBars=true;
     std::array<SDL_Keycode,bindCount> key=defaults;
     std::array<int,6> gain{75,50,75,50,75,25};
     bool operator==(const Prefs&) const=default;
@@ -93,5 +94,6 @@ struct Front {
 #ifdef WI_FRONT_TEST
 void smoke(SDL_Renderer*);
 void reviewField(SDL_Renderer*,const basin::ui::Art&);
+void reviewRendering(SDL_Window*,SDL_Renderer*,bool);
 #endif
 }

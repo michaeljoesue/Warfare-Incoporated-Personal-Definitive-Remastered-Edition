@@ -2,6 +2,9 @@
 #include "structure_art.hpp"
 #include <algorithm>
 #include <cmath>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 #include <fstream>
 #include <list>
 #include <locale>
@@ -46,6 +49,16 @@ struct Bank {
     std::ifstream file;
     std::array<Uint32,392> offsets{};
     Bytes base,scratch,patch;
+    struct Range { Uint32 first,end; };
+    std::vector<Range> changed;
+    // Restore only the touched runs before seeking to another pose. A full
+    // T24 day/night reset otherwise copies 42 MiB every animation sample.
+    void touch(Uint32 first,Uint32 len) {
+        if (!len) return;
+        if (!changed.empty() && first>=changed.back().first && first<=changed.back().end+256)
+            changed.back().end=std::max(changed.back().end,first+len);
+        else changed.push_back({first,first+len});
+    }
     int count=0;
     void open(const fs::path& path,int size,bool modern) {
         count=size*size;
@@ -72,14 +85,23 @@ struct Bank {
             p+=8;
             const Uint32 capacityBytes=fan?Uint32(14*count):Uint32(base.size());
             verify(start<capacityBytes && len<=capacityBytes-start && len<=n-p);
-            if (!fan) std::copy_n(patch.data()+p,len,scratch.data()+start);
-            else for (Uint32 j=0;j<len;++j) {
-                // All three rotors were accumulated as signed integers at
-                // import. Only one of the two halves can be nonzero per byte.
-                const int at=int(start+j);
-                Uint8& value=scratch[at%(7*count)];
-                const int d=patch[p+j];
-                value=Uint8(std::clamp(value+(at<7*count?d:-d),0,255));
+            if (!fan) {
+                touch(start,len);
+                std::copy_n(patch.data()+p,len,scratch.data()+start);
+            } else {
+                // A run may straddle the two signed planes. Split it once,
+                // rather than dividing for every channel of every fan.
+                const Uint32 plane=7*count;
+                const Uint32 positive=start<plane?std::min(plane-start,len):0;
+                touch(start,positive);
+                for (Uint32 j=0;j<positive;++j)
+                    scratch[start+j]=Uint8(std::min(255,scratch[start+j]+patch[p+j]));
+                if (positive<len) {
+                    const Uint32 offset=start+positive-plane;
+                    touch(offset,len-positive);
+                    for (Uint32 j=0;j<len-positive;++j)
+                        scratch[offset+j]=Uint8(std::max(0,scratch[offset+j]-patch[p+positive+j]));
+                }
             }
             p+=len;
         }
@@ -92,7 +114,10 @@ struct Bank {
             base.swap(pixels);
         }
         if (!clock.work && !clock.fan) return base;
-        scratch=base;
+        if (scratch.empty()) scratch=base;
+        for (const auto& span:changed)
+            std::copy_n(base.data()+span.first,span.end-span.first,scratch.data()+span.first);
+        changed.clear();
         if (clock.work) apply(clock.work+1,false);
         if (clock.fan) apply(clock.fan+361,true);
         return scratch;
@@ -121,9 +146,9 @@ struct Frame {
             return Pixel{night[p],night[p+1],night[p+2],night[4*i+3]};
         };
         if (litSurface) reflected.build(incident);
-        for (int i=0;i<N;++i) {
+        auto shadePixel=[&](int i) {
             const int a=4*i,b=3*i;
-            if (!day[a+3]) { pixels[i]={}; continue; }
+            if (!day[a+3]) { pixels[i]={}; return; }
             auto mix=[&](int j,float f) { return day[j]+(night[j]-day[j])*f; };
             const auto light=litSurface?illuminate(n,lamp,incident(i),reflected.sample(i)):SurfaceLight{n,{}};
             const auto& [shade,bounce]=light;
@@ -143,7 +168,24 @@ struct Frame {
                 p.r=lit(b,p.r,bounce.r); p.g=lit(b+1,p.g,bounce.g); p.b=lit(b+2,p.b,bounce.b);
             }
             pixels[i]=p;
+        };
+#ifdef _MSC_VER
+        // The MSVC parallel algorithms use the Windows thread pool. Workers
+        // read immutable material planes and write disjoint rows. SDL upload
+        // stays on the renderer thread after the whole frame is ready.
+        if constexpr (sizePx>=512) {
+            static constexpr auto bands=[] {
+                std::array<int,64> result{};
+                for (int i=0;i<64;++i) result[i]=i;
+                return result;
+            }();
+            std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int band) {
+                for (int i=band*(N/64);i<(band+1)*(N/64);++i) shadePixel(i);
+            });
+            return;
         }
+#endif
+        for (int i=0;i<N;++i) shadePixel(i);
     }
 };
 }

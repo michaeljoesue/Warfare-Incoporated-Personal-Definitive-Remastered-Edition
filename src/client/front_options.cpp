@@ -20,13 +20,22 @@ bool parse(std::istream& file,Prefs& p) {
     if (id=="WI-FRONT-2") { if (!(file>>skip>>skip>>skip>>skip>>p.video>>skip)) return false; }
     else if (id=="WI-FRONT-3") { if (!(file>>p.video)) return false; }
     else if (id=="WI-FRONT-4") { if (!(file>>p.video>>p.size)) return false; }
-    else if (id!="WI-FRONT-5" || !(file>>p.video>>p.full>>p.size)) return false;
+    else if (id=="WI-FRONT-5") { if (!(file>>p.video>>p.full>>p.size)) return false; }
+    else if (id!="WI-FRONT-6" || !(file>>p.video>>p.full>>p.size>>p.alwaysBars)) return false;
     // Full screen used to be one more window size.
-    if (id!="WI-FRONT-5" && p.video==6) { p.full=true; p.video=2; }
+    if (id!="WI-FRONT-5" && id!="WI-FRONT-6" && p.video==6) { p.full=true; p.video=2; }
     if (p.video<0 || p.video>=sizeCount || p.size<0 || p.size>300 || p.size%25 ||
         (p.speed!=1 && p.speed!=2 && p.speed!=4 && p.speed!=8)) return false;
     std::set<SDL_Keycode> used;
-    for (auto& code:p.key) if (!(file>>code) || !allowed(code) || !used.insert(code).second) return false;
+    for (int i=0;i<bindCount;++i) {
+        auto& code=p.key[i];
+        if (i==barsKey && id!="WI-FRONT-6") {
+            // Preserve every old assignment, including a custom V.
+            for (auto candidate:{SDLK_V,SDLK_L,SDLK_K,SDLK_Y,SDLK_U,SDLK_I,SDLK_O,SDLK_Q,SDLK_W,SDLK_E,SDLK_N,SDLK_Z})
+                if (!used.count(candidate)) { code=candidate; break; }
+        } else if (!(file>>code)) return false;
+        if (!allowed(code) || !used.insert(code).second) return false;
+    }
     for (auto& gain:p.gain) if (!(file>>gain) || gain<0 || gain>100 || gain%25) return false;
     file>>std::ws;
     return file.eof();
@@ -51,7 +60,7 @@ void Front::storePrefs() {
     try {
         const auto& p=prefs;
         std::ofstream file(folder/"front.new",std::ios::trunc);
-        file<<"WI-FRONT-5 "<<p.speed<<" "<<p.video<<" "<<p.full<<" "<<p.size;
+        file<<"WI-FRONT-6 "<<p.speed<<" "<<p.video<<" "<<p.full<<" "<<p.size<<" "<<p.alwaysBars;
         for (auto code:p.key) file<<" "<<code;
         for (auto gain:p.gain) file<<" "<<gain;
         file<<"\n";
@@ -138,7 +147,8 @@ std::vector<std::string> Front::menu() const {
             const auto real=windowSize(prefs.video,desk());
             m={std::string("FULL SCREEN   /   ")+(prefs.full?"ON":"OFF"),
                "WINDOW SIZE   /   "+to_string(real[0])+" X "+to_string(real[1]),
-               "INTERFACE SIZE   /   "+(prefs.size?to_string(prefs.size)+"%":std::string("AUTOMATIC"))}; break;
+               "INTERFACE SIZE   /   "+(prefs.size?to_string(prefs.size)+"%":std::string("AUTOMATIC")),
+               std::string("ALWAYS SHOW HP BARS   /   ")+(prefs.alwaysBars?"ON":"OFF")}; break;
         }
         case Page::sound: {
             const char* names[]{"MASTER","INTERFACE","BATTLE","ORDERS","ALERTS","MUSIC"};
@@ -158,7 +168,8 @@ void Front::settings(int i) {
         if (i<3) { visit(i==0?Page::video:i==1?Page::sound:Page::keys); return; }
         prefs.speed=prefs.speed==8?1:prefs.speed*2;
     } else if (page==Page::video) {
-        if (i==2) {
+        if (i==3) prefs.alwaysBars=!prefs.alwaysBars;
+        else if (i==2) {
             // Only sizes that make a difference in this window.
             const int next=prefs.size?prefs.size+25:75;
             prefs.size=next>250 || next>most*100?0:next;
@@ -172,7 +183,7 @@ void Front::settings(int i) {
         prefs.gain[i]=(prefs.gain[i]+25)%125;
     } else {
         if (i==6 && page==Page::keys) { visit(Page::moreKeys); return; }
-        if (i==5 && page==Page::moreKeys) prefs.key=defaults;
+        if (i==bindCount-6 && page==Page::moreKeys) prefs.key=defaults;
         else { rebind=page==Page::keys?i:6+i; until=0; return; }
     }
     storePrefs();

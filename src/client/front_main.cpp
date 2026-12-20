@@ -6,17 +6,22 @@
 #include <memory>
 #include <string_view>
 namespace wi::ui {
-int run(bool test,bool audit,bool review) {
+int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("WI  /  Copper Crossing    T06.7",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
-        SDL_CreateRenderer(window.get(),test?"software":nullptr),SDL_DestroyRenderer);
+        SDL_CreateRenderer(window.get(),test && !accelerated?"software":nullptr),SDL_DestroyRenderer);
     require(bool(r));
     require(SDL_SetRenderLogicalPresentation(r.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH));
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
 #ifdef WI_FRONT_TEST
+    if (rendering) {
+        std::setvbuf(stdout,nullptr,_IONBF,0);
+        reviewRendering(window.get(),r.get(),accelerated);
+        return 0;
+    }
     if (test && !audit) { smoke(r.get()); return 0; }
 #endif
     require(SDL_SetWindowMinimumSize(window.get(),960,600));
@@ -134,7 +139,10 @@ int main(int argc,char** argv) {
         wi::ui::require(SDL_Init(SDL_INIT_VIDEO));
         const bool review=argc==2 && std::string_view(argv[1])=="--review-library";
         const bool audit=review || (argc==2 && std::string_view(argv[1])=="--check-library");
-        code=wi::ui::run(audit || (argc==2 && std::string_view(argv[1])=="--smoke"),audit,review);
+        const bool gpu=argc==2 && std::string_view(argv[1])=="--review-gpu";
+        const bool rendering=gpu || (argc==2 && std::string_view(argv[1])=="--review-software");
+        code=wi::ui::run(audit || rendering || (argc==2 && std::string_view(argv[1])=="--smoke"),
+                         audit,review,rendering,gpu);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"GAME error %s\n",e.what());
         if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);

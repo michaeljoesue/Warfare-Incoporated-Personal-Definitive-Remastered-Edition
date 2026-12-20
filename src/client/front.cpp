@@ -192,6 +192,16 @@ void Front::event(const SDL_Event& e) {
     if (page==Page::field) {
         SDL_Event input=e;
         if (e.type==SDL_EVENT_KEY_DOWN) {
+            // Display choices don't belong to orders, saves or the replay tape.
+            if (e.key.key==prefs.key[barsKey] && !field->report && !field->help && !field->leave && !field->confirm) {
+                if (!e.key.repeat) {
+                    prefs.alwaysBars=!prefs.alwaysBars;
+                    storePrefs();
+                    auto& viewer=field->playback?*field->playback:*field;
+                    viewer.tell(prefs.alwaysBars?"HP BARS   /   ALWAYS":"HP BARS   /   SELECTED, HOVERED OR DAMAGED");
+                }
+                return;
+            }
             for (int i=0;i<bindCount;++i) if (prefs.key[i]==e.key.key) {
                 input.key.key=defaults[i]; break;
             }
