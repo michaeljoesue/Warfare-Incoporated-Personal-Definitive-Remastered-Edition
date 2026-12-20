@@ -12,9 +12,12 @@ namespace wi::basin::ui {
 GeneratorClock::GeneratorClock(double age) {
     // 25 simulation ticks are two seconds. Deriving both indices from age
     // avoids drift at fractional speeds, after a pause or when seeking a replay.
-    const double cycle=std::fmod(std::max(0.,age),12.5);
+    const double cycle=std::fmod(std::max(0.,age),25.);
     rotor=int(cycle*60/12.5+1e-6)%60;
-    blink=int(cycle*30/12.5+1e-6)%30;
+    // The R11 pulse straddles sample zero. Hold the dark midpoint for
+    // one extra second so the rise and fall keep their original duration.
+    const int sample=int(cycle*30/12.5+1e-6)%60;
+    blink=sample<45?std::min(sample,15):sample-30;
 }
 namespace {
 namespace fs=std::filesystem;

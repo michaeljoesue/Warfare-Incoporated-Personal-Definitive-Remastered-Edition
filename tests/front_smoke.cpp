@@ -805,10 +805,26 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     check(pixels(field)!=west,"headlight direction");
     std::printf("LIGHTING sky=continuous minimap=identical pause=ok fog=hidden headlights=ok\n");
     using b::ui::GeneratorClock;
-    for (int i=0;i<120;++i) {
+    for (int i=0;i<240;++i) {
         const GeneratorClock clock(i*12.5/60);
-        check(clock.rotor==i%60 && clock.blink==i/2%30,"generator game clock");
+        const int phase=i/2%60;
+        const int pulse=phase<=15?phase:phase<45?15:phase-30;
+        check(clock.rotor==i%60 && clock.blink==pulse,"generator game clock");
     }
+    v.reset(1); key(f,SDLK_SPACE);
+    for (int speed:{1,2,4,8}) {
+        check(f.rate()==speed,"warning light game speed");
+        for (int turn=1;turn<=2;++turn) {
+            const Uint64 realNs=1000000000ULL/speed;
+            Uint64 debt=realNs*60*f.rate();
+            while (f.consumeTime(debt)) {}
+            v.present(0);
+            const GeneratorClock clock(w.ticks+v.subTick);
+            check(clock.rotor==0 && clock.blink==(turn==1?15:0),"warning period at speed");
+        }
+        key(f,SDLK_TAB);
+    }
+    key(f,SDLK_SPACE);
     b::World site;
     const int power=site.spawn(0,b::generator,b::cell(60,60));
     check(power && site.at(b::cell(61,61))==power && !site.at(b::cell(62,61)) &&
@@ -818,15 +834,16 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         a.hp=hp;
         check(b::ui::intensity(a,true,15)==0 && b::ui::intensity(a,false,15)==1,"main power circuit");
     }
-    std::printf("GENERATOR footprint=2x2 rpm=60 blink_hz=1 main_outage=off\n");
+    std::printf("GENERATOR footprint=2x2 rpm=60 blink_hz=0.5 speeds=1+2+4+8 main_outage=off\n");
     if (!library) return;
     check(v.art.reactor.ready(),"private generator pack");
     const auto& reactor=v.art.reactor;
     check(reactor.lamps(0).size()==11 && reactor.lamps(1).size()==7 && reactor.lamps(2).empty(),"R11 fixtures");
     check(reactor.beacon(GeneratorClock(0),1)==1 && reactor.beacon(GeneratorClock(6.25),1)==0 &&
-          reactor.beacon(GeneratorClock(12.5),1)==1 && reactor.beacon(GeneratorClock(0),0)==0,"warning curve");
+          reactor.beacon(GeneratorClock(12.5),1)==0 && reactor.beacon(GeneratorClock(18.75),1)==0 &&
+          reactor.beacon(GeneratorClock(25),1)==1 && reactor.beacon(GeneratorClock(0),0)==0,"warning curve");
     // Read back the actual sprite separately from the world lighting pass.
-    // A full turn takes 12.5 ticks. The dark half-cycle moves only the blades.
+    // The rotor makes two complete turns between warning peaks.
     auto sample=[&](int state,float night,float grid,double ticks,SDL_Rect area) {
         check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
               reactor.draw(r,105,105,0,state,ticks,night,grid),"R11 sprite draw");
@@ -891,6 +908,8 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             for (float grid:{0.f,1.f}) {
                 check(sample(state,0,grid,0,red)==sample(state,0,grid,6.25,red),"day beacon lit");
                 const auto high=sample(state,1,grid,0,red),trough=sample(state,1,grid,6.25,red);
+                check(sample(state,1,grid,12.5,red)==trough && sample(state,1,grid,25,red)==high,
+                      "R11 beacon must skip the second rotor turn");
                 for (std::size_t i=0;i<high.size();++i) pulse[int(grid)]+=int(high[i])-int(trough[i]);
             }
             check(pulse[0]>0 && std::abs(pulse[1]-pulse[0])<pulse[0]/4,"beacon on main circuit");
@@ -1032,13 +1051,14 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     check(!w.grid(1).brownout() && lightLevels(1)==redLit && pixels(field)!=still,"outage isolation");
     shot("brownout");
     w.ticks=81; v.subTick=.25f; shot("brownout-low");
-    w.ticks=87; v.subTick=.5f; shot("brownout-peak");
+    w.ticks=87; v.subTick=.5f; shot("brownout-mid");
+    w.ticks=100; v.subTick=0; shot("brownout-peak");
     w.light={1,0}; shot("day-outage");
     w.light={3,0};
     overload(1);
     shot("both-outage");
     checkNoReflection();
-    w.ticks=93; v.subTick=.75f; shot("both-outage-low");
+    w.ticks=106; v.subTick=.25f; shot("both-outage-low");
     v.subTick=0;
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
     v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;

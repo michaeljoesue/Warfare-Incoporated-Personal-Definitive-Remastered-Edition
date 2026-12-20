@@ -20,7 +20,7 @@ struct Lighting {
     void paint(SDL_Renderer*,const View&,Atmosphere);
 };
 // Both tracks use simulation ticks, including the interpolated fraction.
-// One revolution at twice the authored 30 RPM, one warning pulse per second.
+// One revolution per second at 60 RPM, one warning pulse every two seconds.
 struct GeneratorClock {
     int rotor,blink;
     explicit GeneratorClock(double age);
