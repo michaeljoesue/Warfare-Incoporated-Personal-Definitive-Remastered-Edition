@@ -227,7 +227,7 @@ struct Layers {
         // Surface shading follows the sky. Recover metal detail in
         // proportion to the same work light that illuminates the pad.
         const float lamps=lampLevel(n);
-        const float shade=k.powered?n-.60f*lamps:n;
+        const float shade=surfaceShade(n,k.powered);
         auto surface=[shade](int u,int v){return channel(u+shade*(v-u));};
         auto mix=[lamps](int u,int v){return u+lamps*(v-u);};
         Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};

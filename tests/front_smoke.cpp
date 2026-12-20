@@ -1194,12 +1194,79 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         check(gain>0,"missing weld during blackout");
     }
     check(yardPixels(2,1,true,{52.5,52.5})==yardPixels(2,1,false,{}),"moving yard ruin");
+    // Compare fully covered edge pixels in the lit world with the same
+    // frame rendered directly. A low-res inset used to leave a blue ring.
+    v.reset(2); w.light={3,0};
+    const int testYard=w.spawn(0,b::hq,b::cell(8,6));
+    check(testYard && w.spawn(0,b::generator,b::cell(14,7)),"yard and generator reference");
+    v.x=1050; v.y=99;
+    for (int zoom:{1,2,3}) {
+        v.cam.zoom=float(zoom); v.center(b::cell(11,7));
+        for (int load:{0,1}) {
+            std::array<int,3> demand{};
+            if (load) for (int i=0;i<3;++i)
+                demand[i]=w.spawn(0,b::radar,b::cell(50+i*3,25));
+            check(w.grid(0).brownout()==bool(load),"yard lighting supply");
+            const auto center=v.point(*w.get(testYard));
+            const float x=center.x-16,y=center.y-16;
+            const SDL_Rect area{int(std::round(x*zoom)),int(std::round(y*zoom))+5*zoom,128*zoom,116*zoom};
+            auto capture=[&]() {
+                std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+                check(im && im->w==area.w && im->h==area.h,"yard edge readback");
+                std::vector<Uint8> data;
+                for (int j=0;j<area.h;++j) {
+                    const auto* row=static_cast<const Uint8*>(im->pixels)+j*im->pitch;
+                    data.insert(data.end(),row,row+4*area.w);
+                }
+                return data;
+            };
+            v.until=0; f.draw(r);
+            const auto lit=capture();
+            std::vector<b::ui::YardMask> masks;
+            check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+                  SDL_SetRenderScale(r,float(zoom),float(zoom)) &&
+                  yard.draw(r,x,y,0,0,{},1,!load,false,false,&masks) &&
+                  SDL_SetRenderScale(r,1,1) && masks.size()==1,"yard edge reference");
+            const auto native=capture();
+            check(SDL_RenderClear(r) && SDL_SetRenderScale(r,float(zoom),float(zoom)) &&
+                  SDL_SetTextureColorMod(masks.front().texture.get(),255,255,255) &&
+                  SDL_RenderTexture(r,masks.front().texture.get(),nullptr,&masks.front().bounds) &&
+                  SDL_SetRenderScale(r,1,1),"yard silhouette");
+            const auto alpha=capture();
+            const int reach=4*zoom;
+            int edge=0,delta=0,level=0;
+            for (int j=reach;j<area.h-reach;++j) for (int i=reach;i<area.w-reach;++i) {
+                const int at=(j*area.w+i)*4;
+                if (alpha[at]<254) continue;
+                if (alpha[at-4*reach] && alpha[at+4*reach] &&
+                    alpha[at-4*reach*area.w] && alpha[at+4*reach*area.w]) continue;
+                ++edge;
+                for (int c=0;c<3;++c) delta+=std::abs(int(lit[at+c])-int(native[at+c]));
+                level+=lit[at]+2*lit[at+1]+lit[at+2];
+            }
+            check(edge>100,"missing opaque edge samples");
+            std::printf("YARD edge zoom=%d outage=%d samples=%d luma=%.2f error=%.3f\n",
+                        zoom,load,edge,level/(4.*edge),delta/(3.*edge));
+            check(delta<3*edge*4 && (load || level>4*edge*62),"yard edge tinted twice");
+            if (zoom==3) {
+                shot(load?"yard-pair-outage":"yard-pair");
+                if (!load) for (auto biome:b::ui::biomes) {
+                    v.biome=biome;
+                    shot(std::string("yard-ground-")+b::ui::terrainName(biome));
+                }
+                v.biome=b::ui::Biome::grass;
+            }
+            if (load) for (int id:demand) check(w.erase(id),"remove yard test load");
+        }
+    }
     v.reset(2); v.cam.zoom=3; v.center(b::cell(10,7)); v.x=1050; v.y=99;
     w.light={1,0};
     for (int s:{0,1}) {
         check(w.spawn(s,b::hq,b::cell(6+s*5,6)) && w.spawn(s,b::generator,b::cell(7+s*5,11)),"yard exhibit");
     }
     shot("yard-day");
+    w.light={0,0}; shot("yard-dawn");
+    w.light={2,0}; shot("yard-dusk");
     w.light={3,0}; shot("yard-night");
     for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator,b::cell(7+s*5,3)),"yard start");
     for (int i=1;i<=52;++i) {

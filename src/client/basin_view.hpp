@@ -40,6 +40,7 @@ struct Art {
     mutable HdLibrary hd;
     GeneratorArt reactor;
     YardArt yard;
+    mutable std::vector<YardMask> yardMasks;
     float darkness=0;
     bool shortage[2]{};
     bool sharp=true;

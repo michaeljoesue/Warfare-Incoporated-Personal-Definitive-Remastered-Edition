@@ -67,8 +67,8 @@ struct Bank {
             verify(n-p>=8);
             const Uint32 start=word(patch.data()+p),len=word(patch.data()+p+4);
             p+=8;
-            const Uint32 limit=(fan?14:17)*N;
-            verify(start<limit && len<=limit-start && len<=n-p);
+            const Uint32 capacityBytes=(fan?14:17)*N;
+            verify(start<capacityBytes && len<=capacityBytes-start && len<=n-p);
             if (!fan) std::copy_n(patch.data()+p,len,scratch.data()+start);
             else for (Uint32 j=0;j<len;++j) {
                 // All three rotors were accumulated as signed integers at
@@ -101,13 +101,19 @@ struct Frame {
     Texture sprite;
     void shade(const Bytes& day,const Bytes& night) {
         const float n=key.night/255.f,lamp=lampLevel(n);
+        const float shade=surfaceShade(n,key.power);
         for (int i=0;i<N;++i) {
             const int a=4*i,b=3*i;
             if (!day[a+3]) { pixels[i]={}; continue; }
             auto mix=[&](int j,float f) { return day[j]+(night[j]-day[j])*f; };
-            Pixel p{channel(mix(a,n)),channel(mix(a+1,n)),channel(mix(a+2,n)),day[a+3]};
-            p=paint(p,channel(mix(7*N+i,n)),key.side);
+            Pixel p{channel(mix(a,shade)),channel(mix(a+1,shade)),channel(mix(a+2,shade)),day[a+3]};
+            p=paint(p,channel(mix(7*N+i,shade)),key.side);
             if (key.state!=2) {
+                // Soft warm bounce across the larger roof, gantry and apron.
+                // Keep the darkest recesses and bright highlights distinct.
+                const float light=(p.r+2*p.g+p.b)/1020.f;
+                const float bounce=key.power?lamp*std::min(1.f,light*7)*(1-light):0;
+                p.r=channel(p.r+9*bounce); p.g=channel(p.g+7*bounce); p.b=channel(p.b+4*bounce);
                 auto lit=[&](int j,Uint8 v) {
                     // Welding and its negative correction are authored into
                     // the work pose. A blackout cuts only the Power plane.
@@ -129,6 +135,21 @@ struct YardArt::Pack {
     std::array<YardLights,360> tracks{};
     Bank bank[3][2];
     std::list<Frame> cache;
+    // Only Work can change the silhouette. Keep references from this draw
+    // alive even if the colour texture cache rolls over before lighting.
+    struct Cutout { int state,work; material::Texture alpha; };
+    std::list<Cutout> cutouts;
+    material::Image white;
+    material::Texture cutout(SDL_Renderer* r,const Key& key) {
+        for (const auto& c:cutouts)
+            if (c.state==key.state && c.work==key.work) return c.alpha;
+        if (cutouts.size()>=8) cutouts.pop_back();
+        white.resize(N);
+        const auto& pixels=cache.front().pixels;
+        for (int i=0;i<N;++i) white[i]={255,255,255,pixels[i].a};
+        cutouts.push_front({key.state,key.work,material::texture(r,white,sizePx)});
+        return cutouts.front().alpha;
+    }
     SDL_Texture* get(SDL_Renderer* r,Key key,YardClock clock) {
         const auto found=std::find_if(cache.begin(),cache.end(),[&](const Frame& f){return f.key==key;});
         if (found!=cache.end()) {
@@ -182,7 +203,7 @@ bool YardArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&dst);
 }
 bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock clock,float darkness,
-                   bool powered,bool flash,bool ghost) const {
+                   bool powered,bool flash,bool ghost,std::vector<YardMask>* masks) const {
     if (!pack || state<0 || state>2 || clock.work<0 || clock.work>=360 ||
         clock.fan<0 || clock.fan>=30 || clock.blink<0 || clock.blink>=30) return false;
     if (state==2) clock={};
@@ -191,20 +212,11 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
     const SDL_FRect dst{x+64-half,y+64-half,extent,extent};
     try {
         auto* t=pack->get(r,key,clock);
+        if (darkness>0 && masks && !ghost && !flash) masks->push_back({pack->cutout(r,key),dst});
         SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
         SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
         return SDL_RenderTexture(r,t,nullptr,&dst);
     } catch (const std::exception& e) { SDL_Log("Yard frame failed: %s",e.what()); return false; }
-}
-YardMask YardArt::mask(int state,int work) const {
-    if (pack) for (const auto& f:pack->cache)
-        if (f.key.state==state && f.key.work==work) return {f.pixels.data()};
-    return {nullptr};
-}
-float YardMask::coverage(int,float x,float y) const {
-    if (!pixels || x<-half || y<-half || x>=half || y>=half) return 0;
-    const int i=std::min(sizePx-1,int((x+half)*sizePx/extent)),j=std::min(sizePx-1,int((y+half)*sizePx/extent));
-    return pixels[j*sizePx+i].a/255.f;
 }
 const std::array<SDL_FPoint,7>& YardArt::lamps() const { return pack->fixed; }
 const YardLights& YardArt::lights(YardClock clock) const { return pack->tracks.at(clock.work); }

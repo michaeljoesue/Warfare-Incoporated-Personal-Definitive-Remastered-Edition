@@ -350,7 +350,7 @@ void effects(Canvas& c,const View& v,bool ground) {
                 if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
                     if (e.kind==hq) {
-                        if (!v.art.yard.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false))
+                        if (!v.art.yard.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false,false,false,&v.art.yardMasks))
                             v.art.show(c.r,hq,2,0,u,t+16,e.side);
                     } else if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
                                    c.r,u-16,t-16,e.side,2,0,v.art.darkness,0)))
@@ -679,6 +679,7 @@ void View::draw(SDL_Renderer* r) {
     art.hd.frame();
     const auto skyNow=sky(world.light.position(world.ticks,subTick));
     art.darkness=skyNow.darkness;
+    art.yardMasks.clear();
     for (int team:{0,1}) art.shortage[team]=world.grid(team).brownout();
     // The map has its own magnification. The frame drawn later tidies its edge.
     c.magnify(scale());
@@ -701,6 +702,7 @@ void View::draw(SDL_Renderer* r) {
     for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
     effects(c,*this,false);
     lighting.paint(r,*this,skyNow);
+    art.yardMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
     for (std::size_t i=0;i<order.size();++i) indicators(c,*this,*order[i].second,painted[i]);
     if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {

@@ -322,7 +322,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
     if (k==hq) {
         if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
-                      a.ready() && !shortage[a.side],glow)) return true;
+                      a.ready() && !shortage[a.side],glow,false,&yardMasks)) return true;
         // Centre the legacy 3x2 fallback in a build without private art.
         x+=16; y+=32;
     }

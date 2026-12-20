@@ -18,6 +18,11 @@ Atmosphere sky(double phase);
 constexpr float lampLevel(float darkness) {
     return darkness*darkness*(3-2*darkness);
 }
+// Both private structures recover the same share of their daytime detail
+// from the powered work lights. The night material stays intact on outage.
+constexpr float surfaceShade(float darkness,bool powered) {
+    return powered?darkness-.60f*lampLevel(darkness):darkness;
+}
 float intensity(const Actor&,bool shortage,double ticks);
 struct Lighting {
     struct Buffer;

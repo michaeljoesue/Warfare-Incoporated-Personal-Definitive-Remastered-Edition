@@ -53,7 +53,7 @@ Texture surface(SDL_Renderer* r,SDL_BlendMode blend) {
 // on the ground, and an additive pass handles lamps and flashes. Work is
 // bounded by the viewport and by each light's local rectangle.
 struct Lighting::Buffer {
-    Texture diffuse,emission;
+    Texture diffuse,emission,screenLayer;
     std::vector<Pixel> base,add;
     int x0=0,y0=0,w=0,h=0;
     explicit Buffer(SDL_Renderer* r):diffuse(surface(r,SDL_BLENDMODE_MOD)),emission(surface(r,SDL_BLENDMODE_ADD)) {}
@@ -90,10 +90,10 @@ struct Lighting::Buffer {
             q.r=byte(q.r+f*color.r*.34f); q.g=byte(q.g+f*color.g*.34f); q.b=byte(q.b+f*color.b*.34f);
         }
     }
-    // These buildings have their own painted night values. Fade out the world
-    // tint just inside its silhouette. Preserve light falling on the ground.
-    template<class Art>
-    void authored(const Art& art,int state,float x,float y,float night,int radius=10) {
+    // Fade the world tint inside the Generator. The moving yard uses its
+    // full-resolution silhouette in finish() instead of this coarse grid.
+    void authored(const GeneratorArt& art,int state,float x,float y,float night) {
+        constexpr int radius=10;
         const int x1=int(x/step)-x0,y1=int(y/step)-y0;
         for (int j=std::max(0,y1-radius);j<std::min(h,y1+radius+1);++j)
             for (int i=std::max(0,x1-radius);i<std::min(w,x1+radius+1);++i) {
@@ -116,9 +116,6 @@ struct Lighting::Buffer {
         const float lamps=lampLevel(night);
         const bool custom=v.showArt && v.art.sharp && v.art.reactor.ready();
         const bool yard=v.showArt && v.art.yard.ready();
-        if (yard) for (const auto& e:world.effects)
-            if (e.damage==destroyed && e.kind==hq && e.start<=ticks && world.visible(v.side,e.dest))
-                authored(v.art.yard.mask(2,0),2,col(e.dest)*32.f+64,row(e.dest)*32.f+64,night,18);
         if (custom) for (const auto& e:world.effects)
             if (e.damage==destroyed && e.kind==generator && e.start<=ticks && world.visible(v.side,e.dest))
                 authored(v.art.reactor,2,col(e.dest)*32.f+32,row(e.dest)*32.f+32,night);
@@ -141,15 +138,17 @@ struct Lighting::Buffer {
                 if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
             } else if (a.kind==hq && yard) {
                 const auto& art=v.art.yard;
-                const int state=int(2*a.hp<a.def().hp);
                 const auto clock=YardClock::at(world,a,v.subTick);
                 const auto& t=art.lights(clock);
-                for (const auto& p:art.lamps()) glow(x+p.x,y+p.y,31,workLight,f*.32f);
-                glow(x+t.crane.x,y+t.crane.y,32,workLight,f*.38f);
+                // Cover the 4x4 foundation with one continuous pool of warm
+                // light. Local fixtures then give direction near the doors.
+                glow(x,y,94,workLight,f*.50f);
+                for (const auto& fixture:art.lamps())
+                    glow(x+fixture.x,y+fixture.y,36,workLight,f*.34f);
+                glow(x+t.crane.x,y+t.crane.y,36,workLight,f*.38f);
                 glow(x+t.beacon.x,y+t.beacon.y,12,signal,art.beacon(clock,night)*.48f);
                 // Only the spill uses gain. The arc is baked into the weld planes.
                 glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.58f);
-                authored(art.mask(state,clock.work),state,x,y,night,18);
             } else if (a.kind==generator) {
                 if (custom) {
                     const int state=int(2*a.hp<a.def().hp);
@@ -210,15 +209,58 @@ struct Lighting::Buffer {
                     }
             }
     }
-    void finish(SDL_Renderer* r,const View& v) const {
+    void finish(SDL_Renderer* r,const View& v,Atmosphere s) {
         const auto origin=v.base();
         const SDL_Rect rect{0,0,w,h};
         const SDL_FRect clip{0,0,float(w),float(h)},dst{origin.x+x0*step,origin.y+y0*step,float(w*step),float(h*step)};
-        auto layer=[&](const Texture& t,const auto& pixels) {
+        const auto& masks=v.art.yardMasks;
+        if (!masks.empty()) {
+            int widthPx=0,heightPx=0;
+            require(SDL_GetRenderOutputSize(r,&widthPx,&heightPx));
+            if (!screenLayer || screenLayer->w!=widthPx || screenLayer->h!=heightPx) {
+                screenLayer.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,
+                                                    widthPx,heightPx),SDL_DestroyTexture);
+                require(bool(screenLayer));
+                require(SDL_SetTextureScaleMode(screenLayer.get(),SDL_SCALEMODE_NEAREST));
+            }
+        }
+        // The night sprite already contains moonlight. Mask the two world
+        // light maps AFTER upsampling, using the exact sprite alpha, scale
+        // and placement. A shrunken 4px grid mask used to darken the outer
+        // metal twice. Expanding that mask would brighten the ground instead.
+        auto layer=[&](const Texture& t,const auto& pixels,SDL_BlendMode mode) {
             require(SDL_UpdateTexture(t.get(),&rect,pixels.data(),4*w));
+            require(SDL_SetTextureBlendMode(t.get(),masks.empty()?mode:SDL_BLENDMODE_NONE));
+            if (masks.empty()) {
+                require(SDL_RenderTexture(r,t.get(),&clip,&dst));
+                return;
+            }
+            const bool mod=mode==SDL_BLENDMODE_MOD;
+            const Uint8 neutral=mod?255:0;
+            auto* target=SDL_GetRenderTarget(r);
+            require(SDL_SetRenderTarget(r,screenLayer.get()));
+            require(SDL_SetRenderLogicalPresentation(r,int(v.screen.w),int(v.screen.h),SDL_LOGICAL_PRESENTATION_STRETCH));
+            require(SDL_SetRenderScale(r,v.scale(),v.scale()));
+            require(SDL_SetRenderDrawColor(r,neutral,neutral,neutral,255));
+            require(SDL_RenderClear(r));
             require(SDL_RenderTexture(r,t.get(),&clip,&dst));
+            // Retain the rose/copper twilight tint relative to the neutral
+            // transition between noon and midnight, without a second night.
+            const auto moon=sky(3);
+            auto tint=[&](float now,float end) {
+                const float shift=now-(255+(end-255)*s.darkness);
+                return byte(mod?std::clamp(255+shift,0.f,255.f):std::max(0.f,shift*.34f));
+            };
+            for (const auto& mask:masks) {
+                require(SDL_SetTextureColorMod(mask.texture.get(),tint(s.red,moon.red),
+                        tint(s.green,moon.green),tint(s.blue,moon.blue)));
+                require(SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds));
+            }
+            require(SDL_SetRenderTarget(r,target));
+            require(SDL_SetTextureBlendMode(screenLayer.get(),mode));
+            require(SDL_RenderTexture(r,screenLayer.get(),nullptr,nullptr));
         };
-        layer(diffuse,base); layer(emission,add);
+        layer(diffuse,base,SDL_BLENDMODE_MOD); layer(emission,add,SDL_BLENDMODE_ADD);
     }
 };
 void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s) {
@@ -227,6 +269,6 @@ void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s) {
     buffer->start(v,s);
     buffer->fixtures(v,s.darkness);
     buffer->mask(v,s);
-    buffer->finish(r,v);
+    buffer->finish(r,v,s);
 }
 }
