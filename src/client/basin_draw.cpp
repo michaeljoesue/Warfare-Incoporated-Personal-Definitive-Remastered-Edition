@@ -722,7 +722,7 @@ void View::draw(SDL_Renderer* r) {
             if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
         } else if (tool==unfold) {
             const bool ok=a && world.canSettle(a->id,p);
-            outline(c,float(v.px(p)),float(v.py(p)),95,63,ok?blue:red);
+            outline(c,float(v.px(p)),float(v.py(p)),32.f*spec[hq].w-1,32.f*spec[hq].h-1,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));

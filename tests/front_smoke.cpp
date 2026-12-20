@@ -442,7 +442,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     panelTab(1); item(0); point(13,10,true); advanceBy(500);
     check(w.first(0,b::guard) && w.get(w.first(0,b::guard))->pos==b::cell(13,10) &&
           w.receipts && w.fog && !w.visible(0,b::cell(58,51)),"earned and rallied");
-    build(3,b::vts,4,12);
+    build(3,b::vts,4,13);
     build(0,b::generator,1,13);
     build(5,b::lab,9,12);
     afford(b::count+1); panelTab(2); item(1); advanceBy(b::duration(b::count+1));
