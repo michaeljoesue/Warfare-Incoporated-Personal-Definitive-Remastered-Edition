@@ -621,6 +621,13 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     key(f,SDLK_F11); item(8); key(f,SDLK_RETURN);
     check(w.land.size()==b::tiles && w.surface(b::cell(27,15))=='=' && w.surface(b::cell(27,13))=='~'
           && w.first(0,b::processor) && w.first(1,b::bullpup) && w.safe(),"load TwinFords.map");
+    for (int side:{0,1}) {
+        const auto* base=w.get(w.first(side,b::hq));
+        const auto* factory=w.get(w.first(side,b::vts));
+        check(base && factory && w.at(b::offset(base->pos,3,3))==base->id,"four-tile yard on TwinFords");
+        for (int i=0;i<3;++i)
+            check(!w.at(b::offset(factory->pos,i,2)),"yard blocks VTS exit");
+    }
     const auto original=w;
     for (int p=0;p<b::tiles;++p) if (!w.rock[p]) {
         bool exit=false;
@@ -1140,6 +1147,18 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.fog=2; shot("fog-classic");
     const auto& yard=v.art.yard;
     check(yard.ready(),"private yard pack");
+    // Visit the full track with both sets of work and fan deltas. Exercise
+    // random access to both skies without keeping hundreds of GPU textures.
+    for (int state:{0,1}) {
+        const auto start=SDL_GetTicksNS();
+        for (int i=0;i<360;++i) {
+            const YardClock pose(i/3.6,i/3.6);
+            check(pose.work==i && yard.draw(r,108,108,state,state,pose,.5f,true) &&
+                  SDL_FlushRenderer(r),"yard material timeline");
+        }
+        std::printf("YARD state=%d frames=360 mean_sprite_ms=%.3f\n",state,
+                    double(SDL_GetTicksNS()-start)/360e6);
+    }
     auto yardPixels=[&](int state,float darkness,bool powered,YardClock pose) {
         check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
               yard.draw(r,108,108,0,state,pose,darkness,powered),"yard sprite");
@@ -1183,7 +1202,10 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     shot("yard-day");
     w.light={3,0}; shot("yard-night");
     for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator,b::cell(7+s*5,3)),"yard start");
-    for (int i=0;i<52;++i) v.step();
+    for (int i=1;i<=52;++i) {
+        v.step();
+        if (i==20 || i==40) shot("yard-build-"+std::to_string(i));
+    }
     v.subTick=.5f; shot("yard-work");
     w.light={1,0}; shot("yard-work-day");
     w.light={3,0};
@@ -1194,7 +1216,10 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     w.get(w.first(1,b::hq))->hp=150;
     shot("yard-damaged");
-    for (int i=52;i<125;++i) v.step();
+    for (int i=53;i<=125;++i) {
+        v.step();
+        if (i==62 || i==100) shot("yard-build-"+std::to_string(i));
+    }
     for (int s:{0,1}) {
         const auto* a=w.get(w.first(s,b::hq));
         check(!w.grid(s).brownout() && !a->site && !YardClock::at(w,*a,0).work,"yard completion");

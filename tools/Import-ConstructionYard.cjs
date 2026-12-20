@@ -71,7 +71,8 @@ function patch(dest,label,d,sheet) {
     const {w,h,c,data}=sheet;
     const [x,y,a,b]=d.rect,[u,v]=d.at;
     const delta=d.op==='add'||d.op==='subtract', erase=d.op==='eraseOff';
-    const key=erase?'Off':label.replace(/(Add|Subtract)$/,'');
+    // WeldSubtract is a replacement plane in its own right, not a fan delta.
+    const key=erase?'Off':delta?label.replace(/(Add|Subtract)$/,''):label;
     const depth=channels[key],pixels=dest[key];
     check([x,y,a,b,u,v].every(Number.isInteger) && a>0 && b>0 && d.size.join()===[a,b].join() &&
         x>=0 && y>=0 && x+a<=w && y+b<=h && u>=0 && v>=0 && u+a<=size && v+b<=size &&
