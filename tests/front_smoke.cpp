@@ -104,8 +104,14 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     }
     const auto firstPuff=classic/"proc.anir_0_0.png";
     std::filesystem::copy_file(icon,firstPuff);
+    // Even a legacy directory containing ore images must not install them.
+    for (auto name:{"Galaxite1a.png","Galaxite2b.png","Galaxite3c.png"})
+        fs::copy_file(icon,icons/name);
     b::ui::Art fieldArt;
     fieldArt.loadFrom(r,dir);
+    for (int tier=0;tier<3;++tier) for (int variant=0;variant<3;++variant)
+        check(!fieldArt.has(b::count+tier,40+variant),"legacy ore sprite imported");
+    for (auto name:{"Galaxite1a.png","Galaxite2b.png","Galaxite3c.png"}) fs::remove(icons/name);
     check(fieldArt.audio==dir/"sounds" && fieldArt.cues==dir/"all.sfx","bundled sound paths");
     {
         std::ofstream cues(fieldArt.cues);
@@ -716,6 +722,24 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         const auto a=b::ui::sky(i*.01),z=b::ui::sky((i+1)*.01);
         check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4,"sunlight discontinuity");
     }
+    v.reset(2); v.cam={};
+    const int deposit=b::cell(6,6);
+    const SDL_Rect patch{24+6*32,92+6*32,32,32};
+    const auto plain=pixels(patch);
+    check(w.paint(deposit,50),"place test deposit");
+    const auto rich=pixels(patch);
+    w.ore[deposit]=30;
+    const auto medium=pixels(patch);
+    w.ore[deposit]=10;
+    const auto low=pixels(patch);
+    w.ore[deposit]=0;
+    check(rich!=medium && medium!=low && rich!=low && low!=plain && pixels(patch)==plain,
+          "ore levels and depletion");
+    w.fog=1;
+    const auto hidden=pixels(patch);
+    w.ore[deposit]=50;
+    check(pixels(patch)==hidden,"ore leaked through fog");
+    std::printf("ORE procedural=3 depleted=clear fog=hidden\n");
     v.reset(2); w.fog=1; w.light={3,0};
     for (int j=0;j<22;++j) for (int i=0;i<14;++i) w.sight[b::cell(i,j)]=5;
     const auto empty=pixels(field);

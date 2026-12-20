@@ -25,6 +25,21 @@ std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TE
 std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
+// A temporary marker for the live resource count, independent of sprite packs.
+void oreMarker(Canvas& c,float x,float y,int p,int amount) {
+    const int pieces=amount>=40?3:amount>=20?2:1;
+    const int style=(p*71+col(p)*row(p)*19+p*p*3)%509;
+    for (int j=0;j<pieces;++j) {
+        const float u=x+12+(j-(pieces-1)*.5f)*8+(style+j)%3-1;
+        const float v=y+18+(style+j*5)%7;
+        const int h=7+(style+7*j)%9;
+        c.box(u-2,v+1,12,5,0x293438);
+        c.box(u,v-h+4,8,float(h),0x23647c);
+        c.box(u+2,v-h,5,float(h+2),0x58b7d1);
+        c.box(u+3,v-h-2,3,5,0xcff4ec);
+        c.line(u+3,v-h+3,u+3,v,0x94e5e1);
+    }
+}
 void terrain(Canvas& c,View& v) {
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
@@ -35,26 +50,11 @@ void terrain(Canvas& c,View& v) {
         const int p=cell(i0,j0);
         const float x=base.x+tile*i0,y=base.y+tile*j0;
         if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
-        const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
         if (!v.world.visible(v.side,p)) {
             c.box(x,y,32,32,0x091520,168);
             continue;
         }
-        if (const auto amount=v.world.ore[p]) {
-            const int tier=amount>=40?2:amount>=20?1:0;
-            const int vein=v.art.has(count+tier,40+n%3)?40+n%3:40;
-            if (!v.showArt || !v.art.show(c.r,count+tier,vein,0,x+16,y+16,false,true)) {
-                for (int j=0;j<=tier;++j) {
-                    const float u=x+4+j*8+(n+j)%3,vv=y+14+(n+j*5)%8;
-                    const int h=7+((n+7*j)%9);
-                    c.box(u-2,vv+1,12,5,0x293438);
-                    c.box(u,vv-h+4,8,float(h),0x23647c);
-                    c.box(u+2,vv-h,5,float(h+2),0x58b7d1);
-                    c.box(u+3,vv-h-2,3,5,0xcff4ec);
-                    c.line(u+3,vv-h+3,u+3,vv,0x94e5e1);
-                }
-            }
-        }
+        if (const int amount=v.world.ore[p]) oreMarker(c,x,y,p,amount);
     }
 }
 // Further than some pixels outside the part of the map on screen.

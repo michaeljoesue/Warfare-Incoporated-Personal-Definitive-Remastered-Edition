@@ -24,6 +24,7 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     }
     # Ignore retired Hostile Takeover scenery even with an older inventory.
     if ($relative -match '^terrain/|\.tc$|/(tree\d*|plant\d*|rocks|desertforbox)\.(png|bmp|act)$') { continue }
+    if ($relative -match '/galax(ite)?([1-3][abc])?\.(png|bmp|act)$') { continue }
     $items.Add($relative,$digest)
 }
 foreach ($required in 'LICENSE.txt','hd/manifest.txt','all.sfx') {

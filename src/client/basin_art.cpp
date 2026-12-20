@@ -171,10 +171,11 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         audio=dir/"sounds";
         cues=dir/"all.sfx";
         reactor.load(r,dir/"structures"/"generator");
-        for (int k=0;k<=vacuum;++k) {
+        for (int item=0;item<=count;++item) {
+            const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
             const auto start=loaded;
-            if (k==vacuum || k<count) {
+            {
                 const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
                 std::istringstream in(bytes(classic/(stem+".txt"),65536));
                 std::string line,word;
@@ -209,13 +210,13 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             }
             if (k==vacuum) continue;
             if (loaded==start) {
-                const std::string name=k<count?spec[k].image:"Galaxite"+std::to_string(k-count+1)+"a";
+                const std::string name=spec[k].image;
                 Frame image;
                 if (texture(r,icons/(name+".png"),image,true)) {
                     strips[code(k,40)].push_back(std::move(image)); ++loaded;
                 } else ++missing;
             }
-            if (loaded>start && k<count) ++types;
+            if (loaded>start) ++types;
         }
         sequences(r,extra);
         constexpr const char* bits[]{"needs_power_symbol","needs_credits_symbol","repairing_symbol",
@@ -236,11 +237,6 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             const auto it=named[k].find(strip);
             return it==named[k].end()?-1:code(k,it->second);
         });
-        for (int n=0;n<3;++n) for (int i=0;i<2;++i) {
-            Frame f;
-            if (texture(r,icons/("Galaxite"+std::to_string(n+1)+char('b'+i)+".png"),f,true))
-                strips[code(count+n,41+i)].push_back(std::move(f));
-        }
     } catch (const fs::filesystem_error&) { ++missing; }
 }
 int Art::length(int k,int strip) const {
