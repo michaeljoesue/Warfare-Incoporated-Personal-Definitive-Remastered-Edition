@@ -2,6 +2,13 @@
 
 更新于 2026-12-20。T06.7 接续已合并的 [T06.6 #44](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/44)，等待实机验收。
 
+## T06.7 临时地形
+
+- 移除 Hostile Takeover 的地形包读取、树木、植物和装饰岩石。离线打包和本机资源复制均排除旧环境图。矿石、建筑、兵种、爆炸和战损痕迹仍使用原有系统。
+- F10 或底栏按钮循环选择草地、雪地、沙漠。主地图与小地图一起更新，F3 和回放也支持切换。三套临时地表由 [terrain.cpp](../src/client/terrain.cpp) 绘制。依据相邻格连接道路、河岸、桥和山崖，编辑后刷新受影响的区域。
+- 沿用现有 .map、视野、昼夜、存档和 T03 寻路。地表选择属于显示设置，既不进入对局状态，也不写入地图。后续接入自制素材时保留 Terrain 的绘制和小地图颜色接口。
+- 回归覆盖无美术包的三种地形、画面差异、桥面通行、编辑和还原、地图切换、回放，以及三种分辨率下坦克和矿车的小地图移动。
+
 ## T06.7 发电站与昼夜光照
 
 - [#45](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/45) 在现有对局中加入 Generator R10 v4。造价 750，生命 200，供电 40，占地 2×2。沿用 HQ 建造队列、损伤阈值、维修、占领、出售和战斗残骸。DAMAGE 便于预览受损和摧毁，ERASE 仍直接清除。

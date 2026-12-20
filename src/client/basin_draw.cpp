@@ -25,44 +25,10 @@ std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TE
 std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
-// Draw one joined ridge instead of a grid of identical rock squares.
-// Heights and cracks use map coordinates so details stay fixed when panning.
-void ridge(Canvas& c,const World& w,int p,float x,float y,int n) {
-    auto rock=[&](int i,int j){int q=offset(p,i,j);return valid(q) && w.rock[q];};
-    bool l=rock(-1,0),r=rock(1,0),top=rock(0,-1),foot=rock(0,1);
-    constexpr Color face[]{0x3e2d2d,0x654138,0x81513d,0xa36143,0x704036};
-    constexpr Color cap[]{0x9c5f43,0xb5734e,0xb06e4b,0xb87850,0xc08052};
-    for (int j=0;j<32;j+=2) {
-        const float cut=top?0.f:float(std::max(0,10-j));
-        const float down=foot?0.f:float(std::max(0,j-24));
-        const float a=l?0.f:cut+down+(n+j/4)%3;
-        const float b=r?0.f:cut+down+(n+j/6)%4;
-        if (!top && j<2+n%4) continue;
-        c.box(x+a,y+j,32-a-b,2,0x412e2a);
-        if (!foot && j>27) continue;
-        const bool rim=!top && j<6+n%4;
-        c.box(x+a,y+j,32-a-b,2,rim?0xe4a96e:cap[(n/5+j/12)%5]);
-        if (!l) c.box(x+a,y+j,3,2,0xd5925c);
-        if (!r) c.box(x+28-b,y+j,4,2,0x744438);
-    }
-    if (!foot) for (int j=0;j<32;j+=2) {
-        if ((!l && j<4) || (!r && j>=28)) continue;
-        const int shape=((j+col(p)*32)/4+n)%11;
-        float t=y+14+(shape*7)%5;
-        c.box(x+j,t,2,y+28-t,face[shape%5]);
-        c.box(x+j,t,2,2,shape%3?0xd68c59:0xf6b874);
-        c.box(x+j,y+25+shape%3,2,3,shape%2?0x4a302c:0x57382e);
-    }
-    for (int j=0;j<3;++j) {
-        float u=x+6+(j*13+n)%16,v=y+7+(j*5+n)%7;
-        c.line(u,v,u+5,v+1,0x87543f);
-        c.line(u,v-1,u+3,v-1,0xd68d58);
-    }
-}
-bool terrain(Canvas& c,const View& v) {
+void terrain(Canvas& c,View& v) {
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
-    const bool native=v.showArt && v.art.ground[v.desert].draw(c.r,v.world,bounds);
+    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome));
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
@@ -70,59 +36,9 @@ bool terrain(Canvas& c,const View& v) {
         const float x=base.x+tile*i0,y=base.y+tile*j0;
         if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
         const int n=(p*71+col(p)*row(p)*19+p*p*3)%509;
-        const char material=v.world.surface(p);
-        const bool road=material=='+',water=material=='~',bridge=material=='=';
-        const bool cliff=v.world.rock[p]!=0;
-        const int variant=cliff?2:road?1:0;
-        const bool textured=native || (v.showArt && !water && !bridge && !road &&
-            v.art.show(c.r,count+4+variant,40,0,x,y,false));
-        if (!textured) {
-            constexpr Color earth[]{0x524535,0x5b4a38,0x63503b,0x69553d,0x705b41};
-            const int band=std::clamp(int(2.3+std::sin((col(p)+row(p)*.3)*.32)+
-                std::sin((row(p)+col(p)*.27)*.67)+.35*std::sin(n)),0,4);
-            c.box(x,y,32,32,earth[band]);
-            if (road) {
-                c.box(x+5,y+5,22,22,0x80654b);
-                for (int dir:{-1,1}) {
-                    auto connected=[&](int dx,int dy) {
-                        const auto c0=v.world.surface(offset(p,dx,dy));
-                        return c0=='+' || c0=='=';
-                    };
-                    if (connected(dir,0)) c.box(x+(dir>0?16:0),y+5,16,22,0x80654b);
-                    if (connected(0,dir)) c.box(x+5,y+(dir>0?16:0),22,16,0x80654b);
-                }
-            }
-            for (int j=0;j<7;++j) {
-                const int f=(n+j*47)%157;
-                c.box(x+f%25,y+(f*7)%30,2.f+f%5,1.f+j%2,j%2?0x775d41:0x524334);
-            }
-            if (material=='.' && n%23==0) {
-                c.box(x+11,y+19,14,4,0x4a3c30);
-                c.box(x+12,y+16,8,5,0x927358); c.box(x+13,y+15,5,2,0xb08c66);
-                c.box(x+7,y+22,5,2,0x9a7755);
-            }
-            if (cliff && !water) ridge(c,v.world,p,x,y,n);
-            if (water || bridge) {
-                c.box(x,y,32,32,0x21556a);
-                for (int i=0;i<4;++i) c.line(x+3+(i*7+n)%17,y+4+i*7,x+10+(i*7+n)%17,y+3+i*7,0x457789);
-                if (bridge) {
-                    const bool across=v.world.horizontalBridge(p);
-                    for (int i=0;i<32;i+=4) {
-                        if (across) c.box(x+i,y+3,3,26,0xb88a55);
-                        else c.box(x+3,y+i,26,3,0xb88a55);
-                    }
-                }
-            }
-        }
         if (!v.world.visible(v.side,p)) {
-            if (native) c.box(x,y,32,32,0x091520,168);
-            else c.box(x,y,32,32,v.world.rock[p]?0x453b38:0x293135);
+            c.box(x,y,32,32,0x091520,168);
             continue;
-        }
-        if (v.showArt && (!textured || (native && !cliff)) && material=='.' && !v.world.ore[p]) {
-            if (cliff && n%5==1) v.art.show(c.r,symbol,7,0,x+16,y+17,false,true);
-            else if (!cliff && n%43==0) v.art.show(c.r,symbol,8+(n/43)%8,0,x+16,y+14,false,true);
-            else if (!cliff && n%19==0) v.art.show(c.r,symbol,16+(n/19)%6,0,x+16,y+16,false,true);
         }
         if (const auto amount=v.world.ore[p]) {
             const int tier=amount>=40?2:amount>=20?1:0;
@@ -140,7 +56,6 @@ bool terrain(Canvas& c,const View& v) {
             }
         }
     }
-    return native;
 }
 // Further than some pixels outside the part of the map on screen.
 bool off(const View& v,float x,float y,float margin) {
@@ -521,7 +436,7 @@ void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
               tint,Uint8(std::lround(a*255)));
     }
 }
-void control(Canvas& c,View& v,Actor* a,bool native) {
+void control(Canvas& c,View& v,Actor* a) {
     const auto& w=v.world;
     const auto g=w.grid(v.side);
     const auto& s=w.team[v.side];
@@ -581,8 +496,7 @@ void control(Canvas& c,View& v,Actor* a,bool native) {
     }
     for (int p=0;p<tiles;++p) {
         const int x=miniX+2*col(p), y=miniY+2*row(p);
-        const Color ground=native?v.art.ground[v.desert].color(p):w.surface(p)=='~'?0x287b99:
-            w.surface(p)=='='?0xe1be78:w.rock[p]?0x9e6852:w.surface(p)=='+'?0x947352:0x60533f;
+        const Color ground=v.ground.color(v.biome,p);
         const auto tone=!w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
             w.ore[p]?light:ground;
         c.box(float(x),float(y),2,2,tone);
@@ -761,7 +675,7 @@ void View::draw(SDL_Renderer* r) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    const bool native=terrain(c,*this);
+    terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
     // Whatever stands further south covers what is behind it.
@@ -806,7 +720,7 @@ void View::draw(SDL_Renderer* r) {
     }
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
-    control(c,*this,a,native);
+    control(c,*this,a);
     objectives(c,*this);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
@@ -841,7 +755,7 @@ void View::draw(SDL_Renderer* r) {
     button(c,476,foot+850,126,36,std::string("F12   ")+phases[phaseNow],slate,phaseNow==3?light:gold);
     button(c,608,foot+850,82,36,sun.minutes?to_string(sun.minutes)+" MIN":"FIXED",slate,sun.minutes?blue:paper);
     if (sun.minutes) c.box(476,foot+884,214*float(sun.position(world.ticks,subTick))/4,2,blue);
-    button(c,704,foot+850,166,36,native?(desert?"F10   DESERT":"F10   GRASSLAND"):"F10   DEFAULT",slate,native?gold:muted);
+    button(c,704,foot+850,166,36,std::string("F10   ")+terrainName(biome),slate,gold);
     button(c,884,foot+850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);
 }

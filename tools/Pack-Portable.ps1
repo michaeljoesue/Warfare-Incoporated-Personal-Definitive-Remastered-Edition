@@ -22,6 +22,8 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     if ($relative -match '[\\:]|(^|/)\.{0,2}(/|$)' -or [IO.Path]::IsPathRooted($relative)) {
         throw "Invalid asset name $relative"
     }
+    # Ignore retired Hostile Takeover scenery even with an older inventory.
+    if ($relative -match '^terrain/|\.tc$|/(tree\d*|plant\d*|rocks|desertforbox)\.(png|bmp|act)$') { continue }
     $items.Add($relative,$digest)
 }
 foreach ($required in 'LICENSE.txt','hd/manifest.txt','all.sfx') {
@@ -50,6 +52,7 @@ foreach ($entry in $items.GetEnumerator()) {
     [IO.File]::Copy((Join-Path $assets $entry.Key),$dest)
     if ((Read-GameHash $dest) -ne $entry.Value) { throw "Copy failed for $($entry.Key)" }
 }
-[IO.File]::Copy($manifest,(Join-Path $library 'SHA256SUMS'))
+$rows = foreach ($entry in $items.GetEnumerator()) { $entry.Value + '  ' + $entry.Key }
+[IO.File]::WriteAllLines((Join-Path $library 'SHA256SUMS'),[string[]]$rows)
 [IO.Compression.ZipFile]::CreateFromDirectory($out,"$out.zip")
 Write-Output "Portable game ready with $($items.Count) verified assets in $out.zip"

@@ -56,7 +56,7 @@ bool Front::save(int i) {
     slot=i; return true;
 }
 void Front::enter() {
-    field->desert=desert;
+    field->biome=biome;
     field->fit(screen);
     page=Page::field; focus=0; until=0;
     stack={{Page::home,0}};
@@ -182,9 +182,11 @@ void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_RENDER_DEVICE_RESET && field) {
         field->art=basin::ui::Art{};
         field->lighting={};
+        field->ground={};
         if (field->playback) {
             field->playback->art=basin::ui::Art{};
             field->playback->lighting={};
+            field->playback->ground={};
         }
     }
     if (page==Page::field) {
@@ -195,7 +197,7 @@ void Front::event(const SDL_Event& e) {
             }
         }
         field->event(input);
-        desert=field->desert;
+        biome=field->biome;
         using View=basin::ui::View;
         const auto wish=std::exchange(field->wish,View::none);
         if (wish==View::leaveField) { leave(); visit(Page::play); focus=3; }

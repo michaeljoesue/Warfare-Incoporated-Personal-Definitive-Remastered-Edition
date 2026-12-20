@@ -36,8 +36,8 @@ if(WI_BUILD_CLIENT)
   # always look beside the executable, even when launched from elsewhere.
   if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets")
     add_custom_command(TARGET wi_front POST_BUILD
-      COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:wi_front>/assets"
+      COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        "-DDESTINATION=$<TARGET_FILE_DIR:wi_front>/assets" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/Stage-Assets.cmake"
       VERBATIM)
   endif()
   if(WIN32 AND TARGET SDL3::SDL3-shared)

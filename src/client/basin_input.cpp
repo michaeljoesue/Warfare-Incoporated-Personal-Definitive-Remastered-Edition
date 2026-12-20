@@ -477,13 +477,9 @@ void View::event(const SDL_Event& e) {
         inside(e.button.x,e.button.y-(screen.h-designH),704,850,166,36);
     if (!help && !report && !leave && !confirm && (terrainButton || (key && e.key.key==SDLK_F10))) {
         if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
-        if (!showArt) tell("F3   /   ENABLE ART FIRST");
-        else if (art.tried && !art.ground[!desert].templates()) tell("TERRAIN PACK UNAVAILABLE");
-        else {
-            desert=!desert;
-            if (playback) playback->desert=desert;
-            tell(desert?"TERRAIN   /   DESERT":"TERRAIN   /   GRASSLAND");
-        }
+        biome=nextBiome(biome);
+        if (playback) playback->biome=biome;
+        tell(std::string("TERRAIN   /   ")+terrainName(biome));
         return;
     }
     if (playback) {
@@ -498,7 +494,8 @@ void View::event(const SDL_Event& e) {
         playback=std::make_unique<View>(folder);
         playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
         playback->cam=cam; playback->screen=screen;
-        playback->art=art; playback->showArt=showArt; playback->desert=desert;
+        playback->art=art; playback->showArt=showArt; playback->biome=biome;
+        playback->ground=ground;
         playback->selected=initialSelection;
         cursor=0; phase=0; paused=true; replayOk=false; return;
     }

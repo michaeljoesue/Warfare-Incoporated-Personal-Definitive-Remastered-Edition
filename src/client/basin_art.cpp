@@ -171,15 +171,6 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         audio=dir/"sounds";
         cues=dir/"all.sfx";
         reactor.load(r,dir/"structures"/"generator");
-        ground[0].load(bytes(dir/"terrain"/"grassy.tc",8*1024*1024));
-        ground[1].load(bytes(dir/"terrain"/"desert.tc",8*1024*1024));
-        constexpr const char* terrain[]{"ground.png","road.png","ridge.png"};
-        for (int i=0;i<3;++i) {
-            Frame tileFrame;
-            tileFrame.w=tileFrame.h=tile;
-            if (texture(r,dir/"terrain"/terrain[i],tileFrame))
-                strips[code(count+4+i,40)].push_back(std::move(tileFrame));
-        }
         for (int k=0;k<=vacuum;++k) {
             if (k==marksman || k==scout) continue;
             const auto start=loaded;
@@ -228,9 +219,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         }
         sequences(r,extra);
         constexpr const char* bits[]{"needs_power_symbol","needs_credits_symbol","repairing_symbol",
-            "scorch_8x8","scorch_16x16","scorch_32x16","scorch_48x48","rocks",
-            "tree","tree1","tree2","tree3","tree4","tree5","tree6","tree7",
-            "plant","plant1","plant2","plant3","plant4","plant5"};
+            "scorch_8x8","scorch_16x16","scorch_32x16","scorch_48x48"};
         for (int i=0;i<int(std::size(bits));++i) {
             Frame f;
             if (texture(r,extra/"bitmaps"/(std::string(bits[i])+".bmp"),f,true)) {

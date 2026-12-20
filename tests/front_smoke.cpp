@@ -26,51 +26,42 @@ void frame(Front& f,SDL_Renderer* r,const char* name) {
     check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
 }
 }
-// The public build exercises the same reader with two solid-color stamps.
+// Exercise the same three landscapes in the asset-free cloud build.
 static void terrainTest(SDL_Renderer* r) {
     namespace b=wi::basin;
-    std::string data="HTMDOC\r\n\x1a\x01";
-    auto byte=[&](int n){data.push_back(char(n));};
-    auto number=[&](int n){for (int i=0;i<4;++i) byte((n>>(8*i))&255);};
-    auto name=[&](std::string s){byte(int(s.size())); data+=s;};
-    auto field=[&](std::string s,int tag){name(s); byte(tag);};
-    number(1); byte(20); name("m.TemplateDoc"); number(4);
-    field("Cookie",8); number(5004); field("TileTemplates",18); number(2);
-    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(
-        SDL_CreateSurface(24,24,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
-    check(bool(image),"test terrain surface");
-    for (int i=0;i<2;++i) {
-        byte(20); name("m.Template"); number(5);
-        field("Name",15); name(i?"cliff14":"Background");
-        field("OccupancyMap",17); name("System.Boolean"); number(2); number(1); number(1);
-        byte(2); byte(1);
-        field("TerrainMap",17); name("m.TerrainTypes"); number(2); number(1); number(1);
-        byte(16); name("m.TerrainTypes"); number(i); number(0);
-        std::array<char,16384> png{};
-        std::unique_ptr<SDL_IOStream,decltype(&SDL_CloseIO)> stream(
-            SDL_IOFromMem(png.data(),png.size()),SDL_CloseIO);
-        check(stream && SDL_FillSurfaceRect(image.get(),nullptr,SDL_MapSurfaceRGB(image.get(),i?255:0,i?0:255,0))
-              && SDL_SavePNG_IO(image.get(),stream.get(),false),"test terrain PNG");
-        const auto n=SDL_TellIO(stream.get());
-        check(n>0 && n<=int(png.size()),"test terrain size");
-        field("Bitmap",22); number(int(n)); data.append(png.data(),size_t(n));
-        field("TerrainColors",0);
+    b::World field;
+    b::ui::Terrain surface;
+    const SDL_FRect area{0,0,512,512};
+    const int p=b::cell(10,10),q=b::cell(11,10);
+    check(field.landscape(q,'~'),"river setup");
+    auto probe=[&](auto biome) {
+        check(surface.draw(r,field,area,biome),"terrain draw");
+        SDL_Rect box{80,80,8,8};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
+        check(bool(sample),"terrain readback");
+        Uint32 sum=0;
+        for (int j=0;j<8;++j) for (int i=0;i<8;++i) {
+            Uint8 red,g,blue,a;
+            check(SDL_ReadSurfacePixel(sample.get(),i,j,&red,&g,&blue,&a),"terrain pixel");
+            sum=sum*31+red*65536u+g*256u+blue;
+        }
+        return sum;
+    };
+    Uint32 values[3]{};
+    for (auto biome:b::ui::biomes) {
+        const auto before=field;
+        const auto base=probe(biome);
+        values[int(biome)]=base;
+        const auto plain=surface.color(biome,p);
+        check(field==before && plain && surface.color(biome,q)!=plain,"terrain touched field");
+        check(field.landscape(p,'#') && probe(biome)!=base && surface.color(biome,p)!=plain,"cliff edit");
+        check(field.landscape(p,'+') && probe(biome)!=base && surface.color(biome,p)!=plain,"road edit");
+        check(field.landscape(p,'.') && probe(biome)==base,"restore terrain");
+        check(field.landscape(q,'=') && probe(biome) && surface.color(biome,q)==0xe1be78,"bridge deck");
+        check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");
     }
-    field("NameBackground",15); name("Background"); field("TileSize",24); number(24); number(24);
-    b::ui::Terrain t;
-    b::World walls;
-    const SDL_FRect area{0,0,256,256};
-    check(t.load(data) && t.templates()==2 && t.draw(r,walls,area) && t.color(0)==0x00ff00,"terrain load");
-    walls.rock[0]=1;
-    check(t.draw(r,walls,area) && t.color(0)==0xff0000 && t.color(1)==0x00ff00,"terrain refresh");
-    check(!t.load(data.substr(0,data.size()-1)) && !t.draw(r,walls,area),"truncated terrain");
-    check(!t.load(data+"x") && !t.load("") && !t.load("not a collection"),"malformed terrain");
-    auto damaged=data;
-    damaged.at(damaged.find("System.Boolean")+18)=char(127);
-    check(!t.load(damaged),"oversized terrain");
-    damaged=data;
-    damaged.at(damaged.find("IHDR")+7)=char(25);
-    check(!t.load(damaged) && !t.templates(),"terrain dimension mismatch");
+    check(values[0]!=values[1] && values[0]!=values[2] && values[1]!=values[2],"distinct ground pixels");
+    std::printf("TERRAIN procedural=grass+snow+desert pixels=distinct brush=ok world=unchanged\n");
 }
 // Synthetic pixels exercise the file contract without packaging personal art.
 static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
@@ -550,7 +541,8 @@ static int markerProbe(SDL_Renderer* r,const std::filesystem::path& root,float d
     auto& v=*f.field;
     v.showArt=false;
     int frames=0;
-    for (int kind:{b::broadsword,b::bullpup}) {
+    for (auto biome:b::ui::biomes) for (int kind:{b::broadsword,b::bullpup}) {
+        v.biome=biome;
         v.reset(2);
         auto& w=v.world;
         const int id=w.spawn(0,kind,b::cell(4,8));
@@ -570,7 +562,8 @@ static int markerProbe(SDL_Renderer* r,const std::filesystem::path& root,float d
             for (int j=0;j<box.h;++j) for (int i=0;i<box.w;++i) {
                 Uint8 red=0,g=0,blue=0,a=0;
                 check(s && SDL_ReadSurfacePixel(s.get(),i,j,&red,&g,&blue,&a),"radar pixel");
-                const int weight=std::max(0,int(g)-0x53);
+                const int background=int((v.ground.color(biome,b::cell(4,8))>>8)&255);
+                const int weight=std::max(0,int(g)-background);
                 sum+=weight; moment+=(box.x+i+.5f)*weight;
             }
             if (!sum || std::abs(moment/sum-mark.x*density)>=.05f) {
@@ -642,10 +635,12 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
         auto shot=[&](const char* file) {
             v.until=0;
             frame(f,r,(root/file).string().c_str());
-            const auto& set=v.art.ground[v.desert];
-            check(set.color(b::cell(27,15))==0xe1be78 && set.color(b::cell(27,13))==0x287b99,"native bridge and river");
+            const auto water=v.ground.color(v.biome,b::cell(27,13));
+            check(v.ground.color(v.biome,b::cell(27,15))==0xe1be78 &&
+                water && water!=0xe1be78 && water!=v.ground.color(v.biome,b::cell(0,0)),"bridge and river");
         };
         shot("fords-grass.png");
+        key(f,SDLK_F10); shot("fords-snow.png");
         key(f,SDLK_F10); shot("fords-desert.png");
         v.cam.zoom=v.leastZoom; v.center(b::cell(32,32));
         shot("fords-desert-wide.png"); key(f,SDLK_F10);
@@ -841,16 +836,21 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
             frame(f,r,(root/name).string().c_str());
         };
         shot("terrain-grass.png");
-        const auto grass=art.ground[0].color(p);
+        const auto grass=v.ground.color(v.biome,p);
+        key(f,SDLK_F10);
+        shot("terrain-snow.png");
+        const auto snow=v.ground.color(v.biome,p);
+        check(v.biome==b::ui::Biome::snow && snow && snow!=grass,"snow terrain");
         key(f,SDLK_F10);
         shot("terrain-desert.png");
-        check(v.desert && grass && grass!=art.ground[1].color(p),"different terrain sets");
+        check(v.biome==b::ui::Biome::desert && grass && grass!=v.ground.color(v.biome,p) &&
+              snow!=v.ground.color(v.biome,p),"different terrain sets");
         v.cam.zoom=v.leastZoom;
         v.center(b::cell(32,32));
         shot("terrain-desert-wide.png");
         click(f,779,860);
         shot("terrain-grass-wide.png");
-        check(!v.desert && v.match==before && events==v.tape.size(),"skin changed simulation or replay");
+        check(v.biome==b::ui::Biome::grass && v.match==before && events==v.tape.size(),"skin changed simulation or replay");
         auto available=[&](bool free){
             for (int kind:{b::guard,b::bullpup,b::generator})
                 check(v.world.fits(kind,p)==free,"unit, miner and building footprints");
@@ -859,15 +859,15 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
         check(v.world.paint(p,-1),"block a cell");
         available(false);
         f.draw(r);
-        check(art.ground[0].color(p)!=grass,"rock did not appear");
+        check(v.ground.color(v.biome,p)!=grass,"rock did not appear");
         check(v.world.paint(p,0),"clear a cell");
         available(true);
         f.draw(r);
-        check(art.ground[0].color(p)==grass && v.match==before,"ground did not recover");
+        check(v.ground.color(v.biome,p)==grass && v.match==before,"ground did not recover");
         v.step();
         key(f,SDLK_F5);
         key(f,SDLK_F10);
-        check(v.playback && v.playback->desert,"terrain in replay");
+        check(v.playback && v.playback->biome==b::ui::Biome::snow,"terrain in replay");
         for (int i=0;i<3 && v.playback;++i) v.replayTick();
         check(v.replayOk && !v.playback,"replay after switching terrain");
         std::printf("TERRAIN review=passed toggle=keyboard+mouse edit=block+clear footprints=unit+miner+building replay=verified\n");

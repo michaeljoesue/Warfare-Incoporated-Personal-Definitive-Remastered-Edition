@@ -32,7 +32,6 @@ struct Art {
         std::vector<Layer> overlays;
     };
     std::map<int,std::vector<Frame>> strips;
-    std::array<Terrain,2> ground;
     int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
     std::filesystem::path audio,cues;
     // Strip numbers by document and original strip name.
@@ -110,7 +109,8 @@ struct View {
     }
     Art art;
     Lighting lighting;
-    bool desert=false;
+    Terrain ground;
+    Biome biome=Biome::grass;
     std::filesystem::path folder;
     int mapSlot=0;
     std::filesystem::path droppedMap;
