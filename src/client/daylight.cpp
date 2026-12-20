@@ -133,11 +133,15 @@ struct Lighting::Buffer {
                     const int state=int(2*a.hp<a.def().hp);
                     const GeneratorClock clock(ticks-a.born);
                     const auto& art=v.art.reactor;
+                    // Overlapping work lights cover the 2x2 pad. Let their
+                    // spill fade out less than a tile beyond its edge.
+                    glow(x,y,58,{155,204,238},f*.44f);
                     for (const auto& point:art.lamps(state)) {
                         const bool red=point.tint==GeneratorLamp::signal;
                         const auto color=red?signal:point.tint==GeneratorLamp::ice?ice:amber;
-                        const float gain=red?art.beacon(clock,night)*.48f:f*.55f;
-                        glow(x+point.x,y+point.y,point.radius,color,gain*point.emission[clock.rotor]);
+                        const float gain=red?art.beacon(clock,night)*.48f:f*.64f;
+                        const float radius=red?point.radius:std::min(54.f,point.radius*1.18f+2.f);
+                        glow(x+point.x,y+point.y,radius,color,gain*point.emission[clock.rotor]);
                     }
                     authored(art,state,x,y,night);
                 } else {

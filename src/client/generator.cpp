@@ -181,9 +181,13 @@ struct Layers {
         if (!a.a) return {};
         const auto b=night.blades.sample(night.off,p,frame);
         const float n=k.night/255.f;
+        // Recover surface detail from the unlit day layer under the work
+        // lights. Keep the actual night emission and warning curve intact.
+        const float shade=k.powered?n*.40f:n;
+        auto surface=[shade](int u,int v){return channel(u+shade*(v-u));};
         auto mix=[n](int u,int v){return u+n*(v-u);};
-        Pixel base{channel(mix(a.r,b.r)),channel(mix(a.g,b.g)),channel(mix(a.b,b.b)),a.a};
-        base=paint(base,channel(mix(day.team[p].r,night.team[p].r)),k.state==3?2:k.side);
+        Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
+        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?2:k.side);
         Pixel u{},v{};
         if (k.powered) {
             u=day.current.sample(day.power,p,frame);

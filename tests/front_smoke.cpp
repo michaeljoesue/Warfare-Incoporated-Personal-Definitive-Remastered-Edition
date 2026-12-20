@@ -839,11 +839,15 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         }
         for (int x:{12,53}) {
             const SDL_Rect red{x,20,9,9};
+            // The housing changes brightness with mains power. Compare
+            // the beacon's pulse above that housing, allowing for clipping.
+            int pulse[2]{};
             for (float grid:{0.f,1.f}) {
                 check(sample(state,0,grid,0,red)==sample(state,0,grid,6.25,red),"day beacon lit");
-                check(sample(state,1,grid,0,red)!=sample(state,1,grid,6.25,red),"night beacon missing");
+                const auto high=sample(state,1,grid,0,red),low=sample(state,1,grid,6.25,red);
+                for (std::size_t i=0;i<high.size();++i) pulse[int(grid)]+=int(high[i])-int(low[i]);
             }
-            check(sample(state,1,0,0,red)==sample(state,1,1,0,red),"beacon on main circuit");
+            check(pulse[0]>0 && std::abs(pulse[1]-pulse[0])<pulse[0]/4,"beacon on main circuit");
         }
         check(sample(state,1,0,0,lower)==sample(state,1,0,6.25,lower) &&
               sample(state,1,0,0,lower)!=sample(state,1,1,0,lower),"regular lamps on outage");
@@ -898,19 +902,54 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.ticks=75;
     shot("generator-day");
     w.light={3,0}; shot("generator-night");
+    // Compare the same rotor and beacon phase in the composed world.
+    // Probe the fan, both shoulders, lower casing, spill and distant grass.
+    auto lightLevels=[&](int side) {
+        f.draw(r);
+        const SDL_Rect area{25,220+288*side,300,170};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        check(img && img->w==area.w && img->h==area.h,"generator light area");
+        auto brightness=[&](int x,int y) {
+            int total=0;
+            for (int j=y-6;j<y+6;++j) for (int i=x-6;i<x+6;++i) {
+                Uint8 red,green,blue,alpha;
+                check(SDL_ReadSurfacePixel(img.get(),i,j,&red,&green,&blue,&alpha),"generator light pixel");
+                total+=red+2*green+blue;
+            }
+            return total/(4*12*12);
+        };
+        return std::array{brightness(174,31),brightness(107,94),brightness(241,94),
+                          brightness(174,138),brightness(65,94),brightness(12,155)};
+    };
+    const auto blueLit=lightLevels(0),redLit=lightLevels(1);
     const auto still=pixels(field);
     v.subTick=.8f;
     check(pixels(field)!=still,"rotor did not turn");
     v.subTick=0; check(pixels(field)==still,"animation failed to rewind");
     const auto* gen=w.get(w.first(0,b::generator));
     check(gen && b::ui::intensity(*gen,true,75)==0,"generator blackout");
-    for (int i=0;i<3;++i)
-        check(w.spawn(0,b::radar,b::cell(30+3*i,8)) && w.spawn(0,b::lab,b::cell(30+3*i,12)),"power load");
-    check(w.grid(0).brownout() && pixels(field)!=still,"outage appearance");
+    auto overload=[&](int side) {
+        for (int i=0;i<3;++i)
+            check(w.spawn(side,b::radar,b::cell(30+3*i,8+side*8)) &&
+                  w.spawn(side,b::lab,b::cell(30+3*i,12+side*8)),"power load");
+        check(w.grid(side).brownout(),"generator grid still powered");
+        const auto off=lightLevels(side);
+        const auto& on=side?redLit:blueLit;
+        for (int i=0;i<5;++i) check(on[i]>off[i]+5,"generator light coverage");
+        check(std::abs(on[5]-off[5])<=1,"generator spill too far");
+        std::printf("GENERATOR LIGHT side=%d fan=+%d left=+%d right=+%d base=+%d spill=+%d far=%d\n",
+                    side,on[0]-off[0],on[1]-off[1],on[2]-off[2],on[3]-off[3],on[4]-off[4],on[5]-off[5]);
+    };
+    overload(0);
+    check(!w.grid(1).brownout() && lightLevels(1)==redLit && pixels(field)!=still,"outage isolation");
     shot("brownout");
     w.ticks=81; v.subTick=.25f; shot("brownout-low");
     w.ticks=87; v.subTick=.5f; shot("brownout-peak");
     w.light={1,0}; shot("day-outage");
+    w.light={3,0};
+    overload(1);
+    shot("both-outage");
+    w.ticks=93; v.subTick=.75f; shot("both-outage-low");
     v.subTick=0;
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
     v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;
