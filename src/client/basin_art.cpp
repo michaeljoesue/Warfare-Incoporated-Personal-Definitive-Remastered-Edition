@@ -322,12 +322,12 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
     if (k==hq) {
         if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
-                      a.ready() && !shortage[a.side],glow,false,&yardMasks)) return true;
+                      a.ready() && !shortage[a.side],glow,false,&nightMasks)) return true;
         // Centre the legacy 3x2 fallback in a build without private art.
         x+=16; y+=32;
     }
     if (sharp && k==generator && reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
-            double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow))
+            double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks))
         return true;
     if (k==replicator && has(k,6)) {
         const int phase=a.enabled?2:0;

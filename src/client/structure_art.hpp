@@ -13,3 +13,4 @@ Pixel paint(Pixel p,Uint8 mask,int side);
 Texture texture(SDL_Renderer*,const Image&,int size);
 void icons(SDL_Renderer*,const std::filesystem::path&,Texture (&out)[2]);
 }
+Texture silhouette(SDL_Renderer*,const Image&,int size);

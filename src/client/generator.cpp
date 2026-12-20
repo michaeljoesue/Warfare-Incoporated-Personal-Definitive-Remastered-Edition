@@ -60,6 +60,11 @@ Texture texture(SDL_Renderer* r,const Image& pixels,int size) {
         SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_BLEND) && SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR));
     return t;
 }
+Texture silhouette(SDL_Renderer* r,const Image& pixels,int size) {
+    Image white(pixels.size());
+    for (std::size_t i=0;i<pixels.size();++i) white[i]={255,255,255,pixels[i].a};
+    return texture(r,white,size);
+}
 Uint8 channel(float x) { return Uint8(std::clamp(x+.5f,0.f,255.f)); }
 Pixel paint(Pixel p,Uint8 mask,int side) {
     if (side==1 && mask && p.b>p.r && p.b>p.g) {
@@ -266,6 +271,8 @@ struct GeneratorArt::Pack {
     std::array<float,30> blink{};
     Layers layers[3];
     Texture icons[2];
+    // R11 blades rotate inside the housing without changing its alpha.
+    Texture cutouts[3];
     std::list<Frame> recent;
     SDL_Texture* get(SDL_Renderer* r,const Key& key,int rotor,float pulse) {
         auto it=std::find_if(recent.begin(),recent.end(),[&](const auto& f){return f.key==key;});
@@ -328,8 +335,8 @@ float GeneratorArt::beacon(GeneratorClock clock,float darkness) const {
     return pack?pack->blink[clock.blink]*lampLevel(darkness):0.f;
 }
 bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,double age,float darkness,
-                        float power,bool flash,bool ghost) const {
-    if (!pack) return false;
+                        float power,bool flash,bool ghost,std::vector<NightMask>* masks) const {
+    if (!pack || state<0 || state>3) return false;
     const GeneratorClock clock(state<2?age:0);
     const int night=state==3?0:channel(darkness*255);
     const bool powered=state<2 && power>0;
@@ -339,6 +346,13 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
     const SDL_FRect dst{x+32-half,y+32-half,extent,extent};
     try {
         auto* t=pack->get(r,key,clock.rotor,pulse);
+        // The grey construction site uses day art only and still needs
+        // the world tint. The placement preview is drawn after lighting.
+        if (darkness>0 && state!=3 && masks && !ghost && !flash) {
+            auto& alpha=pack->cutouts[state];
+            if (!alpha) alpha=silhouette(r,pack->recent.front().pixels,sizePx);
+            masks->push_back({alpha,dst});
+        }
         SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
         SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
         return SDL_RenderTexture(r,t,nullptr,&dst);

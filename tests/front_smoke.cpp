@@ -703,6 +703,83 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     fs::remove(dir/"maps"); fs::remove(dir);
     std::printf("MAP TwinFords=ok brushes=ok roundtrip=ok backup=ok invalid=refused drop=ok replay=ok bridges=2\n");
 }
+// Use a flat, unlit ground colour so a single extra pass on either the
+// metal or the terrain can be distinguished from the intentional twilight.
+static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
+    namespace b=wi::basin::ui;
+    v.reset(2);
+    auto& masks=v.art.nightMasks;
+    masks.clear();
+    check(v.art.reactor.draw(r,100,100,0,3,0,1,0,false,false,&masks) &&
+          v.art.reactor.draw(r,100,100,0,0,0,1,1,false,true,&masks) &&
+          v.art.yard.draw(r,100,100,0,0,{},1,true,false,true,&masks) &&
+          v.art.reactor.draw(r,100,100,0,0,0,0,1,false,false,&masks) &&
+          v.art.yard.draw(r,100,100,0,0,{},0,true,false,false,&masks) && masks.empty(),
+          "unexpected night mask on site, preview or day art");
+    for (bool yard:{false,true}) for (int phase:{0,2,3}) {
+        const auto sky=b::sky(phase);
+        // Rose dawn adds four red levels, copper dusk adds thirteen.
+        const int red=phase==0?4:phase==2?13:0;
+        const int green=phase==0?252:phase==2?243:255,blue=phase==2?231:255;
+        int frames=0,opaque=0,clear=0,worst=0,ground=0;
+        for (float z:{1.f,1.5f,2.f,3.f}) {
+            v.cam={0,0,z};
+            const int size=int((yard?144:74)*z);
+            const SDL_Rect area{300,210,size,size};
+            auto capture=[&]() {
+                using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+                Surface im(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+                check(im && im->w==size && im->h==size,"night material area");
+                im.reset(SDL_ConvertSurface(im.get(),SDL_PIXELFORMAT_RGBA32));
+                check(bool(im),"night material readback");
+                std::vector<SDL_Color> result(size*size);
+                for (int y=0;y<size;++y)
+                    std::memcpy(result.data()+y*size,static_cast<Uint8*>(im->pixels)+y*im->pitch,4*size);
+                return result;
+            };
+            for (int side:{0,1}) for (int state:{0,1,2}) for (bool power:{false,true}) {
+                if (state==2 && power) continue;
+                const float x=area.x/z+(yard?8:5),y=area.y/z+(yard?8:5);
+                const double age=side?12.5:0;
+                check(SDL_SetRenderScale(r,z,z) && SDL_SetRenderDrawColor(r,97,135,78,255) &&
+                      SDL_RenderClear(r),"night test setup");
+                const bool drawn=yard?
+                    v.art.yard.draw(r,x,y,side,state,{age,side?52.5:0},sky.darkness,power,false,false,&masks):
+                    v.art.reactor.draw(r,x,y,side,state,age,sky.darkness,power,false,false,&masks);
+                check(drawn && masks.size()==1,"missing night material coverage");
+                const auto raw=capture();
+                v.lighting.paint(r,v,sky);
+                const auto lit=capture();
+                auto& mask=masks.front();
+                check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+                      SDL_SetTextureColorMod(mask.texture.get(),255,255,255) &&
+                      SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds),"night material alpha");
+                const auto alpha=capture();
+                masks.clear();
+                int solid=0,empty=0;
+                for (int i=0;i<size*size;++i) {
+                    const auto a=raw[i],p=lit[i];
+                    if (alpha[i].r==255) {
+                        ++solid;
+                        worst=std::max({worst,std::abs(p.r-std::min(255,a.r+red)),
+                            std::abs(p.g-a.g*green/255),std::abs(p.b-a.b*blue/255)});
+                    } else if (alpha[i].r==0) {
+                        ++empty;
+                        ground=std::max({ground,std::abs(p.r-(97*int(sky.red)/255+int(sky.hazeR))),
+                            std::abs(p.g-(135*int(sky.green)/255+int(sky.hazeG))),
+                            std::abs(p.b-(78*int(sky.blue)/255+int(sky.hazeB)))});
+                    }
+                }
+                check(solid>100 && empty>100,"night material coverage samples");
+                ++frames; opaque+=solid; clear+=empty;
+            }
+        }
+        std::printf("NIGHT MATERIAL %s phase=%d frames=%d opaque=%d clear=%d max_rgb=%d ground_rgb=%d\n",
+                    yard?"yard":"generator",phase,frames,opaque,clear,worst,ground);
+        check(worst<=2 && ground<=2,"night material tinted twice or mask leaked onto terrain");
+    }
+    check(SDL_SetRenderScale(r,1,1),"restore night test scale");
+}
 static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art* library=nullptr) {
     namespace b=wi::basin;
     Front f(root);
@@ -1197,6 +1274,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         check(gain>0,"missing weld during blackout");
     }
     check(yardPixels(2,1,true,{52.5,52.5})==yardPixels(2,1,false,{}),"moving yard ruin");
+    nightMaterialCheck(r,v);
     // Compare fully covered edge pixels in the lit world with the same
     // frame rendered directly. A low-res inset used to leave a blue ring.
     v.reset(2); w.light={3,0};
@@ -1226,7 +1304,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             };
             v.until=0; f.draw(r);
             const auto lit=capture();
-            std::vector<b::ui::YardMask> masks;
+            std::vector<b::ui::NightMask> masks;
             check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
                   SDL_SetRenderScale(r,float(zoom),float(zoom)) &&
                   yard.draw(r,x,y,0,0,{},1,!load,false,false,&masks) &&

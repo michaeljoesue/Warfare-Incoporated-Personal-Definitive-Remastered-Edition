@@ -197,15 +197,11 @@ struct YardArt::Pack {
     // alive even if the colour texture cache rolls over before lighting.
     struct Cutout { int state,work; material::Texture alpha; };
     std::list<Cutout> cutouts;
-    material::Image white;
     material::Texture cutout(SDL_Renderer* r,const Key& key) {
         for (const auto& c:cutouts)
             if (c.state==key.state && c.work==key.work) return c.alpha;
         if (cutouts.size()>=8) cutouts.pop_back();
-        white.resize(N);
-        const auto& pixels=cache.front().pixels;
-        for (int i=0;i<N;++i) white[i]={255,255,255,pixels[i].a};
-        cutouts.push_front({key.state,key.work,material::texture(r,white,sizePx)});
+        cutouts.push_front({key.state,key.work,material::silhouette(r,cache.front().pixels,sizePx)});
         return cutouts.front().alpha;
     }
     SDL_Texture* get(SDL_Renderer* r,Key key,YardClock clock) {
@@ -266,7 +262,7 @@ bool YardArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&dst);
 }
 bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock clock,float darkness,
-                   bool powered,bool flash,bool ghost,std::vector<YardMask>* masks) const {
+                   bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {
     if (!pack || state<0 || state>2 || clock.work<0 || clock.work>=360 ||
         clock.fan<0 || clock.fan>=30 || clock.blink<0 || clock.blink>=30) return false;
     if (state==2) clock={};

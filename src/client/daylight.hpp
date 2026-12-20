@@ -40,6 +40,11 @@ struct GeneratorLamp {
     float x,y,radius;
     std::array<float,60> emission{};
 };
+// Screen-space coverage for a sprite which has already sampled its night art.
+struct NightMask {
+    std::shared_ptr<SDL_Texture> texture;
+    SDL_FRect bounds;
+};
 class GeneratorArt {
     struct Pack;
     std::shared_ptr<Pack> pack;
@@ -53,6 +58,7 @@ public:
     const std::vector<GeneratorLamp>& lamps(int state) const;
     float beacon(GeneratorClock clock,float darkness) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,double age,
-              float darkness,float power,bool flash=false,bool ghost=false) const;
+              float darkness,float power,bool flash=false,bool ghost=false,
+              std::vector<NightMask>* masks=nullptr) const;
 };
 }

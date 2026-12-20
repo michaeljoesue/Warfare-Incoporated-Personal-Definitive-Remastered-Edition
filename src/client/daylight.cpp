@@ -90,35 +90,12 @@ struct Lighting::Buffer {
             q.r=byte(q.r+f*color.r*.34f); q.g=byte(q.g+f*color.g*.34f); q.b=byte(q.b+f*color.b*.34f);
         }
     }
-    // Fade the world tint inside the Generator. The moving yard uses its
-    // full-resolution silhouette in finish() instead of this coarse grid.
-    void authored(const GeneratorArt& art,int state,float x,float y,float night) {
-        constexpr int radius=10;
-        const int x1=int(x/step)-x0,y1=int(y/step)-y0;
-        for (int j=std::max(0,y1-radius);j<std::min(h,y1+radius+1);++j)
-            for (int i=std::max(0,x1-radius);i<std::min(w,x1+radius+1);++i) {
-                // Bilinear filtering spreads a lit texel beyond its centre.
-                // Keep the exemption inside opaque artwork, including rubble.
-                const float u=(i+x0+.5f)*step-x,v=(j+y0+.5f)*step-y;
-                float f=art.coverage(state,u,v);
-                constexpr float inset=step*.625f;
-                if (f>0) for (float dx:{-inset,inset}) for (float dy:{-inset,inset})
-                    f=std::min(f,art.coverage(state,u+dx,v+dy));
-                f*=night;
-                auto& p=base[j*w+i]; auto& q=add[j*w+i];
-                p.r=byte(p.r+(255-p.r)*f); p.g=byte(p.g+(255-p.g)*f); p.b=byte(p.b+(255-p.b)*f);
-                q.r=byte(q.r*(1-.85f*f)); q.g=byte(q.g*(1-.85f*f)); q.b=byte(q.b*(1-.85f*f));
-            }
-    }
     void fixtures(const View& v,float night) {
         const auto& world=v.world;
         const double ticks=double(world.ticks)+v.subTick;
         const float lamps=lampLevel(night);
         const bool custom=v.showArt && v.art.sharp && v.art.reactor.ready();
         const bool yard=v.showArt && v.art.yard.ready();
-        if (custom) for (const auto& e:world.effects)
-            if (e.damage==destroyed && e.kind==generator && e.start<=ticks && world.visible(v.side,e.dest))
-                authored(v.art.reactor,2,col(e.dest)*32.f+32,row(e.dest)*32.f+32,night);
         for (const auto& a:world.all) {
             if (!a.ready() || a.kind<eagle || a.kind==wall || (a.kind==bullpup && a.service) ||
                 !world.seen(v.side,a)) continue;
@@ -172,7 +149,6 @@ struct Lighting::Buffer {
                         else if (point.tint==GeneratorLamp::amber)
                             glow(px,py,std::min(54.f,point.radius*1.18f+2.f),amber,f*.64f*level);
                     }
-                    authored(art,state,x,y,night);
                 } else {
                     glow(x,y-12,53,workLight,f*.36f);
                     glow(x,y+25,39,amber,f*.41f);
@@ -220,7 +196,7 @@ struct Lighting::Buffer {
         const auto origin=v.base();
         const SDL_Rect rect{0,0,w,h};
         const SDL_FRect clip{0,0,float(w),float(h)},dst{origin.x+x0*step,origin.y+y0*step,float(w*step),float(h*step)};
-        const auto& masks=v.art.yardMasks;
+        const auto& masks=v.art.nightMasks;
         if (!masks.empty()) {
             int widthPx=0,heightPx=0;
             require(SDL_GetRenderOutputSize(r,&widthPx,&heightPx));

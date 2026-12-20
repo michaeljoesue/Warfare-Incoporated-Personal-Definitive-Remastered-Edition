@@ -16,10 +16,6 @@ struct YardLights {
     YardLamp crane;
     float arc;
 };
-struct YardMask {
-    std::shared_ptr<SDL_Texture> texture;
-    SDL_FRect bounds;
-};
 class YardArt {
     struct Pack;
     std::shared_ptr<Pack> pack;
@@ -29,7 +25,7 @@ public:
     bool icon(SDL_Renderer*,float x,float y,int side) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,YardClock,
               float darkness,bool powered,bool flash=false,bool ghost=false,
-              std::vector<YardMask>* masks=nullptr) const;
+              std::vector<NightMask>* masks=nullptr) const;
     const std::array<YardLamp,7>& lamps() const;
     const YardLights& lights(YardClock) const;
     float beacon(YardClock,float darkness) const;
