@@ -8,13 +8,18 @@
 // who plays it. Here are the maps, the computer commander and the missions.
 namespace wi::basin {
 enum class Mode { sandbox,skirmish,story };
-inline constexpr int fields=4,levels=3,missions=4;
-inline constexpr const char* fieldNames[fields]{"COPPER CROSSING","TWIN BASINS","OUTPOSTS","EMPTY MAP"};
+inline constexpr int fourRivers=4,fields=5,levels=3,missions=4;
+inline constexpr const char* fieldNames[fields]{"COPPER CROSSING","TWIN BASINS","OUTPOSTS","EMPTY MAP","FOUR RIVERS  /  4P"};
+// Public starting positions, in clockwise order. Scouting still has to
+// locate enemy buildings and units, including any relocated bases.
+inline constexpr int riverStart[]{cell(7,7),cell(53,7),cell(53,53),cell(7,53)};
+inline constexpr const char* riverColors[]{"CYAN","RED","GOLD","VIOLET"};
 inline constexpr const char* levelNames[levels]{"EASY","NORMAL","HARD"};
 struct Setup {
     Mode mode=Mode::sandbox;
     // For a story this is the mission, otherwise the map.
     int map=0,level=1,funds=5000,fog=2,seed=1;
+    bool fourWay() const { return mode==Mode::skirmish && map==fourRivers; }
     bool operator==(const Setup&) const=default;
 };
 
@@ -79,24 +84,25 @@ struct Match {
     Setup setup;
     World world;
     Commander cpu;
+    std::array<Commander,2> rivals{};
     std::array<int,ruleMax> fired{};
     int relay=0,held=0,signals=0,linked=0;
     // Lines for the player from this update. Not part of the state.
     std::vector<std::string> news;
-    static Match begin(const Setup& s);
+    static Match begin(const Setup& s,const std::filesystem::path& maps="maps");
     const Mission* story() const { return setup.mode==Mode::story?&mission(setup.map):nullptr; }
     bool free() const { return setup.mode==Mode::sandbox; }
     // Free placement, money, terrain, either side and any fog. Missions do without.
     bool tools() const { return setup.mode!=Mode::story; }
     bool signal();
-    // Both commanders know the ground around their own headquarters.
+    // Each side knows the ground around its own headquarters.
     void survey();
     bool done(const Goal& g) const { return g.rule>0 && fired[g.rule-1]; }
     int progress(When what) const;
     std::string title() const;
     void step();
     bool operator==(const Match& m) const {
-        return setup==m.setup && world==m.world && cpu==m.cpu && fired==m.fired && relay==m.relay &&
+        return setup==m.setup && world==m.world && cpu==m.cpu && rivals==m.rivals && fired==m.fired && relay==m.relay &&
             held==m.held && signals==m.signals && linked==m.linked;
     }
 private:

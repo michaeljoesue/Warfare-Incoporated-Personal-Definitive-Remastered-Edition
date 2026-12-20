@@ -70,21 +70,27 @@ Texture silhouette(SDL_Renderer* r,const Image& pixels,int size) {
 }
 Uint8 channel(float x) { return Uint8(std::clamp(x+.5f,0.f,255.f)); }
 Pixel paint(Pixel p,Uint8 mask,int side) {
-    if (side==1 && mask && p.b>p.r && p.b>p.g) {
+    if (side>0 && side<maxSides && mask && p.b>p.r && p.b>p.g) {
         const float t=mask/255.f,c=std::min(float(p.b-p.r),1.85f*(p.b-p.g)),z=p.b-c;
-        p.r=channel(p.r+t*(p.b-p.r));
-        p.g=channel(p.g+t*(z+c*.075f-p.g));
-        p.b=channel(p.b+t*(z+c*.065f-p.b));
+        const float red=side==3?z+.7f*c:p.b;
+        const float green=z+c*(side==2?.72f:side==3?.19f:.075f);
+        const float blue=side==3?p.b:z+c*.065f;
+        p.r=channel(p.r+t*(red-p.r));
+        p.g=channel(p.g+t*(green-p.g));
+        p.b=channel(p.b+t*(blue-p.b));
     }
-    if (side==2) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
+    if (side==maxSides) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
     return p;
 }
-void icons(SDL_Renderer* r,const fs::path& path,Texture (&out)[2]) {
-    auto icon=picture(path/"icon.png",128,128);
+void icons(SDL_Renderer* r,const fs::path& path,Texture (&out)[maxSides]) {
+    const auto icon=picture(path/"icon.png",128,128);
     const auto tint=picture(path/"TeamColor.png",128,128);
     out[0]=texture(r,icon,128);
-    for (std::size_t i=0;i<icon.size();++i) icon[i]=paint(icon[i],tint[i].r,1);
-    out[1]=texture(r,icon,128);
+    for (int side=1;side<maxSides;++side) {
+        auto variant=icon;
+        for (std::size_t i=0;i<icon.size();++i) variant[i]=paint(icon[i],tint[i].r,side);
+        out[side]=texture(r,variant,128);
+    }
 }
 }
 using namespace material;
@@ -319,7 +325,7 @@ struct Layers {
         const auto light=k.powered && k.night?illuminate(n,lamps,v,local.sample(ref)):SurfaceLight{n,{}};
         auto surface=[&](int from,int to){return channel(from+light.shade*(to-from));};
         Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
-        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?2:k.side);
+        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?maxSides:k.side);
         const auto red=sheet.beacon[p];
         const float response=reflectance(base);
         auto lit=[&](int c,int dayPower,int nightPower,float bounce,int signal,int cd,int cn,float tint) {
@@ -346,7 +352,7 @@ struct GeneratorArt::Pack {
     std::array<float,30> blink{};
     std::array<float,GeneratorClock::coolPeriod> cold{};
     Layers layers[3];
-    Texture icons[2];
+    Texture icons[maxSides];
     std::list<Frame> recent;
     SDL_Texture* get(SDL_Renderer* r,const Key& key,Pose pose) {
         auto it=std::find_if(recent.begin(),recent.end(),[&](const auto& f){return f.key==key;});
@@ -420,7 +426,7 @@ float GeneratorArt::entrance(GeneratorClock clock,int state,bool powered) const 
 }
 bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect area{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&area);
+    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&area);
 }
 float GeneratorArt::coverage(int state,float x,float y) const {
     if (!pack || state<0 || state>2 || x<-half || y<-half || x>=half || y>=half) return 0;

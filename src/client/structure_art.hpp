@@ -1,4 +1,5 @@
 #pragma once
+#include "wi/basin.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -15,7 +16,7 @@ Uint8 channel(float value);
 Pixel paint(Pixel p,Uint8 mask,int side);
 Texture texture(SDL_Renderer*,const Image&,int size);
 Texture silhouette(SDL_Renderer*,const Image&,int size);
-void icons(SDL_Renderer*,const std::filesystem::path&,Texture (&out)[2]);
+void icons(SDL_Renderer*,const std::filesystem::path&,Texture (&out)[maxSides]);
 
 // Include the window's logical presentation in the projected sprite size.
 // Both building packs keep at least 4/3 source texels per pixel at a switch.

@@ -102,7 +102,7 @@ bool World::powered(const Actor& a) const {
     return (a.kind!=lab && a.kind!=radar) || !grid(a.side).brownout();
 }
 const char* World::requirement(int side,int k) const {
-    if (k<0 || k>count+1 || side<0 || side>1 || source(k)<0) return "LAB ONLY";
+    if (k<0 || k>count+1 || !active(side) || source(k)<0) return "LAB ONLY";
     if (k>=count) {
         if (!first(side,lab)) return "NEED R&D";
         if (team[side].tech&(1<<(k-count))) return "COMPLETE";
@@ -142,11 +142,12 @@ bool World::near(int side,int pos,int k) const {
     return false;
 }
 int World::spawn(int side,int k,int pos) {
-    if (side<0 || side>1 || !fits(k,pos) || serial>=10000000) return 0;
+    if (!active(side) || !fits(k,pos) || serial>=10000000) return 0;
     for (auto& a:all) if (!a.alive()) {
         // Allocate only at stable indices so route requests survive births.
         if (!requests.empty()) requests[&a-all.data()]={};
-        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp; a.oldDir=a.dir=side?6:2; a.turret=a.dir*2; a.born=ticks;
+        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp;
+        a.oldDir=a.dir=(side==1 || side==2)?6:2; a.turret=a.dir*2; a.born=ticks;
         return a.id;
     }
     return 0;
@@ -647,10 +648,14 @@ void World::impacts() {
     // Everything that lands in an update does so at once.
     std::array<int,limit> damage{};
     std::array<int,limit> hostile{};
+    std::array<int,limit> attacker{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
         if (i<0 || (e.damage!=forced && all[i].side==e.side) || all[i].kind==replicator) continue;
-        if (all[i].side!=e.side) hostile[i]=e.from?e.from:-1;
+        if (all[i].side!=e.side) {
+            hostile[i]=e.from?e.from:-1;
+            attacker[i]=e.side; // The shooter may already be dead when its shell lands.
+        }
         e.dest=all[i].pos;
         damage[i]+=hitOn(e.kind,all[i].kind)/volleys(e.kind);
     }
@@ -669,7 +674,7 @@ void World::impacts() {
         else {
             if (hostile[i]>0) alarm(a,hostile[i]);
             ++team[a.side].lost;
-            if (hostile[i]) ++team[1-a.side].kills;
+            if (hostile[i]) ++team[attacker[i]].kills;
             effects.push_back({a.kind,a.side,a.pos,a.pos,ticks,ticks,
                                ticks+(a.kind<eagle?corpse:portable(a.kind)?20:wreck),0,0});
             if (!portable(a.kind)) {

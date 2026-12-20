@@ -122,7 +122,7 @@ std::vector<std::string> Front::menu() const {
         case Page::field: return {};
         case Page::play: m={"SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","SANDBOX   /   FREE PLAY"}; break;
         case Page::skirmish:
-            m={"START",std::string("MAP   /   ")+basin::fieldNames[setup.map],std::string("COMPUTER   /   ")+basin::levelNames[setup.level],
+            m={"START",std::string("MAP   /   ")+basin::fieldNames[setup.map],std::string(setup.map==basin::fourRivers?"3 COMPUTERS   /   ":"COMPUTER   /   ")+basin::levelNames[setup.level],
                "CREDITS   /   "+to_string(setup.funds),std::string("FOG   /   ")+(setup.fog==2?"CLASSIC":"MODERN")}; break;
         case Page::story:
             for (int i=0;i<basin::missions;++i) m.push_back("0"+to_string(i+1)+"   "+basin::mission(i).title);

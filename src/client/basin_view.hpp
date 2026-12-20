@@ -21,11 +21,13 @@ inline int mapCell(float x,float y) {
 enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,tracer };
 struct Art {
     struct Layer {
-        std::shared_ptr<SDL_Texture> image,opposing,site;
+        std::shared_ptr<SDL_Texture> image;
+        std::array<std::shared_ptr<SDL_Texture>,liveries> colors{};
         int x=0,y=0,w=0,h=0;
     };
     struct Frame {
-        std::shared_ptr<SDL_Texture> image,opposing,site;
+        std::shared_ptr<SDL_Texture> image;
+        std::array<std::shared_ptr<SDL_Texture>,liveries> colors{};
         int x=0,y=0,w=0,h=0,hold=1;
         float zoom=1;
         SDL_FPoint mount{};
@@ -42,7 +44,7 @@ struct Art {
     YardArt yard;
     mutable std::vector<NightMask> nightMasks;
     float darkness=0;
-    bool shortage[2]{};
+    bool shortage[maxSides]{};
     bool sharp=true;
     // Set per object while drawing. beat is the part of the current update.
     mutable float beat=0;
@@ -120,7 +122,7 @@ struct View {
     std::string mapName() const;
     void mapAction(int action);
     std::vector<int> selected;
-    std::array<std::array<std::vector<int>,10>,2> groups;
+    std::array<std::array<std::vector<int>,10>,maxSides> groups;
     // Playback uses a private view and the same input interpreter. It
     // cannot write slots, restart the live field or advance its clock.
     struct Input { int time; SDL_Event event; SDL_Keymod modifiers; float subTick; Camera cam; Screen screen; };

@@ -382,9 +382,9 @@ void View::command(int which) {
         tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":"SLOT MISSING OR INVALID");
         return;
     }
+    if (which==8 && (!match.tools() || match.setup.fourWay())) return;
     clearTool();
-    if (which==8 && !match.tools()) return;
-    if (which==8) { side=1-side; selected.clear(); home(); until=0; return; }
+    if (which==8) { side=(side+1)%world.sides(); selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
     if (which==0) {
