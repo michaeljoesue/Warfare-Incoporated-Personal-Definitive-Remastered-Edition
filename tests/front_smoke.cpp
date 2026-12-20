@@ -721,7 +721,7 @@ static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
         // Rose dawn adds four red levels, copper dusk adds thirteen.
         const int red=phase==0?4:phase==2?13:0;
         const int green=phase==0?252:phase==2?243:255,blue=phase==2?231:255;
-        int frames=0,opaque=0,clear=0,worst=0,ground=0;
+        int frames=0,opaque=0,clear=0,worst=0,ground=0,partial=0,edgeError=0;
         for (float z:{1.f,1.5f,2.f,3.f}) {
             v.cam={0,0,z};
             const int size=int((yard?144:74)*z);
@@ -778,6 +778,19 @@ static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
                         ground=std::max({ground,std::abs(p.r-(97*int(sky.red)/255+int(sky.hazeR))),
                             std::abs(p.g-(135*int(sky.green)/255+int(sky.hazeG))),
                             std::abs(p.b-(78*int(sky.blue)/255+int(sky.hazeB)))});
+                    } else {
+                        // Use the actual filtered coverage, including fine
+                        // crane cables and the semi-transparent silhouette.
+                        ++partial;
+                        const float f=alpha[i].r/255.f;
+                        auto delta=[&](int src,int dst,float ambient,float haze,int tint,int offset) {
+                            const float gain=int(ambient)*(1-f)+tint*f;
+                            const float add=int(haze)*(1-f)+offset*f;
+                            return std::abs(dst-int(std::round(src*gain/255+add)));
+                        };
+                        edgeError=std::max({edgeError,delta(a.r,p.r,sky.red,sky.hazeR,255,red),
+                            delta(a.g,p.g,sky.green,sky.hazeG,green,0),
+                            delta(a.b,p.b,sky.blue,sky.hazeB,blue,0)});
                     }
                 }
                 check(solid>100 && empty>100,"night material coverage samples");
@@ -787,8 +800,191 @@ static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
         std::printf("NIGHT MATERIAL %s phase=%d frames=%d opaque=%d clear=%d max_rgb=%d ground_rgb=%d\n",
                     yard?"yard":"generator",phase,frames,opaque,clear,worst,ground);
         check(worst<=2 && ground<=2,"night material tinted twice or mask leaked onto terrain");
+        std::printf("NIGHT EDGE %s phase=%d partial=%d max_rgb=%d\n",yard?"yard":"generator",phase,partial,edgeError);
+        check(partial>100 && edgeError<=5,"fractional coverage lighting drift");
     }
     check(SDL_SetRenderScale(r,1,1),"restore night test scale");
+}
+// Measure only the foreground contribution: keep the plume, light map and
+// background fixed, then insert the actual cutout without changing the ground.
+// Reproduce the previous draw order in the control to prove the test sees it.
+static void smokeBoundary(SDL_Renderer* r,wi::basin::ui::View& v,const std::filesystem::path& root) {
+    namespace b=wi::basin::ui;
+    using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+    v.reset(2);
+    auto& art=v.art;
+    art.harmed=art.closing=art.glow=false;
+    auto sky=b::sky(3);
+    sky.hazeR=sky.hazeG=sky.hazeB=0; // isolate smoke over black
+    const int cycle=art.length(b::plume,1);
+    check(cycle>0,"missing smoke strip");
+    for (bool yard:{false,true}) for (float z:{1.f,1.5f,2.f,3.f}) {
+        v.cam={0,0,z};
+        const int size=yard?144:74;
+        const float x=360/z,y=240/z;
+        const SDL_Rect area{360,240,int(size*z),int(size*z)};
+        check(SDL_SetRenderScale(r,z,z),"smoke zoom");
+        auto& masks=art.nightMasks;
+        auto clear=[&] {
+            check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r),"smoke clear");
+        };
+        auto capture=[&](const char* file) {
+            Surface image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+            check(image && image->w==area.w && image->h==area.h,"smoke capture");
+            image.reset(SDL_ConvertSurface(image.get(),SDL_PIXELFORMAT_RGBA32));
+            check(bool(image),"smoke format");
+            if (file && z==3) {
+                const auto path=root/((yard?std::string("yard-"):std::string("gen-"))+file+".png");
+                check(SDL_SavePNG(image.get(),path.string().c_str()),"smoke evidence");
+            }
+            std::vector<SDL_Color> out(area.w*area.h);
+            for (int j=0;j<area.h;++j)
+                std::memcpy(out.data()+area.w*j,static_cast<Uint8*>(image->pixels)+j*image->pitch,area.w*4);
+            return out;
+        };
+        auto ruin=[&] {
+            masks.clear();
+            check(yard?art.yard.draw(r,x+8,y+8,0,2,{},1,false,false,false,&masks):
+                  art.reactor.draw(r,x+5,y+5,0,2,0,1,0,false,false,&masks),"smoke ruin");
+            check(masks.size()==1,"ruin mask count");
+        };
+        clear(); ruin();
+        const auto cutouts=masks;
+        clear();
+        check(SDL_SetTextureColorMod(masks[0].texture.get(),255,255,255) &&
+              SDL_RenderTexture(r,masks[0].texture.get(),nullptr,&masks[0].bounds),"ruin alpha");
+        const auto coverage=capture("coverage");
+        int previous=0,peak=0,inside=0,outside=0,partial=0;
+        for (int j=0;j<8;++j) {
+            auto puffs=[&] {
+                for (int k=0;k<3;++k)
+                    check(art.show(r,b::plume,1,0,x+size*(.13f+.35f*k),y+size*(.34f+.095f*j),
+                                   0,false,(j+k)%cycle),"smoke draw");
+            };
+            const bool save=j==4;
+            clear(); masks.clear();
+            v.lighting.paint(r,v,sky,puffs);
+            const auto plain=capture(save?"control":nullptr);
+            clear(); masks=cutouts;
+            puffs(); v.lighting.paint(r,v,sky);
+            const auto old=capture(save?"before":nullptr);
+            clear(); v.lighting.paint(r,v,sky,puffs);
+            const auto current=capture(save?"after":nullptr);
+            for (int i=0;i<area.w*area.h;++i) {
+                auto delta=[&](SDL_Color pixel) {
+                    return std::max({std::abs(pixel.r-plain[i].r),std::abs(pixel.g-plain[i].g),
+                                     std::abs(pixel.b-plain[i].b)});
+                };
+                previous=std::max(previous,delta(old[i]));
+                peak=std::max(peak,delta(current[i]));
+                if (plain[i].r+plain[i].g+plain[i].b>5) {
+                    if (!coverage[i].r) ++outside;
+                    else if (coverage[i].r==255) ++inside;
+                    else ++partial;
+                }
+            }
+            if (save && z==3) {
+                const auto ambient=b::sky(3);
+                for (bool legacy:{true,false}) {
+                    check(SDL_SetRenderDrawColor(r,98,135,78,255) && SDL_RenderClear(r),"smoke ground");
+                    ruin();
+                    if (legacy) { puffs(); v.lighting.paint(r,v,ambient); }
+                    else v.lighting.paint(r,v,ambient,puffs);
+                    capture(legacy?"old-scene":"scene");
+                }
+            }
+        }
+        masks.clear();
+        std::printf("PLUME %s zoom=%.1f inside=%d edge=%d ground=%d old_max=%d new_max=%d\n",
+                    yard?"yard":"generator",z,inside,partial,outside,previous,peak);
+        check(inside>0 && outside>0 && partial>0 && previous>5 && peak<=1,"smoke inherited building coverage");
+    }
+    check(SDL_SetRenderScale(r,1,1),"smoke scale restore");
+}
+void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
+    namespace b=wi::basin;
+    const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
+    check(std::filesystem::create_directory(root),"render review directory");
+    const char* name=SDL_GetRendererName(r);
+    check(name && gpu==(std::strcmp(name,"software")!=0),"unexpected renderer or software fallback");
+    SDL_SetRenderVSync(r,0);
+    int vsync=-1;
+    SDL_GetRenderVSync(r,&vsync);
+    std::printf("RENDER driver=%s vsync=%d directory=%s\n",name,vsync,root.string().c_str());
+    Front f(root);
+    choose(f,0); choose(f,3);
+    auto& v=*f.field;
+    auto& w=v.world;
+    v.art.load(r);
+    v.art.sharp=v.showArt=true;
+    check(v.art.reactor.hasEntrance() && v.art.yard.hasEntrance(),"missing R21 or T24 art");
+    smokeBoundary(r,v,root);
+    nightMaterialCheck(r,v);
+    auto save=[&](const std::string& stem) {
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        check(image && SDL_SavePNG(image.get(),(root/(stem+".png")).string().c_str()),"review scene");
+    };
+    auto scene=[&] {
+        v.reset(2); v.cam.zoom=3; v.center(b::cell(11,7)); v.x=1050; v.y=99; w.light={3,0};
+        const int yard=w.spawn(0,b::hq,b::cell(8,6));
+        check(yard && w.spawn(0,b::generator,b::cell(14,7)) && !w.order(yard,b::hrc,b::cell(9,3)),"build scene");
+        return yard;
+    };
+    // Four zoom levels, a moving cable and a welding pose. Switch back to
+    // the original scale and confirm the cached sample is still identical.
+    const int yard=scene();
+    for (int pose:{0,38,189,270}) {
+        const double tick=pose*12.5/30;
+        while (w.ticks<int(tick)) v.step();
+        v.subTick=float(tick-int(tick));
+        check(b::ui::YardClock::at(w,*w.get(yard),v.subTick).work==pose,"crane pose");
+        int visit=0;
+        for (int percent:{100,150,200,300,100}) {
+            v.cam.zoom=percent*.01f;
+            v.center(b::cell(11,7));
+            f.draw(r);
+            save("crane-"+std::to_string(pose)+"-"+std::to_string(percent)+(++visit==5?"-repeat":""));
+            check(SDL_RenderPresent(r),"pose present");
+        }
+    }
+    for (int native=0;native<=(gpu?1:0);++native) {
+        if (native) {
+            const auto* desktop=SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window));
+            if (!desktop || (desktop->w==1440 && desktop->h==900)) break;
+            check(SDL_SetWindowSize(window,desktop->w,desktop->h) && SDL_SyncWindow(window),"GPU resize");
+            SDL_PumpEvents();
+            f.fit(r);
+        }
+        int width=0,height=0;
+        check(SDL_GetRenderOutputSize(r,&width,&height),"review output size");
+        for (int n:{0,100,200,500}) {
+            if (!n) scene();
+            else {
+                v.reset(2); v.cam={}; w.light={3,0};
+                for (int i=0;i<n;++i) {
+                    const int id=w.spawn(0,b::eagle+i%7,b::cell(1+i%29,1+i/29));
+                    check(id && !w.direct(id,b::cell(47,1+i/29)),"review convoy");
+                }
+            }
+            std::vector<double> ms;
+            for (int i=0;i<144;++i) {
+                const double tick=i*12.5/60;
+                while (w.ticks<int(tick)) v.step();
+                v.subTick=float(tick-int(tick));
+                const auto start=SDL_GetTicksNS();
+                f.draw(r);
+                check(SDL_RenderPresent(r),"night present");
+                if (i>=24) ms.push_back((SDL_GetTicksNS()-start)/1e6);
+            }
+            f.draw(r);
+            if (n==0 || n==500) save("load-"+std::to_string(width)+"-"+std::to_string(n));
+            check(w.safe() && (!n || w.legs),"night scene safety");
+            std::sort(ms.begin(),ms.end());
+            std::printf("NIGHT LOAD %dx%d vehicles=%d frames=120 median_ms=%.3f p95_ms=%.3f max_ms=%.3f\n",
+                        width,height,n,(ms[59]+ms[60])/2,ms[113],ms.back());
+        }
+    }
+    std::printf("RENDER complete driver=%s\n",name);
 }
 static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art* library=nullptr) {
     namespace b=wi::basin;
@@ -1381,6 +1577,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         check(gain>0,"missing weld during blackout");
     }
     check(yardPixels(2,1,true,{78.75,78.75})==yardPixels(2,1,false,{}),"moving yard ruin");
+    smokeBoundary(r,v,root);
     nightMaterialCheck(r,v);
     // Compare fully covered edge pixels in the lit world with the same
     // frame rendered directly. A low-res inset used to leave a blue ring.

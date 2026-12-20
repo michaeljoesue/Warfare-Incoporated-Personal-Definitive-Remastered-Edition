@@ -190,12 +190,12 @@ struct Lighting::Buffer {
                     }
             }
     }
-    void finish(SDL_Renderer* r,const View& v,Atmosphere s) {
+    void finish(SDL_Renderer* r,const View& v,Atmosphere s,const std::function<void()>& foreground) {
         const auto origin=v.base();
         const SDL_Rect rect{0,0,w,h};
         const SDL_FRect clip{0,0,float(w),float(h)},dst{origin.x+x0*step,origin.y+y0*step,float(w*step),float(h*step)};
         const auto& masks=v.art.nightMasks;
-        if (!masks.empty()) {
+        if (!masks.empty() || foreground) {
             int widthPx=0,heightPx=0;
             require(SDL_GetRenderOutputSize(r,&widthPx,&heightPx));
             if (!screenLayer || screenLayer->w!=widthPx || screenLayer->h!=heightPx) {
@@ -205,6 +205,19 @@ struct Lighting::Buffer {
                 require(SDL_SetTextureScaleMode(screenLayer.get(),SDL_SCALEMODE_NEAREST));
             }
         }
+        auto* target=SDL_GetRenderTarget(r);
+        auto beginLayer=[&](Uint8 rgb,Uint8 alpha) {
+            require(SDL_SetRenderTarget(r,screenLayer.get()));
+            require(SDL_SetRenderLogicalPresentation(r,int(v.screen.w),int(v.screen.h),SDL_LOGICAL_PRESENTATION_STRETCH));
+            require(SDL_SetRenderScale(r,v.scale(),v.scale()));
+            require(SDL_SetRenderDrawColor(r,rgb,rgb,rgb,alpha));
+            require(SDL_RenderClear(r));
+        };
+        auto composite=[&](SDL_BlendMode mode) {
+            require(SDL_SetRenderTarget(r,target));
+            require(SDL_SetTextureBlendMode(screenLayer.get(),mode));
+            require(SDL_RenderTexture(r,screenLayer.get(),nullptr,nullptr));
+        };
         // The night sprite already contains moonlight. Mask the two world
         // light maps AFTER upsampling, using the exact sprite alpha, scale
         // and placement. A shrunken 4px grid mask used to darken the outer
@@ -218,12 +231,7 @@ struct Lighting::Buffer {
             }
             const bool mod=mode==SDL_BLENDMODE_MOD;
             const Uint8 neutral=mod?255:0;
-            auto* target=SDL_GetRenderTarget(r);
-            require(SDL_SetRenderTarget(r,screenLayer.get()));
-            require(SDL_SetRenderLogicalPresentation(r,int(v.screen.w),int(v.screen.h),SDL_LOGICAL_PRESENTATION_STRETCH));
-            require(SDL_SetRenderScale(r,v.scale(),v.scale()));
-            require(SDL_SetRenderDrawColor(r,neutral,neutral,neutral,255));
-            require(SDL_RenderClear(r));
+            beginLayer(neutral,255);
             require(SDL_RenderTexture(r,t.get(),&clip,&dst));
             // Retain the rose/copper twilight tint relative to the neutral
             // transition between noon and midnight, without a second night.
@@ -237,19 +245,31 @@ struct Lighting::Buffer {
                         tint(s.green,moon.green),tint(s.blue,moon.blue)));
                 require(SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds));
             }
-            require(SDL_SetRenderTarget(r,target));
-            require(SDL_SetTextureBlendMode(screenLayer.get(),mode));
-            require(SDL_RenderTexture(r,screenLayer.get(),nullptr,nullptr));
+            composite(mode);
         };
         layer(diffuse,base,SDL_BLENDMODE_MOD); layer(emission,add,SDL_BLENDMODE_ADD);
+        if (foreground) {
+            // Reuse the full-resolution target. Blending onto transparent
+            // black produces premultiplied colour, including overlapping
+            // puffs. The unmasked diffuse field lights each puff exactly
+            // once. Ground glow stays behind it. MOD preserves coverage.
+            beginLayer(0,0);
+            foreground();
+            require(SDL_SetTextureBlendMode(diffuse.get(),SDL_BLENDMODE_MOD));
+            require(SDL_RenderTexture(r,diffuse.get(),&clip,&dst));
+            composite(SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        }
     }
 };
-void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s) {
-    if (s.darkness<=0) return;
+void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::function<void()>& foreground) {
+    if (s.darkness<=0) {
+        if (foreground) foreground();
+        return;
+    }
     if (!buffer) buffer=std::make_shared<Buffer>(r);
     buffer->start(v,s);
     buffer->fixtures(v,s.darkness);
     buffer->mask(v,s);
-    buffer->finish(r,v,s);
+    buffer->finish(r,v,s,foreground);
 }
 }

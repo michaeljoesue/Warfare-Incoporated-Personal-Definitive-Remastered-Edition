@@ -700,8 +700,10 @@ void View::draw(SDL_Renderer* r) {
     std::stable_sort(order.begin(),order.end(),[](auto& l,auto& r){return l.first<r.first;});
     std::array<bool,limit> painted{};
     for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
-    effects(c,*this,false);
-    lighting.paint(r,*this,skyNow);
+    // Ruins and living buildings have authored night materials. Smoke,
+    // shots and blasts in front of them must not inherit their cutouts.
+    if (world.effects.empty()) lighting.paint(r,*this,skyNow);
+    else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,false); });
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
     for (std::size_t i=0;i<order.size();++i) indicators(c,*this,*order[i].second,painted[i]);

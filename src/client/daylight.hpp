@@ -2,6 +2,7 @@
 #include "wi/basin.hpp"
 #include <SDL3/SDL.h>
 #include <array>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -22,7 +23,7 @@ float intensity(const Actor&,bool shortage,double ticks);
 struct Lighting {
     struct Buffer;
     std::shared_ptr<Buffer> buffer;
-    void paint(SDL_Renderer*,const View&,Atmosphere);
+    void paint(SDL_Renderer*,const View&,Atmosphere,const std::function<void()>& foreground={});
 };
 // Independent tracks follow simulation age, including the interpolated fraction.
 // The door pulse is six samples at 30 Hz, followed by four eight-frame gaps.
