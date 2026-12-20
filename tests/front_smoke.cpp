@@ -938,6 +938,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         check(clock.rotor==i%60 && clock.blink==pulse && clock.cool==i/2%38,"generator game clock");
     }
     v.reset(1); key(f,SDLK_SPACE);
+    // Switching speed does not reset animation time. Two seconds realign
+    // the rotor and beacon, but the 38-sample entrance loop keeps its phase.
+    int elapsedSeconds=0;
     for (int speed:{1,2,4,8}) {
         check(f.rate()==speed,"warning light game speed");
         for (int turn=1;turn<=2;++turn) {
@@ -946,7 +949,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             while (f.consumeTime(debt)) {}
             v.present(0);
             const GeneratorClock clock(w.ticks+v.subTick);
-            check(clock.rotor==0 && clock.blink==(turn==1?15:0) && clock.cool==turn*30%38,"lamp period at speed");
+            ++elapsedSeconds;
+            check(clock.rotor==0 && clock.blink==(turn==1?15:0),"lamp period at speed");
+            check(clock.cool==elapsedSeconds*30%38,"entrance phase across speed changes");
         }
         key(f,SDLK_TAB);
     }
