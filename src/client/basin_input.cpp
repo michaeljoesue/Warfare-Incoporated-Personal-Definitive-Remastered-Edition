@@ -197,6 +197,7 @@ void View::reset(int layout) {
 bool View::restore(bool backup) {
     if (!read(slot(folder,backup),world)) return false;
     match.setup={};
+    if (side>=world.sides()) side=0;
     selected.clear(); groups={}; paused=true; phase=tab=page=0; subTick=0; home();
     clearTool(); recordFromHere();
     return true;

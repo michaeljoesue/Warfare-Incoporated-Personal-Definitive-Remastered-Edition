@@ -113,6 +113,8 @@ void freeForAll() {
     for (int s=0;s<4;++s) {
         check(w.first(s,hq) && w.first(s,bullpup) && w.first(s,processor) && w.first(s,generator) &&
               w.team[s].credits==setup.funds && !w.grid(s).brownout(),"four economies");
+        const auto pad=offset(w.get(w.first(s,processor))->pos,1,2);
+        check(w.get(w.first(s,bullpup))->pos==pad,"truck starts at its own unloading bay");
         for (int i=0;i<4;++i)
             check(w.visible(s,riverStart[i])==(s==i) && w.known(s,riverStart[i])==(s==i),"private sight");
     }
@@ -143,6 +145,18 @@ void freeForAll() {
     check(decode(encode(m),saved) && saved==m,"raid state saved");
     for (int i=0;i<50;++i) { m.step(); saved.step(); check(m==saved,"raid resume"); }
 
+    // Verify both directions for every pair, even if one base falls before they meet.
+    m=Match::begin(setup);
+    int units[4]{};
+    for (int s=1;s<4;++s) {
+        units[s]=w.spawn(s,guard,cell(29+s,31));
+        check(units[s]!=0,"crossfire guard");
+    }
+    w.reveal();
+    for (int s=1;s<4;++s) for (int t=1;t<4;++t) if (s!=t) {
+        check(!w.direct(units[s],w.get(units[t])->pos) && w.get(units[s])->action==attack &&
+              w.get(units[s])->target==units[t],"all computer pairs are hostile");
+    }
     m=Match::begin(setup);
     const int tank=w.spawn(3,broadsword,cell(30,31)),enemy=w.spawn(2,guard,cell(31,31));
     check(tank && enemy,"crossfire units");
