@@ -7,6 +7,7 @@
 #include "hd_library.hpp"
 #include "terrain.hpp"
 #include "daylight.hpp"
+#include "yard.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -20,11 +21,11 @@ inline int mapCell(float x,float y) {
 enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,tracer };
 struct Art {
     struct Layer {
-        std::shared_ptr<SDL_Texture> image,opposing,site,shade;
+        std::shared_ptr<SDL_Texture> image,opposing,site;
         int x=0,y=0,w=0,h=0;
     };
     struct Frame {
-        std::shared_ptr<SDL_Texture> image,opposing,site,shade;
+        std::shared_ptr<SDL_Texture> image,opposing,site;
         int x=0,y=0,w=0,h=0,hold=1;
         float zoom=1;
         SDL_FPoint mount{};
@@ -38,6 +39,8 @@ struct Art {
     std::map<int,std::map<std::string,int>> named;
     mutable HdLibrary hd;
     GeneratorArt reactor;
+    YardArt yard;
+    mutable std::vector<NightMask> nightMasks;
     float darkness=0;
     bool shortage[2]{};
     bool sharp=true;

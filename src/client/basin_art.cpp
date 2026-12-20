@@ -14,7 +14,7 @@ static_assert(std::size(stems)==count);
 constexpr int vacuum=count+3;
 constexpr int code(int k,int s) { return k*64+s; }
 // The map art was painted for 24 pixel tiles. The game's own build scales it
-// to 32, except menu pictures. One colour key marks cast shadow.
+// to 32, except menu pictures.
 constexpr float artScale=4.f/3;
 struct Sheet { int k; const char* stem; };
 constexpr Sheet sheets[]={{guard,"sri"},{trooper,"lri"},{raider,"spi"},{scout,"andy"},{marksman,"andy"},
@@ -57,17 +57,13 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
             for (int i=0;i<w;++i,pixel+=4) visit(pixel);
         }
     };
-    bool cast=false;
-    std::vector<Uint8> shadow;
-    if (keyed) {
-        shadow.resize(std::size_t(w)*h*4);
-        std::size_t at=0;
-        each([&](Uint8* p) {
-            if (p[0]==255 && !p[1] && p[2]==255) p[3]=0;
-            else if (p[0]==156 && p[1]==212 && p[2]==248) { p[3]=0; shadow[at+3]=102; cast=true; }
-            at+=4;
-        });
-    }
+    // Treat both legacy keys as empty before team paint or compositing.
+    // The shadow key also occurs on overlay sheets used underneath HD art.
+    if (keyed) each([](Uint8* p) {
+        const bool transparent=p[0]==255 && !p[1] && p[2]==255;
+        const bool castShadow=p[0]==156 && p[1]==212 && p[2]==248;
+        if (transparent || castShadow) p[3]=0;
+    });
     auto upload=[&](auto& target) {
         target.reset(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
         return target && SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_BLEND) &&
@@ -75,12 +71,6 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
     };
     f.w=w; f.h=h;
     if (!upload(f.image)) return false;
-    if (cast) {
-        f.shade.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,w,h),SDL_DestroyTexture);
-        if (!f.shade || !SDL_UpdateTexture(f.shade.get(),nullptr,shadow.data(),w*4) ||
-            !SDL_SetTextureBlendMode(f.shade.get(),SDL_BLENDMODE_BLEND) ||
-            !SDL_SetTextureScaleMode(f.shade.get(),SDL_SCALEMODE_NEAREST)) return false;
-    }
     // Team paint uses five fixed palette shades. Swap just those.
     Shade now[5];
     for (int n=0;n<5;++n) now[n]=ramps[westPaint][n];
@@ -135,7 +125,7 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
                         complete=false; break;
                     }
                     if (!f.image) { f=image; f.x=part.x; f.y=part.y; }
-                    else f.overlays.push_back({image.image,image.opposing,image.site,image.shade,part.x,part.y,image.w,image.h});
+                    else f.overlays.push_back({image.image,image.opposing,image.site,part.x,part.y,image.w,image.h});
                 }
                 if (!complete) break;
                 f.blank=frame.layers.empty();
@@ -171,6 +161,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         audio=dir/"sounds";
         cues=dir/"all.sfx";
         reactor.load(r,dir/"structures"/"generator");
+        yard.load(r,dir/"structures"/"yard");
         for (int item=0;item<=count;++item) {
             const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
@@ -292,7 +283,6 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
         const float scale=std::min(w/f.w,h/f.h);
         dst={x-scale*f.w*.5f,y-scale*f.h*.5f,scale*f.w,scale*f.h};
     }
-    if (!icon && !glow && f.shade) wi::ui::require(SDL_RenderTexture(r,f.shade.get(),nullptr,&dst));
     if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
     auto dye=[&](const auto& layer) {
         return (side==eastPaint && layer.opposing?layer.opposing:side==sitePaint && layer.site?layer.site:layer.image).get();
@@ -300,7 +290,6 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
     glowing(r,dye(f),dst,glow);
     if (!icon) for (const auto& layer:f.overlays) {
         const SDL_FRect bounds{x+layer.x*f.zoom,y+layer.y*f.zoom,layer.w*f.zoom,layer.h*f.zoom};
-        if (layer.shade && !glow) wi::ui::require(SDL_RenderTexture(r,layer.shade.get(),nullptr,&bounds));
         glowing(r,dye(layer),bounds,glow);
     }
     return true;
@@ -313,6 +302,7 @@ bool Art::once(SDL_Renderer* r,int k,int strip,float x,float y,int side,int age,
 bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
     if (sharp && k==generator && reactor.icon(r,x,y,side)) return true;
+    if (k==hq && yard.icon(r,x,y,side)) return true;
     if (k==count || k==count+1) return show(r,badge,k-count,0,x,y,side,true);
     if (k<0 || k>=count) return false;
     const int strip=k<eagle?42:k==replicator?5:k==hrc || k==vts || k==processor?6:
@@ -330,8 +320,14 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int side=a.ready()?a.side:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
+    if (k==hq) {
+        if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
+                      a.ready() && !shortage[a.side],glow,false,&nightMasks)) return true;
+        // Centre the legacy 3x2 fallback in a build without private art.
+        x+=16; y+=32;
+    }
     if (sharp && k==generator && reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
-            double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow))
+            double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks))
         return true;
     if (k==replicator && has(k,6)) {
         const int phase=a.enabled?2:0;

@@ -140,10 +140,13 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     const auto docs=dir/"sequences",parts=docs/"sri",bitmap=parts/"piece.png";
     check(fs::create_directories(parts),"sequence directory");
     const SDL_Rect paint{0,0,6,12},neutral{6,0,6,12};
+    const SDL_Rect darkTrim{0,6,12,3},shadowKey{0,9,12,3};
     const auto sequenceName=bitmap.u8string();
     check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),255,0,255)) &&
           SDL_FillSurfaceRect(png.get(),&paint,SDL_MapSurfaceRGB(png.get(),0,116,232)) &&
           SDL_FillSurfaceRect(png.get(),&neutral,SDL_MapSurfaceRGB(png.get(),125,125,125)) &&
+          SDL_FillSurfaceRect(png.get(),&darkTrim,SDL_MapSurfaceRGB(png.get(),12,16,20)) &&
+          SDL_FillSurfaceRect(png.get(),&shadowKey,SDL_MapSurfaceRGB(png.get(),156,212,248)) &&
           SDL_SavePNG(png.get(),std::string(sequenceName.begin(),sequenceName.end()).c_str()),"team paint fixture");
     const auto doc=docs/"sri.amx";
     auto fixture=[&](const char* name) {
@@ -183,6 +186,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82000,"team swatch");
         check(color(x0+10,112)==0x7d7d7d && color(x0+10,146)==0x7d7d7d,"neutral paint");
         check(color(x0+17,112)==0x070809 && color(x0+17,146)==0x070809,"transparent key");
+        check(color(x0+3,117)==0x0c1014 && color(x0+3,151)==0x0c1014,"dark sprite detail");
+        check(color(x0+3,121)==0x070809 && color(x0+3,155)==0x070809,"legacy cast shadow");
     }
     fixture("../piece.png"); multi.sequences(r,docs);
     fixture("missing.png"); multi.sequences(r,docs);
@@ -212,6 +217,7 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         check(multi.hd.packsRead==1 && multi.hd.pictures==1 && multi.hd.broken==2 && multi.hd.has(18) && !multi.hd.has(19),"HD manifest");
         check(multi.show(r,b::guard,18,0,200,200,0,false,0) && color(203,207)==0x0074e8 && color(212,207)==0x5a5a5a,"HD west");
         check(multi.show(r,b::guard,18,0,200,220,1,false,0) && color(203,227)==0xe82000 && color(212,227)==0x5a5a5a,"HD east");
+        check(color(194,205)==0x070809 && color(194,225)==0x070809,"classic shadow under HD sprite");
         multi.sharp=false;
         check(multi.show(r,b::guard,18,0,200,240,0,false,0) && color(194,236)==0x0074e8 && color(202,236)==0x7d7d7d,"classic switch");
         multi.sharp=true;
@@ -436,7 +442,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     panelTab(1); item(0); point(13,10,true); advanceBy(500);
     check(w.first(0,b::guard) && w.get(w.first(0,b::guard))->pos==b::cell(13,10) &&
           w.receipts && w.fog && !w.visible(0,b::cell(58,51)),"earned and rallied");
-    build(3,b::vts,4,12);
+    build(3,b::vts,4,13);
     build(0,b::generator,1,13);
     build(5,b::lab,9,12);
     afford(b::count+1); panelTab(2); item(1); advanceBy(b::duration(b::count+1));
@@ -615,6 +621,13 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     key(f,SDLK_F11); item(8); key(f,SDLK_RETURN);
     check(w.land.size()==b::tiles && w.surface(b::cell(27,15))=='=' && w.surface(b::cell(27,13))=='~'
           && w.first(0,b::processor) && w.first(1,b::bullpup) && w.safe(),"load TwinFords.map");
+    for (int side:{0,1}) {
+        const auto* base=w.get(w.first(side,b::hq));
+        const auto* factory=w.get(w.first(side,b::vts));
+        check(base && factory && w.at(b::offset(base->pos,3,3))==base->id,"four-tile yard on TwinFords");
+        for (int i=0;i<3;++i)
+            check(!w.at(b::offset(factory->pos,i,2)),"yard blocks VTS exit");
+    }
     const auto original=w;
     for (int p=0;p<b::tiles;++p) if (!w.rock[p]) {
         bool exit=false;
@@ -690,6 +703,83 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     fs::remove(dir/"maps"); fs::remove(dir);
     std::printf("MAP TwinFords=ok brushes=ok roundtrip=ok backup=ok invalid=refused drop=ok replay=ok bridges=2\n");
 }
+// Use a flat, unlit ground colour so a single extra pass on either the
+// metal or the terrain can be distinguished from the intentional twilight.
+static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
+    namespace b=wi::basin::ui;
+    v.reset(2);
+    auto& masks=v.art.nightMasks;
+    masks.clear();
+    check(v.art.reactor.draw(r,100,100,0,3,0,1,0,false,false,&masks) &&
+          v.art.reactor.draw(r,100,100,0,0,0,1,1,false,true,&masks) &&
+          v.art.yard.draw(r,100,100,0,0,{},1,true,false,true,&masks) &&
+          v.art.reactor.draw(r,100,100,0,0,0,0,1,false,false,&masks) &&
+          v.art.yard.draw(r,100,100,0,0,{},0,true,false,false,&masks) && masks.empty(),
+          "unexpected night mask on site, preview or day art");
+    for (bool yard:{false,true}) for (int phase:{0,2,3}) {
+        const auto sky=b::sky(phase);
+        // Rose dawn adds four red levels, copper dusk adds thirteen.
+        const int red=phase==0?4:phase==2?13:0;
+        const int green=phase==0?252:phase==2?243:255,blue=phase==2?231:255;
+        int frames=0,opaque=0,clear=0,worst=0,ground=0;
+        for (float z:{1.f,1.5f,2.f,3.f}) {
+            v.cam={0,0,z};
+            const int size=int((yard?144:74)*z);
+            const SDL_Rect area{300,210,size,size};
+            auto capture=[&]() {
+                using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+                Surface im(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+                check(im && im->w==size && im->h==size,"night material area");
+                im.reset(SDL_ConvertSurface(im.get(),SDL_PIXELFORMAT_RGBA32));
+                check(bool(im),"night material readback");
+                std::vector<SDL_Color> result(size*size);
+                for (int y=0;y<size;++y)
+                    std::memcpy(result.data()+y*size,static_cast<Uint8*>(im->pixels)+y*im->pitch,4*size);
+                return result;
+            };
+            for (int side:{0,1}) for (int state:{0,1,2}) for (bool power:{false,true}) {
+                if (state==2 && power) continue;
+                const float x=area.x/z+(yard?8:5),y=area.y/z+(yard?8:5);
+                const double age=side?12.5:0;
+                check(SDL_SetRenderScale(r,z,z) && SDL_SetRenderDrawColor(r,97,135,78,255) &&
+                      SDL_RenderClear(r),"night test setup");
+                const bool drawn=yard?
+                    v.art.yard.draw(r,x,y,side,state,{age,side?52.5:0},sky.darkness,power,false,false,&masks):
+                    v.art.reactor.draw(r,x,y,side,state,age,sky.darkness,power,false,false,&masks);
+                check(drawn && masks.size()==1,"missing night material coverage");
+                const auto raw=capture();
+                v.lighting.paint(r,v,sky);
+                const auto lit=capture();
+                auto& mask=masks.front();
+                check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+                      SDL_SetTextureColorMod(mask.texture.get(),255,255,255) &&
+                      SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds),"night material alpha");
+                const auto alpha=capture();
+                masks.clear();
+                int solid=0,empty=0;
+                for (int i=0;i<size*size;++i) {
+                    const auto a=raw[i],p=lit[i];
+                    if (alpha[i].r==255) {
+                        ++solid;
+                        worst=std::max({worst,std::abs(p.r-std::min(255,a.r+red)),
+                            std::abs(p.g-a.g*green/255),std::abs(p.b-a.b*blue/255)});
+                    } else if (alpha[i].r==0) {
+                        ++empty;
+                        ground=std::max({ground,std::abs(p.r-(97*int(sky.red)/255+int(sky.hazeR))),
+                            std::abs(p.g-(135*int(sky.green)/255+int(sky.hazeG))),
+                            std::abs(p.b-(78*int(sky.blue)/255+int(sky.hazeB)))});
+                    }
+                }
+                check(solid>100 && empty>100,"night material coverage samples");
+                ++frames; opaque+=solid; clear+=empty;
+            }
+        }
+        std::printf("NIGHT MATERIAL %s phase=%d frames=%d opaque=%d clear=%d max_rgb=%d ground_rgb=%d\n",
+                    yard?"yard":"generator",phase,frames,opaque,clear,worst,ground);
+        check(worst<=2 && ground<=2,"night material tinted twice or mask leaked onto terrain");
+    }
+    check(SDL_SetRenderScale(r,1,1),"restore night test scale");
+}
 static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art* library=nullptr) {
     namespace b=wi::basin;
     Front f(root);
@@ -712,19 +802,61 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     const SDL_Rect radar{1081,448,128,128},field{25,93,980,690};
     const auto map=pixels(radar),day=pixels(field);
     key(f,SDLK_F12); click(f,522,867);
-    const auto night=pixels(field);
-    check(night!=day && w.light==b::Daylight{3,0} && pixels(radar)==map,"night and ungraded minimap");
+    const auto nightFrame=pixels(field);
+    check(nightFrame!=day && w.light==b::Daylight{3,0} && pixels(radar)==map,"night and ungraded minimap");
     v.present(.8f);
-    check(pixels(field)==night,"paused night moved");
+    check(pixels(field)==nightFrame,"paused night moved");
     click(f,650,864);
     check(w.light==b::Daylight{3,1},"mouse preview length");
     for (int i=0;i<400;++i) {
         const auto a=b::ui::sky(i*.01),z=b::ui::sky((i+1)*.01);
-        check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4,"sunlight discontinuity");
+        const bool setting=i>=100 && i<300;
+        const float gain=b::ui::lampLevel(z.darkness)-b::ui::lampLevel(a.darkness);
+        check((setting?gain:-gain)>=0 && std::abs(gain)<.012f,"lamp response reversed or jumped");
+        check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4 &&
+              std::abs(a.green-z.green)<4 && std::abs(a.blue-z.blue)<4 &&
+              std::abs(a.hazeR-z.hazeR)<1 && std::abs(a.hazeG-z.hazeG)<1 &&
+              std::abs(a.hazeB-z.hazeB)<1,"sunlight discontinuity");
     }
     v.reset(2); v.cam={};
     const int deposit=b::cell(6,6);
     const SDL_Rect patch{24+6*32,92+6*32,32,32};
+    // Hold animation and simulation still. On a four-minute cycle each
+    // eighth is 375 ticks, starting at dawn and wrapping through midnight.
+    auto phaseAt=[&](int slot) {
+        w.light=slot%2?b::Daylight{0,4,w.ticks-375*slot}:b::Daylight{slot/2,0};
+        check(w.light.validAt(w.ticks) && w.light.position(w.ticks)==slot*.5,"phase midpoint");
+    };
+    constexpr float dark[8]{.5f,.15625f,0,.15625f,.5f,.84375f,1,.84375f};
+    for (int i=0;i<8;++i) {
+        const auto sky=b::ui::sky(i*.5);
+        check(sky.darkness==dark[i],"day/night baseline");
+        std::printf("SKY slot=%d daylight=%.2f lamps=%.2f\n",i,100*(1-sky.darkness),
+                    100*b::ui::lampLevel(sky.darkness));
+    }
+    for (auto biome:b::ui::biomes) {
+        v.biome=biome;
+        int level[8]{};
+        for (int slot=0;slot<8;++slot) {
+            phaseAt(slot); f.draw(r);
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&patch),SDL_DestroySurface);
+            check(img && img->w==patch.w && img->h==patch.h,"night terrain probe");
+            int sum=0;
+            for (int j=0;j<patch.h;++j) for (int i=0;i<patch.w;++i) {
+                Uint8 red{},green{},blue{},alpha{};
+                check(SDL_ReadSurfacePixel(img.get(),i,j,&red,&green,&blue,&alpha),"terrain brightness");
+                sum+=red+2*green+blue;
+            }
+            level[slot]=sum/(4*patch.w*patch.h);
+        }
+        const int dawn=level[0],noon=level[2],dusk=level[4],midnight=level[6];
+        check(midnight>15 && midnight*2<noon && midnight<dawn && midnight<dusk,"night terrain contrast");
+        for (int i=0;i<8;++i)
+            check(std::abs(level[i]-(noon+(midnight-noon)*dark[i]))<=5,"terrain off daylight curve");
+        std::printf("AMBIENT %s dawn=%d morning=%d noon=%d afternoon=%d dusk=%d evening=%d night=%d predawn=%d\n",
+                    b::ui::terrainName(biome),dawn,level[1],noon,level[3],dusk,level[5],midnight,level[7]);
+    }
+    v.biome=b::ui::Biome::grass; w.light={1,0};
     const auto plain=pixels(patch);
     check(w.paint(deposit,50),"place test deposit");
     const auto rich=pixels(patch);
@@ -740,7 +872,30 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.ore[deposit]=50;
     check(pixels(patch)==hidden,"ore leaked through fog");
     std::printf("ORE procedural=3 depleted=clear fog=hidden\n");
-    v.reset(2); w.fog=1; w.light={3,0};
+    // An unlit corner inside the visible region must have exactly the
+    // same terrain values as full vision, right up to the fog boundary.
+    v.reset(2);
+    for (int j=0;j<6;++j) for (int i=0;i<8;++i) w.sight[b::cell(i,j)]=5;
+    for (float zoom:{1.f,1.15f,3.f}) {
+        v.cam={0,0,zoom};
+        const int corner=b::cell(8,6);
+        const auto end=v.toScreen({v.px(corner),v.py(corner)});
+        const SDL_Rect edge{int(std::round(end.x))-64,int(std::round(end.y))-64,64,64};
+        const SDL_Rect unseen{edge.x+65,edge.y+65,24,24};
+        w.light={1,0}; w.fog=2;
+        const auto shroud=pixels(unseen);
+        for (int phase:{0,2,3}) {
+            w.light={phase,0}; w.fog=0;
+            const auto clear=pixels(edge);
+            for (int mode:{1,2}) {
+                w.fog=mode;
+                check(pixels(edge)==clear,"glowing fog boundary");
+                check(pixels(unseen)==shroud,"light reached unexplored ground");
+            }
+        }
+    }
+    std::printf("FOG edges=ambient unseen=opaque modes=modern+classic zooms=3 phases=3\n");
+    v.reset(2); v.cam={}; w.fog=1; w.light={3,0};
     for (int j=0;j<22;++j) for (int i=0;i<14;++i) w.sight[b::cell(i,j)]=5;
     const auto empty=pixels(field);
     const int enemy=w.spawn(1,b::eagle,b::cell(14,8));
@@ -752,16 +907,157 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.get(enemy)->dir=2;
     check(pixels(field)!=west,"headlight direction");
     std::printf("LIGHTING sky=continuous minimap=identical pause=ok fog=hidden headlights=ok\n");
+    using b::ui::GeneratorClock;
+    using b::ui::YardClock;
+    for (int i=0;i<=1440;++i) {
+        const double t=i*12.5/90;
+        const YardClock work(t,t),idle(t);
+        check(work.work==i/2%360 && !idle.work && work.fan==i/3%30 &&
+              idle.fan==work.fan && work.blink==GeneratorClock(t).blink,"yard independent clocks");
+    }
+    {
+        auto fieldWorld=b::World::start();
+        auto* yard=fieldWorld.get(fieldWorld.first(0,b::hq));
+        check(yard && !fieldWorld.order(yard->id,b::generator,b::cell(1,6)),"yard job");
+        for (int i=0;i<52;++i) fieldWorld.step();
+        check(YardClock::at(fieldWorld,*yard,.5f).work==189 && !b::ui::intensity(*yard,true,52),"yard progress");
+        fieldWorld.team[0].credits=0;
+        check(YardClock::at(fieldWorld,*yard,.9f).work==187 && fieldWorld.cancel(yard->id) &&
+              !YardClock::at(fieldWorld,*yard,.9f).work,"yard pause and cancel");
+    }
+    std::printf("YARD 4x4 work=45fps fan=30fps beacon=shared cancel=idle\n");
+    for (int i=0;i<240;++i) {
+        const GeneratorClock clock(i*12.5/60);
+        const int phase=i/2%60;
+        const int pulse=phase<=15?phase:phase<45?15:phase-30;
+        check(clock.rotor==i%60 && clock.blink==pulse,"generator game clock");
+    }
+    v.reset(1); key(f,SDLK_SPACE);
+    for (int speed:{1,2,4,8}) {
+        check(f.rate()==speed,"warning light game speed");
+        for (int turn=1;turn<=2;++turn) {
+            const Uint64 realNs=1000000000ULL/speed;
+            Uint64 debt=realNs*60*f.rate();
+            while (f.consumeTime(debt)) {}
+            v.present(0);
+            const GeneratorClock clock(w.ticks+v.subTick);
+            check(clock.rotor==0 && clock.blink==(turn==1?15:0),"warning period at speed");
+        }
+        key(f,SDLK_TAB);
+    }
+    key(f,SDLK_SPACE);
+    b::World site;
+    const int power=site.spawn(0,b::generator,b::cell(60,60));
+    check(power && site.at(b::cell(61,61))==power && !site.at(b::cell(62,61)) &&
+          !site.at(b::cell(61,62)) && site.fits(b::generator,b::cell(62,62)),"generator 2x2");
+    for (int hp:{200,50}) {
+        auto& a=*site.get(power);
+        a.hp=hp;
+        check(b::ui::intensity(a,true,15)==0 && b::ui::intensity(a,false,15)==1,"main power circuit");
+    }
+    std::printf("GENERATOR footprint=2x2 rpm=60 blink_hz=0.5 speeds=1+2+4+8 main_outage=off\n");
     if (!library) return;
     check(v.art.reactor.ready(),"private generator pack");
+    const auto& reactor=v.art.reactor;
+    check(reactor.lamps(0).size()==11 && reactor.lamps(1).size()==7 && reactor.lamps(2).empty(),"R11 fixtures");
+    check(reactor.beacon(GeneratorClock(0),1)==1 && reactor.beacon(GeneratorClock(6.25),1)==0 &&
+          reactor.beacon(GeneratorClock(12.5),1)==0 && reactor.beacon(GeneratorClock(18.75),1)==0 &&
+          reactor.beacon(GeneratorClock(25),1)==1 && reactor.beacon(GeneratorClock(0),0)==0,"warning curve");
+    // Read back the actual sprite separately from the world lighting pass.
+    // The rotor makes two complete turns between warning peaks.
+    auto sample=[&](int state,float night,float grid,double ticks,SDL_Rect area) {
+        check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
+              reactor.draw(r,105,105,0,state,ticks,night,grid),"R11 sprite draw");
+        area.x+=100; area.y+=100;
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        check(image && image->w==area.w && image->h==area.h,"R11 sample");
+        std::vector<Uint8> out;
+        for (int j=0;j<area.h;++j) {
+            auto* row=static_cast<Uint8*>(image->pixels)+image->pitch*j;
+            out.insert(out.end(),row,row+area.w*4);
+        }
+        return out;
+    };
+    const SDL_Rect lower{0,32,74,40},fan{27,14,20,13},whole{0,0,74,74};
+    // Compare visible RGB, not backbuffer padding. Both strips sample
+    // transparent texels inside the same filtered 74px sprite. The lower
+    // one also covers the former projection onto the ground.
+    int maxGroundDelta=0,rawDifferences=0;
+    for (int state:{0,1,2,3}) for (float night:{0.f,1.f}) {
+        const int below=state==1?70:state==2?69:67;
+        const auto bottom=sample(state,night,1,0,{0,below,74,4});
+        rawDifferences+=bottom!=sample(state,night,1,0,{0,80,74,4});
+        const SDL_Rect area{100,100,74,84};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        auto rgb=[&](int x,int y){
+            Uint8 red{},green{},blue{},alpha{};
+            check(image && SDL_ReadSurfacePixel(image.get(),x,y,&red,&green,&blue,&alpha),"ground colour");
+            return std::array<int,3>{red,green,blue};
+        };
+        for (int x=0;x<74;++x) for (int y=0;y<4;++y) {
+            const auto clear=rgb(x,y),base=rgb(x,y+below),outside=rgb(x,y+80);
+            for (int c=0;c<3;++c) {
+                maxGroundDelta=std::max(maxGroundDelta,std::abs(base[c]-outside[c]));
+                if (clear[c]!=base[c] || maxGroundDelta>1)
+                    std::fprintf(stderr,"ground state=%d light=%.0f xy=%d,%d channel=%d clear=%d base=%d outside=%d\n",
+                                 state,night,x,y+below,c,clear[c],base[c],outside[c]);
+                check(clear[c]==base[c] && maxGroundDelta<=1,"generator ground projection");
+            }
+        }
+    }
+    std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear max_rgb_delta=%d raw_differences=%d\n",
+                maxGroundDelta,rawDifferences);
+    for (int state:{0,1}) {
+        for (const auto& point:reactor.lamps(state))
+            check(point.emission.front()>0,"lamp without emission");
+        for (float night:{0.f,1.f}) {
+            const auto first=sample(state,night,1,0,fan);
+            auto previous=first;
+            for (int i=1;i<=60;++i) {
+                const double age=i*12.5/60;
+                const auto current=sample(state,night,1,age,fan);
+                check(current!=previous && (i<60 || current==first),"R11 rotor frame or wrap");
+                check(reactor.beacon(GeneratorClock(age),0)==0,"warning visible by day");
+                previous=current;
+            }
+        }
+        for (int x:{12,53}) {
+            const SDL_Rect red{x,20,9,9};
+            // The housing changes brightness with mains power. Compare
+            // the beacon's pulse above that housing, allowing for clipping.
+            int pulse[2]{};
+            for (float grid:{0.f,1.f}) {
+                check(sample(state,0,grid,0,red)==sample(state,0,grid,6.25,red),"day beacon lit");
+                const auto high=sample(state,1,grid,0,red),trough=sample(state,1,grid,6.25,red);
+                check(sample(state,1,grid,12.5,red)==trough && sample(state,1,grid,25,red)==high,
+                      "R11 beacon must skip the second rotor turn");
+                for (std::size_t i=0;i<high.size();++i) pulse[int(grid)]+=int(high[i])-int(trough[i]);
+            }
+            check(pulse[0]>0 && std::abs(pulse[1]-pulse[0])<pulse[0]/4,"beacon on main circuit");
+        }
+        check(sample(state,1,0,0,lower)==sample(state,1,0,6.25,lower) &&
+              sample(state,1,0,0,lower)!=sample(state,1,1,0,lower),"regular lamps on outage");
+        for (float grid:{0.f,1.f}) {
+            const auto start=sample(state,1,grid,0,fan);
+            check(start!=sample(state,1,grid,1.25,fan) && start==sample(state,1,grid,12.5,fan),"rotor phase");
+        }
+    }
+    check(sample(2,1,0,0,whole)==sample(2,1,1,6.25,whole),"powered ruin");
+    std::printf("R11 actual_pixels=ok rotor_samples=240 normal=9+2 damaged=5+2 day_signal=off night_signal=blink outage=red_only ruin=static\n");
     auto shot=[&](const std::string& name) {
         v.until=0; frame(f,r,(root/("light-"+name+".png")).string().c_str());
     };
     v.reset(1);
     v.cam.zoom=2; v.center(b::cell(6,9));
-    for (int i=0;i<4;++i) {
-        w.light={i,0}; shot(std::to_string(i));
+    for (auto biome:b::ui::biomes) {
+        v.biome=biome;
+        for (int i=0;i<8;++i) {
+            phaseAt(i);
+            if (biome==b::ui::Biome::grass && !(i%2)) shot(std::to_string(i/2));
+            else shot(std::string("sky-")+b::ui::terrainName(biome)+"-"+std::to_string(i));
+        }
     }
+    v.biome=b::ui::Biome::grass;
     v.reset(1);
     key(f,SDLK_F12,SDL_KMOD_SHIFT); key(f,SDLK_F12,SDL_KMOD_SHIFT);
     check(w.light.minutes==1,"one minute preview");
@@ -797,17 +1093,119 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     w.ticks=75;
     shot("generator-day");
+    auto checkNoReflection=[&]() {
+        const auto baseline=pixels(field);
+        v.art.reactor.coolReflections=false;
+        check(pixels(field)==baseline,"cool reflection without powered night lights");
+        v.art.reactor.coolReflections=true;
+    };
+    checkNoReflection();
     w.light={3,0}; shot("generator-night");
+    // Change only the indirect light. Check every changed pixel against
+    // the art's silhouette, including gaps in the damaged version.
+    for (auto biome:b::ui::biomes) {
+        v.biome=biome;
+        const std::string name=b::ui::terrainName(biome);
+        v.art.reactor.coolReflections=false;
+        shot("direct-"+name);
+        const auto direct=pixels(field);
+        v.art.reactor.coolReflections=true;
+        shot("reflected-"+name);
+        const auto reflected=pixels(field);
+        int count[2][2]{},outside=0;
+        const int origin=b::cell(5,5);
+        const auto first=v.toScreen({v.px(origin)+32,v.py(origin)+32});
+        for (int j=0;j<field.h;++j) for (int i=0;i<field.w;++i) {
+            const int offset=4*(j*field.w+i);
+            if (!std::memcmp(&direct[offset],&reflected[offset],4)) continue;
+            const float x=(field.x+i+.5f-first.x)/v.scale(),y=(field.y+j+.5f-first.y)/v.scale();
+            const int state=int(x>48),team=int(y>48);
+            if (reactor.coverage(state,x-96*state,y-96*team)>0) ++count[team][state];
+            else ++outside;
+        }
+        std::printf("REFLECTION %s blue=%d+%d red=%d+%d outside=%d\n",name.c_str(),
+                    count[0][0],count[0][1],count[1][0],count[1][1],outside);
+        check(!outside,"cold reflection on terrain");
+        for (const auto& team:count) for (int lit:team) check(lit>500,"missing reflected light on casing");
+    }
+    v.biome=b::ui::Biome::grass;
+    // Compare the same rotor and beacon phase in the composed world.
+    // Probe the fan, both shoulders, lower casing, spill and distant grass.
+    auto lightLevels=[&](int side) {
+        f.draw(r);
+        const SDL_Rect area{25,210+288*side,300,180};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        check(img && img->w==area.w && img->h==area.h,"generator light area");
+        auto brightness=[&](int x,int y) {
+            int total=0;
+            for (int j=y-6;j<y+6;++j) for (int i=x-6;i<x+6;++i) {
+                Uint8 red,green,blue,alpha;
+                check(SDL_ReadSurfacePixel(img.get(),i,j,&red,&green,&blue,&alpha),"generator light pixel");
+                total+=red+2*green+blue;
+            }
+            return total/(4*12*12);
+        };
+        // Grass between the rotor and the health bar used to pick up a
+        // blue pool from the recessed fan. Measure the change over ambient.
+        Uint8 red{},green{},blue{},alpha{};
+        check(SDL_ReadSurfacePixel(img.get(),174,3,&red,&green,&blue,&alpha),"rotor spill pixel");
+        return std::array{brightness(174,41),brightness(107,104),brightness(241,104),
+                          brightness(174,148),brightness(65,104),brightness(12,165),int(red),int(blue)};
+    };
+    // Isolate the work light on the same ground before and after a
+    // brownout. The other grid stays powered throughout this comparison.
+    int litPad[8]{};
+    for (int i=0;i<8;++i) {
+        phaseAt(i);
+        const float peak=reactor.beacon(GeneratorClock(w.ticks),dark[i]);
+        check(peak==b::ui::lampLevel(dark[i]),"beacon out of phase with building lights");
+        litPad[i]=lightLevels(0)[4];
+        shot("pad-"+std::to_string(i));
+    }
+    phaseAt(6);
+    const auto blueLit=lightLevels(0),redLit=lightLevels(1);
     const auto still=pixels(field);
     v.subTick=.8f;
     check(pixels(field)!=still,"rotor did not turn");
     v.subTick=0; check(pixels(field)==still,"animation failed to rewind");
     const auto* gen=w.get(w.first(0,b::generator));
-    check(gen && b::ui::intensity(*gen,true,75)<b::ui::intensity(*gen,false,75),"grid dimming");
-    for (int i=0;i<3;++i)
-        check(w.spawn(0,b::radar,b::cell(30+3*i,8)) && w.spawn(0,b::lab,b::cell(30+3*i,12)),"power load");
-    check(w.grid(0).brownout() && pixels(field)!=still,"outage appearance");
+    check(gen && b::ui::intensity(*gen,true,75)==0,"generator blackout");
+    auto overload=[&](int side) {
+        for (int i=0;i<3;++i)
+            check(w.spawn(side,b::radar,b::cell(30+3*i,8+side*8)) &&
+                  w.spawn(side,b::lab,b::cell(30+3*i,12+side*8)),"power load");
+        check(w.grid(side).brownout(),"generator grid still powered");
+        const auto off=lightLevels(side);
+        const auto& on=side?redLit:blueLit;
+        for (int i=0;i<5;++i) check(on[i]>off[i]+5,"generator light coverage");
+        check(std::abs(on[5]-off[5])<=1,"generator spill too far");
+        const int redGain=on[6]-off[6],blueGain=on[7]-off[7];
+        check(redGain>blueGain && blueGain>=0,"blue light outside rotor well");
+        std::printf("GENERATOR SPILL side=%d red_gain=%d blue_gain=%d\n",side,redGain,blueGain);
+        std::printf("GENERATOR LIGHT side=%d fan=+%d left=+%d right=+%d base=+%d spill=+%d far=%d\n",
+                    side,on[0]-off[0],on[1]-off[1],on[2]-off[2],on[3]-off[3],on[4]-off[4],on[5]-off[5]);
+    };
+    overload(0);
+    const int peakSpill=blueLit[4]-lightLevels(0)[4];
+    for (int i=0;i<8;++i) {
+        phaseAt(i);
+        const int spill=litPad[i]-lightLevels(0)[4];
+        std::printf("WORK LIGHT slot=%d gain=%d\n",i,spill);
+        check(std::abs(spill-peakSpill*b::ui::lampLevel(dark[i]))<=3,"work light off daylight curve");
+    }
+    phaseAt(6);
+    check(!w.grid(1).brownout() && lightLevels(1)==redLit && pixels(field)!=still,"outage isolation");
     shot("brownout");
+    w.ticks=81; v.subTick=.25f; shot("brownout-low");
+    w.ticks=87; v.subTick=.5f; shot("brownout-mid");
+    w.ticks=100; v.subTick=0; shot("brownout-peak");
+    w.light={1,0}; shot("day-outage");
+    w.light={3,0};
+    overload(1);
+    shot("both-outage");
+    checkNoReflection();
+    w.ticks=106; v.subTick=.25f; shot("both-outage-low");
+    v.subTick=0;
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
     v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;
     v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;
@@ -818,6 +1216,193 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int i=0;i<75;++i) v.step();
     check(w.grid(0).power==40,"generator output");
     shot("finished");
+    v.reset(2); w.light={3,0}; v.cam={0,0,1.5f};
+    check(w.spawn(0,b::generator,b::cell(6,5)) && w.spawn(1,b::generator,b::cell(11,5)),"fog exhibit");
+    w.reveal();
+    for (int j=4;j<9;++j) for (int i=13;i<16;++i) w.sight[b::cell(i,j)]|=1;
+    w.fog=1; shot("fog-modern");
+    w.fog=2; shot("fog-classic");
+    const auto& yard=v.art.yard;
+    check(yard.ready(),"private yard pack");
+    const auto& crane=yard.lights({}).crane;
+    check(crane.ground.y-crane.lens.y>15 && yard.lamps()[b::ui::YardLamp::flood].ground.x<-20,
+          "yard projected lamp targets");
+    // Visit the full track with both sets of work and fan deltas. Exercise
+    // random access to both skies without keeping hundreds of GPU textures.
+    for (int state:{0,1}) {
+        const auto start=SDL_GetTicksNS();
+        for (int i=0;i<360;++i) {
+            const YardClock pose(i/3.6,i/3.6);
+            check(pose.work==i && yard.draw(r,108,108,state,state,pose,.5f,true) &&
+                  SDL_FlushRenderer(r),"yard material timeline");
+        }
+        std::printf("YARD state=%d frames=360 mean_sprite_ms=%.3f\n",state,
+                    double(SDL_GetTicksNS()-start)/360e6);
+    }
+    auto yardPixels=[&](int state,float darkness,bool powered,YardClock pose) {
+        check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
+              yard.draw(r,108,108,0,state,pose,darkness,powered),"yard sprite");
+        const SDL_Rect area{100,100,144,144};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        check(img && img->w==144 && img->h==144,"yard readback");
+        std::vector<Uint8> out;
+        for (int j=0;j<144;++j) {
+            const auto* row=static_cast<const Uint8*>(img->pixels)+j*img->pitch;
+            out.insert(out.end(),row,row+144*4);
+        }
+        return out;
+    };
+    for (int state:{0,1}) {
+        for (bool powered:{false,true}) {
+            const auto peak=yardPixels(state,1,powered,{});
+            check(peak==yardPixels(state,1,powered,{25}) && peak!=yardPixels(state,1,powered,{12.5}) &&
+                  yardPixels(state,0,powered,{})==yardPixels(state,0,powered,{12.5}),"yard night warning");
+            check(yardPixels(state,0,powered,{})!=yardPixels(state,0,powered,{1.25}),"yard fans stopped");
+        }
+        const YardClock arc(12.5,52.5);
+        check(yard.lights(arc).arc>.9f && !yard.beacon(arc,1) &&
+              yardPixels(state,1,false,arc)!=yardPixels(state,1,true,arc),"yard outage");
+        // At pose 189 the weld is at (50,105) in the rendered 144px sprite.
+        const auto off=yardPixels(state,1,false,arc),idle=yardPixels(state,1,false,{12.5});
+        int gain=0;
+        for (int j=101;j<109;++j) for (int i=46;i<55;++i)
+            for (int k=0;k<3;++k) {
+                const int index=(144*j+i)*4+k;
+                gain+=int(off[index])-int(idle[index]);
+            }
+        std::printf("YARD arc state=%d blackout_gain=%d\n",state,gain);
+        check(gain>0,"missing weld during blackout");
+    }
+    check(yardPixels(2,1,true,{52.5,52.5})==yardPixels(2,1,false,{}),"moving yard ruin");
+    nightMaterialCheck(r,v);
+    // Compare fully covered edge pixels in the lit world with the same
+    // frame rendered directly. A low-res inset used to leave a blue ring.
+    v.reset(2); w.light={3,0};
+    const int testYard=w.spawn(0,b::hq,b::cell(8,6));
+    check(testYard && w.spawn(0,b::generator,b::cell(14,7)),"yard and generator reference");
+    v.x=1050; v.y=99;
+    for (int zoom:{1,2,3}) {
+        v.cam.zoom=float(zoom); v.center(b::cell(11,7));
+        std::array<int,3> on{};
+        for (int load:{0,1}) {
+            std::array<int,3> demand{};
+            if (load) for (int i=0;i<3;++i)
+                demand[i]=w.spawn(0,b::radar,b::cell(50+i*3,25));
+            check(w.grid(0).brownout()==bool(load),"yard lighting supply");
+            const auto center=v.point(*w.get(testYard));
+            const float x=center.x-16,y=center.y-16;
+            const SDL_Rect area{int(std::round(x*zoom)),int(std::round(y*zoom))+5*zoom,128*zoom,116*zoom};
+            auto capture=[&]() {
+                std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+                check(im && im->w==area.w && im->h==area.h,"yard edge readback");
+                std::vector<Uint8> data;
+                for (int j=0;j<area.h;++j) {
+                    const auto* row=static_cast<const Uint8*>(im->pixels)+j*im->pitch;
+                    data.insert(data.end(),row,row+4*area.w);
+                }
+                return data;
+            };
+            v.until=0; f.draw(r);
+            const auto lit=capture();
+            std::vector<b::ui::NightMask> masks;
+            check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+                  SDL_SetRenderScale(r,float(zoom),float(zoom)) &&
+                  yard.draw(r,x,y,0,0,{},1,!load,false,false,&masks) &&
+                  SDL_SetRenderScale(r,1,1) && masks.size()==1,"yard edge reference");
+            const auto native=capture();
+            check(SDL_RenderClear(r) && SDL_SetRenderScale(r,float(zoom),float(zoom)) &&
+                  SDL_SetTextureColorMod(masks.front().texture.get(),255,255,255) &&
+                  SDL_RenderTexture(r,masks.front().texture.get(),nullptr,&masks.front().bounds) &&
+                  SDL_SetRenderScale(r,1,1),"yard silhouette");
+            const auto alpha=capture();
+            const int reach=4*zoom;
+            int edge=0,delta=0,level=0;
+            for (int j=reach;j<area.h-reach;++j) for (int i=reach;i<area.w-reach;++i) {
+                const int at=(j*area.w+i)*4;
+                if (alpha[at]<254) continue;
+                if (alpha[at-4*reach] && alpha[at+4*reach] &&
+                    alpha[at-4*reach*area.w] && alpha[at+4*reach*area.w]) continue;
+                ++edge;
+                for (int c=0;c<3;++c) delta+=std::abs(int(lit[at+c])-int(native[at+c]));
+                level+=lit[at]+2*lit[at+1]+lit[at+2];
+            }
+            check(edge>100,"missing opaque edge samples");
+            std::printf("YARD edge zoom=%d outage=%d samples=%d luma=%.2f error=%.3f\n",
+                        zoom,load,edge,level/(4.*edge),delta/(3.*edge));
+            check(delta<3*edge*4,"yard edge tinted twice");
+            // Lighting should vary by surface, never by distance to the
+            // silhouette. Sample the roof, the store lamp and the floodlit
+            // apron in material coordinates, with the exact same fan phase.
+            auto region=[&](int u,int v0) {
+                const int cx=int(std::round((64+(u-256)*144./512)*zoom));
+                const int cy=int(std::round((59+(v0-256)*144./512)*zoom));
+                int total=0,samples=0;
+                for (int j=cy-3*zoom;j<cy+3*zoom;++j) for (int i=cx-3*zoom;i<cx+3*zoom;++i) {
+                    const int at=4*(j*area.w+i);
+                    if (alpha[at]<254) continue;
+                    total+=lit[at]+2*lit[at+1]+lit[at+2];
+                    ++samples;
+                }
+                check(samples>0,"yard lighting region");
+                return total/(4*samples);
+            };
+            const std::array<int,3> levels{region(315,184),region(310,296),region(165,363)};
+            if (!load) on=levels;
+            else {
+                std::printf("YARD localized zoom=%d roof=%d store=%d apron=%d gains=%d,%d,%d\n",
+                            zoom,on[0],on[1],on[2],on[0]-levels[0],on[1]-levels[1],on[2]-levels[2]);
+                check(std::abs(on[0]-levels[0])<=5 && on[1]-levels[1]>25 && on[2]-levels[2]>35,
+                      "yard light missing or filling the entire roof");
+            }
+            if (zoom==3) {
+                shot(load?"yard-pair-outage":"yard-pair");
+                if (!load) for (auto biome:b::ui::biomes) {
+                    v.biome=biome;
+                    shot(std::string("yard-ground-")+b::ui::terrainName(biome));
+                }
+                v.biome=b::ui::Biome::grass;
+            }
+            if (load) for (int id:demand) check(w.erase(id),"remove yard test load");
+        }
+    }
+    v.reset(2); v.cam.zoom=3; v.center(b::cell(10,7)); v.x=1050; v.y=99;
+    w.light={1,0};
+    for (int s:{0,1}) {
+        check(w.spawn(s,b::hq,b::cell(6+s*5,6)) && w.spawn(s,b::generator,b::cell(7+s*5,11)),"yard exhibit");
+    }
+    shot("yard-day");
+    w.light={0,0}; shot("yard-dawn");
+    w.light={2,0}; shot("yard-dusk");
+    w.light={3,0}; shot("yard-night");
+    for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator,b::cell(7+s*5,3)),"yard start");
+    for (int i=1;i<=52;++i) {
+        v.step();
+        if (i==20 || i==40) shot("yard-build-"+std::to_string(i));
+    }
+    v.subTick=.5f; shot("yard-work");
+    w.light={1,0}; shot("yard-work-day");
+    w.light={3,0};
+    for (int s:{1,0}) {
+        for (int i=0;i<3;++i) check(w.spawn(s,b::radar,b::cell(30+3*i,8+s*8)),"yard grid load");
+        check(w.grid(s).brownout(),"yard grid shortage");
+        shot(s?"yard-mixed":"yard-outage");
+    }
+    w.get(w.first(1,b::hq))->hp=150;
+    shot("yard-damaged");
+    for (int i=53;i<=125;++i) {
+        v.step();
+        if (i==62 || i==100) shot("yard-build-"+std::to_string(i));
+    }
+    for (int s:{0,1}) {
+        const auto* a=w.get(w.first(s,b::hq));
+        check(!w.grid(s).brownout() && !a->site && !YardClock::at(w,*a,0).work,"yard completion");
+    }
+    shot("yard-finished");
+    v.tab=4; v.choose(b::ui::damage);
+    for (int j=0;j<3;++j) v.apply(b::cell(11,6));
+    v.tab=0; v.clearTool(); check(!w.first(1,b::hq),"yard destroyed");
+    w.ticks+=15; shot("yard-ruin");
+    std::printf("YARD actual_pixels=ok normal+damaged fans=on warning=night weld=on ruin=static\n");
     for (int n:{100,200,500}) {
         v.reset(2); v.cam={};
         for (int i=0;i<n;++i) {

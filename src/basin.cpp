@@ -236,7 +236,8 @@ bool World::canSettle(int id,int p) const {
 bool World::deploy(int id,int at) {
     auto* a=get(id);
     if (!a || a->kind!=dominion || a->next>=0) return false;
-    const int p=at>=0?at:cell(std::clamp(col(a->pos)-1,0,width-3),std::clamp(row(a->pos)-1,0,height-2));
+    const int p=at>=0?at:cell(std::clamp(col(a->pos)-1,0,width-spec[hq].w),
+                             std::clamp(row(a->pos)-1,0,height-spec[hq].h));
     if (!canSettle(id,p)) return false;
     const int side=a->side;
     const int health=std::max(1,a->hp*spec[hq].hp/a->def().hp);
@@ -875,7 +876,7 @@ World World::start(int preset) {
         build(hq,3,9);
         if (preset==1) {
             for (int y:{1,4,13}) build(generator,1,y);
-            build(processor,4,6); build(hrc,8,8); build(vts,4,12);
+            build(processor,4,6); build(hrc,8,8); build(vts,4,13);
             build(lab,9,12); build(radar,9,5); build(warehouse,2,17);
             build(broadsword,12,9);
             if (auto* a=w.get(build(bullpup,5,8))) a->action=seek;

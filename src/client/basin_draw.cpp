@@ -33,14 +33,14 @@ void oreMarker(Canvas& c,float x,float y,int p,int amount) {
         const float u=x+12+(j-(pieces-1)*.5f)*8+(style+j)%3-1;
         const float v=y+18+(style+j*5)%7;
         const int h=7+(style+7*j)%9;
-        c.box(u-2,v+1,12,5,0x293438);
         c.box(u,v-h+4,8,float(h),0x23647c);
         c.box(u+2,v-h,5,float(h+2),0x58b7d1);
         c.box(u+3,v-h-2,3,5,0xcff4ec);
         c.line(u+3,v-h+3,u+3,v,0x94e5e1);
     }
 }
-void terrain(Canvas& c,View& v) {
+std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
+    std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
     wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome));
@@ -49,13 +49,21 @@ void terrain(Canvas& c,View& v) {
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
         const int p=cell(i0,j0);
         const float x=base.x+tile*i0,y=base.y+tile*j0;
-        if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
+        if (!v.world.known(v.side,p)) {
+            // Cover unexplored ground after lighting, with a sharp edge
+            // independent of the resolution of the filtered light maps.
+            const int first=i0;
+            while (i0<x1 && !v.world.known(v.side,cell(i0+1,j0))) ++i0;
+            shroud.push_back({x,y,float((i0-first+1)*tile),float(tile)});
+            continue;
+        }
         if (!v.world.visible(v.side,p)) {
             c.box(x,y,32,32,0x091520,168);
             continue;
         }
         if (const int amount=v.world.ore[p]) oreMarker(c,x,y,p,amount);
     }
+    return shroud;
 }
 // Further than some pixels outside the part of the map on screen.
 bool off(const View& v,float x,float y,float margin) {
@@ -81,7 +89,6 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
             const float dx=std::cos(aim),dy=std::sin(aim);
             const float stride=a.next>=0?std::sin(clock*.93f)*4:0;
             const float bob=a.next>=0?std::abs(stride)*.45f:std::sin(clock*.14f);
-            c.box(x+7,y+23,21,5,0x392d27);
             for (int sign:{-1,1}) {
                 const float side=sign*4.f;
                 c.box(x+13+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,6,6,ink);
@@ -267,6 +274,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local) {
         std::string label=a.def().name;
         if (a.kind==radar) label="S.C.";
         if (a.kind==generator) label="GEN";
+        if (a.kind==hq) label="YARD";
         if (a.kind==warehouse) label="STORE";
         if (a.kind==command) label="CMD";
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
@@ -341,13 +349,15 @@ void effects(Canvas& c,const View& v,bool ground) {
                 if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,e.side,age,true);
                 if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
-                    if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
-                            c.r,u-16,t-16,e.side,2,0,v.art.darkness,0)))
+                    if (e.kind==hq) {
+                        if (!v.art.yard.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false,false,false,&v.art.nightMasks))
+                            v.art.show(c.r,hq,2,0,u,t+16,e.side);
+                    } else if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
+                                   c.r,u-16,t-16,e.side,2,0,v.art.darkness,0,false,false,&v.art.nightMasks)))
                         v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
                 }
                 if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
                     const float drop=std::min(1.f,age*.12f),pivot=cx+(e.side?-1:1)*drop*10;
-                    c.box(cx-6,cy+6,13,4,ink);
                     for (int i=-3;i<=3;++i)
                         c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:e.side?red:blue);
                     c.box(pivot-3,cy-11+14*drop,7,6,muted);
@@ -629,7 +639,7 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
-            "BUILD FROM HQ    TRAIN VIA HRC / VTS    TECH VIA R&D",
+            "CONSTRUCTION YARD (HQ)   TRAIN VIA HRC / VTS   TECH VIA R&D",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
@@ -669,13 +679,14 @@ void View::draw(SDL_Renderer* r) {
     art.hd.frame();
     const auto skyNow=sky(world.light.position(world.ticks,subTick));
     art.darkness=skyNow.darkness;
+    art.nightMasks.clear();
     for (int team:{0,1}) art.shortage[team]=world.grid(team).brownout();
     // The map has its own magnification. The frame drawn later tidies its edge.
     c.magnify(scale());
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    terrain(c,*this);
+    const auto shroud=terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
     // Whatever stands further south covers what is behind it.
@@ -691,6 +702,8 @@ void View::draw(SDL_Renderer* r) {
     for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
     effects(c,*this,false);
     lighting.paint(r,*this,skyNow);
+    art.nightMasks.clear();
+    for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
     for (std::size_t i=0;i<order.size();++i) indicators(c,*this,*order[i].second,painted[i]);
     if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {
         const float reach=32.f*story->reach+16,bx=px(story->beacon)+16,by=py(story->beacon)+16;
@@ -711,11 +724,14 @@ void View::draw(SDL_Renderer* r) {
             const auto color=ok?blue:red;
             if (tool==generator && showArt && art.sharp)
                 art.reactor.draw(r,v.px(p),v.py(p),side,0,0,art.darkness,1,false,true);
+            if (tool==hq && showArt)
+                art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
             if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
         } else if (tool==unfold) {
             const bool ok=a && world.canSettle(a->id,p);
-            outline(c,float(v.px(p)),float(v.py(p)),95,63,ok?blue:red);
+            if (showArt) art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
+            outline(c,float(v.px(p)),float(v.py(p)),32.f*spec[hq].w-1,32.f*spec[hq].h-1,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
@@ -730,7 +746,7 @@ void View::draw(SDL_Renderer* r) {
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==waterBrush?"RIVER":tool==bridgeBrush?"BRIDGE":tool==roadBrush?"ROAD":
-        tool==unfold?"HEADQUARTERS":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+        tool==unfold?"CONSTRUCTION YARD":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
     if (const float rx=x-shift();rx>=panel && rx<1416 && y>=144 && y<434) {
         const int hover=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();

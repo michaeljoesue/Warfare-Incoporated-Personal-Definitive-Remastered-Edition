@@ -47,7 +47,7 @@ inline constexpr std::array<Spec,count> spec{{
     {"HRC","HumanResourceCenter",1000,250,0,3,2,-10,187,0,0,0,0,0},
     {"PROCESSOR","Processor",1500,350,0,3,2,-10,187,0,0,0,0,0},
     {"GENERATOR","Reactor",750,200,0,2,2,40,125,0,0,0,0,0},
-    {"HQ","Headquarters",750,500,0,3,2,0,187,0,0,0,0,0},
+    {"CONSTRUCTION YARD","Headquarters",750,500,0,4,4,0,187,0,0,0,0,0},
     {"SURVEILLANCE","Radar",750,250,0,2,2,-15,187,0,0,0,0,0},
     {"R&D","ResearchCenter",750,250,0,2,2,-15,187,0,0,0,0,0},
     {"VTS","VehicleTransportStation",1250,300,0,3,2,-10,187,0,0,0,0,0},

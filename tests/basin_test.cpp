@@ -82,6 +82,11 @@ void waterways() {
 void building() {
     auto w=World::start();
     const int id=w.first(0,hq);
+    check(spec[hq].w==4 && spec[hq].h==4 && w.at(cell(6,12))==id && !w.at(cell(7,12)),"yard footprint");
+    World edge;
+    const int mobile=edge.spawn(0,dominion,cell(63,63));
+    check(!edge.canSettle(mobile,cell(61,60)) && !edge.canSettle(mobile,cell(60,61)) &&
+          edge.deploy(mobile) && edge.get(mobile)->pos==cell(60,60) && edge.at(cell(63,63))==mobile,"yard at edge");
     check(w.requirement(0,processor) && w.requirement(0,wall) && w.requirement(0,command),"locks");
     check(w.order(id,generator,cell(26,12)) && w.order(id,generator,cell(4,9)),"placement");
     check(!w.order(id,generator,cell(1,6)),"generator");
@@ -235,7 +240,7 @@ void exceptions() {
     run(w,350); check(w.get(convoy)->pos==cell(8,17),"detour");
     World loss;
     int leader=loss.spawn(0,hq,cell(3,3));
-    loss.spawn(0,generator,cell(3,6));
+    loss.spawn(0,generator,cell(3,7));
     check(!loss.order(leader,processor,cell(7,3)),"start refinery");
     run(loss,50); int balance=loss.team[0].credits;
     loss.erase(loss.get(leader)->site);
@@ -303,7 +308,7 @@ void integrated() {
         check(!s.order(s.first(0,builder),k,where),"production requirement");
         run(s,duration(k)+2);
     };
-    make(hq,vts,cell(4,12));
+    make(hq,vts,cell(4,13));
     make(hq,generator,cell(1,13));
     make(hq,lab,cell(9,12));
     make(lab,count+1);
@@ -628,9 +633,9 @@ void originalRules() {
     w.spawn(0,generator,cell(2,2)); run(w,100); check(w.get(plant)->work==150,"full rate");
     // Build reach is three tiles, four for towers, and towers do not chain.
     World b; b.spawn(0,hq,cell(20,20));
-    check(b.near(0,cell(25,20),generator) && !b.near(0,cell(26,20),generator) && b.near(0,cell(26,20),gatling) &&
-          !b.near(0,cell(27,20),gatling),"build reach");
-    b.spawn(0,gatling,cell(26,20)); check(!b.near(0,cell(28,20),gatling),"tower chain");
+    check(b.near(0,cell(26,20),generator) && !b.near(0,cell(27,20),generator) && b.near(0,cell(27,20),gatling) &&
+          !b.near(0,cell(28,20),gatling),"build reach");
+    b.spawn(0,gatling,cell(27,20)); check(!b.near(0,cell(29,20),gatling),"tower chain");
     // Targets: rockets prefer vehicles, machine guns prefer infantry.
     for (int k:{hydra,eagle}) {
         World t;

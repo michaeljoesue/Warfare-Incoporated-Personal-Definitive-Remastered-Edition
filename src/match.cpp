@@ -95,7 +95,7 @@ Match Match::begin(const Setup& s) {
         w=World::start(2);
         crossing(w);
         put(w,0,hq,4,30);
-        if (s.mode==Mode::skirmish || s.map>=2) put(w,1,hq,57,30);
+        if (s.mode==Mode::skirmish || s.map>=2) put(w,1,hq,width-4-spec[hq].w,30);
     }
     w.regrowth=1;
     for (auto& t:w.team) t.credits=s.funds;
