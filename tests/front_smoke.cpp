@@ -657,6 +657,9 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     item(0); point(3,3); check(w.surface(b::cell(3,3))=='~',"paint water");
     item(1); point(3,3); check(w.surface(b::cell(3,3))=='=',"paint bridge");
     item(2); point(2,3); check(w.surface(b::cell(2,3))=='+',"paint road");
+    check(w.light.minutes==12,"TwinFords start light");
+    key(f,SDLK_F12); key(f,SDLK_F12);
+    check(w.light==b::Daylight{3,0},"author night map");
     const auto edited=w;
     item(9); key(f,SDLK_RETURN);
     const auto file=dir/"maps"/"Basin-1.map";
@@ -675,13 +678,121 @@ static void mapCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi:
     SDL_Event drop{}; drop.type=SDL_EVENT_DROP_FILE; drop.drop.data=path.c_str();
     f.event(drop); key(f,SDLK_RETURN);
     check(w==edited && v.tab==0 && v.anchor && *v.anchor==v.match,"dropped map");
-    for (int i=0;i<30;++i) v.step();
+    for (int i=0;i<10;++i) v.step();
+    key(f,SDLK_F12,SDL_KMOD_SHIFT);
+    check(w.light==b::Daylight{3,1,10},"fast night preview");
+    for (int i=0;i<20;++i) v.step();
     key(f,SDLK_F5);
     for (int i=0;i<35 && v.playback;++i) v.replayTick();
     check(v.replayOk && !v.playback && w.safe(),"map replay");
     fs::remove(file); fs::remove(broken); fs::remove(dir/"maps"/"Basin-1.map.bak");
     fs::remove(dir/"maps"); fs::remove(dir);
     std::printf("MAP TwinFords=ok brushes=ok roundtrip=ok backup=ok invalid=refused drop=ok replay=ok bridges=2\n");
+}
+static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art* library=nullptr) {
+    namespace b=wi::basin;
+    Front f(root);
+    choose(f,0); choose(f,3);
+    auto& v=*f.field;
+    if (library) v.art=*library;
+    v.reset(1);
+    auto& w=v.world;
+    auto pixels=[&](SDL_Rect region) {
+        v.until=0; f.draw(r);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&region),SDL_DestroySurface);
+        check(img && img->w==region.w && img->h==region.h,"lighting probe");
+        std::vector<Uint8> out;
+        for (int j=0;j<img->h;++j) {
+            auto* p=static_cast<Uint8*>(img->pixels)+j*img->pitch;
+            out.insert(out.end(),p,p+4*img->w);
+        }
+        return out;
+    };
+    const SDL_Rect radar{1081,448,128,128},field{25,93,980,690};
+    const auto map=pixels(radar),day=pixels(field);
+    key(f,SDLK_F12); click(f,522,867);
+    const auto night=pixels(field);
+    check(night!=day && w.light==b::Daylight{3,0} && pixels(radar)==map,"night and ungraded minimap");
+    v.present(.8f);
+    check(pixels(field)==night,"paused night moved");
+    click(f,650,864);
+    check(w.light==b::Daylight{3,1},"mouse preview length");
+    for (int i=0;i<400;++i) {
+        const auto a=b::ui::sky(i*.01),z=b::ui::sky((i+1)*.01);
+        check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4,"sunlight discontinuity");
+    }
+    v.reset(2); w.fog=1; w.light={3,0};
+    for (int j=0;j<22;++j) for (int i=0;i<14;++i) w.sight[b::cell(i,j)]=5;
+    const auto empty=pixels(field);
+    const int enemy=w.spawn(1,b::eagle,b::cell(14,8));
+    check(enemy!=0,"hidden lamp vehicle");
+    w.get(enemy)->dir=6;
+    check(pixels(field)==empty,"enemy light leaked through fog");
+    w.fog=0;
+    const auto west=pixels(field);
+    w.get(enemy)->dir=2;
+    check(pixels(field)!=west,"headlight direction");
+    std::printf("LIGHTING sky=continuous minimap=identical pause=ok fog=hidden headlights=ok\n");
+    if (!library) return;
+    check(v.art.reactor.ready(),"private generator pack");
+    auto shot=[&](const std::string& name) {
+        v.until=0; frame(f,r,(root/("light-"+name+".png")).string().c_str());
+    };
+    v.reset(1);
+    v.cam.zoom=2; v.center(b::cell(6,9));
+    for (int i=0;i<4;++i) {
+        w.light={i,0}; shot(std::to_string(i));
+    }
+    v.reset(2);
+    v.cam.zoom=3; v.center(b::cell(9,7)); v.x=1050; v.y=99;
+    for (int s:{0,1}) for (int k=0;k<3;++k) {
+        const int p=b::cell(5+3*k,5+s*3);
+        const int id=w.spawn(s,b::generator,p);
+        check(id!=0,"generator exhibit");
+        if (k==1) w.get(id)->hp=50;
+        if (k==2) {
+            w.erase(id);
+            w.effects.push_back({b::generator,s,p,p,0,0,300,0,b::destroyed});
+        }
+    }
+    w.ticks=75;
+    shot("generator-day");
+    w.light={3,0}; shot("generator-night");
+    const auto still=pixels(field);
+    v.subTick=.8f;
+    check(pixels(field)!=still,"rotor did not turn");
+    v.subTick=0; check(pixels(field)==still,"animation failed to rewind");
+    v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
+    v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;
+    v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;
+    shot("placement");
+    v.apply(b::cell(1,6)); check(w.get(w.first(0,b::hq))->site,"generator construction");
+    for (int i=0;i<60;++i) v.step();
+    shot("site");
+    for (int i=0;i<75;++i) v.step();
+    check(w.grid(0).power==40,"generator output");
+    shot("finished");
+    for (int n:{100,200,500}) {
+        v.reset(2); v.cam={};
+        for (int i=0;i<n;++i) {
+            const int id=w.spawn(0,b::eagle+i%7,b::cell(1+i%29,1+i/29));
+            check(id!=0,"lights load placement"); w.get(id)->dir=i%8;
+        }
+        for (int phase:{1,3}) {
+            w.light={phase,0};
+            std::vector<double> ms;
+            for (int i=0;i<24;++i) {
+                w.ticks=i;
+                const auto t=SDL_GetTicksNS();
+                f.draw(r); check(SDL_RenderPresent(r),"lighting load");
+                if (i>=4) ms.push_back(double(SDL_GetTicksNS()-t)/1e6);
+            }
+            std::sort(ms.begin(),ms.end());
+            std::printf("LIGHT LOAD vehicles=%d phase=%d software=1440x900 median_ms=%.2f p95_ms=%.2f\n",
+                        n,phase,(ms[9]+ms[10])/2,ms[18]);
+            if (phase==3 && n==500) shot("500");
+        }
+    }
 }
 void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
     const auto root=std::filesystem::path("Field-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -734,6 +845,7 @@ void reviewField(SDL_Renderer* r,const wi::basin::ui::Art& art) {
     }
     markerCheck(r,root);
     mapCheck(r,root,&art);
+    daylightCheck(r,root,&art);
     sandboxCheck(r,root,&art);
     gallery(r,root,art);
     std::printf("LIBRARY review=%s\n",root.string().c_str());
@@ -1031,6 +1143,7 @@ void smoke(SDL_Renderer* r) {
     terrainTest(r);
     markerCheck(r,root);
     mapCheck(r,root);
+    daylightCheck(r,root);
     artTest(r,root);
     sandboxCheck(r,root);
     battleCheck(r,root);

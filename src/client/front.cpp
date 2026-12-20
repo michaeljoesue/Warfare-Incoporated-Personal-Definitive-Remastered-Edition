@@ -181,7 +181,11 @@ void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
     if (e.type==SDL_EVENT_RENDER_DEVICE_RESET && field) {
         field->art=basin::ui::Art{};
-        if (field->playback) field->playback->art=basin::ui::Art{};
+        field->lighting={};
+        if (field->playback) {
+            field->playback->art=basin::ui::Art{};
+            field->playback->lighting={};
+        }
     }
     if (page==Page::field) {
         SDL_Event input=e;

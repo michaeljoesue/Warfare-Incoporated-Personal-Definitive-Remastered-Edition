@@ -265,7 +265,56 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
         for (int i=-1;i<2;++i) c.box(x+w/2-11+i*9+9,y+24,5,3,light);
     }
 }
-void drawActor(Canvas& c,const View& v,const Actor& a) {
+bool drawBody(Canvas& c,const View& v,const Actor& a) {
+    const auto center=v.point(a);
+    float x=center.x-16,y=center.y-16;
+    if (off(v,x,y,225)) return false;
+    const auto& w=v.world;
+    const Color color=a.side?red:blue;
+    const float widthPx=a.def().w*32.f,heightPx=a.def().h*32.f;
+    const float mid=x+widthPx*.5f;
+    v.art.beat=v.subTick;
+    const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
+    if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
+        v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
+    }
+    if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
+    if (a.kind==processor && a.ready() && !local) {
+        if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
+            const bool leaving=!truck->cargo && truck->service>=dockIn;
+            const float far=leaving?30.f+2*(truck->service-dockIn):80.f-2*truck->service;
+            const int door=std::clamp(int(70-far)/4,0,5);
+            c.box(x+32,y+29,32,34,ink);
+            c.box(x+33,y+29,30,32-6.f*door,muted);
+            float slot=y+far-12;
+            c.box(x+36,slot,24,22,color); c.box(x+39,slot+2,18,16,slate);
+            c.box(x+39,slot+2,18.f*truck->cargo/100,16,light);
+            if (truck->service>=dockIn && truck->cargo)
+                for (int j=0;j<4;++j) c.box(x+40.f+4*j,y+34.f-(w.ticks+j*5)%20,3,4,light);
+        }
+    }
+    if (a.kind==bullpup && a.timer && valid(a.goal)) {
+        const float v0=float(a.timer)/8;
+        c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
+    }
+    if (a.builder && !local) {
+        const auto* builder=w.get(a.builder);
+        const int h=builder?int(heightPx)*builder->work/duration(a.kind):0;
+        for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
+        c.box(x,y+heightPx-h-2,widthPx,2,gold);
+        c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
+    } else if (!a.builder && factory(a.kind) && a.n && w.powered(a)) {
+        for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
+    }
+    if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
+        for (int i=0;i<3;++i) {
+            float t=float((w.ticks+i*7)%21);
+            c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
+        }
+    }
+    return local;
+}
+void indicators(Canvas& c,const View& v,const Actor& a,bool local) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return;
@@ -295,49 +344,9 @@ void drawActor(Canvas& c,const View& v,const Actor& a) {
             }
         }
     }
-    v.art.beat=v.subTick;
-    const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
-    if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
-        v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
-    }
-    if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
-    if (a.kind==processor && a.ready() && !local) {
-        if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
-            const bool leaving=!truck->cargo && truck->service>=dockIn;
-            const float far=leaving?30.f+2*(truck->service-dockIn):80.f-2*truck->service;
-            const int door=std::clamp(int(70-far)/4,0,5);
-            c.box(x+32,y+29,32,34,ink);
-            c.box(x+33,y+29,30,32-6.f*door,muted);
-            float slot=y+far-12;
-            c.box(x+36,slot,24,22,color); c.box(x+39,slot+2,18,16,slate);
-            c.box(x+39,slot+2,18.f*truck->cargo/100,16,light);
-            if (truck->service>=dockIn && truck->cargo)
-                for (int j=0;j<4;++j) c.box(x+40.f+4*j,y+34.f-(w.ticks+j*5)%20,3,4,light);
-        }
-    }
-    if (a.kind==bullpup && a.timer && valid(a.goal)) {
-        const float v0=float(a.timer)/8;
-        c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
-    }
     if (a.builder && local) {
-        // The original shows the finished shape in site grey. Only the
-        // health bar rises with the work.
-        const auto* builder=w.get(a.builder);
-        if (builder) meter(c,x+3,y+heightPx-5,widthPx-6,builder->work,duration(a.kind),gold);
-    } else if (a.builder) {
-        const auto* builder=w.get(a.builder);
-        const int h=builder?int(heightPx)*builder->work/duration(a.kind):0;
-        for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
-        c.box(x,y+heightPx-h-2,widthPx,2,gold);
-        c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
-    } else if (factory(a.kind) && a.n && w.powered(a)) {
-        for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
-    }
-    if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
-        for (int i=0;i<3;++i) {
-            float t=float((w.ticks+i*7)%21);
-            c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
-        }
+        if (const auto* builder=w.get(a.builder))
+            meter(c,x+3,y+heightPx-5,widthPx-6,builder->work,duration(a.kind),gold);
     }
     if (!portable(a.kind) && a.def().w>1 && (!local || chosen)) {
         std::string label=a.def().name;
@@ -417,7 +426,9 @@ void effects(Canvas& c,const View& v,bool ground) {
                 if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,e.side,age,true);
                 if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
-                    v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
+                    if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
+                            c.r,u-16,t-16,e.side,2,0,v.art.darkness,0)))
+                        v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
                 }
                 if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
                     const float drop=std::min(1.f,age*.12f),pivot=cx+(e.side?-1:1)*drop*10;
@@ -712,8 +723,9 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
-            "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN"};
-        for (int j=0;j<12;++j) c.label(286,242+j*41.f,lines[j],j==10?blue:paper,2);
+            "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN",
+            "F12 LIGHT    SHIFT F12 CYCLE LENGTH    F11 MAPS"};
+        for (int j=0;j<13;++j) c.label(286,242+j*38.f,lines[j],j>=10?blue:paper,2);
     } else {
         c.box(405,339,630,240,ink);
         outline(c,405,339,630,240,gold);
@@ -741,6 +753,9 @@ void View::draw(SDL_Renderer* r) {
     auto* a=focus();
     clampView();
     art.hd.frame();
+    const auto skyNow=sky(world.light.position(world.ticks,subTick));
+    art.darkness=skyNow.darkness;
+    for (int team:{0,1}) art.shortage[team]=world.grid(team).brownout();
     // The map has its own magnification. The frame drawn later tidies its edge.
     c.magnify(scale());
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
@@ -758,8 +773,11 @@ void View::draw(SDL_Renderer* r) {
             order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
         }
     std::stable_sort(order.begin(),order.end(),[](auto& l,auto& r){return l.first<r.first;});
-    for (const auto& [depth,b]:order) drawActor(c,*this,*b);
+    std::array<bool,limit> painted{};
+    for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
     effects(c,*this,false);
+    lighting.paint(r,*this,skyNow);
+    for (std::size_t i=0;i<order.size();++i) indicators(c,*this,*order[i].second,painted[i]);
     if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {
         const float reach=32.f*story->reach+16,bx=px(story->beacon)+16,by=py(story->beacon)+16;
         const float pulse=float(world.ticks%25)*.3f;
@@ -777,6 +795,8 @@ void View::draw(SDL_Renderer* r) {
             const auto& d=spec[tool];
             const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
             const auto color=ok?blue:red;
+            if (tool==generator && showArt && art.sharp)
+                art.reactor.draw(r,v.px(p),v.py(p),side,0,0,art.darkness,1,false,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
             if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
         } else if (tool==unfold) {
@@ -814,7 +834,13 @@ void View::draw(SDL_Renderer* r) {
     const float foot=screen.h-designH;
     c.label(24,foot+816,tip,tool>=0?gold:paper,2);
     const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
-    c.label(24,foot+863,"F3 "+artLabel+"   F5 REPLAY   F7 REPORT   F8 LIBRARY   CTRL+0-9 GROUP   ESC "+(match.free()?"BACK":"MENU"),muted);
+    c.label(24,foot+863,"F3 "+artLabel+"  F5 REPLAY  F7 REPORT  F8 ART  ESC "+(match.free()?"BACK":"MENU"),muted);
+    const char* phases[]{"DAWN","DAY","DUSK","NIGHT"};
+    const auto& sun=world.light;
+    const int phaseNow=sun.nearest(world.ticks);
+    button(c,476,foot+850,126,36,std::string("F12   ")+phases[phaseNow],slate,phaseNow==3?light:gold);
+    button(c,608,foot+850,82,36,sun.minutes?to_string(sun.minutes)+" MIN":"FIXED",slate,sun.minutes?blue:paper);
+    if (sun.minutes) c.box(476,foot+884,214*float(sun.position(world.ticks,subTick))/4,2,blue);
     button(c,704,foot+850,166,36,native?(desert?"F10   DESERT":"F10   GRASSLAND"):"F10   DEFAULT",slate,native?gold:muted);
     button(c,884,foot+850,164,36,"F1   GUIDE",slate,blue);
     overlay(c,*this);

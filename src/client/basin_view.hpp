@@ -6,6 +6,7 @@
 #include <map>
 #include "hd_library.hpp"
 #include "terrain.hpp"
+#include "daylight.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -37,6 +38,9 @@ struct Art {
     // Strip numbers by document and original strip name.
     std::map<int,std::map<std::string,int>> named;
     mutable HdLibrary hd;
+    GeneratorArt reactor;
+    float darkness=0;
+    bool shortage[2]{};
     bool sharp=true;
     // Set per object while drawing. beat is the part of the current update.
     mutable float beat=0;
@@ -105,6 +109,7 @@ struct View {
         return {miniX+float(p.x)*ratio,miniY+float(p.y)*ratio};
     }
     Art art;
+    Lighting lighting;
     bool desert=false;
     std::filesystem::path folder;
     int mapSlot=0;

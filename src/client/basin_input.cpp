@@ -524,6 +524,19 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         return;
     }
+    const bool sunlight=key && !e.key.repeat && code==SDLK_F12;
+    if (sunlight || (left && inside(x,foot,476,850,214,36) && !drag && !grabbing && !scrolling)) {
+        auto& d=world.light;
+        if (sunlight?bool(e.key.mod&SDL_KMOD_SHIFT):x>=608) {
+            const int minutes=d.minutes==1?3:d.minutes==3?6:d.minutes==6?12:d.minutes==12?24:1;
+            d={d.minutes?d.start:d.nearest(world.ticks),minutes,world.ticks};
+        } else if (d.minutes) d={Daylight::dusk,0};
+        else if (d.start==Daylight::day) d={Daylight::day,12,world.ticks};
+        else d={(d.start+1)%4,0};
+        tell(d.minutes?"DAY CYCLE   /   "+std::to_string(d.minutes)+" MIN    SHIFT F12 SPEED":
+                       "FIXED LIGHT   /   F12 NEXT    SHIFT F12 RUN CYCLE");
+        return;
+    }
     if (key) {
         if (e.key.repeat) return;
         const bool shift=(e.key.mod&SDL_KMOD_SHIFT)!=0;

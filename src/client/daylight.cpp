@@ -1,0 +1,168 @@
+#include "basin_view.hpp"
+#include "canvas.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace wi::basin::ui {
+Atmosphere sky(double phase) {
+    // Diffuse colour, scattered light, weight of the authored night art.
+    static constexpr Atmosphere key[]{
+        {251,194,162,25,12,17,.24f},{},
+        {236,149,139,32,9,25,.43f},{88,119,174,3,9,23,1}
+    };
+    const int i=int(phase)%4;
+    const auto a=key[i],b=key[(i+1)%4];
+    float f=std::clamp(float((phase-int(phase)-.12)/.76),0.f,1.f);
+    f=f*f*(3-2*f);
+    auto mix=[f](float x,float y){return x+(y-x)*f;};
+    return {mix(a.red,b.red),mix(a.green,b.green),mix(a.blue,b.blue),
+            mix(a.hazeR,b.hazeR),mix(a.hazeG,b.hazeG),mix(a.hazeB,b.hazeB),mix(a.darkness,b.darkness)};
+}
+float intensity(const Actor& a,bool shortage,double ticks) {
+    if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
+    const double phase=ticks+a.id*3.17;
+    float gain=1;
+    if (2*a.hp<a.def().hp) gain=std::fmod(phase,31.)<2.5?.18f:.68f+.11f*float(std::sin(phase*1.37));
+    if (shortage && !portable(a.kind)) gain*=std::fmod(ticks,25.)<4?.08f:.35f;
+    return gain;
+}
+namespace {
+using wi::ui::require;
+using Pixel=SDL_Color;
+constexpr int step=4,spanPx=width*tile/step;
+using Texture=std::shared_ptr<SDL_Texture>;
+struct Tint { float r,g,b; };
+constexpr Tint amber{255,157,59},ice{57,194,245},signal{255,42,12},lamp{255,230,150};
+Uint8 byte(float x) { return Uint8(std::min(x,255.f)+.0f); }
+Texture surface(SDL_Renderer* r,SDL_BlendMode blend) {
+    Texture t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,spanPx,spanPx),SDL_DestroyTexture);
+    require(bool(t));
+    require(SDL_SetTextureBlendMode(t.get(),blend));
+    require(SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR));
+    return t;
+}
+}
+// A pair of small world-aligned light maps. A diffuse pass preserves detail
+// on the ground, and an additive pass handles lamps and flashes. Work is
+// bounded by the viewport and by each light's local rectangle.
+struct Lighting::Buffer {
+    Texture diffuse,emission;
+    std::vector<Pixel> base,add;
+    int x0=0,y0=0,w=0,h=0;
+    explicit Buffer(SDL_Renderer* r):diffuse(surface(r,SDL_BLENDMODE_MOD)),emission(surface(r,SDL_BLENDMODE_ADD)) {}
+    void start(const View& v,Atmosphere s) {
+        const auto from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH()),b=v.base();
+        x0=std::max(0,int((from.x-b.x)/step)-1);
+        y0=std::max(0,int((from.y-b.y)/step)-1);
+        w=std::min(spanPx,int((to.x-b.x)/step)+2)-x0;
+        h=std::min(spanPx,int((to.y-b.y)/step)+2)-y0;
+        base.assign(w*h,Pixel{byte(s.red),byte(s.green),byte(s.blue),255});
+        add.assign(w*h,Pixel{byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255});
+    }
+    void glow(float x,float y,float radius,Tint color,float gain,float dx=0,float dy=0) {
+        if (gain<=.001f) return;
+        x=x/step-x0-.5f; y=y/step-y0-.5f; radius/=step;
+        const int left=std::max(0,int(x-radius)),right=std::min(w-1,int(x+radius));
+        const int top=std::max(0,int(y-radius)),bottom=std::min(h-1,int(y+radius));
+        if (right<left || bottom<top) return;
+        const float scale=1/(radius*radius);
+        const bool beam=dx!=0 || dy!=0;
+        for (int j=top;j<=bottom;++j) for (int i=left;i<=right;++i) {
+            const float u=i-x,v=j-y;
+            float falloff=1-(u*u+v*v)*scale;
+            if (falloff<=0) continue;
+            if (beam) {
+                const float along=u*dx+v*dy,across=u*dy-v*dx;
+                if (along<=0) continue;
+                const float spread=1.5f+along*.43f;
+                falloff*=std::max(0.f,1-across*across/(spread*spread));
+            }
+            const float f=falloff*falloff*gain;
+            auto& p=base[j*w+i]; auto& q=add[j*w+i];
+            p.r=byte(p.r+f*color.r); p.g=byte(p.g+f*color.g); p.b=byte(p.b+f*color.b);
+            q.r=byte(q.r+f*color.r*.34f); q.g=byte(q.g+f*color.g*.34f); q.b=byte(q.b+f*color.b*.34f);
+        }
+    }
+    void fixtures(const View& v,float night) {
+        const auto& world=v.world;
+        const double ticks=double(world.ticks)+v.subTick;
+        for (const auto& a:world.all) {
+            if (!a.ready() || a.kind<eagle || a.kind==wall || (a.kind==bullpup && a.service) ||
+                !world.seen(v.side,a)) continue;
+            const auto p=a.place(v.subTick);
+            const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
+            const float f=night*intensity(a,v.art.shortage[a.side],ticks);
+            if (portable(a.kind)) {
+                const int delta=(a.dir-a.oldDir+12)%8-4;
+                const double face=a.next>=0 && a.motion.elapsed<4?
+                    a.oldDir+delta*(a.motion.elapsed+v.subTick)/4.:a.dir;
+                const float dx=float(std::sin(face*.7853981634)),dy=-float(std::cos(face*.7853981634));
+                glow(x+dx*7,y+dy*7,65,lamp,f*.59f,dx,dy);
+                for (int s:{-5,5}) glow(x+dx*10+dy*s,y+dy*10-dx*s,7,lamp,f);
+            } else if (tower(a.kind) || a.kind==command) {
+                const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
+                glow(x,y-12,15,signal,f*pulse);
+                if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
+            } else if (a.kind==generator) {
+                glow(x,y-12,53,ice,f*.36f);
+                glow(x,y+25,39,amber,f*.41f);
+            } else if (a.kind==replicator || a.kind==radar) {
+                glow(x,y-6,a.kind==radar?54.f:87.f,ice,f*.56f);
+            } else {
+                glow(x,y+22,62,amber,f*.47f);
+                for (float s:{-1.f,1.f}) glow(x+s*a.def().w*10,y+16,19,lamp,f*.73f);
+            }
+        }
+        for (const auto& e:world.effects) {
+            if (ticks<e.start || e.damage>forced) continue;
+            const float age=float(ticks-e.due);
+            if (e.damage!=destroyed && world.visible(v.side,e.origin) && ticks-e.start<3) {
+                const float dx=float(col(e.dest)-col(e.origin)),dy=float(row(e.dest)-row(e.origin));
+                const float len=std::max(.01f,std::hypot(dx,dy));
+                glow(col(e.origin)*32+16+dx/len*13,row(e.origin)*32+13+dy/len*13,31,amber,
+                     night*float(1-(ticks-e.start)/3));
+            }
+            if (age<0 || age>=9 || !world.visible(v.side,e.dest)) continue;
+            const bool ruin=e.damage==destroyed;
+            const int w0=ruin?spec[e.kind].w:1,h0=ruin?spec[e.kind].h:1;
+            glow(col(e.dest)*32.f+16*w0,row(e.dest)*32.f+16*h0,ruin?75.f:37.f,amber,night*(1-age/9)*(ruin?1.5f:.9f));
+        }
+    }
+    void mask(const View& v,Atmosphere s) {
+        if (!v.world.fog) return;
+        // Remove one extra sample around each fogged tile so linear filtering
+        // cannot carry light across a visibility boundary.
+        const int stride=tile/step;
+        for (int j=std::max(0,(y0-1)/stride);j<=std::min(height-1,(y0+h)/stride);++j)
+            for (int i=std::max(0,(x0-1)/stride);i<=std::min(width-1,(x0+w)/stride);++i) {
+                const int p=cell(i,j);
+                if (v.world.visible(v.side,p)) continue;
+                const bool known=v.world.known(v.side,p);
+                const Pixel a=known?Pixel{byte(s.red),byte(s.green),byte(s.blue),255}:Pixel{255,255,255,255};
+                const Pixel b=known?Pixel{byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255}:Pixel{0,0,0,255};
+                for (int y=std::max(0,j*stride-y0-1);y<std::min(h,(j+1)*stride-y0+1);++y)
+                    for (int x=std::max(0,i*stride-x0-1);x<std::min(w,(i+1)*stride-x0+1);++x) {
+                        base[y*w+x]=a; add[y*w+x]=b;
+                    }
+            }
+    }
+    void finish(SDL_Renderer* r,const View& v) const {
+        const auto origin=v.base();
+        const SDL_Rect rect{0,0,w,h};
+        const SDL_FRect clip{0,0,float(w),float(h)},dst{origin.x+x0*step,origin.y+y0*step,float(w*step),float(h*step)};
+        auto layer=[&](const Texture& t,const auto& pixels) {
+            require(SDL_UpdateTexture(t.get(),&rect,pixels.data(),4*w));
+            require(SDL_RenderTexture(r,t.get(),&clip,&dst));
+        };
+        layer(diffuse,base); layer(emission,add);
+    }
+};
+void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s) {
+    if (s.darkness<=0) return;
+    if (!buffer) buffer=std::make_shared<Buffer>(r);
+    buffer->start(v,s);
+    buffer->fixtures(v,s.darkness);
+    buffer->mask(v,s);
+    buffer->finish(r,v);
+}
+}

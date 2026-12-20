@@ -154,7 +154,26 @@ struct Faction {
 struct Grid { int power=0,load=0,storage=0,depots=0,mobiles=0,structures=0;
     bool brownout() const { return power<load; }
 };
+// A full day is 750 updates per game minute. origin is a save-game
+// property only. A .map starts at its authored phase with a fresh clock.
+struct Daylight {
+    enum Phase { dawn, day, dusk, night };
+    int start=day,minutes=0,origin=0;
+    bool validAt(int tick) const {
+        return start>=dawn && start<=night && minutes>=0 && minutes<=120 &&
+               origin>=0 && origin<=tick && (minutes || !origin);
+    }
+    double position(int tick,double fraction=0) const {
+        if (!minutes) return start;
+        const int period=minutes*750;
+        const double p=start+4.*(((tick-origin)%period)+fraction)/period;
+        return p>=4?p-4:p;
+    }
+    int nearest(int tick) const { return int(position(tick)+.5)%4; }
+    bool operator==(const Daylight&) const=default;
+};
 struct World {
+    Daylight light;
     int ticks=0,serial=1,regrowth=0;
     std::array<Faction,2> team{};
     std::vector<int> ore=std::vector<int>(tiles),rock=ore,vein=ore;

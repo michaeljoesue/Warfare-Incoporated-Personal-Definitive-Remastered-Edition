@@ -8,7 +8,7 @@
 namespace wi::ui {
 int run(bool test,bool audit,bool review) {
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.6",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06.7",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -73,6 +73,7 @@ int run(bool test,bool audit,bool review) {
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
+        std::printf("GENERATOR R10v4=%d\n",int(art.reactor.ready()));
         if (review) reviewField(r.get(),art);
 #else
         (void)review;

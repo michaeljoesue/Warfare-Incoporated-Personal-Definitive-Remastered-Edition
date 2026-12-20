@@ -99,6 +99,7 @@ Match Match::begin(const Setup& s) {
     }
     w.regrowth=1;
     for (auto& t:w.team) t.credits=s.funds;
+    if (s.mode==Mode::story) w.light={};
     if (s.mode==Mode::skirmish) {
         m.cpu.builds=true;
         // Outposts start complete. The empty map waits for what the player puts there.
