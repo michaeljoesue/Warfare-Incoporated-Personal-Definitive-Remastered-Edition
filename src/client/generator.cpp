@@ -32,10 +32,10 @@ std::string_view value(std::string_view s,std::string_view key) {
     }
     throw std::runtime_error("generator key");
 }
-double rate(std::string_view field,double limit) {
+double rate(std::string_view field,double maxRate) {
     double result=0;
     auto [end,err]=std::from_chars(field.data(),field.data()+field.size(),result);
-    if (err!=std::errc{} || !std::isfinite(result) || result<0 || result>limit ||
+    if (err!=std::errc{} || !std::isfinite(result) || result<0 || result>maxRate ||
         end==field.data()+field.size() || std::string_view(" \r\n\t,}").find(*end)==field.npos)
         throw std::runtime_error("generator speed");
     return result;
@@ -73,9 +73,9 @@ Image picture(const fs::path& file,int w,int h,int step=2) {
     }
     return out;
 }
-Texture texture(SDL_Renderer* r,const Image& pixels,int width) {
-    Texture t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,width,width),SDL_DestroyTexture);
-    if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels.data(),4*width) ||
+Texture texture(SDL_Renderer* r,const Image& pixels,int size) {
+    Texture t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,size,size),SDL_DestroyTexture);
+    if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels.data(),4*size) ||
         !SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_BLEND) || !SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR))
         throw std::runtime_error("generator texture");
     return t;
@@ -84,7 +84,7 @@ void paint(Pixel& p,int side) {
     // Restrict team paint to blue enamel, leaving cyan windows and warm lamps intact.
     if (side==1 && p.b>p.g+9 && p.b>p.r+22 && p.b*100>p.g*119) {
         const auto b=p.b;
-        p.b=p.r; p.g=Uint8((p.r*2+p.g)/3); p.r=b;
+        p.b=p.r; p.g=Uint8((p.r*2+p.g)/3); p.r=Uint8(std::min(255,int(b)*6/5));
     }
     if (side==2) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
 }
@@ -94,6 +94,27 @@ Pixel over(Pixel bottom,Pixel top) {
     const int a=bottom.a*(255-top.a)/255,b=top.a;
     auto mix=[&](int x,int y){return Uint8((x*a+y*b)/(a+b));};
     return {mix(bottom.r,top.r),mix(bottom.g,top.g),mix(bottom.b,top.b),Uint8(a+b)};
+}
+// The rotor at (163,67) straddles the 2x filter grid. Composite its
+// native-size patch against the matching body before reducing it. Include
+// one pixel of the body on every edge so neither offset gets rounded.
+Image rotorPatches(const fs::path& file,const fs::path& bodyFile) {
+    const auto sheet=picture(file,1920,1728,1),body=picture(bodyFile,512,512,1);
+    Image patches(120*97*73);
+    for (int frame=0;frame<120;++frame) {
+        const int u=frame%10*192,v=frame/10*144;
+        for (int j=0;j<73;++j) for (int i=0;i<97;++i) {
+            int a=0,r=0,g=0,b=0;
+            for (int dy=0;dy<2;++dy) for (int dx=0;dx<2;++dx) {
+                const int x=i*2+dx-1,y=j*2+dy-1;
+                auto p=body[(y+67)*512+x+163];
+                if (x>=0 && x<192 && y>=0 && y<144) p=over(p,sheet[(v+y)*1920+u+x]);
+                a+=p.a; r+=p.r*p.a; g+=p.g*p.a; b+=p.b*p.a;
+            }
+            if (a) patches[(frame*73+j)*97+i]={Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+1)/4)};
+        }
+    }
+    return patches;
 }
 void patch(Image& target,const Image& atlas,int pitch,int x,int y,int u,int v,int w,int h) {
     for (int j=0;j<h;++j) for (int i=0;i<w;++i) {
@@ -116,7 +137,8 @@ struct Layers {
             patch(out,beacon,432,39,65,u,v,36,36);
             patch(out,beacon,432,181,65,u+36,v,36,36);
         }
-        patch(out,rotor[night],960,82,34,k.rotor%10*96,k.rotor/10*72,96,72);
+        for (int j=0;j<73;++j)
+            std::copy_n(rotor[night].data()+(k.rotor*73+j)*97,97,out.data()+(33+j)*sizePx+81);
         return out;
     }
 };
@@ -179,8 +201,9 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
             if (shadow) l.shadow=texture(r,picture(dir/"Shadow"/(state+".png"),512,512),sizePx);
             for (int n:{0,1}) {
                 const auto phase=n?"Night":"Day";
-                l.body[n]=picture(dir/"Base"/phase/state/"Body.png",512,512);
-                if (i<2) l.rotor[n]=picture(dir/"Sheets"/phase/state/"Rotor.png",1920,1728);
+                const auto path=dir/"Base"/phase/state/"Body.png";
+                l.body[n]=picture(path,512,512);
+                if (i<2) l.rotor[n]=rotorPatches(dir/"Sheets"/phase/state/"Rotor.png",path);
             }
             if (i<2) {
                 l.unlit=picture(dir/"Base"/"Night"/state/"BodyUnlit.png",512,512);
@@ -193,6 +216,16 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
 bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect area{x-15,y-15,30,30};
     return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&area);
+}
+float GeneratorArt::coverage(int state,float x,float y) const {
+    if (!pack || x<-37 || y<-37 || x>=37 || y>=37) return 0;
+    const int u=int((x+37)*sizePx/74),v=int((y+37)*sizePx/74);
+    return pack->layers[state].body[0][v*sizePx+u].a/255.f;
+}
+float GeneratorArt::beacon(double age,float power) const {
+    if (!pack || !pack->hz || power<=.3f) return 0;
+    const float pulse=std::max(0.f,float(std::cos(std::max(0.,age)*.08*pack->hz*6.28318530718)));
+    return pulse*pulse;
 }
 bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,double age,float darkness,
                         float power,bool flash,bool ghost) const {

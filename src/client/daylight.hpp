@@ -24,6 +24,8 @@ public:
     void load(SDL_Renderer*,const std::filesystem::path&);
     bool ready() const { return bool(pack); }
     bool icon(SDL_Renderer*,float x,float y,int side) const;
+    float coverage(int state,float x,float y) const;
+    float beacon(double age,float power) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,double age,
               float darkness,float power,bool flash=false,bool ghost=false) const;
 };

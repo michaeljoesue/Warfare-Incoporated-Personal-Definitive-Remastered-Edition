@@ -743,16 +743,37 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int i=0;i<4;++i) {
         w.light={i,0}; shot(std::to_string(i));
     }
+    v.reset(1);
+    key(f,SDLK_F12,SDL_KMOD_SHIFT); key(f,SDLK_F12,SDL_KMOD_SHIFT);
+    check(w.light.minutes==1,"one minute preview");
+    for (int i=1;i<=750;++i) {
+        v.step();
+        if (i==375) {
+            check(w.light.nearest(w.ticks)==3,"automatic midnight");
+            shot("cycle-night");
+            b::World restored;
+            check(b::decode(b::encode(w),restored) && restored==w,"night save");
+        }
+        if (i%25==0) f.draw(r);
+    }
+    check(w.light.position(w.ticks)==1 && w.safe(),"automatic day wrap");
+    key(f,SDLK_F5);
+    for (int i=0;i<755 && v.playback;++i) v.replayTick();
+    check(v.replayOk && !v.playback,"one day replay");
+    std::printf("LIGHT CYCLE ticks=750 replay=verified midnight=restored\n");
     v.reset(2);
     v.cam.zoom=3; v.center(b::cell(9,7)); v.x=1050; v.y=99;
     for (int s:{0,1}) for (int k=0;k<3;++k) {
         const int p=b::cell(5+3*k,5+s*3);
         const int id=w.spawn(s,b::generator,p);
         check(id!=0,"generator exhibit");
-        if (k==1) w.get(id)->hp=50;
-        if (k==2) {
-            w.erase(id);
-            w.effects.push_back({b::generator,s,p,p,0,0,300,0,b::destroyed});
+        if (k>0) {
+            v.tab=4;
+            v.choose(b::ui::damage);
+            for (int j=0;j<k+2;++j) v.apply(p);
+            check(k==1?w.get(id) && w.get(id)->hp==50:!w.get(id) && !w.effects.empty(),"damage and ruin");
+            v.clearTool();
+            v.tab=0;
         }
     }
     w.ticks=75;
@@ -762,6 +783,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     v.subTick=.8f;
     check(pixels(field)!=still,"rotor did not turn");
     v.subTick=0; check(pixels(field)==still,"animation failed to rewind");
+    const auto* gen=w.get(w.first(0,b::generator));
+    check(gen && b::ui::intensity(*gen,true,75)<b::ui::intensity(*gen,false,75),"grid dimming");
+    for (int i=0;i<3;++i)
+        check(w.spawn(0,b::radar,b::cell(30+3*i,8)) && w.spawn(0,b::lab,b::cell(30+3*i,12)),"power load");
+    check(w.grid(0).brownout() && pixels(field)!=still,"outage appearance");
+    shot("brownout");
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
     v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;
     v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;
@@ -776,17 +803,19 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         v.reset(2); v.cam={};
         for (int i=0;i<n;++i) {
             const int id=w.spawn(0,b::eagle+i%7,b::cell(1+i%29,1+i/29));
-            check(id!=0,"lights load placement"); w.get(id)->dir=i%8;
+            check(id && !w.direct(id,b::cell(47,1+i/29)),"lights convoy order");
         }
+        const auto formation=w;
         for (int phase:{1,3}) {
-            w.light={phase,0};
+            w=formation; w.light={phase,0};
             std::vector<double> ms;
             for (int i=0;i<24;++i) {
-                w.ticks=i;
+                v.step();
                 const auto t=SDL_GetTicksNS();
                 f.draw(r); check(SDL_RenderPresent(r),"lighting load");
                 if (i>=4) ms.push_back(double(SDL_GetTicksNS()-t)/1e6);
             }
+            check(w.legs && w.safe(),"lighting convoy clearance");
             std::sort(ms.begin(),ms.end());
             std::printf("LIGHT LOAD vehicles=%d phase=%d software=1440x900 median_ms=%.2f p95_ms=%.2f\n",
                         n,phase,(ms[9]+ms[10])/2,ms[18]);

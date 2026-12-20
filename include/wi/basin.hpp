@@ -161,7 +161,7 @@ struct Daylight {
     int start=day,minutes=0,origin=0;
     bool validAt(int tick) const {
         return start>=dawn && start<=night && minutes>=0 && minutes<=120 &&
-               origin>=0 && origin<=tick && (minutes || !origin);
+               origin<=tick && (minutes?origin>-minutes*750:!origin);
     }
     double position(int tick,double fraction=0) const {
         if (!minutes) return start;
@@ -170,6 +170,13 @@ struct Daylight {
         return p>=4?p-4:p;
     }
     int nearest(int tick) const { return int(position(tick)+.5)%4; }
+    void changePeriod(int tick,int length) {
+        // Preserve the time of day when changing speed. On a longer cycle
+        // its notional start can lie before the first simulation update.
+        const int elapsed=minutes?(tick-origin)%(minutes*750):0;
+        origin=tick-(minutes?(elapsed*length+minutes/2)/minutes:0);
+        minutes=length;
+    }
     bool operator==(const Daylight&) const=default;
 };
 struct World {

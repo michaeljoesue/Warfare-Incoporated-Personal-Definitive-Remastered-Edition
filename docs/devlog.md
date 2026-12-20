@@ -1,6 +1,15 @@
 # 开发日志
 
-更新于 2026-12-18。T06.5 的 [PR #39](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/39) 是主线基准。以下本机素材整合接续 [PR #41](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/41)，尚待实机验收。
+更新于 2026-12-20。T06.7 接续已合并的 [T06.6 #44](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/44)，等待实机验收。
+
+## T06.7 发电站与昼夜光照
+
+- [#45](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/45) 在现有对局中加入 Generator R10 v4。造价 750，生命 200，供电 40，占地 2×2。沿用 HQ 建造队列、损伤阈值、维修、占领、出售和战斗残骸。DAMAGE 便于预览受损和摧毁，ERASE 仍直接清除。
+- 完整离线包用高清新图，经典和内置绘制仍可用。图集包含昼夜各两种状态的转子和两种夜间灯组。默认 30 RPM、1 Hz，按建筑创建时间取帧。坍塌静帧没有灯和风扇。阵营色和缺电时的亮度由图像颜色估算，待实机核对涂装与灯光细节。
+- 本机刷新美术时，在 PowerShell 7.2 运行 `./tools/Import-Generator.ps1 -Source <R10目录>`，再使用原有离线打包脚本。只拷贝 20 个运行文件并更新校验清单，保留许可文件。游戏只读程序旁的 `assets/structures/generator`。从 Animation.json 的 playback 读取转速、灯频、开关及投影，重载素材后生效。图集缺失则保留旧版 Reactor。
+- 新沙盒、遭遇战和 TwinFords 每 9000 个游戏更新循环一次。F12 可定格四种时段，Shift+F12 改周期，F11 存地图。格网之后、首个 start 之前可写一行 `light 1 12`。首值 0 至 3 依次为黎明、白天、黄昏、夜晚，次值为 1 至 120 分钟，0 表示固定。旧地图省略此行和故事任务默认固定白天。地图记录初始配置，含光照的 BASIN-8 存档保留当前进度，仍可读 BASIN-6 和 BASIN-7。建议保留旧版存档备份，新存档不能交给旧程序读取。
+- 画面按游戏时间混合四种环境色。基地灯、车灯、枪口和爆炸会随战场变化。光照不影响索敌、视野、经济或调度。小地图和状态条在光照之后绘制。战场灯光为二维效果，没有实时几何投影。试玩重点是夜间辨识、镜头缩放、停电、加速和实际显卡帧时间。
+- 云端沿用规则、车队和窗口测试。完整素材包的 `--review-library` 另测 100、200、500 辆同屏车辆白天和夜间绘制耗时，使用 1440×900 软件渲染，预热 4 帧后记录 20 帧。该项目单独计绘制和呈现，未计入寻路或 GPU 帧率。
 
 状态分三种：**已交付**是代码写完、自动检查通过、试玩包里能用。**待详细测试**是已交付，但自动检查看不出好坏，要在你的电脑上试。**未完成**是还没做，或等你决定。
 

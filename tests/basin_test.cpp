@@ -30,6 +30,8 @@ void solarClock() {
     check(d.validAt(17) && !d.validAt(16) && d.position(17)==1 &&
           d.position(2267)==2 && d.position(4517)==3 && d.position(6767)==0 &&
           d.position(9017)==1 && d.position(9016,1)==1,"day length and wrap");
+    d.changePeriod(2267,24);
+    check(d.validAt(2267) && d.position(2267)==2 && d.position(6767)==3,"keep light changing speed");
     auto w=World::start(1);
     check(w.light.minutes==12 && encode(w).starts_with("BASIN-8 "),"new outpost lighting");
     auto other=w; other.light={Daylight::night,0};

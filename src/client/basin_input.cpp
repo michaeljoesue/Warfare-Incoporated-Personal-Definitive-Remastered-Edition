@@ -319,7 +319,14 @@ void View::apply(int p) {
     }
     if (tool==damage) {
         if (auto* a=world.get(world.at(p))) {
-            if (a->hp<=50) world.erase(a->id); else a->hp-=50;
+            if (a->hp<=50) {
+                // DAMAGE previews a destroyed structure. ERASE stays a clean
+                // map edit. Neither tool awards credit for a combat kill.
+                if (a->ready() && !portable(a->kind) && a->kind!=wall)
+                    world.effects.push_back({a->kind,a->side,a->pos,a->pos,world.ticks,world.ticks,
+                                             world.ticks+wreck,0,destroyed});
+                world.erase(a->id);
+            } else a->hp-=50;
         }
     } else if (tool==eraseTile && world.at(p)) world.erase(world.at(p));
     else if (tool>=waterBrush && tool<=roadBrush) {
@@ -529,7 +536,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         auto& d=world.light;
         if (sunlight?bool(e.key.mod&SDL_KMOD_SHIFT):x>=608) {
             const int minutes=d.minutes==1?3:d.minutes==3?6:d.minutes==6?12:d.minutes==12?24:1;
-            d={d.minutes?d.start:d.nearest(world.ticks),minutes,world.ticks};
+            d.changePeriod(world.ticks,minutes);
         } else if (d.minutes) d={Daylight::dusk,0};
         else if (d.start==Daylight::day) d={Daylight::day,12,world.ticks};
         else d={(d.start+1)%4,0};

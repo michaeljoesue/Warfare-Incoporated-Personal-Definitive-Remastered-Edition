@@ -83,9 +83,25 @@ struct Lighting::Buffer {
             q.r=byte(q.r+f*color.r*.34f); q.g=byte(q.g+f*color.g*.34f); q.b=byte(q.b+f*color.b*.34f);
         }
     }
+    // The Generator has its own painted night values. Fade out the world
+    // tint just inside its silhouette. Preserve light falling on the ground.
+    void authored(const GeneratorArt& art,int state,float x,float y,float night) {
+        const int x1=int(x/step)-x0,y1=int(y/step)-y0;
+        for (int j=std::max(0,y1-10);j<std::min(h,y1+11);++j)
+            for (int i=std::max(0,x1-10);i<std::min(w,x1+11);++i) {
+                const float f=art.coverage(state,(i+x0+.5f)*step-x,(j+y0+.5f)*step-y)*night;
+                auto& p=base[j*w+i]; auto& q=add[j*w+i];
+                p.r=byte(p.r+(255-p.r)*f); p.g=byte(p.g+(255-p.g)*f); p.b=byte(p.b+(255-p.b)*f);
+                q.r=byte(q.r*(1-.85f*f)); q.g=byte(q.g*(1-.85f*f)); q.b=byte(q.b*(1-.85f*f));
+            }
+    }
     void fixtures(const View& v,float night) {
         const auto& world=v.world;
         const double ticks=double(world.ticks)+v.subTick;
+        const bool custom=v.showArt && v.art.sharp && v.art.reactor.ready();
+        if (custom) for (const auto& e:world.effects)
+            if (e.damage==destroyed && e.kind==generator && e.start<=ticks && world.visible(v.side,e.dest))
+                authored(v.art.reactor,2,col(e.dest)*32.f+32,row(e.dest)*32.f+32,night);
         for (const auto& a:world.all) {
             if (!a.ready() || a.kind<eagle || a.kind==wall || (a.kind==bullpup && a.service) ||
                 !world.seen(v.side,a)) continue;
@@ -97,8 +113,8 @@ struct Lighting::Buffer {
                 const double face=a.next>=0 && a.motion.elapsed<4?
                     a.oldDir+delta*(a.motion.elapsed+v.subTick)/4.:a.dir;
                 const float dx=float(std::sin(face*.7853981634)),dy=-float(std::cos(face*.7853981634));
-                glow(x+dx*7,y+dy*7,65,lamp,f*.59f,dx,dy);
-                for (int s:{-5,5}) glow(x+dx*10+dy*s,y+dy*10-dx*s,7,lamp,f);
+                glow(x+dx*7,y+dy*7,65,lamp,f*.43f,dx,dy);
+                for (int s:{-5,5}) glow(x+dx*10+dy*s,y+dy*10-dx*s,7,lamp,f*.64f);
             } else if (tower(a.kind) || a.kind==command) {
                 const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
                 glow(x,y-12,15,signal,f*pulse);
@@ -106,6 +122,11 @@ struct Lighting::Buffer {
             } else if (a.kind==generator) {
                 glow(x,y-12,53,ice,f*.36f);
                 glow(x,y+25,39,amber,f*.41f);
+                if (custom) {
+                    authored(v.art.reactor,int(2*a.hp<a.def().hp),x,y,night);
+                    const float pulse=v.art.reactor.beacon(ticks-a.born,intensity(a,v.art.shortage[a.side],ticks));
+                    for (int offset:{-20,20}) glow(x+offset,y-13,10,signal,pulse*f*.86f);
+                }
             } else if (a.kind==replicator || a.kind==radar) {
                 glow(x,y-6,a.kind==radar?54.f:87.f,ice,f*.56f);
             } else {
