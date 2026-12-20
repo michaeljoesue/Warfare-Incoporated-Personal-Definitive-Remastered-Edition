@@ -216,11 +216,12 @@ struct Layers {
         if (!a.a) return {};
         const auto b=night.blades.sample(night.off,p,frame);
         const float n=k.night/255.f;
-        // Recover surface detail from the unlit day layer under the work
-        // lights. Keep the actual night emission and warning curve intact.
-        const float shade=k.powered?n*.40f:n;
+        // Surface shading follows the sky. Recover metal detail in
+        // proportion to the same work light that illuminates the pad.
+        const float lamps=lampLevel(n);
+        const float shade=k.powered?n-.60f*lamps:n;
         auto surface=[shade](int u,int v){return channel(u+shade*(v-u));};
-        auto mix=[n](int u,int v){return u+n*(v-u);};
+        auto mix=[lamps](int u,int v){return u+lamps*(v-u);};
         Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
         base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?2:k.side);
         Pixel u{},v{};
@@ -244,7 +245,7 @@ struct Layers {
         if (k.reflections && a==4*255 && reflected[i]>0) {
             // Bright metal catches more light than the dark vents.
             const float response=.5f+std::min(.55f,(out.r+out.g+out.b)/560.f);
-            const float light=reflected[i]*(k.night/255.f)*response;
+            const float light=reflected[i]*lampLevel(k.night/255.f)*response;
             out.r=channel(out.r+light*14);
             out.g=channel(out.g+light*83);
             out.b=channel(out.b+light*105);
@@ -321,7 +322,7 @@ const std::vector<GeneratorLamp>& GeneratorArt::lamps(int state) const {
     return pack && state>=0 && state<2?pack->layers[state].points:empty;
 }
 float GeneratorArt::beacon(GeneratorClock clock,float darkness) const {
-    return pack?pack->blink[clock.blink]*darkness:0.f;
+    return pack?pack->blink[clock.blink]*lampLevel(darkness):0.f;
 }
 bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,double age,float darkness,
                         float power,bool flash,bool ghost) const {

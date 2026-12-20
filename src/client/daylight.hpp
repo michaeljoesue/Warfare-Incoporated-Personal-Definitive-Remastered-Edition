@@ -13,6 +13,11 @@ struct Atmosphere {
     float darkness=0;
 };
 Atmosphere sky(double phase);
+// Smooth response to the loss of ambient light. This is shared by
+// projected light, the Generator's power layer, reflections and beacons.
+constexpr float lampLevel(float darkness) {
+    return darkness*darkness*(3-2*darkness);
+}
 float intensity(const Actor&,bool shortage,double ticks);
 struct Lighting {
     struct Buffer;

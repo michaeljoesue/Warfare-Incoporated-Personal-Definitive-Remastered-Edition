@@ -5,20 +5,22 @@
 
 namespace wi::basin::ui {
 Atmosphere sky(double phase) {
-    // Diffuse colour, scattered light, weight of the authored night art.
-    // Keep the warm horizon at twilight, then let the haze recede so
-    // moonlight retains surface contrast instead of lifting every shadow.
-    static constexpr Atmosphere key[]{
-        {235,192,170,17,9,11,.24f},{},
-        {216,143,131,21,7,14,.43f},{51,70,108,2,4,12,1}
+    // Each half-day is one continuous curve. Dawn and dusk cross the
+    // midpoint with the same slope instead of pausing at independent keys.
+    constexpr Atmosphere noon{},midnight{51,70,108,2,4,12,1};
+    const double sinceNoon=std::fmod(phase+3.,4.);
+    const float t=float(std::min(sinceNoon,4.-sinceNoon)*.5);
+    const float dark=t*t*(3-2*t);
+    const float twilight=4*dark*(1-dark);
+    const bool evening=sinceNoon<2;
+    // A subtle rose morning and a warmer copper evening. The tint fades
+    // to zero at both endpoints, leaving daylight and moonlight untouched.
+    auto mix=[=](float day,float night,float morning,float sunset) {
+        return day+(night-day)*dark+twilight*(evening?sunset:morning);
     };
-    const int i=int(phase)%4;
-    const auto a=key[i],b=key[(i+1)%4];
-    float f=std::clamp(float((phase-int(phase)-.12)/.76),0.f,1.f);
-    f=f*f*(3-2*f);
-    auto mix=[f](float x,float y){return x+(y-x)*f;};
-    return {mix(a.red,b.red),mix(a.green,b.green),mix(a.blue,b.blue),
-            mix(a.hazeR,b.hazeR),mix(a.hazeG,b.hazeG),mix(a.hazeB,b.hazeB),mix(a.darkness,b.darkness)};
+    return {mix(noon.red,midnight.red,13,40),mix(noon.green,midnight.green,-3,-12),
+            mix(noon.blue,midnight.blue,0,-24),mix(noon.hazeR,midnight.hazeR,3,5),
+            mix(noon.hazeG,midnight.hazeG,-.5f,-1),mix(noon.hazeB,midnight.hazeB,-2,-3),dark};
 }
 float intensity(const Actor& a,bool shortage,double ticks) {
     if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
@@ -110,6 +112,7 @@ struct Lighting::Buffer {
     void fixtures(const View& v,float night) {
         const auto& world=v.world;
         const double ticks=double(world.ticks)+v.subTick;
+        const float lamps=lampLevel(night);
         const bool custom=v.showArt && v.art.sharp && v.art.reactor.ready();
         if (custom) for (const auto& e:world.effects)
             if (e.damage==destroyed && e.kind==generator && e.start<=ticks && world.visible(v.side,e.dest))
@@ -119,7 +122,7 @@ struct Lighting::Buffer {
                 !world.seen(v.side,a)) continue;
             const auto p=a.place(v.subTick);
             const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
-            const float f=night*intensity(a,v.art.shortage[a.side],ticks);
+            const float f=lamps*intensity(a,v.art.shortage[a.side],ticks);
             if (portable(a.kind)) {
                 const int delta=(a.dir-a.oldDir+12)%8-4;
                 const double face=a.next>=0 && a.motion.elapsed<4?

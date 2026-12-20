@@ -726,6 +726,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     check(w.light==b::Daylight{3,1},"mouse preview length");
     for (int i=0;i<400;++i) {
         const auto a=b::ui::sky(i*.01),z=b::ui::sky((i+1)*.01);
+        const bool setting=i>=100 && i<300;
+        const float gain=b::ui::lampLevel(z.darkness)-b::ui::lampLevel(a.darkness);
+        check((setting?gain:-gain)>=0 && std::abs(gain)<.012f,"lamp response reversed or jumped");
         check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4 &&
               std::abs(a.green-z.green)<4 && std::abs(a.blue-z.blue)<4 &&
               std::abs(a.hazeR-z.hazeR)<1 && std::abs(a.hazeG-z.hazeG)<1 &&
@@ -734,10 +737,24 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     v.reset(2); v.cam={};
     const int deposit=b::cell(6,6);
     const SDL_Rect patch{24+6*32,92+6*32,32,32};
+    // Hold animation and simulation still. On a four-minute cycle each
+    // eighth is 375 ticks, starting at dawn and wrapping through midnight.
+    auto phaseAt=[&](int slot) {
+        w.light=slot%2?b::Daylight{0,4,w.ticks-375*slot}:b::Daylight{slot/2,0};
+        check(w.light.validAt(w.ticks) && w.light.position(w.ticks)==slot*.5,"phase midpoint");
+    };
+    constexpr float dark[8]{.5f,.15625f,0,.15625f,.5f,.84375f,1,.84375f};
+    for (int i=0;i<8;++i) {
+        const auto sky=b::ui::sky(i*.5);
+        check(sky.darkness==dark[i],"day/night baseline");
+        std::printf("SKY slot=%d daylight=%.2f lamps=%.2f\n",i,100*(1-sky.darkness),
+                    100*b::ui::lampLevel(sky.darkness));
+    }
     for (auto biome:b::ui::biomes) {
         v.biome=biome;
-        auto groundLevel=[&](int phase) {
-            w.light={phase,0}; f.draw(r);
+        int level[8]{};
+        for (int slot=0;slot<8;++slot) {
+            phaseAt(slot); f.draw(r);
             std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&patch),SDL_DestroySurface);
             check(img && img->w==patch.w && img->h==patch.h,"night terrain probe");
             int sum=0;
@@ -746,12 +763,14 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                 check(SDL_ReadSurfacePixel(img.get(),i,j,&red,&green,&blue,&alpha),"terrain brightness");
                 sum+=red+2*green+blue;
             }
-            return sum/(4*patch.w*patch.h);
-        };
-        const int dawn=groundLevel(0),noon=groundLevel(1),dusk=groundLevel(2),midnight=groundLevel(3);
+            level[slot]=sum/(4*patch.w*patch.h);
+        }
+        const int dawn=level[0],noon=level[2],dusk=level[4],midnight=level[6];
         check(midnight>15 && midnight*2<noon && midnight<dawn && midnight<dusk,"night terrain contrast");
-        std::printf("AMBIENT %s dawn=%d noon=%d dusk=%d night=%d\n",
-                    b::ui::terrainName(biome),dawn,noon,dusk,midnight);
+        for (int i=0;i<8;++i)
+            check(std::abs(level[i]-(noon+(midnight-noon)*dark[i]))<=5,"terrain off daylight curve");
+        std::printf("AMBIENT %s dawn=%d morning=%d noon=%d afternoon=%d dusk=%d evening=%d night=%d predawn=%d\n",
+                    b::ui::terrainName(biome),dawn,level[1],noon,level[3],dusk,level[5],midnight,level[7]);
     }
     v.biome=b::ui::Biome::grass; w.light={1,0};
     const auto plain=pixels(patch);
@@ -928,9 +947,15 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     };
     v.reset(1);
     v.cam.zoom=2; v.center(b::cell(6,9));
-    for (int i=0;i<4;++i) {
-        w.light={i,0}; shot(std::to_string(i));
+    for (auto biome:b::ui::biomes) {
+        v.biome=biome;
+        for (int i=0;i<8;++i) {
+            phaseAt(i);
+            if (biome==b::ui::Biome::grass && !(i%2)) shot(std::to_string(i/2));
+            else shot(std::string("sky-")+b::ui::terrainName(biome)+"-"+std::to_string(i));
+        }
     }
+    v.biome=b::ui::Biome::grass;
     v.reset(1);
     key(f,SDLK_F12,SDL_KMOD_SHIFT); key(f,SDLK_F12,SDL_KMOD_SHIFT);
     check(w.light.minutes==1,"one minute preview");
@@ -1025,6 +1050,17 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return std::array{brightness(174,41),brightness(107,104),brightness(241,104),
                           brightness(174,148),brightness(65,104),brightness(12,165),int(red),int(blue)};
     };
+    // Isolate the work light on the same ground before and after a
+    // brownout. The other grid stays powered throughout this comparison.
+    int litPad[8]{};
+    for (int i=0;i<8;++i) {
+        phaseAt(i);
+        const float peak=reactor.beacon(GeneratorClock(w.ticks),dark[i]);
+        check(peak==b::ui::lampLevel(dark[i]),"beacon out of phase with building lights");
+        litPad[i]=lightLevels(0)[4];
+        shot("pad-"+std::to_string(i));
+    }
+    phaseAt(6);
     const auto blueLit=lightLevels(0),redLit=lightLevels(1);
     const auto still=pixels(field);
     v.subTick=.8f;
@@ -1048,6 +1084,14 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                     side,on[0]-off[0],on[1]-off[1],on[2]-off[2],on[3]-off[3],on[4]-off[4],on[5]-off[5]);
     };
     overload(0);
+    const int peakSpill=blueLit[4]-lightLevels(0)[4];
+    for (int i=0;i<8;++i) {
+        phaseAt(i);
+        const int spill=litPad[i]-lightLevels(0)[4];
+        std::printf("WORK LIGHT slot=%d gain=%d\n",i,spill);
+        check(std::abs(spill-peakSpill*b::ui::lampLevel(dark[i]))<=3,"work light off daylight curve");
+    }
+    phaseAt(6);
     check(!w.grid(1).brownout() && lightLevels(1)==redLit && pixels(field)!=still,"outage isolation");
     shot("brownout");
     w.ticks=81; v.subTick=.25f; shot("brownout-low");
