@@ -236,7 +236,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     }
     return local;
 }
-void indicators(Canvas& c,const View& v,const Actor& a,bool local) {
+void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealth) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return;
@@ -279,7 +279,8 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local) {
         if (a.kind==command) label="CMD";
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
     }
-    meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
+    if (showHealth || chosen || a.hp<a.def().hp)
+        meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
     if (a.kind==replicator) {
         const auto* user=w.get(w.at(offset(a.pos,2,-1)));
         const bool engaged=user && user->action==duplicate && user->target==a.id;
@@ -664,9 +665,9 @@ void overlay(Canvas& c,const View& v) {
     }
 }
 }
-void View::draw(SDL_Renderer* r) {
+void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (playback) {
-        playback->draw(r);
+        playback->draw(r,alwaysBars);
         Canvas badge(r,screen.density);
         button(badge,ox+mapW()/2-200,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
         return;
@@ -706,7 +707,11 @@ void View::draw(SDL_Renderer* r) {
     else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,false); });
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
-    for (std::size_t i=0;i<order.size();++i) indicators(c,*this,*order[i].second,painted[i]);
+    const int hovered=pick(x,y);
+    for (std::size_t i=0;i<order.size();++i) {
+        const auto& actor=*order[i].second;
+        indicators(c,*this,actor,painted[i],alwaysBars || hovered==actor.id);
+    }
     if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {
         const float reach=32.f*story->reach+16,bx=px(story->beacon)+16,by=py(story->beacon)+16;
         const float pulse=float(world.ticks%25)*.3f;
@@ -744,7 +749,7 @@ void View::draw(SDL_Renderer* r) {
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
         std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.tools()?"F2 TEAM   ESC MENU":"ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
-    if (auto* hover=world.get(pick(x,y));hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
+    if (auto* hover=world.get(hovered);hover && world.seen(side,*hover)) tip=std::string(hover->side?"EAST   ":"WEST   ")+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==waterBrush?"RIVER":tool==bridgeBrush?"BRIDGE":tool==roadBrush?"ROAD":

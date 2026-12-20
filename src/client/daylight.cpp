@@ -48,16 +48,36 @@ Texture surface(SDL_Renderer* r,SDL_BlendMode blend) {
     require(SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR));
     return t;
 }
+// One smooth optical profile for all lenses, independent of map resolution.
+// Keep a narrow bright core and let the slope reach zero at the rim.
+Texture lensProfile(SDL_Renderer* r) {
+    constexpr int size=64;
+    std::array<Pixel,size*size> pixels{};
+    for (int j=0;j<size;++j) for (int i=0;i<size;++i) {
+        const float x=(2*i+1.f)/size-1,y=(2*j+1.f)/size-1,d=x*x+y*y;
+        const float rim=std::max(0.f,1-d);
+        const auto value=byte(255*rim*rim/(1+3*d));
+        pixels[j*size+i]={value,value,value,255};
+    }
+    Texture t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,size,size),SDL_DestroyTexture);
+    require(t && SDL_UpdateTexture(t.get(),nullptr,pixels.data(),4*size));
+    require(SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_ADD));
+    require(SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR));
+    return t;
+}
 }
 // A pair of small world-aligned light maps. A diffuse pass preserves detail
 // on the ground, and an additive pass handles lamps and flashes. Work is
 // bounded by the viewport and by each light's local rectangle.
 struct Lighting::Buffer {
-    Texture diffuse,emission,screenLayer;
+    struct Halo { SDL_FRect bounds; Pixel color; };
+    Texture diffuse,emission,screenLayer,lens;
+    std::vector<Halo> halos;
     std::vector<Pixel> base,add;
     int x0=0,y0=0,w=0,h=0;
     explicit Buffer(SDL_Renderer* r):diffuse(surface(r,SDL_BLENDMODE_MOD)),emission(surface(r,SDL_BLENDMODE_ADD)) {}
     void start(const View& v,Atmosphere s) {
+        halos.clear();
         const auto from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH()),b=v.base();
         x0=std::max(0,int((from.x-b.x)/step)-1);
         y0=std::max(0,int((from.y-b.y)/step)-1);
@@ -90,6 +110,27 @@ struct Lighting::Buffer {
             q.r=byte(q.r+f*color.r*.34f); q.g=byte(q.g+f*color.g*.34f); q.b=byte(q.b+f*color.b*.34f);
         }
     }
+    void halo(const View& v,float x,float y,float radius,Tint tint,float gain) {
+        if (gain<=.001f || x+radius<x0*step || y+radius<y0*step ||
+            x-radius>(x0+w)*step || y-radius>(y0+h)*step) return;
+        // A lens inside fog cannot reveal its position. Near a visibility
+        // boundary let its rim fade out before reaching the first unseen tile.
+        const float reach=radius;
+        if (v.world.fog) {
+            for (int j=int((y-reach)/tile);j<=int((y+reach)/tile);++j)
+                for (int i=int((x-reach)/tile);i<=int((x+reach)/tile);++i) {
+                    if (i<0 || j<0 || i>=width || j>=height || v.world.visible(v.side,cell(i,j))) continue;
+                    const float dx=x-std::clamp(x,float(i*tile),float((i+1)*tile));
+                    const float dy=y-std::clamp(y,float(j*tile),float((j+1)*tile));
+                    radius=std::min(radius,std::sqrt(dx*dx+dy*dy));
+                }
+            if (radius<1) return;
+            gain*=radius/reach;
+        }
+        const auto origin=v.base();
+        halos.push_back({{origin.x+x-radius,origin.y+y-radius,2*radius,2*radius},
+                         {byte(tint.r*gain),byte(tint.g*gain),byte(tint.b*gain),255}});
+    }
     void fixtures(const View& v,float night) {
         const auto& world=v.world;
         const double ticks=double(world.ticks)+v.subTick;
@@ -120,19 +161,23 @@ struct Lighting::Buffer {
                 // Only the ground-facing fixtures light the apron. The two
                 // high walkway lights end on the wall, inside the sprite.
                 const auto& fixed=art.lamps();
-                auto pool=[&](SDL_FPoint p,float radius,Tint tint,float gain) {
-                    glow(x+p.x,y+p.y,radius,tint,f*gain);
+                auto pool=[&](const YardLamp& light,float radius,Tint tint,float gain) {
+                    const auto p=light.ground;
+                    glow(x+p.x,y+p.y,radius,tint,f*gain*.55f);
+                    halo(v,x+light.lens.x,y+light.lens.y,std::min(14.f,radius*.68f),tint,f*gain*.48f);
                 };
-                pool(fixed[YardLamp::foot].ground,20,amber,.52f);
-                pool(fixed[YardLamp::gate].ground,24,workLight,.34f);
-                pool(fixed[YardLamp::stores].ground,15,{190,215,228},.17f);
-                pool(fixed[YardLamp::flood].ground,32,workLight,.45f);
-                pool(t.crane.ground,21,{199,222,235},.24f);
+                pool(fixed[YardLamp::foot],20,amber,.52f);
+                pool(fixed[YardLamp::gate],24,workLight,.34f);
+                pool(fixed[YardLamp::stores],15,{190,215,228},.17f);
+                pool(fixed[YardLamp::flood],32,workLight,.45f);
+                pool(t.crane,21,{199,222,235},.24f);
                 // The short service lamp reaches the threshold only.
-                pool(fixed[YardLamp::service].lens,18,workLight,.38f);
-                glow(x+t.beacon.x,y+t.beacon.y,12,signal,art.beacon(clock,night)*.48f);
-                // Only the spill uses gain. The arc is baked into the weld planes.
-                glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.58f);
+                const auto door=fixed[YardLamp::service].lens;
+                pool({door,door},18,workLight,.38f);
+                halo(v,x+t.beacon.x,y+t.beacon.y,13,signal,art.beacon(clock,night)*.34f);
+                // The welding arc has an independent supply.
+                glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.25f);
+                halo(v,x+t.weld.x,y+t.weld.y,15,ice,night*t.arc*.29f);
             } else if (a.kind==generator) {
                 if (custom) {
                     const int state=int(2*a.hp<a.def().hp);
@@ -141,11 +186,13 @@ struct Lighting::Buffer {
                     for (const auto& point:art.lamps(state)) {
                         const float px=x+point.x,py=y+point.y,level=point.emission[clock.rotor];
                         if (point.tint==GeneratorLamp::signal)
-                            glow(px,py,point.radius,signal,art.beacon(clock,night)*.48f*level);
+                            halo(v,px,py,point.radius,signal,art.beacon(clock,night)*.34f*level);
                         // Only the two low sconces reach the ground. Aim each
                         // pool just ahead of its lens, away from the doorway.
-                        else if (point.foot)
-                            glow(px+std::copysign(1.5f,point.x),py+6,point.radius,amber,f*.48f*level);
+                        else if (point.foot) {
+                            glow(px+std::copysign(1.5f,point.x),py+6,point.radius,amber,f*.16f*level);
+                            halo(v,px,py,point.radius,amber,f*.30f*level);
+                        }
                     }
                 } else {
                     glow(x,y-12,53,workLight,f*.36f);
@@ -248,6 +295,13 @@ struct Lighting::Buffer {
             composite(mode);
         };
         layer(diffuse,base,SDL_BLENDMODE_MOD); layer(emission,add,SDL_BLENDMODE_ADD);
+        // Lens scatter crosses the building silhouette. Smoke and other
+        // foreground effects still cover it, as does the final shroud.
+        if (!halos.empty() && !lens) lens=lensProfile(r);
+        for (const auto& light:halos) {
+            require(SDL_SetTextureColorMod(lens.get(),light.color.r,light.color.g,light.color.b));
+            require(SDL_RenderTexture(r,lens.get(),nullptr,&light.bounds));
+        }
         if (foreground) {
             // Reuse the full-resolution target. Blending onto transparent
             // black produces premultiplied colour, including overlapping

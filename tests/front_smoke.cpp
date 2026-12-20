@@ -901,6 +901,118 @@ static void smokeBoundary(SDL_Renderer* r,wi::basin::ui::View& v,const std::file
     }
     check(SDL_SetRenderScale(r,1,1),"smoke scale restore");
 }
+// Isolate the optical pass on black. The real cutout must change neither
+// side of a beacon, even when the base has no power.
+static void haloCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
+    namespace b=wi::basin;
+    for (bool yard:{false,true}) for (float z:{1.f,1.5f,2.f,3.f}) {
+        v.reset(2); v.cam={0,0,z};
+        auto& w=v.world;
+        const int site=b::cell(3,2);
+        check(w.spawn(0,yard?b::hq:b::generator,site)!=0,"beacon fixture");
+        v.art.shortage[0]=true;
+        auto& masks=v.art.nightMasks;
+        masks.clear();
+        const float x=v.px(site),y=v.py(site),half=yard?64.f:32.f;
+        SDL_FPoint pos=v.art.yard.lights({}).beacon;
+        if (!yard) {
+            const auto& p=v.art.reactor.lamps(0).back();
+            pos={p.x,p.y};
+        }
+        const SDL_Rect area{int((x+half+pos.x-10)*z),int((y+half+pos.y-10)*z),int(20*z),int(20*z)};
+        auto clear=[&] {
+            check(SDL_SetRenderScale(r,z,z) && SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r),"lens clear");
+        };
+        auto capture=[&] {
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+            check(im && im->w==area.w && im->h==area.h,"lens capture");
+            std::vector<int> red;
+            for (int j=0;j<area.h;++j) for (int i=0;i<area.w;++i) {
+                Uint8 alpha,blue,green,level;
+                check(SDL_ReadSurfacePixel(im.get(),i,j,&level,&green,&blue,&alpha),"lens pixel");
+                red.push_back(level);
+            }
+            return red;
+        };
+        auto sky=b::ui::sky(3);
+        sky.hazeR=sky.hazeG=sky.hazeB=0;
+        w.fog=0;
+        clear(); v.lighting.paint(r,v,sky);
+        const auto reference=capture();
+        check(yard?v.art.yard.draw(r,x,y,0,0,{},1,false,false,false,&masks):
+              v.art.reactor.draw(r,x,y,0,0,0,1,0,false,false,&masks),"lens sprite");
+        clear();
+        check(masks.size()==1 && SDL_SetTextureColorMod(masks[0].texture.get(),255,255,255) &&
+              SDL_RenderTexture(r,masks[0].texture.get(),nullptr,&masks[0].bounds),"lens cutout");
+        const auto alpha=capture();
+        clear(); v.lighting.paint(r,v,sky);
+        const auto actual=capture();
+        int inside=0,outside=0;
+        for (std::size_t i=0;i<actual.size();++i) {
+            check(std::abs(actual[i]-reference[i])<=1,"beacon clipped at silhouette");
+            if (actual[i]<10) continue;
+            inside+=alpha[i]==255;
+            outside+=alpha[i]==0;
+        }
+        check(inside>3 && outside>3,"missing inner or outer halo");
+        w.fog=1; std::fill(w.sight.begin(),w.sight.end(),0);
+        clear(); v.lighting.paint(r,v,sky);
+        const auto fogged=capture();
+        check(*std::max_element(fogged.begin(),fogged.end())==0,"lens revealed in fog");
+        masks.clear();
+        std::printf("HALO yard=%d zoom=%.1f inside=%d outside=%d fog=clear\n",yard,z,inside,outside);
+    }
+    v.art.shortage[0]=false;
+    check(SDL_SetRenderScale(r,1,1),"lens scale restore");
+}
+static void healthBarCheck(SDL_Renderer* r,const std::filesystem::path& root) {
+    namespace b=wi::basin;
+    const auto folder=root/"bar-options";
+    Front f(folder);
+    choose(f,2); choose(f,0); choose(f,3);
+    check(!f.prefs.alwaysBars && !Front(folder).prefs.alwaysBars,"display HP setting");
+    key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
+    choose(f,0); choose(f,3);
+    auto& v=*f.field;
+    v.reset(2); v.cam={};
+    auto& w=v.world;
+    const int gen=w.spawn(0,b::generator,b::cell(6,6)),unit=w.spawn(0,b::guard,b::cell(10,6));
+    check(gen && unit,"HP scene");
+    w.fog=0; w.light={1,0};
+    auto expect=[&](bool building,bool soldier) {
+        f.draw(r);
+        auto bar=[&](int id) {
+            const auto pos=v.toScreen(v.point(*w.get(id)));
+            const SDL_Rect at{int(pos.x)-10,int(pos.y)-18,1,1};
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&at),SDL_DestroySurface);
+            Uint8 red,green,blue,alpha;
+            check(sample && SDL_ReadSurfacePixel(sample.get(),0,0,&red,&green,&blue,&alpha),"HP readback");
+            return red==0x63 && green==0xe4 && blue==0xc6;
+        };
+        check(bar(gen)==building && bar(unit)==soldier,"HP visibility");
+    };
+    expect(false,false);
+    key(f,SDLK_V); expect(true,true);
+    check(Front(folder).prefs.alwaysBars && v.tape.empty(),"HP key saved outside replay");
+    SDL_Event repeat{}; repeat.type=SDL_EVENT_KEY_DOWN; repeat.key.key=SDLK_V; repeat.key.repeat=true;
+    f.event(repeat); check(f.prefs.alwaysBars,"HP key repeat");
+    key(f,SDLK_V);
+    v.selected={unit}; expect(false,true);
+    v.selected.clear();
+    const auto over=v.toScreen(v.point(*w.get(gen)));
+    v.x=over.x; v.y=over.y; expect(true,false);
+    v.x=v.y=-1;
+    --w.get(gen)->hp; --w.get(unit)->hp; expect(true,true);
+    ++w.get(gen)->hp; ++w.get(unit)->hp; expect(false,false);
+    v.recordFromHere(); v.step(); key(f,SDLK_F5);
+    check(bool(v.playback),"HP replay");
+    expect(false,false); key(f,SDLK_V); expect(true,true);
+    key(f,SDLK_F5); expect(true,true);
+    check(v.tape.empty() && Front(folder).prefs.alwaysBars,"HP replay independence");
+    std::filesystem::remove(folder/"front.ini");
+    std::filesystem::remove(folder);
+    std::printf("HEALTH BARS menu+key=ok selected+hover+damage+repair=ok replay=ok\n");
+}
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -911,6 +1023,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     int vsync=-1;
     SDL_GetRenderVSync(r,&vsync);
     std::printf("RENDER driver=%s vsync=%d directory=%s\n",name,vsync,root.string().c_str());
+    healthBarCheck(r,root);
     Front f(root);
     choose(f,0); choose(f,3);
     auto& v=*f.field;
@@ -920,6 +1033,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     check(v.art.reactor.hasEntrance() && v.art.yard.hasEntrance(),"missing R21 or T24 art");
     smokeBoundary(r,v,root);
     nightMaterialCheck(r,v);
+    haloCheck(r,v);
     std::vector<Uint8> firstZoom;
     auto save=[&](const std::string& stem,int visit=0) {
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
@@ -946,6 +1060,8 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     // Four zoom levels, a moving cable and a welding pose. Switch back to
     // the original scale and confirm the cached sample is still identical.
     const int yard=scene();
+    key(f,SDLK_V); v.until=0; f.draw(r); save("health-auto");
+    key(f,SDLK_V); v.until=0;
     for (int pose:{0,38,189,270}) {
         const double tick=pose*12.5/30;
         while (w.ticks<int(tick)) v.step();
@@ -2029,7 +2145,7 @@ void smoke(SDL_Renderer* r) {
     {
         // Settings from before the old modes were rebuilt keep their meaning.
         std::ofstream old(root/"front.ini"); old<<"WI-FRONT-2 2 0 1 1 0 3 450";
-        for (int i=0;i<bindCount;++i) old<<" "<<(i==0?SDLK_Q:defaults[i]);
+        for (int i=0;i<barsKey;++i) old<<" "<<(i==0?SDLK_Q:defaults[i]);
         old<<" 100 50 75 50 75 0\n"; old.close();
         const auto p=Front(root).prefs;
         check(p.speed==2 && p.video==3 && !p.full && p.key[0]==SDLK_Q && p.gain[0]==100 && p.gain[5]==0,"older settings kept");
@@ -2042,7 +2158,9 @@ void smoke(SDL_Renderer* r) {
     choose(f,2); key(f,SDLK_Q);
     check(f.rebind==-1 && Front(root).prefs==f.prefs && f.hot(attack)=="Q","persisted keys");
     frame(f,r,"front-keys.png");
-    choose(f,6); choose(f,5);
+    choose(f,6); choose(f,5); key(f,SDLK_L);
+    check(Front(root).prefs.key[barsKey]==SDLK_L,"custom health key");
+    choose(f,6);
     check(f.prefs.key==defaults,"defaults");
     key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
     choose(f,1);
@@ -2082,13 +2200,21 @@ void smoke(SDL_Renderer* r) {
     f.most=1.2f;
     choose(f,2); choose(f,2); check(Front(root).prefs.size==100,"interface size");
     choose(f,2); check(!f.prefs.size,"sizes without room are skipped");
+    choose(f,3); check(!Front(root).prefs.alwaysBars,"HP toggle off");
     frame(f,r,"front-display.png");
+    choose(f,3);
     key(f,SDLK_ESCAPE); check(f.page==Page::options,"leave display");
     choose(f,0);
     { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-4 1 6 0";
-      for (auto k:defaults) old<<" "<<k;
+      for (int i=0;i<barsKey;++i) old<<" "<<defaults[i];
       old<<" 75 50 75 50 75 25\n"; }
     check(Front(root).prefs.full && Front(root).prefs.video==2,"older full screen kept");
+    { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-5 4 6 0 125";
+      for (int i=0;i<barsKey;++i) old<<" "<<(i?defaults[i]:SDLK_V);
+      old<<" 75 50 75 50 75 25\n"; }
+    const auto migrated=Front(root).prefs;
+    check(migrated.key[0]==SDLK_V && migrated.key[barsKey]!=SDLK_V && migrated.alwaysBars &&
+          migrated.speed==4 && migrated.size==125 && migrated.video==6 && !migrated.full,"previous V retained");
     f.window=nullptr;
     displayCheck(root);
     f.window=previewWindow.get();
@@ -2119,6 +2245,7 @@ void smoke(SDL_Renderer* r) {
     std::filesystem::remove(root/"front.ini");
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
     terrainTest(r);
+    healthBarCheck(r,root);
     markerCheck(r,root);
     mapCheck(r,root);
     daylightCheck(r,root);

@@ -147,7 +147,10 @@ void drawMenu(Canvas& c,const Front& f) {
         case Page::options:
             info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.","TAB CHANGES SPEED IN THE GAME."); break;
         case Page::video:
-            info("DISPLAY","CHANGES APPLY AT ONCE.","AUTOMATIC SIZE FOLLOWS WINDOWS.","THE INTERFACE ALWAYS FITS THE WINDOW"); break;
+            if (f.focus==3) info("HEALTH BARS",f.hot(barsKey)+"   TOGGLE DURING PLAY OR REPLAY",
+                                 "ON   SHOW ALL VISIBLE HEALTH BARS","OFF   SELECTED, HOVERED OR DAMAGED");
+            else info("DISPLAY","CHANGES APPLY AT ONCE.","AUTOMATIC SIZE FOLLOWS WINDOWS.","THE INTERFACE ALWAYS FITS THE WINDOW");
+            break;
         case Page::keys: case Page::moreKeys:
             info("CONTROLS","CHOOSE A ROW AND PRESS A KEY.","DUPLICATE KEYS ARE SWAPPED.","ESC CANCELS"); break;
         case Page::sound:
@@ -160,7 +163,7 @@ void drawMenu(Canvas& c,const Front& f) {
 }
 }
 void Front::draw(SDL_Renderer* r) {
-    if (page==Page::field) { field->fit(screen); field->present(fraction); field->draw(r); return; }
+    if (page==Page::field) { field->fit(screen); field->present(fraction); field->draw(r,prefs.alwaysBars); return; }
     Canvas c(r,screen.density);
     c.color(ink); require(SDL_RenderClear(r));
     drawMenu(c,*this);
