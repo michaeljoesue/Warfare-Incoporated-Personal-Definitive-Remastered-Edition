@@ -134,19 +134,29 @@ Color bridge(Color c,int x,int y,Neighbours near,bool horizontal,int grit) {
     if (rail==7 && along%5==2) board=0xff433a36;
     return board;
 }
-Color cliff(const Palette& p,const Contour& mass,float x,float y,int a,int b,int grit) {
+Color cliff(Color ground,const Palette& p,const Contour& mass,float x,float y,int a,int b,int grit) {
     // Jagged strata, a sunlit northwest lip and a shadowed south face.
+    const float distance=mass.depth(x,y);
+    if (distance< -7) return ground;
     const float warp=std::sin(a*.19f+b*.12f)+.75f*std::cos(a*.13f-b*.27f);
-    const float inward=mass.depth(x,y)+warp+grit*.065f;
+    const float inward=distance+warp+grit*.065f;
+    // The curved toe extends into adjacent tiles. Fade down to the actual
+    // ground rather than leaving the square corners of the obstacle mask.
+    const int opacity=int((inward+2.4f)*113);
+    const int shadow=int((inward+5)*12);
+    const auto foot=blend(ground,p.face,std::min(62,shadow));
+    if (opacity<=0) return foot;
     const float south=mass.depth(x,y+7)+warp;
-    const int shard=int(seed(int(a+warp*2+6)/7,int(b+warp+4)/6)%35)-17;
-    auto c=blend(p.rock,p.cap,int(inward*15)+shard);
+    const int shard=int(seed(int(a+warp*2+6)/7,int(b+warp+4)/6)%17)-8;
+    const float ridge=noise(a,b,16);
+    auto c=blend(p.rock,p.cap,int(inward*12+ridge*.45f)+shard);
     if (south<1.5f) {
-        c=blend(p.face,p.rock,int((south+6)*32));
-        if (int(south+15)%4==0) c=shade(c,-14);
+        const int vein=int(seed(int((a+4+warp)/4),0)%27)-13;
+        c=blend(p.face,p.rock,int((south+7)*27));
+        c=shade(c,vein+(int(south+24)%4==0?-12:0));
     } else if (south<3 || inward<2) c=blend(p.cap,0xffffff,38);
-    if (inward<.3f) c=blend(c,p.face,168);
-    return shade(c,shard+grit/2);
+    if (inward<.3f) c=blend(c,p.face,136);
+    return blend(foot,shade(c,shard+grit/2),opacity);
 }
 Color channel(Color c,const Palette& p,float depth,int a,int b,int grit) {
     const float bend=std::sin(a*.15f+b*.18f)+.65f*std::cos(a*.31f-b*.27f);
@@ -172,12 +182,10 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
         const float x=i-15.5f,y=j-15.5f;
         auto c=grain[(t%swatch)*swatch+a%swatch];
         const int grit=int(seed(a,t)%25)-12;
-        if (surface=='#') c=cliff(p,stone,x,y,a,t,grit);
-        else {
-            if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit);
-            if (surface=='+') c=road(c,p,near,x,y,grit);
-            if (surface=='=') c=bridge(c,a,t,near,horizontal,grit);
-        }
+        if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit);
+        if (stone.any) c=cliff(c,p,stone,x,y,a,t,grit);
+        if (surface=='+') c=road(c,p,near,x,y,grit);
+        if (surface=='=') c=bridge(c,a,t,near,horizontal,grit);
         out[j*stride+i]=c;
     }
     // Flat, darker minimap colours keep the subpixel markers legible,
