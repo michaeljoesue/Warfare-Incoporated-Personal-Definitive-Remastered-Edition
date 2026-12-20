@@ -795,13 +795,34 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return out;
     };
     const SDL_Rect lower{0,32,74,40},fan{27,14,20,13},whole{0,0,74,74};
-    // Below the authored silhouette only the terrain colour should remain.
+    // Compare visible RGB, not backbuffer padding. Both strips sample
+    // transparent texels inside the same filtered 74px sprite. The lower
+    // one also covers the former projection onto the ground.
+    int maxGroundDelta=0,rawDifferences=0;
     for (int state:{0,1,2,3}) for (float night:{0.f,1.f}) {
         const int below=state==1?70:state==2?69:67;
-        check(sample(state,night,1,0,{0,below,74,4})==sample(state,night,1,0,{0,80,74,4}),
-              "generator ground projection");
+        const auto bottom=sample(state,night,1,0,{0,below,74,4});
+        rawDifferences+=bottom!=sample(state,night,1,0,{0,80,74,4});
+        const SDL_Rect area{100,100,74,84};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        auto rgb=[&](int x,int y){
+            Uint8 red,green,blue,alpha;
+            check(image && SDL_ReadSurfacePixel(image.get(),x,y,&red,&green,&blue,&alpha),"ground colour");
+            return std::array<int,3>{red,green,blue};
+        };
+        for (int x=0;x<74;++x) for (int y=0;y<4;++y) {
+            const auto clear=rgb(x,y),base=rgb(x,y+below),outside=rgb(x,y+80);
+            for (int c=0;c<3;++c) {
+                maxGroundDelta=std::max(maxGroundDelta,std::abs(base[c]-outside[c]));
+                if (clear[c]!=base[c] || maxGroundDelta>1)
+                    std::fprintf(stderr,"ground state=%d light=%.0f xy=%d,%d channel=%d clear=%d base=%d outside=%d\n",
+                                 state,night,x,y+below,c,clear[c],base[c],outside[c]);
+                check(clear[c]==base[c] && maxGroundDelta<=1,"generator ground projection");
+            }
+        }
     }
-    std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear\n");
+    std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear max_rgb_delta=%d raw_differences=%d\n",
+                maxGroundDelta,rawDifferences);
     for (int state:{0,1}) {
         for (const auto& point:reactor.lamps(state))
             check(point.emission.front()>0,"lamp without emission");
