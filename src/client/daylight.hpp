@@ -18,8 +18,8 @@ Atmosphere sky(double phase);
 constexpr float lampLevel(float darkness) {
     return darkness*darkness*(3-2*darkness);
 }
-// Both private structures recover the same share of their daytime detail
-// from the powered work lights. The night material stays intact on outage.
+// The Generator has continuous work lights. The yard derives its local
+// surface response from the per-pose light map instead.
 constexpr float surfaceShade(float darkness,bool powered) {
     return powered?darkness-.60f*lampLevel(darkness):darkness;
 }

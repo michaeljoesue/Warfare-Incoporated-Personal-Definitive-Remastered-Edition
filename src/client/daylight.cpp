@@ -140,12 +140,19 @@ struct Lighting::Buffer {
                 const auto& art=v.art.yard;
                 const auto clock=YardClock::at(world,a,v.subTick);
                 const auto& t=art.lights(clock);
-                // Cover the 4x4 foundation with one continuous pool of warm
-                // light. Local fixtures then give direction near the doors.
-                glow(x,y,94,workLight,f*.50f);
-                for (const auto& fixture:art.lamps())
-                    glow(x+fixture.x,y+fixture.y,36,workLight,f*.34f);
-                glow(x+t.crane.x,y+t.crane.y,36,workLight,f*.38f);
+                // Only the ground-facing fixtures light the apron. The two
+                // high walkway lights end on the wall, inside the sprite.
+                const auto& fixed=art.lamps();
+                auto pool=[&](SDL_FPoint p,float radius,Tint tint,float gain) {
+                    glow(x+p.x,y+p.y,radius,tint,f*gain);
+                };
+                pool(fixed[YardLamp::foot].ground,20,amber,.52f);
+                pool(fixed[YardLamp::gate].ground,24,workLight,.34f);
+                pool(fixed[YardLamp::stores].ground,15,{190,215,228},.17f);
+                pool(fixed[YardLamp::flood].ground,32,workLight,.45f);
+                pool(t.crane.ground,21,{199,222,235},.24f);
+                // The short service lamp reaches the threshold only.
+                pool(fixed[YardLamp::service].lens,18,workLight,.38f);
                 glow(x+t.beacon.x,y+t.beacon.y,12,signal,art.beacon(clock,night)*.48f);
                 // Only the spill uses gain. The arc is baked into the weld planes.
                 glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.58f);

@@ -27,9 +27,14 @@ const manifest=json('Manifest.json'), art=manifest.buildings.ConstructionYard;
 check(manifest.fps===30 && art.canvas.join()==='1024,1024' && art.anchorPx.join()==='512,512','Yard layout');
 const lights=json('Lights.json');
 check(lights.fixed.length===6 && lights.blink.gains.length===30 && lights.tracks.length===360,'Lamp tracks');
-const rig=['Yard-1', lights.blink.gains.join(' '),...lights.fixed.map(p=>p.screen.join(' ')),lights.flood.screen.join(' ')];
+// Export both the bulb position and where it points. The crane light moves
+// independently of the stationary floodlight over the assembly pad.
+const sockets=['Walk','Stores','Service','Foot','WalkFront','Gate'].map(id=>lights.fixed.find(p=>p.key===id));
+check(sockets.every(Boolean),'Unknown yard lights');
+const aim=p=>[...p.screen,...p.axisOnPlane.planePx];
+const rig=['Yard-2', lights.blink.gains.join(' '),...[...sockets,lights.flood].map(p=>aim(p).join(' '))];
 for(const t of lights.tracks)
-    rig.push([...t.beacon.screen,...t.crane.screen,...t.weld.screen,t.weld.gain].join(' '));
+    rig.push([...t.beacon.screen,...aim(t.crane),...t.weld.screen,t.weld.gain].join(' '));
 
 // Only 8-bit, non-interlaced grayscale, RGB or RGBA data is accepted. Preserve
 // raw channel values for signed deltas, even in transparent parts of a sheet.

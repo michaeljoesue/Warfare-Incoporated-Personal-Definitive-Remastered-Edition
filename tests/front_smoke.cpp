@@ -1147,6 +1147,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.fog=2; shot("fog-classic");
     const auto& yard=v.art.yard;
     check(yard.ready(),"private yard pack");
+    const auto& crane=yard.lights({}).crane;
+    check(crane.ground.y-crane.lens.y>15 && yard.lamps()[b::ui::YardLamp::flood].ground.x<-20,
+          "yard projected lamp targets");
     // Visit the full track with both sets of work and fan deltas. Exercise
     // random access to both skies without keeping hundreds of GPU textures.
     for (int state:{0,1}) {
@@ -1202,6 +1205,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     v.x=1050; v.y=99;
     for (int zoom:{1,2,3}) {
         v.cam.zoom=float(zoom); v.center(b::cell(11,7));
+        std::array<int,3> on{};
         for (int load:{0,1}) {
             std::array<int,3> demand{};
             if (load) for (int i=0;i<3;++i)
@@ -1247,7 +1251,31 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             check(edge>100,"missing opaque edge samples");
             std::printf("YARD edge zoom=%d outage=%d samples=%d luma=%.2f error=%.3f\n",
                         zoom,load,edge,level/(4.*edge),delta/(3.*edge));
-            check(delta<3*edge*4 && (load || level>4*edge*62),"yard edge tinted twice");
+            check(delta<3*edge*4,"yard edge tinted twice");
+            // Lighting should vary by surface, never by distance to the
+            // silhouette. Sample the roof, the store lamp and the floodlit
+            // apron in material coordinates, with the exact same fan phase.
+            auto region=[&](int u,int v0) {
+                const int cx=int(std::round((64+(u-256)*144./512)*zoom));
+                const int cy=int(std::round((59+(v0-256)*144./512)*zoom));
+                int total=0,samples=0;
+                for (int j=cy-3*zoom;j<cy+3*zoom;++j) for (int i=cx-3*zoom;i<cx+3*zoom;++i) {
+                    const int at=4*(j*area.w+i);
+                    if (alpha[at]<254) continue;
+                    total+=lit[at]+2*lit[at+1]+lit[at+2];
+                    ++samples;
+                }
+                check(samples>0,"yard lighting region");
+                return total/(4*samples);
+            };
+            const std::array<int,3> levels{region(315,184),region(310,296),region(165,363)};
+            if (!load) on=levels;
+            else {
+                std::printf("YARD localized zoom=%d roof=%d store=%d apron=%d gains=%d,%d,%d\n",
+                            zoom,on[0],on[1],on[2],on[0]-levels[0],on[1]-levels[1],on[2]-levels[2]);
+                check(std::abs(on[0]-levels[0])<=5 && on[1]-levels[1]>25 && on[2]-levels[2]>35,
+                      "yard light missing or filling the entire roof");
+            }
             if (zoom==3) {
                 shot(load?"yard-pair-outage":"yard-pair");
                 if (!load) for (auto biome:b::ui::biomes) {
