@@ -1,4 +1,5 @@
 #include "daylight.hpp"
+#include "structure_art.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -19,17 +20,14 @@ GeneratorClock::GeneratorClock(double age) {
     const int sample=int(cycle*30/12.5+1e-6)%60;
     blink=sample<45?std::min(sample,15):sample-30;
 }
-namespace {
+namespace material {
 namespace fs=std::filesystem;
-using Pixel=SDL_Color;
-using Image=std::vector<Pixel>;
-using Texture=std::shared_ptr<SDL_Texture>;
 static_assert(sizeof(Pixel)==4);
 constexpr int canvas=512, sizePx=canvas/2;
 constexpr float extent=74,half=extent/2;
 static_assert(spec[generator].w==2 && spec[generator].h==2);
 void verify(bool ok) {
-    if (!ok) throw std::runtime_error("invalid Generator R11 pack");
+    if (!ok) throw std::runtime_error("invalid structure pack or texture");
 }
 std::string readFile(const fs::path& file) {
     const auto n=fs::file_size(file);
@@ -73,6 +71,16 @@ Pixel paint(Pixel p,Uint8 mask,int side) {
     if (side==2) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
     return p;
 }
+void icons(SDL_Renderer* r,const fs::path& path,Texture (&out)[2]) {
+    auto icon=picture(path/"icon.png",128,128);
+    const auto tint=picture(path/"TeamColor.png",128,128);
+    out[0]=texture(r,icon,128);
+    for (std::size_t i=0;i<icon.size();++i) icon[i]=paint(icon[i],tint[i].r,1);
+    out[1]=texture(r,icon,128);
+}
+}
+using namespace material;
+namespace {
 struct Patch {
     Image pixels;
     int width=0,x=0,y=0,w=0,h=0;
@@ -291,12 +299,7 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
         std::string tag;
         verify(bool(in>>tag) && tag=="Generator-R11");
         for (auto& value:next->blink) verify(bool(in>>value) && value>=0 && value<=1);
-        const auto path=dir/"Icons"/"128";
-        auto icon=picture(path/"icon.png",128,128);
-        const auto tint=picture(path/"TeamColor.png",128,128);
-        next->icons[0]=texture(r,icon,128);
-        for (std::size_t i=0;i<icon.size();++i) icon[i]=paint(icon[i],tint[i].r,1);
-        next->icons[1]=texture(r,icon,128);
+        material::icons(r,dir/"Icons"/"128",next->icons);
         for (int i=0;i<3;++i) {
             const std::string state=i==2?"Ruin":i?"Damaged":"Normal";
             next->layers[i].load(in,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"));

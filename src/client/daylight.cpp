@@ -25,7 +25,7 @@ Atmosphere sky(double phase) {
 float intensity(const Actor& a,bool shortage,double ticks) {
     if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
     // The R11 damaged artwork already has a different set of working lamps.
-    if (a.kind==generator) return shortage?0.f:1.f;
+    if (a.kind==generator || a.kind==hq) return shortage?0.f:1.f;
     const double phase=ticks+a.id*3.17;
     float gain=1;
     if (2*a.hp<a.def().hp) gain=std::fmod(phase,31.)<2.5?.18f:.68f+.11f*float(std::sin(phase*1.37));
@@ -90,12 +90,13 @@ struct Lighting::Buffer {
             q.r=byte(q.r+f*color.r*.34f); q.g=byte(q.g+f*color.g*.34f); q.b=byte(q.b+f*color.b*.34f);
         }
     }
-    // The Generator has its own painted night values. Fade out the world
+    // These buildings have their own painted night values. Fade out the world
     // tint just inside its silhouette. Preserve light falling on the ground.
-    void authored(const GeneratorArt& art,int state,float x,float y,float night) {
+    template<class Art>
+    void authored(const Art& art,int state,float x,float y,float night,int radius=10) {
         const int x1=int(x/step)-x0,y1=int(y/step)-y0;
-        for (int j=std::max(0,y1-10);j<std::min(h,y1+11);++j)
-            for (int i=std::max(0,x1-10);i<std::min(w,x1+11);++i) {
+        for (int j=std::max(0,y1-radius);j<std::min(h,y1+radius+1);++j)
+            for (int i=std::max(0,x1-radius);i<std::min(w,x1+radius+1);++i) {
                 // Bilinear filtering spreads a lit texel beyond its centre.
                 // Keep the exemption inside opaque artwork, including rubble.
                 const float u=(i+x0+.5f)*step-x,v=(j+y0+.5f)*step-y;
@@ -114,6 +115,10 @@ struct Lighting::Buffer {
         const double ticks=double(world.ticks)+v.subTick;
         const float lamps=lampLevel(night);
         const bool custom=v.showArt && v.art.sharp && v.art.reactor.ready();
+        const bool yard=v.showArt && v.art.yard.ready();
+        if (yard) for (const auto& e:world.effects)
+            if (e.damage==destroyed && e.kind==hq && e.start<=ticks && world.visible(v.side,e.dest))
+                authored(v.art.yard.mask(2,0),2,col(e.dest)*32.f+64,row(e.dest)*32.f+64,night,18);
         if (custom) for (const auto& e:world.effects)
             if (e.damage==destroyed && e.kind==generator && e.start<=ticks && world.visible(v.side,e.dest))
                 authored(v.art.reactor,2,col(e.dest)*32.f+32,row(e.dest)*32.f+32,night);
@@ -134,6 +139,17 @@ struct Lighting::Buffer {
                 const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
                 glow(x,y-12,15,signal,f*pulse);
                 if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
+            } else if (a.kind==hq && yard) {
+                const auto& art=v.art.yard;
+                const int state=int(2*a.hp<a.def().hp);
+                const auto clock=YardClock::at(world,a,v.subTick);
+                const auto& t=art.lights(clock);
+                for (const auto& p:art.lamps()) glow(x+p.x,y+p.y,31,workLight,f*.32f);
+                glow(x+t.crane.x,y+t.crane.y,32,workLight,f*.38f);
+                glow(x+t.beacon.x,y+t.beacon.y,12,signal,art.beacon(clock,night)*.48f);
+                // Only the spill uses gain. The arc is baked into the weld planes.
+                glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.58f);
+                authored(art.mask(state,clock.work),state,x,y,night,18);
             } else if (a.kind==generator) {
                 if (custom) {
                     const int state=int(2*a.hp<a.def().hp);

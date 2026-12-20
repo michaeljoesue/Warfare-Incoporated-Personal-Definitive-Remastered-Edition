@@ -161,6 +161,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         audio=dir/"sounds";
         cues=dir/"all.sfx";
         reactor.load(r,dir/"structures"/"generator");
+        yard.load(r,dir/"structures"/"yard");
         for (int item=0;item<=count;++item) {
             const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
@@ -301,6 +302,7 @@ bool Art::once(SDL_Renderer* r,int k,int strip,float x,float y,int side,int age,
 bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
     if (sharp && k==generator && reactor.icon(r,x,y,side)) return true;
+    if (k==hq && yard.icon(r,x,y,side)) return true;
     if (k==count || k==count+1) return show(r,badge,k-count,0,x,y,side,true);
     if (k<0 || k>=count) return false;
     const int strip=k<eagle?42:k==replicator?5:k==hrc || k==vts || k==processor?6:
@@ -318,6 +320,12 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int side=a.ready()?a.side:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
+    if (k==hq) {
+        if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
+                      a.ready() && !shortage[a.side],glow)) return true;
+        // Centre the legacy 3x2 fallback in a build without private art.
+        x+=16; y+=32;
+    }
     if (sharp && k==generator && reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
             double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow))
         return true;

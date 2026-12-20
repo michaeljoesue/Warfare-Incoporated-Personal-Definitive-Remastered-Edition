@@ -252,7 +252,7 @@ std::vector<Item> View::items() {
         add(count); add(count+1);
     } else if (tab==3) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
-            list.push_back({k,spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
+            list.push_back({k,k==hq?"YARD (HQ)":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
     } else if (page && match.free()) {
         list={{waterBrush,"RIVER","BLOCKED"},{bridgeBrush,"BRIDGE","ON WATER"},
               {roadBrush,"ROAD","LINKS TO ROADS"},{addRock,"CLIFF","BLOCKED"},
@@ -290,7 +290,7 @@ void View::choose(int k) {
     auto* a=focus();
     const int id=world.producer(side,k,a?a->id:0);
     if (!tab) {
-        if (!id || world.get(id)->n) { tell("HQ BUSY   /   SELECT A FREE HEADQUARTERS"); return; }
+        if (!id || world.get(id)->n) { tell("YARD BUSY   /   SELECT A FREE CONSTRUCTION YARD"); return; }
         tool=k; selected={id}; return;
     }
     if (const auto* error=world.order(id,k)) tell(error);

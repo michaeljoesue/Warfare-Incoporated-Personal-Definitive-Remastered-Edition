@@ -824,6 +824,24 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     check(pixels(field)!=west,"headlight direction");
     std::printf("LIGHTING sky=continuous minimap=identical pause=ok fog=hidden headlights=ok\n");
     using b::ui::GeneratorClock;
+    using b::ui::YardClock;
+    for (int i=0;i<=1440;++i) {
+        const double t=i*12.5/90;
+        const YardClock work(t,t),idle(t);
+        check(work.work==i/2%360 && !idle.work && work.fan==i/3%30 &&
+              idle.fan==work.fan && work.blink==GeneratorClock(t).blink,"yard independent clocks");
+    }
+    {
+        auto fieldWorld=b::World::start();
+        auto* yard=fieldWorld.get(fieldWorld.first(0,b::hq));
+        check(yard && !fieldWorld.order(yard->id,b::generator,b::cell(1,6)),"yard job");
+        for (int i=0;i<52;++i) fieldWorld.step();
+        check(YardClock::at(fieldWorld,*yard,.5f).work==189 && !b::ui::intensity(*yard,true,52),"yard progress");
+        fieldWorld.team[0].credits=0;
+        check(YardClock::at(fieldWorld,*yard,.9f).work==187 && fieldWorld.cancel(yard->id) &&
+              !YardClock::at(fieldWorld,*yard,.9f).work,"yard pause and cancel");
+    }
+    std::printf("YARD 4x4 work=45fps fan=30fps beacon=shared cancel=idle\n");
     for (int i=0;i<240;++i) {
         const GeneratorClock clock(i*12.5/60);
         const int phase=i/2%60;
@@ -1120,6 +1138,73 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int j=4;j<9;++j) for (int i=13;i<16;++i) w.sight[b::cell(i,j)]|=1;
     w.fog=1; shot("fog-modern");
     w.fog=2; shot("fog-classic");
+    const auto& yard=v.art.yard;
+    check(yard.ready(),"private yard pack");
+    auto yardPixels=[&](int state,float darkness,bool powered,YardClock pose) {
+        check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
+              yard.draw(r,108,108,0,state,pose,darkness,powered),"yard sprite");
+        const SDL_Rect area{100,100,144,144};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        check(img && img->w==144 && img->h==144,"yard readback");
+        std::vector<Uint8> out;
+        for (int j=0;j<144;++j) {
+            const auto* row=static_cast<const Uint8*>(img->pixels)+j*img->pitch;
+            out.insert(out.end(),row,row+144*4);
+        }
+        return out;
+    };
+    for (int state:{0,1}) {
+        for (bool powered:{false,true}) {
+            const auto peak=yardPixels(state,1,powered,{});
+            check(peak==yardPixels(state,1,powered,{25}) && peak!=yardPixels(state,1,powered,{12.5}) &&
+                  yardPixels(state,0,powered,{})==yardPixels(state,0,powered,{12.5}),"yard night warning");
+            check(yardPixels(state,0,powered,{})!=yardPixels(state,0,powered,{1.25}),"yard fans stopped");
+        }
+        const YardClock arc(12.5,52.5);
+        check(yard.lights(arc).arc>.9f && !yard.beacon(arc,1) &&
+              yardPixels(state,1,false,arc)!=yardPixels(state,1,true,arc),"yard outage");
+        // At pose 189 the weld is at (50,105) in the rendered 144px sprite.
+        const auto off=yardPixels(state,1,false,arc),idle=yardPixels(state,1,false,{12.5});
+        int gain=0;
+        for (int j=101;j<109;++j) for (int i=46;i<55;++i)
+            for (int k=0;k<3;++k) {
+                const int index=(144*j+i)*4+k;
+                gain+=int(off[index])-int(idle[index]);
+            }
+        std::printf("YARD arc state=%d blackout_gain=%d\n",state,gain);
+        check(gain>0,"missing weld during blackout");
+    }
+    check(yardPixels(2,1,true,{52.5,52.5})==yardPixels(2,1,false,{}),"moving yard ruin");
+    v.reset(2); v.cam.zoom=3; v.center(b::cell(10,7)); v.x=1050; v.y=99;
+    w.light={1,0};
+    for (int s:{0,1}) {
+        check(w.spawn(s,b::hq,b::cell(6+s*5,6)) && w.spawn(s,b::generator,b::cell(7+s*5,11)),"yard exhibit");
+    }
+    shot("yard-day");
+    w.light={3,0}; shot("yard-night");
+    for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator,b::cell(7+s*5,3)),"yard start");
+    for (int i=0;i<52;++i) v.step();
+    v.subTick=.5f; shot("yard-work");
+    w.light={1,0}; shot("yard-work-day");
+    w.light={3,0};
+    for (int s:{1,0}) {
+        for (int i=0;i<3;++i) check(w.spawn(s,b::radar,b::cell(30+3*i,8+s*8)),"yard grid load");
+        check(w.grid(s).brownout(),"yard grid shortage");
+        shot(s?"yard-mixed":"yard-outage");
+    }
+    w.get(w.first(1,b::hq))->hp=150;
+    shot("yard-damaged");
+    for (int i=52;i<125;++i) v.step();
+    for (int s:{0,1}) {
+        const auto* a=w.get(w.first(s,b::hq));
+        check(!w.grid(s).brownout() && !a->site && !YardClock::at(w,*a,0).work,"yard completion");
+    }
+    shot("yard-finished");
+    v.tab=4; v.choose(b::ui::damage);
+    for (int j=0;j<3;++j) v.apply(b::cell(11,6));
+    v.tab=0; v.clearTool(); check(!w.first(1,b::hq),"yard destroyed");
+    w.ticks+=15; shot("yard-ruin");
+    std::printf("YARD actual_pixels=ok normal+damaged fans=on warning=night weld=on ruin=static\n");
     for (int n:{100,200,500}) {
         v.reset(2); v.cam={};
         for (int i=0;i<n;++i) {

@@ -7,6 +7,7 @@
 #include "hd_library.hpp"
 #include "terrain.hpp"
 #include "daylight.hpp"
+#include "yard.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -38,6 +39,7 @@ struct Art {
     std::map<int,std::map<std::string,int>> named;
     mutable HdLibrary hd;
     GeneratorArt reactor;
+    YardArt yard;
     float darkness=0;
     bool shortage[2]{};
     bool sharp=true;

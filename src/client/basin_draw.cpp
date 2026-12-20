@@ -274,6 +274,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local) {
         std::string label=a.def().name;
         if (a.kind==radar) label="S.C.";
         if (a.kind==generator) label="GEN";
+        if (a.kind==hq) label="YARD";
         if (a.kind==warehouse) label="STORE";
         if (a.kind==command) label="CMD";
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
@@ -348,8 +349,11 @@ void effects(Canvas& c,const View& v,bool ground) {
                 if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,e.side,age,true);
                 if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
-                    if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
-                            c.r,u-16,t-16,e.side,2,0,v.art.darkness,0)))
+                    if (e.kind==hq) {
+                        if (!v.art.yard.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false))
+                            v.art.show(c.r,hq,2,0,u,t+16,e.side);
+                    } else if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
+                                   c.r,u-16,t-16,e.side,2,0,v.art.darkness,0)))
                         v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
                 }
                 if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
@@ -635,7 +639,7 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
-            "BUILD FROM HQ    TRAIN VIA HRC / VTS    TECH VIA R&D",
+            "CONSTRUCTION YARD (HQ)   TRAIN VIA HRC / VTS   TECH VIA R&D",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
@@ -718,10 +722,13 @@ void View::draw(SDL_Renderer* r) {
             const auto color=ok?blue:red;
             if (tool==generator && showArt && art.sharp)
                 art.reactor.draw(r,v.px(p),v.py(p),side,0,0,art.darkness,1,false,true);
+            if (tool==hq && showArt)
+                art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
             if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
         } else if (tool==unfold) {
             const bool ok=a && world.canSettle(a->id,p);
+            if (showArt) art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*spec[hq].w-1,32.f*spec[hq].h-1,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }
@@ -737,7 +744,7 @@ void View::draw(SDL_Renderer* r) {
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==waterBrush?"RIVER":tool==bridgeBrush?"BRIDGE":tool==roadBrush?"ROAD":
-        tool==unfold?"HEADQUARTERS":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+        tool==unfold?"CONSTRUCTION YARD":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
     if (const float rx=x-shift();rx>=panel && rx<1416 && y>=144 && y<434) {
         const int hover=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();
