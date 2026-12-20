@@ -8,7 +8,7 @@
 namespace wi::ui {
 int run(bool test,bool audit,bool review) {
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.6",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06.7",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -65,19 +65,20 @@ int run(bool test,bool audit,bool review) {
             mixer.mix(front.prefs,pcm,480);
         }
         const int decoded=mixer.audit();
-        const int grass=art.ground[0].templates(),desert=art.ground[1].templates();
         const SDL_FRect preview{0,0,512,512};
-        const bool ground=art.ground[0].draw(r.get(),w,preview) && art.ground[1].draw(r.get(),w,preview);
-        std::printf("TERRAIN grassy=%d desert=%d drawn=%d\n",grass,desert,int(ground));
+        bool ground=true;
+        for (auto biome:b::ui::biomes) ground&=v.ground.draw(r.get(),w,preview,biome);
+        std::printf("TERRAIN procedural=grass+snow+desert drawn=%d\n",int(ground));
         std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d packs=%d hd=%d hdDrawn=%d hdBroken=%d sounds=%u names=%d decoded=%d delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
+        std::printf("GENERATOR R10v4=%d\n",int(art.reactor.ready()));
         if (review) reviewField(r.get(),art);
 #else
         (void)review;
 #endif
-        return ground && grass==85 && desert==98 && art.types==b::count && art.documents>=38 && !bad && !art.hd.broken &&
+        return ground && art.types==b::count && art.documents>=38 && !bad && !art.hd.broken &&
             art.hd.packsRead>=22 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;

@@ -867,6 +867,7 @@ void World::step() {
 }
 World World::start(int preset) {
     World w;
+    w.light.minutes=12;
     if (preset==2) return w;
     for (int s=0;s<2;++s) {
         auto tile=[s](int x,int y,int size=1) { return cell(s?width-size-x:x,s?y+42:y); };

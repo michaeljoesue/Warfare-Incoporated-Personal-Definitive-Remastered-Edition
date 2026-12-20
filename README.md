@@ -15,6 +15,10 @@
 
 ## 试玩
 
+临时地形由游戏生成，草地、雪地和沙漠用 **F10** 切换。三个环境共用同一份 `.map`，均不需要导入原游戏地形或植物。
+
+**T06.7** 进入 PLAY → SANDBOX。按两次 F12 查看夜景，空格运行，Shift+F12 选择快速昼夜循环。离线素材版的高清模式使用新版 Generator。地图仍用 `.map`，新光照设置和旧地图兼容方式见[开发日志](docs/devlog.md)。
+
 在[云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml)里下载 **WI-Windows-x64**，完整解压，运行 **wi_front.exe**。各模式开局都是暂停，按 **空格** 运行。
 
 **带素材的本机版本**完整解压后启动即可。游戏只从 wi_front.exe 旁的 `assets` 读取图片、动画和音效。移动游戏时一起移动该目录。存档和设置仍在原位置。公开构建使用内置画面，不上传个人素材。

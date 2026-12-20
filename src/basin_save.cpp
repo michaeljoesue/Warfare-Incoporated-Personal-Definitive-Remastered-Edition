@@ -174,21 +174,26 @@ std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     fields(w,[&](auto... x){ ((out<<x<<' '),...); });
+    const bool lighting=w.light!=Daylight{};
+    if (lighting) out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return (w.land.empty()?"BASIN-6 ":"BASIN-7 ")+std::to_string(digest(data))+"\n"+data;
+    return (lighting?"BASIN-8 ":w.land.empty()?"BASIN-6 ":"BASIN-7 ")+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
-    const bool hasLand=bytes.substr(0,pos)=="BASIN-7 "+hash;
-    if (!hasLand && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
+    bool hasLand=bytes.substr(0,pos)=="BASIN-7 "+hash;
+    const bool lighting=bytes.substr(0,pos)=="BASIN-8 "+hash;
+    if (!lighting && !hasLand && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     fields(w,[&](auto&... x){ ((in>>x),...); });
+    if (lighting && (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) ||
+                     !w.light.validAt(w.ticks))) return false;
     if (hasLand) {
         if (!(in>>w.land) || w.land.size()!=tiles || w.land.find_first_not_of(".+~=")!=std::string::npos) return false;
         for (int p=0;p<tiles;++p) {

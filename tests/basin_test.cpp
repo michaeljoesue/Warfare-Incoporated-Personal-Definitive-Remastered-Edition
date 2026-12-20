@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <filesystem>
+#include <fstream>
 using namespace wi::basin;
 namespace {
 void check(bool test,const char* why) { if (!test) throw std::runtime_error(why); }
@@ -23,6 +24,31 @@ int burst(World& w,int shooter,int target) {
     check(w.get(shooter)->delay>0,"never fired");
     for (int t=0;t<9;++t) w.step();
     return before-w.get(target)->hp;
+}
+void solarClock() {
+    Daylight d{Daylight::day,12,17};
+    check(d.validAt(17) && !d.validAt(16) && d.position(17)==1 &&
+          d.position(2267)==2 && d.position(4517)==3 && d.position(6767)==0 &&
+          d.position(9017)==1 && d.position(9016,1)==1,"day length and wrap");
+    d.changePeriod(2267,24);
+    check(d.validAt(2267) && d.position(2267)==2 && d.position(6767)==3,"keep light changing speed");
+    auto w=World::start(1);
+    check(w.light.minutes==12 && encode(w).starts_with("BASIN-8 "),"new outpost lighting");
+    auto other=w; other.light={Daylight::night,0};
+    run(w,160); run(other,160); other.light=w.light;
+    check(w==other,"lights changed simulation");
+    w.light={Daylight::dusk,1,151}; resume(w,15); other=w;
+    for (Daylight bad: {Daylight{-1,1},Daylight{4,0},Daylight{1,121},Daylight{2,1,161},Daylight{3,0,4}}) {
+        auto invalid=w; invalid.light=bad;
+        check(!decode(encode(invalid),other) && other==w,"reject invalid light save atomically");
+    }
+    const auto file=std::filesystem::path("daylight-regression.map");
+    World layout; layout.light={Daylight::night,6,2}; layout.ticks=10;
+    check(writeMap(file,layout) && readMap(file,other) && other.light==Daylight{3,6,0},"map initial light");
+    { std::ofstream append(file,std::ios::app); append<<"light 2 1\n"; }
+    check(!readMap(file,other) && other.light==Daylight{3,6,0},"duplicate daylight directive");
+    std::filesystem::remove(file);
+    std::cout<<"DAYLIGHT cycle=9000 ticks save=ok map=ok simulation=identical\n";
 }
 void waterways() {
     World w;
@@ -645,7 +671,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(waterways),CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(solarClock),CASE(waterways),CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

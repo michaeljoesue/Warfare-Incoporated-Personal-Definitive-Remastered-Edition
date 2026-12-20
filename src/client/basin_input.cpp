@@ -319,7 +319,14 @@ void View::apply(int p) {
     }
     if (tool==damage) {
         if (auto* a=world.get(world.at(p))) {
-            if (a->hp<=50) world.erase(a->id); else a->hp-=50;
+            if (a->hp<=50) {
+                // DAMAGE previews a destroyed structure. ERASE stays a clean
+                // map edit. Neither tool awards credit for a combat kill.
+                if (a->ready() && !portable(a->kind) && a->kind!=wall)
+                    world.effects.push_back({a->kind,a->side,a->pos,a->pos,world.ticks,world.ticks,
+                                             world.ticks+wreck,0,destroyed});
+                world.erase(a->id);
+            } else a->hp-=50;
         }
     } else if (tool==eraseTile && world.at(p)) world.erase(world.at(p));
     else if (tool>=waterBrush && tool<=roadBrush) {
@@ -470,13 +477,9 @@ void View::event(const SDL_Event& e) {
         inside(e.button.x,e.button.y-(screen.h-designH),704,850,166,36);
     if (!help && !report && !leave && !confirm && (terrainButton || (key && e.key.key==SDLK_F10))) {
         if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
-        if (!showArt) tell("F3   /   ENABLE ART FIRST");
-        else if (art.tried && !art.ground[!desert].templates()) tell("TERRAIN PACK UNAVAILABLE");
-        else {
-            desert=!desert;
-            if (playback) playback->desert=desert;
-            tell(desert?"TERRAIN   /   DESERT":"TERRAIN   /   GRASSLAND");
-        }
+        biome=nextBiome(biome);
+        if (playback) playback->biome=biome;
+        tell(std::string("TERRAIN   /   ")+terrainName(biome));
         return;
     }
     if (playback) {
@@ -491,7 +494,8 @@ void View::event(const SDL_Event& e) {
         playback=std::make_unique<View>(folder);
         playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
         playback->cam=cam; playback->screen=screen;
-        playback->art=art; playback->showArt=showArt; playback->desert=desert;
+        playback->art=art; playback->showArt=showArt; playback->biome=biome;
+        playback->ground=ground;
         playback->selected=initialSelection;
         cursor=0; phase=0; paused=true; replayOk=false; return;
     }
@@ -522,6 +526,19 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_RETURN || (left && inside(mid,level,490,488,202,52))) {
             if (leave) wish=leaveField; else reset(confirm-1);
         }
+        return;
+    }
+    const bool sunlight=key && !e.key.repeat && code==SDLK_F12;
+    if (sunlight || (left && inside(x,foot,476,850,214,36) && !drag && !grabbing && !scrolling)) {
+        auto& d=world.light;
+        if (sunlight?bool(e.key.mod&SDL_KMOD_SHIFT):x>=608) {
+            const int minutes=d.minutes==1?3:d.minutes==3?6:d.minutes==6?12:d.minutes==12?24:1;
+            d.changePeriod(world.ticks,minutes);
+        } else if (d.minutes) d={Daylight::dusk,0};
+        else if (d.start==Daylight::day) d={Daylight::day,12,world.ticks};
+        else d={(d.start+1)%4,0};
+        tell(d.minutes?"DAY CYCLE   /   "+std::to_string(d.minutes)+" MIN    SHIFT F12 SPEED":
+                       "FIXED LIGHT   /   F12 NEXT    SHIFT F12 RUN CYCLE");
         return;
     }
     if (key) {

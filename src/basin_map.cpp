@@ -58,6 +58,7 @@ std::string layout(const World& w) {
     out<<"setup "<<w.fog<<' '<<w.regrowth;
     for (auto& team:w.team) out<<' '<<team.credits<<' '<<team.tech;
     out<<'\n';
+    if (w.light!=Daylight{}) out<<"light "<<w.light.start<<' '<<w.light.minutes<<'\n';
     for (int p=0;p<tiles;++p) if (w.vein[p])
         out<<"ore "<<col(p)<<' '<<row(p)<<' '<<w.ore[p]<<' '<<w.vein[p]<<'\n';
     for (const auto& a:w.all) if (a.ready())
@@ -70,7 +71,7 @@ bool parse(const std::string& bytes,World& out) {
     std::istringstream text(bytes);
     std::string line;
     int y=0,span=0;
-    bool setup=false,metadata=false,started=false;
+    bool setup=false,metadata=false,started=false,light=false;
     while (std::getline(text,line)) {
         if (!line.empty() && line.back()=='\r') line.pop_back();
         if (line.empty() || line.size()>160) return false;
@@ -101,6 +102,9 @@ bool parse(const std::string& bytes,World& out) {
             if (!(fields>>w.fog>>w.regrowth) || w.fog<0 || w.fog>2 || w.regrowth<0 || w.regrowth>2) return false;
             for (auto& t:w.team)
                 if (!(fields>>t.credits>>t.tech) || t.credits<0 || t.credits>100000000 || t.tech<0 || t.tech>3) return false;
+        } else if (op=="light" && !started && !light) {
+            light=true;
+            if (!(fields>>w.light.start>>w.light.minutes) || !w.light.validAt(0)) return false;
         } else if (op=="ore" && !started) {
             int x,r,n,max;
             if (!(fields>>x>>r>>n>>max) || max<=0 || max>50 || n<0 || n>max || n%10 || max%10) return false;
@@ -142,7 +146,7 @@ bool readMap(const fs::path& file,World& w) {
 }
 bool writeMap(const fs::path& file,const World& w) {
     try {
-        if (file.extension()!=".map") return false;
+        if (file.extension()!=".map" || !w.light.validAt(w.ticks)) return false;
         const auto data=layout(w);
         World test;
         if (!parse(data,test) || layout(test)!=data) return false;

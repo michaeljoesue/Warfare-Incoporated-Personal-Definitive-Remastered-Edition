@@ -1,19 +1,22 @@
 #pragma once
-#include <SDL3/SDL.h>
-#include <memory>
-#include <string_view>
-#include <vector>
 #include "wi/basin.hpp"
+#include <SDL3/SDL.h>
+#include <array>
+#include <memory>
 
 namespace wi::basin::ui {
-// Display only. The world owns the grid even when no terrain pack is present.
+// Presentation only. Never used by World, map I/O or the route planner.
+enum class Biome { grass, snow, desert };
+constexpr std::array biomes{Biome::grass,Biome::snow,Biome::desert};
+constexpr Biome nextBiome(Biome b) { return biomes[(int(b)+1)%biomes.size()]; }
+constexpr const char* terrainName(Biome b) {
+    return b==Biome::grass?"GRASSLAND":b==Biome::snow?"SNOW":"DESERT";
+}
 class Terrain {
-    struct Pack;
-    std::shared_ptr<Pack> pack;
+    struct Layer;
+    std::array<std::shared_ptr<Layer>,biomes.size()> layers;
 public:
-    bool load(std::string_view bytes);
-    int templates() const;
-    bool draw(SDL_Renderer*,const World&,const SDL_FRect& bounds) const;
-    Uint32 color(int cell) const;
+    bool draw(SDL_Renderer*,const World&,const SDL_FRect&,Biome);
+    Uint32 color(Biome,int cell) const;
 };
 }

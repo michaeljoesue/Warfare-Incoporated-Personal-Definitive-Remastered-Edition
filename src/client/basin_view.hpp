@@ -6,6 +6,7 @@
 #include <map>
 #include "hd_library.hpp"
 #include "terrain.hpp"
+#include "daylight.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -31,12 +32,14 @@ struct Art {
         std::vector<Layer> overlays;
     };
     std::map<int,std::vector<Frame>> strips;
-    std::array<Terrain,2> ground;
     int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
     std::filesystem::path audio,cues;
     // Strip numbers by document and original strip name.
     std::map<int,std::map<std::string,int>> named;
     mutable HdLibrary hd;
+    GeneratorArt reactor;
+    float darkness=0;
+    bool shortage[2]{};
     bool sharp=true;
     // Set per object while drawing. beat is the part of the current update.
     mutable float beat=0;
@@ -105,7 +108,9 @@ struct View {
         return {miniX+float(p.x)*ratio,miniY+float(p.y)*ratio};
     }
     Art art;
-    bool desert=false;
+    Lighting lighting;
+    Terrain ground;
+    Biome biome=Biome::grass;
     std::filesystem::path folder;
     int mapSlot=0;
     std::filesystem::path droppedMap;

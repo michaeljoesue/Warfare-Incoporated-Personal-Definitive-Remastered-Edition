@@ -170,19 +170,12 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
-        ground[0].load(bytes(dir/"terrain"/"grassy.tc",8*1024*1024));
-        ground[1].load(bytes(dir/"terrain"/"desert.tc",8*1024*1024));
-        constexpr const char* terrain[]{"ground.png","road.png","ridge.png"};
-        for (int i=0;i<3;++i) {
-            Frame tileFrame;
-            tileFrame.w=tileFrame.h=tile;
-            if (texture(r,dir/"terrain"/terrain[i],tileFrame))
-                strips[code(count+4+i,40)].push_back(std::move(tileFrame));
-        }
-        for (int k=0;k<=vacuum;++k) {
+        reactor.load(r,dir/"structures"/"generator");
+        for (int item=0;item<=count;++item) {
+            const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
             const auto start=loaded;
-            if (k==vacuum || k<count) {
+            {
                 const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
                 std::istringstream in(bytes(classic/(stem+".txt"),65536));
                 std::string line,word;
@@ -217,19 +210,17 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             }
             if (k==vacuum) continue;
             if (loaded==start) {
-                const std::string name=k<count?spec[k].image:"Galaxite"+std::to_string(k-count+1)+"a";
+                const std::string name=spec[k].image;
                 Frame image;
                 if (texture(r,icons/(name+".png"),image,true)) {
                     strips[code(k,40)].push_back(std::move(image)); ++loaded;
                 } else ++missing;
             }
-            if (loaded>start && k<count) ++types;
+            if (loaded>start) ++types;
         }
         sequences(r,extra);
         constexpr const char* bits[]{"needs_power_symbol","needs_credits_symbol","repairing_symbol",
-            "scorch_8x8","scorch_16x16","scorch_32x16","scorch_48x48","rocks",
-            "tree","tree1","tree2","tree3","tree4","tree5","tree6","tree7",
-            "plant","plant1","plant2","plant3","plant4","plant5"};
+            "scorch_8x8","scorch_16x16","scorch_32x16","scorch_48x48"};
         for (int i=0;i<int(std::size(bits));++i) {
             Frame f;
             if (texture(r,extra/"bitmaps"/(std::string(bits[i])+".bmp"),f,true)) {
@@ -246,11 +237,6 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             const auto it=named[k].find(strip);
             return it==named[k].end()?-1:code(k,it->second);
         });
-        for (int n=0;n<3;++n) for (int i=0;i<2;++i) {
-            Frame f;
-            if (texture(r,icons/("Galaxite"+std::to_string(n+1)+char('b'+i)+".png"),f,true))
-                strips[code(count+n,41+i)].push_back(std::move(f));
-        }
     } catch (const fs::filesystem_error&) { ++missing; }
 }
 int Art::length(int k,int strip) const {
@@ -326,6 +312,7 @@ bool Art::once(SDL_Renderer* r,int k,int strip,float x,float y,int side,int age,
 }
 bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
+    if (sharp && k==generator && reactor.icon(r,x,y,side)) return true;
     if (k==count || k==count+1) return show(r,badge,k-count,0,x,y,side,true);
     if (k<0 || k>=count) return false;
     const int strip=k<eagle?42:k==replicator?5:k==hrc || k==vts || k==processor?6:
@@ -343,6 +330,9 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int side=a.ready()?a.side:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
+    if (sharp && k==generator && reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
+            double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow))
+        return true;
     if (k==replicator && has(k,6)) {
         const int phase=a.enabled?2:0;
         show(r,k,phase,0,x,y,side);
