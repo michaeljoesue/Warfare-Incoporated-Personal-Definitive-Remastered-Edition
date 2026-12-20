@@ -726,11 +726,34 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     check(w.light==b::Daylight{3,1},"mouse preview length");
     for (int i=0;i<400;++i) {
         const auto a=b::ui::sky(i*.01),z=b::ui::sky((i+1)*.01);
-        check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4,"sunlight discontinuity");
+        check(std::abs(a.darkness-z.darkness)<.02f && std::abs(a.red-z.red)<4 &&
+              std::abs(a.green-z.green)<4 && std::abs(a.blue-z.blue)<4 &&
+              std::abs(a.hazeR-z.hazeR)<1 && std::abs(a.hazeG-z.hazeG)<1 &&
+              std::abs(a.hazeB-z.hazeB)<1,"sunlight discontinuity");
     }
     v.reset(2); v.cam={};
     const int deposit=b::cell(6,6);
     const SDL_Rect patch{24+6*32,92+6*32,32,32};
+    for (auto biome:b::ui::biomes) {
+        v.biome=biome;
+        auto groundLevel=[&](int phase) {
+            w.light={phase,0}; f.draw(r);
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&patch),SDL_DestroySurface);
+            check(img && img->w==patch.w && img->h==patch.h,"night terrain probe");
+            int sum=0;
+            for (int j=0;j<patch.h;++j) for (int i=0;i<patch.w;++i) {
+                Uint8 red{},green{},blue{},alpha{};
+                check(SDL_ReadSurfacePixel(img.get(),i,j,&red,&green,&blue,&alpha),"terrain brightness");
+                sum+=red+2*green+blue;
+            }
+            return sum/(4*patch.w*patch.h);
+        };
+        const int dawn=groundLevel(0),noon=groundLevel(1),dusk=groundLevel(2),midnight=groundLevel(3);
+        check(midnight>15 && midnight*2<noon && midnight<dawn && midnight<dusk,"night terrain contrast");
+        std::printf("AMBIENT %s dawn=%d noon=%d dusk=%d night=%d\n",
+                    b::ui::terrainName(biome),dawn,noon,dusk,midnight);
+    }
+    v.biome=b::ui::Biome::grass; w.light={1,0};
     const auto plain=pixels(patch);
     check(w.paint(deposit,50),"place test deposit");
     const auto rich=pixels(patch);
@@ -924,7 +947,42 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     w.ticks=75;
     shot("generator-day");
+    auto checkNoReflection=[&]() {
+        const auto baseline=pixels(field);
+        v.art.reactor.coolReflections=false;
+        check(pixels(field)==baseline,"cool reflection without powered night lights");
+        v.art.reactor.coolReflections=true;
+    };
+    checkNoReflection();
     w.light={3,0}; shot("generator-night");
+    // Change only the indirect light. Check every changed pixel against
+    // the art's silhouette, including gaps in the damaged version.
+    for (auto biome:b::ui::biomes) {
+        v.biome=biome;
+        const std::string name=b::ui::terrainName(biome);
+        v.art.reactor.coolReflections=false;
+        shot("direct-"+name);
+        const auto direct=pixels(field);
+        v.art.reactor.coolReflections=true;
+        shot("reflected-"+name);
+        const auto reflected=pixels(field);
+        int count[2][2]{},outside=0;
+        const int origin=b::cell(5,5);
+        const auto first=v.toScreen({v.px(origin)+32,v.py(origin)+32});
+        for (int j=0;j<field.h;++j) for (int i=0;i<field.w;++i) {
+            const int offset=4*(j*field.w+i);
+            if (!std::memcmp(&direct[offset],&reflected[offset],4)) continue;
+            const float x=(field.x+i+.5f-first.x)/v.scale(),y=(field.y+j+.5f-first.y)/v.scale();
+            const int state=int(x>48),team=int(y>48);
+            if (reactor.coverage(state,x-96*state,y-96*team)>0) ++count[team][state];
+            else ++outside;
+        }
+        std::printf("REFLECTION %s blue=%d+%d red=%d+%d outside=%d\n",name.c_str(),
+                    count[0][0],count[0][1],count[1][0],count[1][1],outside);
+        check(!outside,"cold reflection on terrain");
+        for (const auto& team:count) for (int lit:team) check(lit>500,"missing reflected light on casing");
+    }
+    v.biome=b::ui::Biome::grass;
     // Compare the same rotor and beacon phase in the composed world.
     // Probe the fan, both shoulders, lower casing, spill and distant grass.
     auto lightLevels=[&](int side) {
@@ -979,6 +1037,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.light={3,0};
     overload(1);
     shot("both-outage");
+    checkNoReflection();
     w.ticks=93; v.subTick=.75f; shot("both-outage-low");
     v.subTick=0;
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));

@@ -34,6 +34,8 @@ class GeneratorArt {
     struct Pack;
     std::shared_ptr<Pack> pack;
 public:
+    // Independent of the direct lamp emission and exterior work lights.
+    bool coolReflections=true;
     void load(SDL_Renderer*,const std::filesystem::path&);
     bool ready() const { return bool(pack); }
     bool icon(SDL_Renderer*,float x,float y,int side) const;

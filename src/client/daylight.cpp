@@ -6,9 +6,11 @@
 namespace wi::basin::ui {
 Atmosphere sky(double phase) {
     // Diffuse colour, scattered light, weight of the authored night art.
+    // Keep the warm horizon at twilight, then let the haze recede so
+    // moonlight retains surface contrast instead of lifting every shadow.
     static constexpr Atmosphere key[]{
-        {251,194,162,25,12,17,.24f},{},
-        {236,149,139,32,9,25,.43f},{88,119,174,3,9,23,1}
+        {235,192,170,17,9,11,.24f},{},
+        {216,143,131,21,7,14,.43f},{51,70,108,2,4,12,1}
     };
     const int i=int(phase)%4;
     const auto a=key[i],b=key[(i+1)%4];
@@ -141,11 +143,8 @@ struct Lighting::Buffer {
                         const float px=x+point.x,py=y+point.y,level=point.emission[clock.rotor];
                         if (point.tint==GeneratorLamp::signal)
                             glow(px,py,point.radius,signal,art.beacon(clock,night)*.48f*level);
-                        else if (point.tint==GeneratorLamp::ice)
-                            // The rotor well and recessed strips shine inside the casing.
-                            // Their mask area is not a throw distance on the ground.
-                            glow(px,py,6,ice,f*.22f*level);
-                        else
+                        // Recessed lamps light the sprite, never the terrain.
+                        else if (point.tint==GeneratorLamp::amber)
                             glow(px,py,std::min(54.f,point.radius*1.18f+2.f),amber,f*.64f*level);
                     }
                     authored(art,state,x,y,night);

@@ -114,7 +114,7 @@ struct Phase {
 };
 struct Key {
     int state,side,night;
-    bool powered;
+    bool powered,reflections;
     bool operator==(const Key&) const=default;
 };
 struct Frame {
@@ -127,6 +127,7 @@ struct Frame {
 struct Layers {
     Phase day,night;
     Image beacon;
+    std::vector<float> reflected;
     std::vector<GeneratorLamp> points;
     std::vector<int> animated;
     void load(std::istream& in,const fs::path& path,int lamps,const fs::path& weights) {
@@ -153,21 +154,52 @@ struct Layers {
             animated.erase(std::unique(animated.begin(),animated.end()),animated.end());
         }
     }
-    // The main circuit switches all regular lamps together. The weight map
-    // apportions the moving emission mask to each individual world light.
+    // Bake the narrow highlight and the softer reflection around the actual
+    // emitting arcs once per damage state, in the 256px sprite's coordinates.
+    void scatter(int p,float energy) {
+        constexpr int reach=48,core=15;
+        const int x=p%canvas/2,y=p/canvas/2;
+        for (int j=std::max(0,y-reach);j<=std::min(sizePx-1,y+reach);++j)
+            for (int i=std::max(0,x-reach);i<=std::min(sizePx-1,x+reach);++i) {
+                const float d2=float((i-x)*(i-x)+(j-y)*(j-y));
+                const float soft=1-d2/(reach*reach);
+                if (soft<=0) continue;
+                const float nearLamp=std::max(0.f,1-d2/(core*core));
+                reflected[j*sizePx+i]+=energy*(.011f*soft*soft*soft+.052f*nearLamp*nearLamp*nearLamp);
+            }
+    }
+    // Average only the indirect light over a turn. Direct lamp emission and
+    // moving blade occlusion still use the current frame.
     void mapLights(const Image& weights,const Image& mask,int lamps) {
+        reflected.assign(sizePx*sizePx,0.f);
         for (int p=0;p<canvas*canvas;++p) {
             if (mask[p].r) points[lamps+int(p%canvas>=canvas/2)].emission[0]+=mask[p].r/255.f;
             const int at=night.light.index(p);
             if (at<0 && !night.emissive[p].r) continue;
             const auto w=weights[p];
             verify(w.r<lamps && w.g<lamps);
+            float cool=0;
             for (int frame=0;frame<60;++frame) {
                 const float m=night.light.sample(night.emissive,p,frame).r/255.f;
                 const float second=m*(w.b/255.f);
                 points[w.r].emission[frame]+=m-second;
                 points[w.g].emission[frame]+=second;
+                if (points[w.r].tint==GeneratorLamp::ice) cool+=m-second;
+                if (points[w.g].tint==GeneratorLamp::ice) cool+=second;
             }
+            if (cool>0) scatter(p,cool/60);
+        }
+        // Leave two texels of opaque metal around each lit sample. Bilinear
+        // filtering then cannot spread the reflection onto the ground or
+        // through a hole in a damaged housing.
+        for (int i=0;i<sizePx*sizePx;++i) {
+            if (reflected[i]<=0) continue;
+            const int x=2*(i%sizePx),y=2*(i/sizePx);
+            bool solid=x>=4 && y>=4 && x+5<canvas && y+5<canvas;
+            for (int j=y-4;solid && j<=y+5;++j)
+                for (int k=x-4;k<=x+5;++k)
+                    if (day.off[j*canvas+k].a!=255) { solid=false; break; }
+            reflected[i]=solid?1.f-std::exp(-reflected[i]):0.f;
         }
         for (auto& lamp:points) {
             if (lamp.tint==GeneratorLamp::signal) lamp.emission.fill(lamp.emission.front());
@@ -204,7 +236,17 @@ struct Layers {
             const auto pixel=native(p+offset,k,frame,pulse);
             a+=pixel.a; r+=pixel.a*pixel.r; g+=pixel.a*pixel.g; b+=pixel.a*pixel.b;
         }
-        return a?Pixel{Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+2)/4)}:Pixel{};
+        if (!a) return {};
+        Pixel out{Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+2)/4)};
+        if (k.reflections && a==4*255 && reflected[i]>0) {
+            // Bright metal catches more light than the dark vents.
+            const float response=.5f+std::min(.55f,(out.r+out.g+out.b)/560.f);
+            const float light=reflected[i]*(k.night/255.f)*response;
+            out.r=channel(out.r+light*14);
+            out.g=channel(out.g+light*83);
+            out.b=channel(out.b+light*105);
+        }
+        return out;
     }
 };
 }
@@ -283,7 +325,8 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
     if (!pack) return false;
     const GeneratorClock clock(state<2?age:0);
     const int night=state==3?0:channel(darkness*255);
-    const Key key{state,side,night,state<2 && power>0};
+    const bool powered=state<2 && power>0;
+    const Key key{state,side,night,powered,powered && night>0 && coolReflections};
     const float pulse=state<2?beacon(clock,darkness):0;
     // Keep the 512px canvas centred on the existing two-by-two footprint.
     const SDL_FRect dst{x+32-half,y+32-half,extent,extent};
