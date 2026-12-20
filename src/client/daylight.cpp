@@ -91,7 +91,14 @@ struct Lighting::Buffer {
         const int x1=int(x/step)-x0,y1=int(y/step)-y0;
         for (int j=std::max(0,y1-10);j<std::min(h,y1+11);++j)
             for (int i=std::max(0,x1-10);i<std::min(w,x1+11);++i) {
-                const float f=art.coverage(state,(i+x0+.5f)*step-x,(j+y0+.5f)*step-y)*night;
+                // Bilinear filtering spreads a lit texel beyond its centre.
+                // Keep the exemption inside opaque artwork, including rubble.
+                const float u=(i+x0+.5f)*step-x,v=(j+y0+.5f)*step-y;
+                float f=art.coverage(state,u,v);
+                constexpr float inset=step*.625f;
+                if (f>0) for (float dx:{-inset,inset}) for (float dy:{-inset,inset})
+                    f=std::min(f,art.coverage(state,u+dx,v+dy));
+                f*=night;
                 auto& p=base[j*w+i]; auto& q=add[j*w+i];
                 p.r=byte(p.r+(255-p.r)*f); p.g=byte(p.g+(255-p.g)*f); p.b=byte(p.b+(255-p.b)*f);
                 q.r=byte(q.r*(1-.85f*f)); q.g=byte(q.g*(1-.85f*f)); q.b=byte(q.b*(1-.85f*f));
@@ -129,7 +136,7 @@ struct Lighting::Buffer {
                     for (const auto& point:art.lamps(state)) {
                         const bool red=point.tint==GeneratorLamp::signal;
                         const auto color=red?signal:point.tint==GeneratorLamp::ice?ice:amber;
-                        const float gain=red?art.beacon(clock,night)*.88f:f*.55f;
+                        const float gain=red?art.beacon(clock,night)*.48f:f*.55f;
                         glow(x+point.x,y+point.y,point.radius,color,gain*point.emission[clock.rotor]);
                     }
                     authored(art,state,x,y,night);

@@ -792,6 +792,17 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int state:{0,1}) {
         for (const auto& point:reactor.lamps(state))
             check(point.emission.front()>0,"lamp without emission");
+        for (float night:{0.f,1.f}) {
+            const auto first=sample(state,night,1,0,fan);
+            auto previous=first;
+            for (int i=1;i<=60;++i) {
+                const double age=i*12.5/60;
+                const auto current=sample(state,night,1,age,fan);
+                check(current!=previous && (i<60 || current==first),"R11 rotor frame or wrap");
+                check(reactor.beacon(GeneratorClock(age),0)==0,"warning visible by day");
+                previous=current;
+            }
+        }
         for (int x:{12,53}) {
             const SDL_Rect red{x,20,9,9};
             for (float grid:{0.f,1.f}) {
@@ -808,7 +819,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         }
     }
     check(sample(2,1,0,0,whole)==sample(2,1,1,6.25,whole),"powered ruin");
-    std::printf("R11 actual_pixels=ok normal=9+2 damaged=5+2 day_signal=off night_signal=blink outage=red_only ruin=static\n");
+    std::printf("R11 actual_pixels=ok rotor_samples=240 normal=9+2 damaged=5+2 day_signal=off night_signal=blink outage=red_only ruin=static\n");
     auto shot=[&](const std::string& name) {
         v.until=0; frame(f,r,(root/("light-"+name+".png")).string().c_str());
     };

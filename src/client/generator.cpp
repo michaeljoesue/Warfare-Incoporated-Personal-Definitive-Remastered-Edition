@@ -14,7 +14,7 @@ GeneratorClock::GeneratorClock(double age) {
     // avoids drift at fractional speeds, after a pause or when seeking a replay.
     const double cycle=std::fmod(std::max(0.,age),12.5);
     rotor=int(cycle*60/12.5+1e-6)%60;
-    blink=rotor/2;
+    blink=int(cycle*30/12.5+1e-6)%30;
 }
 namespace {
 namespace fs=std::filesystem;
@@ -75,16 +75,16 @@ struct Patch {
     int width=0,x=0,y=0,w=0,h=0;
     std::array<int,60> start{};
     void load(std::istream& in,const fs::path& path) {
-        int height=0;
-        verify(bool(in>>width>>height>>x>>y>>w>>h));
-        verify(width>0 && height>0 && width<=4096 && height<=4096 && w>0 && h>0 &&
+        int rows=0;
+        verify(bool(in>>width>>rows>>x>>y>>w>>h));
+        verify(width>0 && rows>0 && width<=4096 && rows<=4096 && w>0 && h>0 &&
                w<=canvas && h<=canvas && x>=0 && y>=0 && x<=canvas-w && y<=canvas-h);
         for (auto& offset:start) {
             int u,v;
-            verify(bool(in>>u>>v) && u>=0 && v>=0 && u<=width-w && v<=height-h);
+            verify(bool(in>>u>>v) && u>=0 && v>=0 && u<=width-w && v<=rows-h);
             offset=v*width+u;
         }
-        pixels=picture(path/"0000.png",width,height);
+        pixels=picture(path/"0000.png",width,rows);
     }
     int index(int p) const {
         const int i=p%canvas-x,j=p/canvas-y;
