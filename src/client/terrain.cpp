@@ -143,9 +143,7 @@ Color cliff(Color ground,const Palette& p,const Contour& mass,float x,float y,in
     // The curved toe extends into adjacent tiles. Fade down to the actual
     // ground rather than leaving the square corners of the obstacle mask.
     const int opacity=int((inward+2.4f)*113);
-    const int shadow=int((inward+5)*12);
-    const auto foot=blend(ground,p.face,std::min(62,shadow));
-    if (opacity<=0) return foot;
+    if (opacity<=0) return ground;
     const float south=mass.depth(x,y+7)+warp;
     const int shard=int(seed(int(a+warp*2+6)/7,int(b+warp+4)/6)%17)-8;
     const float ridge=noise(a,b,16);
@@ -156,7 +154,7 @@ Color cliff(Color ground,const Palette& p,const Contour& mass,float x,float y,in
         c=shade(c,vein+(int(south+24)%4==0?-12:0));
     } else if (south<3 || inward<2) c=blend(p.cap,0xffffff,38);
     if (inward<.3f) c=blend(c,p.face,136);
-    return blend(foot,shade(c,shard+grit/2),opacity);
+    return blend(ground,shade(c,shard+grit/2),opacity);
 }
 Color channel(Color c,const Palette& p,float depth,int a,int b,int grit) {
     const float bend=std::sin(a*.15f+b*.18f)+.65f*std::cos(a*.31f-b*.27f);

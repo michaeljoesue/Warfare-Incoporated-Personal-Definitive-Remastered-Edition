@@ -33,7 +33,6 @@ void oreMarker(Canvas& c,float x,float y,int p,int amount) {
         const float u=x+12+(j-(pieces-1)*.5f)*8+(style+j)%3-1;
         const float v=y+18+(style+j*5)%7;
         const int h=7+(style+7*j)%9;
-        c.box(u-2,v+1,12,5,0x293438);
         c.box(u,v-h+4,8,float(h),0x23647c);
         c.box(u+2,v-h,5,float(h+2),0x58b7d1);
         c.box(u+3,v-h-2,3,5,0xcff4ec);
@@ -81,7 +80,6 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
             const float dx=std::cos(aim),dy=std::sin(aim);
             const float stride=a.next>=0?std::sin(clock*.93f)*4:0;
             const float bob=a.next>=0?std::abs(stride)*.45f:std::sin(clock*.14f);
-            c.box(x+7,y+23,21,5,0x392d27);
             for (int sign:{-1,1}) {
                 const float side=sign*4.f;
                 c.box(x+13+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,6,6,ink);
@@ -347,7 +345,6 @@ void effects(Canvas& c,const View& v,bool ground) {
                 }
                 if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
                     const float drop=std::min(1.f,age*.12f),pivot=cx+(e.side?-1:1)*drop*10;
-                    c.box(cx-6,cy+6,13,4,ink);
                     for (int i=-3;i<=3;++i)
                         c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:e.side?red:blue);
                     c.box(pivot-3,cy-11+14*drop,7,6,muted);

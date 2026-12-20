@@ -127,10 +127,9 @@ struct Frame {
 struct Layers {
     Phase day,night;
     Image beacon;
-    Texture shadow;
     std::vector<GeneratorLamp> points;
     std::vector<int> animated;
-    void load(std::istream& in,SDL_Renderer* r,const fs::path& path,int lamps,const fs::path& weights) {
+    void load(std::istream& in,const fs::path& path,int lamps,const fs::path& weights) {
         if (lamps) for (int i=0;i<lamps+2;++i) {
             std::string tint;
             float x,y;
@@ -153,15 +152,6 @@ struct Layers {
             std::sort(animated.begin(),animated.end());
             animated.erase(std::unique(animated.begin(),animated.end()),animated.end());
         }
-        // Soft projected silhouette. The art has no baked ground shadow.
-        Image shade(sizePx*sizePx);
-        for (int y=5;y<sizePx-5;++y) for (int x=5;x<sizePx-5;++x) {
-            int alpha=0;
-            for (int j=-8;j<=8;j+=4) for (int i=-8;i<=8;i+=4)
-                alpha+=day.off[(y*2+j)*canvas+x*2+i].a;
-            shade[y*sizePx+x]={9,13,19,Uint8(alpha/55)};
-        }
-        shadow=texture(r,shade,sizePx);
     }
     // The main circuit switches all regular lamps together. The weight map
     // apportions the moving emission mask to each individual world light.
@@ -259,7 +249,7 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
         next->icons[1]=texture(r,icon,128);
         for (int i=0;i<3;++i) {
             const std::string state=i==2?"Ruin":i?"Damaged":"Normal";
-            next->layers[i].load(in,r,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"));
+            next->layers[i].load(in,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"));
         }
         verify(!(in>>tag));
         pack=std::move(next);
@@ -295,10 +285,6 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
     const SDL_FRect dst{x+32-half,y+32-half,extent,extent};
     try {
         auto* t=pack->get(r,key,clock.rotor,pulse);
-        if (!flash && !ghost) {
-            const SDL_FRect ground{dst.x+3.f*(1-darkness),dst.y+5.f,extent,extent};
-            SDL_RenderTexture(r,pack->layers[state%3].shadow.get(),nullptr,&ground);
-        }
         SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
         SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
         return SDL_RenderTexture(r,t,nullptr,&dst);

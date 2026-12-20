@@ -140,10 +140,13 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     const auto docs=dir/"sequences",parts=docs/"sri",bitmap=parts/"piece.png";
     check(fs::create_directories(parts),"sequence directory");
     const SDL_Rect paint{0,0,6,12},neutral{6,0,6,12};
+    const SDL_Rect darkTrim{0,6,12,3},shadowKey{0,9,12,3};
     const auto sequenceName=bitmap.u8string();
     check(SDL_FillSurfaceRect(png.get(),nullptr,SDL_MapSurfaceRGB(png.get(),255,0,255)) &&
           SDL_FillSurfaceRect(png.get(),&paint,SDL_MapSurfaceRGB(png.get(),0,116,232)) &&
           SDL_FillSurfaceRect(png.get(),&neutral,SDL_MapSurfaceRGB(png.get(),125,125,125)) &&
+          SDL_FillSurfaceRect(png.get(),&darkTrim,SDL_MapSurfaceRGB(png.get(),12,16,20)) &&
+          SDL_FillSurfaceRect(png.get(),&shadowKey,SDL_MapSurfaceRGB(png.get(),156,212,248)) &&
           SDL_SavePNG(png.get(),std::string(sequenceName.begin(),sequenceName.end()).c_str()),"team paint fixture");
     const auto doc=docs/"sri.amx";
     auto fixture=[&](const char* name) {
@@ -183,6 +186,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         check(color(x0+2,112)==0x0074e8 && color(x0+2,146)==0xe82000,"team swatch");
         check(color(x0+10,112)==0x7d7d7d && color(x0+10,146)==0x7d7d7d,"neutral paint");
         check(color(x0+17,112)==0x070809 && color(x0+17,146)==0x070809,"transparent key");
+        check(color(x0+3,117)==0x0c1014 && color(x0+3,151)==0x0c1014,"dark sprite detail");
+        check(color(x0+3,121)==0x070809 && color(x0+3,155)==0x070809,"legacy cast shadow");
     }
     fixture("../piece.png"); multi.sequences(r,docs);
     fixture("missing.png"); multi.sequences(r,docs);
@@ -212,6 +217,7 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         check(multi.hd.packsRead==1 && multi.hd.pictures==1 && multi.hd.broken==2 && multi.hd.has(18) && !multi.hd.has(19),"HD manifest");
         check(multi.show(r,b::guard,18,0,200,200,0,false,0) && color(203,207)==0x0074e8 && color(212,207)==0x5a5a5a,"HD west");
         check(multi.show(r,b::guard,18,0,200,220,1,false,0) && color(203,227)==0xe82000 && color(212,227)==0x5a5a5a,"HD east");
+        check(color(194,205)==0x070809 && color(194,225)==0x070809,"classic shadow under HD sprite");
         multi.sharp=false;
         check(multi.show(r,b::guard,18,0,200,240,0,false,0) && color(194,236)==0x0074e8 && color(202,236)==0x7d7d7d,"classic switch");
         multi.sharp=true;
@@ -776,7 +782,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     // Read back the actual sprite separately from the world lighting pass.
     // A full turn takes 12.5 ticks. The dark half-cycle moves only the blades.
     auto sample=[&](int state,float night,float grid,double ticks,SDL_Rect area) {
-        check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+        check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
               reactor.draw(r,105,105,0,state,ticks,night,grid),"R11 sprite draw");
         area.x+=100; area.y+=100;
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
@@ -789,6 +795,13 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return out;
     };
     const SDL_Rect lower{0,32,74,40},fan{27,14,20,13},whole{0,0,74,74};
+    // Below the authored silhouette only the terrain colour should remain.
+    for (int state:{0,1,2,3}) for (float night:{0.f,1.f}) {
+        const int below=state==1?70:state==2?69:67;
+        check(sample(state,night,1,0,{0,below,74,4})==sample(state,night,1,0,{0,80,74,4}),
+              "generator ground projection");
+    }
+    std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear\n");
     for (int state:{0,1}) {
         for (const auto& point:reactor.lamps(state))
             check(point.emission.front()>0,"lamp without emission");
