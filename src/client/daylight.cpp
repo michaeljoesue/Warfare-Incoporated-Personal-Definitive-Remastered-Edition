@@ -35,6 +35,7 @@ constexpr int step=4,spanPx=width*tile/step;
 using Texture=std::shared_ptr<SDL_Texture>;
 struct Tint { float r,g,b; };
 constexpr Tint amber{255,157,59},ice{57,194,245},signal{255,42,12},lamp{255,230,150};
+constexpr Tint workLight{244,205,152};
 Uint8 byte(float x) { return Uint8(std::min(x,255.f)+.0f); }
 Texture surface(SDL_Renderer* r,SDL_BlendMode blend) {
     Texture t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,spanPx,spanPx),SDL_DestroyTexture);
@@ -135,17 +136,21 @@ struct Lighting::Buffer {
                     const auto& art=v.art.reactor;
                     // Overlapping work lights cover the 2x2 pad. Let their
                     // spill fade out less than a tile beyond its edge.
-                    glow(x,y,58,{155,204,238},f*.44f);
+                    glow(x,y,58,workLight,f*.39f);
                     for (const auto& point:art.lamps(state)) {
-                        const bool red=point.tint==GeneratorLamp::signal;
-                        const auto color=red?signal:point.tint==GeneratorLamp::ice?ice:amber;
-                        const float gain=red?art.beacon(clock,night)*.48f:f*.64f;
-                        const float radius=red?point.radius:std::min(54.f,point.radius*1.18f+2.f);
-                        glow(x+point.x,y+point.y,radius,color,gain*point.emission[clock.rotor]);
+                        const float px=x+point.x,py=y+point.y,level=point.emission[clock.rotor];
+                        if (point.tint==GeneratorLamp::signal)
+                            glow(px,py,point.radius,signal,art.beacon(clock,night)*.48f*level);
+                        else if (point.tint==GeneratorLamp::ice)
+                            // The rotor well and recessed strips shine inside the casing.
+                            // Their mask area is not a throw distance on the ground.
+                            glow(px,py,6,ice,f*.22f*level);
+                        else
+                            glow(px,py,std::min(54.f,point.radius*1.18f+2.f),amber,f*.64f*level);
                     }
                     authored(art,state,x,y,night);
                 } else {
-                    glow(x,y-12,53,ice,f*.36f);
+                    glow(x,y-12,53,workLight,f*.36f);
                     glow(x,y+25,39,amber,f*.41f);
                 }
             } else if (a.kind==replicator || a.kind==radar) {
@@ -172,19 +177,18 @@ struct Lighting::Buffer {
     }
     void mask(const View& v,Atmosphere s) {
         if (!v.world.fog) return;
-        // Remove one extra sample around each fogged tile so linear filtering
-        // cannot carry light across a visibility boundary.
+        // Filter back to ambient on both sides of the boundary. A white
+        // multiplier here would restore daylight on the visible fringe.
+        const Pixel ambient{byte(s.red),byte(s.green),byte(s.blue),255};
+        const Pixel haze{byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255};
         const int stride=tile/step;
         for (int j=std::max(0,(y0-1)/stride);j<=std::min(height-1,(y0+h)/stride);++j)
             for (int i=std::max(0,(x0-1)/stride);i<=std::min(width-1,(x0+w)/stride);++i) {
                 const int p=cell(i,j);
                 if (v.world.visible(v.side,p)) continue;
-                const bool known=v.world.known(v.side,p);
-                const Pixel a=known?Pixel{byte(s.red),byte(s.green),byte(s.blue),255}:Pixel{255,255,255,255};
-                const Pixel b=known?Pixel{byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255}:Pixel{0,0,0,255};
                 for (int y=std::max(0,j*stride-y0-1);y<std::min(h,(j+1)*stride-y0+1);++y)
                     for (int x=std::max(0,i*stride-x0-1);x<std::min(w,(i+1)*stride-x0+1);++x) {
-                        base[y*w+x]=a; add[y*w+x]=b;
+                        base[y*w+x]=ambient; add[y*w+x]=haze;
                     }
             }
     }

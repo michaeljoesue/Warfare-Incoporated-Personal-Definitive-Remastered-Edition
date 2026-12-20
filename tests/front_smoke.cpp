@@ -718,10 +718,10 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     const SDL_Rect radar{1081,448,128,128},field{25,93,980,690};
     const auto map=pixels(radar),day=pixels(field);
     key(f,SDLK_F12); click(f,522,867);
-    const auto night=pixels(field);
-    check(night!=day && w.light==b::Daylight{3,0} && pixels(radar)==map,"night and ungraded minimap");
+    const auto nightFrame=pixels(field);
+    check(nightFrame!=day && w.light==b::Daylight{3,0} && pixels(radar)==map,"night and ungraded minimap");
     v.present(.8f);
-    check(pixels(field)==night,"paused night moved");
+    check(pixels(field)==nightFrame,"paused night moved");
     click(f,650,864);
     check(w.light==b::Daylight{3,1},"mouse preview length");
     for (int i=0;i<400;++i) {
@@ -746,7 +746,30 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.ore[deposit]=50;
     check(pixels(patch)==hidden,"ore leaked through fog");
     std::printf("ORE procedural=3 depleted=clear fog=hidden\n");
-    v.reset(2); w.fog=1; w.light={3,0};
+    // An unlit corner inside the visible region must have exactly the
+    // same terrain values as full vision, right up to the fog boundary.
+    v.reset(2);
+    for (int j=0;j<6;++j) for (int i=0;i<8;++i) w.sight[b::cell(i,j)]=5;
+    for (float zoom:{1.f,1.15f,3.f}) {
+        v.cam={0,0,zoom};
+        const int corner=b::cell(8,6);
+        const auto end=v.toScreen({v.px(corner),v.py(corner)});
+        const SDL_Rect edge{int(std::round(end.x))-64,int(std::round(end.y))-64,64,64};
+        const SDL_Rect unseen{edge.x+65,edge.y+65,24,24};
+        w.light={1,0}; w.fog=2;
+        const auto shroud=pixels(unseen);
+        for (int phase:{0,2,3}) {
+            w.light={phase,0}; w.fog=0;
+            const auto clear=pixels(edge);
+            for (int mode:{1,2}) {
+                w.fog=mode;
+                check(pixels(edge)==clear,"glowing fog boundary");
+                check(pixels(unseen)==shroud,"light reached unexplored ground");
+            }
+        }
+    }
+    std::printf("FOG edges=ambient unseen=opaque modes=modern+classic zooms=3 phases=3\n");
+    v.reset(2); v.cam={}; w.fog=1; w.light={3,0};
     for (int j=0;j<22;++j) for (int i=0;i<14;++i) w.sight[b::cell(i,j)]=5;
     const auto empty=pixels(field);
     const int enemy=w.spawn(1,b::eagle,b::cell(14,8));
@@ -806,7 +829,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         const SDL_Rect area{100,100,74,84};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
         auto rgb=[&](int x,int y){
-            Uint8 red,green,blue,alpha;
+            Uint8 red{},green{},blue{},alpha{};
             check(image && SDL_ReadSurfacePixel(image.get(),x,y,&red,&green,&blue,&alpha),"ground colour");
             return std::array<int,3>{red,green,blue};
         };
@@ -844,8 +867,8 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             int pulse[2]{};
             for (float grid:{0.f,1.f}) {
                 check(sample(state,0,grid,0,red)==sample(state,0,grid,6.25,red),"day beacon lit");
-                const auto high=sample(state,1,grid,0,red),low=sample(state,1,grid,6.25,red);
-                for (std::size_t i=0;i<high.size();++i) pulse[int(grid)]+=int(high[i])-int(low[i]);
+                const auto high=sample(state,1,grid,0,red),trough=sample(state,1,grid,6.25,red);
+                for (std::size_t i=0;i<high.size();++i) pulse[int(grid)]+=int(high[i])-int(trough[i]);
             }
             check(pulse[0]>0 && std::abs(pulse[1]-pulse[0])<pulse[0]/4,"beacon on main circuit");
         }
@@ -906,7 +929,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     // Probe the fan, both shoulders, lower casing, spill and distant grass.
     auto lightLevels=[&](int side) {
         f.draw(r);
-        const SDL_Rect area{25,220+288*side,300,170};
+        const SDL_Rect area{25,210+288*side,300,180};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
         check(img && img->w==area.w && img->h==area.h,"generator light area");
         auto brightness=[&](int x,int y) {
@@ -918,8 +941,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
             return total/(4*12*12);
         };
-        return std::array{brightness(174,31),brightness(107,94),brightness(241,94),
-                          brightness(174,138),brightness(65,94),brightness(12,155)};
+        // Grass between the rotor and the health bar used to pick up a
+        // blue pool from the recessed fan. Measure the change over ambient.
+        Uint8 red{},green{},blue{},alpha{};
+        check(SDL_ReadSurfacePixel(img.get(),174,3,&red,&green,&blue,&alpha),"rotor spill pixel");
+        return std::array{brightness(174,41),brightness(107,104),brightness(241,104),
+                          brightness(174,148),brightness(65,104),brightness(12,165),int(red),int(blue)};
     };
     const auto blueLit=lightLevels(0),redLit=lightLevels(1);
     const auto still=pixels(field);
@@ -937,6 +964,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         const auto& on=side?redLit:blueLit;
         for (int i=0;i<5;++i) check(on[i]>off[i]+5,"generator light coverage");
         check(std::abs(on[5]-off[5])<=1,"generator spill too far");
+        const int redGain=on[6]-off[6],blueGain=on[7]-off[7];
+        check(redGain>blueGain && blueGain>=0,"blue light outside rotor well");
+        std::printf("GENERATOR SPILL side=%d red_gain=%d blue_gain=%d\n",side,redGain,blueGain);
         std::printf("GENERATOR LIGHT side=%d fan=+%d left=+%d right=+%d base=+%d spill=+%d far=%d\n",
                     side,on[0]-off[0],on[1]-off[1],on[2]-off[2],on[3]-off[3],on[4]-off[4],on[5]-off[5]);
     };
@@ -961,6 +991,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int i=0;i<75;++i) v.step();
     check(w.grid(0).power==40,"generator output");
     shot("finished");
+    v.reset(2); w.light={3,0}; v.cam={0,0,1.5f};
+    check(w.spawn(0,b::generator,b::cell(6,5)) && w.spawn(1,b::generator,b::cell(11,5)),"fog exhibit");
+    w.reveal();
+    for (int j=4;j<9;++j) for (int i=13;i<16;++i) w.sight[b::cell(i,j)]|=1;
+    w.fog=1; shot("fog-modern");
+    w.fog=2; shot("fog-classic");
     for (int n:{100,200,500}) {
         v.reset(2); v.cam={};
         for (int i=0;i<n;++i) {

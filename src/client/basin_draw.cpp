@@ -39,7 +39,8 @@ void oreMarker(Canvas& c,float x,float y,int p,int amount) {
         c.line(u+3,v-h+3,u+3,v,0x94e5e1);
     }
 }
-void terrain(Canvas& c,View& v) {
+std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
+    std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
     wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome));
@@ -48,13 +49,21 @@ void terrain(Canvas& c,View& v) {
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
         const int p=cell(i0,j0);
         const float x=base.x+tile*i0,y=base.y+tile*j0;
-        if (!v.world.known(v.side,p)) { c.box(x,y,32,32,0x101d24); continue; }
+        if (!v.world.known(v.side,p)) {
+            // Cover unexplored ground after lighting, with a sharp edge
+            // independent of the resolution of the filtered light maps.
+            const int first=i0;
+            while (i0<x1 && !v.world.known(v.side,cell(i0+1,j0))) ++i0;
+            shroud.push_back({x,y,float((i0-first+1)*tile),float(tile)});
+            continue;
+        }
         if (!v.world.visible(v.side,p)) {
             c.box(x,y,32,32,0x091520,168);
             continue;
         }
         if (const int amount=v.world.ore[p]) oreMarker(c,x,y,p,amount);
     }
+    return shroud;
 }
 // Further than some pixels outside the part of the map on screen.
 bool off(const View& v,float x,float y,float margin) {
@@ -672,7 +681,7 @@ void View::draw(SDL_Renderer* r) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    terrain(c,*this);
+    const auto shroud=terrain(c,*this);
     scars(c,*this);
     effects(c,*this,true);
     // Whatever stands further south covers what is behind it.
@@ -688,6 +697,7 @@ void View::draw(SDL_Renderer* r) {
     for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
     effects(c,*this,false);
     lighting.paint(r,*this,skyNow);
+    for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
     for (std::size_t i=0;i<order.size();++i) indicators(c,*this,*order[i].second,painted[i]);
     if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {
         const float reach=32.f*story->reach+16,bx=px(story->beacon)+16,by=py(story->beacon)+16;
