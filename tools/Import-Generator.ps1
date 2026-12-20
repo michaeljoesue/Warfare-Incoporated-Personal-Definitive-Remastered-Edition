@@ -1,56 +1,167 @@
 #requires -Version 7.2
-# Import only the runtime subset. The working art and the private library stay local.
+# Import a private R11 atlas pack. Convert the JSON tracks to bounded numeric
+# records so the game never needs to resolve paths or run scripts from the pack.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Source)
 $ErrorActionPreference = 'Stop'
-$sourceRoot = (Resolve-Path -LiteralPath $Source).ProviderPath
-$assets = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets'
+$root = (Resolve-Path -LiteralPath $Source).ProviderPath
+if (!(Test-Path -LiteralPath "$root/Manifest.json") -and (Test-Path -LiteralPath "$root/../Manifest.json")) {
+    $root = Split-Path -Parent $root
+}
+$assets = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'assets')).ProviderPath
 $prefix = 'structures/generator/'
 $inventory = Join-Path $assets 'SHA256SUMS'
 $existing = [IO.File]::ReadAllLines($inventory)
-$cfg = Get-Content -LiteralPath (Join-Path $sourceRoot 'Animation.json') -Raw | ConvertFrom-Json
-if ($cfg.asset -cne 'Generator' -or $cfg.artVersion -cne 'R10 v4' -or $cfg.schemaVersion -ne 1 -or
-    ($cfg.canvas -join ',') -ne '512,512' -or ($cfg.anchor -join ',') -ne '256,256' -or
-    $cfg.clocks.rotor.frames -ne 120 -or $cfg.clocks.beacon.frames -ne 60) { throw 'Expected Generator R10 v4' }
-$files = [ordered]@{'Animation.json'=''; 'LICENSE.txt'=''; 'icon.png'='128,128'}
+$hashes = @{}
+foreach ($line in [IO.File]::ReadAllLines("$root/SHA256SUMS.txt")) {
+    if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Malformed source inventory' }
+    $hashes.Add(($Matches[2] -creplace '^Generator/',''),$Matches[1])
+}
+$folder = if (Test-Path -LiteralPath "$root/Generator/Lights.json") { "$root/Generator" } else { $root }
+$files = [ordered]@{}
+function Read-CheckedAsset([string]$name) {
+    $base = if ($name -in 'LICENSE.txt','Manifest.json') { $root } else { $folder }
+    $path = Join-Path $base $name
+    $file = Get-Item -LiteralPath $path
+    if (!$file.Length -or $file.Length -gt 16MB -or (Get-FileHash -LiteralPath $path).Hash -ne $hashes[$name]) {
+        throw "Missing or changed R11 asset $name"
+    }
+    $files[$name] = $path
+    return $path
+}
+function Read-Metadata([string]$name) {
+    Get-Content -Raw -LiteralPath (Read-CheckedAsset $name) | ConvertFrom-Json -AsHashtable
+}
+function Read-Picture([string]$name,[int]$type,[int]$side=512) {
+    $raw = [IO.File]::ReadAllBytes((Read-CheckedAsset $name))
+    $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($raw,16))
+    $h = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($raw,20))
+    if ([Convert]::ToHexString($raw,0,8) -cne '89504E470D0A1A0A' -or $raw[24] -ne 8 -or $raw[25] -ne $type -or
+        $w -lt 1 -or $h -lt 1 -or $w -gt 4096 -or $h -gt 4096 -or ($side -and ($w -ne $side -or $h -ne $side))) {
+        throw "Bad PNG format in $name"
+    }
+    if (!$side) { return $w,$h }
+}
+$manifest = Read-Metadata 'Manifest.json'
+$gen = $manifest.buildings.Generator
+if ($manifest.formatVersion -ne 1 -or $manifest.release -ne '11' -or $manifest.fps -ne 30 -or
+    ($gen.canvas -join ',') -ne '512,512' -or ($gen.anchorPx -join ',') -ne '256,256' -or
+    $gen.lights -cne 'Lights.json' -or $gen.lampWeights -cne 'LampWeights/Mapping.json') { throw 'Expected Generator R11' }
+$null = Read-CheckedAsset 'LICENSE.txt'
+$lights = Read-Metadata 'Lights.json'
+$mapping = Read-Metadata 'LampWeights/Mapping.json'
+if ($lights.blink.gains.Count -ne 30 -or !$lights.blink.nightOnly -or !$lights.blink.independentOfMainPower -or
+    $lights.blink.durationSeconds -ne 1 -or $mapping.indexBase -ne 0) { throw 'Unexpected light controls' }
+$rig = [Collections.Generic.List[string]]::new()
+$rig.Add('Generator-R11')
+$rig.Add(($lights.blink.gains -join ' '))
+foreach ($s in 64,128,256) {
+    $icon = $gen.icons.variants["$s"]
+    if ($icon.rgba -cne "Icons/$s/icon.png" -or $icon.teamColor -cne "Icons/$s/TeamColor.png") { throw 'Unexpected icons' }
+    Read-Picture $icon.rgba 6 $s
+    Read-Picture $icon.teamColor 0 $s
+}
+$channels = @{ Off=6; Power=2; TeamColor=0; Emissive=0; Beacon=2; BeaconMask=0 }
 foreach ($state in 'Normal','Damaged','Ruin') {
-    $files["Shadow/$state.png"] = '512,512'
-    foreach ($light in 'Day','Night') {
-        $files["Base/$light/$state/Body.png"] = '512,512'
-        if ($state -eq 'Ruin') { continue }
-        $track = $cfg.states.$state.$light.rotor
-        if (($track.offset -join ',') -ne '163,67' -or ($track.grid -join ',') -ne '10,12' -or
-            ($track.cell -join ',') -ne '192,144') { throw 'Unexpected rotor geometry' }
-        $files["Sheets/$light/$state/Rotor.png"] = '1920,1728'
-    }
     if ($state -ne 'Ruin') {
-        $parts = $cfg.states.$state.Night.beacon.parts
-        if (($parts[0].offset -join ',') -ne '78,130' -or ($parts[1].offset -join ',') -ne '362,130') {
-            throw 'Unexpected beacon geometry'
-        }
-        $files["Base/Night/$state/BodyUnlit.png"] = '512,512'
-        $files["Sheets/Night/$state/Beacon.png"] = '864,720'
-    }
-}
-$rows = foreach ($name in $files.Keys) {
-    $file = Join-Path $sourceRoot $name
-    $raw = [IO.File]::ReadAllBytes($file)
-    if (!$raw.Length -or $raw.Length -gt 16MB) { throw "Bad size for $name" }
-    if ($files[$name]) {
-        $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($raw,16))
-        $h = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($raw,20))
-        if ([Convert]::ToHexString($raw,0,8) -cne '89504E470D0A1A0A' -or "$w,$h" -ne $files[$name]) {
-            throw "Bad PNG geometry in $name"
+        if ($mapping.files.$state -cne "$state.png") { throw 'Unexpected weight map' }
+        Read-Picture "LampWeights/$state.png" 2
+        $lamps = @($mapping.states.$state)
+        $signals = @($lights.states.$state | Where-Object circuit -eq 'beacon')
+        if ($lamps.Count -ne $(if ($state -eq 'Normal') {9} else {5}) -or $signals.Count -ne 2) { throw 'Lamp count' }
+        foreach ($point in ($lamps + $signals)) {
+            $match = @($lights.states.$state | Where-Object id -eq $point.id)
+            if ($match.Count -ne 1 -or ($point.centroidPx -join ',') -ne ($match[0].centroidPx -join ',')) { throw 'Lamp position' }
+            $rig.Add("$($point.tint) $($point.centroidPx -join ' ')")
         }
     }
-    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($raw)) + "  $prefix$name"
+    foreach ($time in 'Day','Night') {
+        $dir = "$state/$time"
+        $variant = $gen.variants[$dir]
+        foreach ($layer in $channels.Keys) {
+            if ($variant.bases.$layer -cne "$dir/$layer.png") { throw "Unexpected layer $dir/$layer" }
+            Read-Picture $variant.bases.$layer $channels[$layer]
+        }
+        if ($state -eq 'Ruin') {
+            if (!$variant.static) { throw 'Expected static ruin' }
+            continue
+        }
+        if ($variant.clips.Rotor.path -cne "$dir/Rotor.json") { throw 'Rotor path' }
+        $clip = Read-Metadata "$dir/Rotor.json"
+        if ($clip.frames.Count -ne 60 -or $clip.rpm -ne 30 -or $clip.fps -ne 30 -or
+            $clip.direction -cne 'clockwise' -or !$clip.loop) { throw "Bad rotor track $dir" }
+        foreach ($layer in 'Off','Power','Emissive') {
+            $sheet = "$dir/Sheets/Rotor/$layer/0000.png"
+            $w,$h = Read-Picture $sheet $channels[$layer] 0
+            $first = $clip.frames[0].layers.$layer
+            $x,$y = $first.at
+            $cw,$ch = $first.size
+            if ($x -lt 0 -or $y -lt 0 -or $cw -lt 1 -or $ch -lt 1 -or $x+$cw -gt 512 -or $y+$ch -gt 512) { throw 'Patch bounds' }
+            $rig.Add("$w $h $x $y $cw $ch")
+            for ($i=0; $i -lt 60; $i++) {
+                $f = $clip.frames[$i]
+                $patch = $f.layers.$layer
+                $u,$v,$pw,$ph = $patch.rect
+                if ($f.index -ne $i -or $patch.sheet -cne $sheet -or $patch.op -cne 'replace' -or
+                    ($patch.at -join ',') -ne "$x,$y" -or ($patch.size -join ',') -ne "$cw,$ch" -or
+                    $pw -ne $cw -or $ph -ne $ch -or $u -lt 0 -or $v -lt 0 -or $u+$cw -gt $w -or $v+$ch -gt $h) {
+                    throw "Invalid $dir $layer frame $i"
+                }
+                $rig.Add("$u $v")
+            }
+        }
+    }
 }
-foreach ($name in $files.Keys) {
-    $to = Join-Path $assets "$prefix$name"
-    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
-    [IO.File]::Copy((Join-Path $sourceRoot $name),$to,$true)
+
+# Stage the entire replacement before switching. Reject edits to the previous
+# pack and leave other buildings and user files alone.
+$live = Join-Path $assets 'structures/generator'
+$parent = Split-Path -Parent $live
+$null = [IO.Directory]::CreateDirectory($parent)
+foreach ($dir in $assets,$parent,$live) {
+    if ((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Linked asset path $dir"
+    }
 }
+$previous = @($existing | Where-Object { $_ -match '  structures/generator/' })
 $keep = @($existing | Where-Object { $_ -notmatch '  structures/generator/' })
-[IO.File]::WriteAllLines("$inventory.new",[string[]]($keep + $rows))
-[IO.File]::Move("$inventory.new",$inventory,$true)
-Write-Output "Generator R10 v4 imported, $($rows.Count) files, $($keep.Count) previous assets preserved."
+$hadPack = Test-Path -LiteralPath $live
+if ($hadPack) {
+    $oldFiles = @(Get-ChildItem -File -Force -Recurse -LiteralPath $live)
+    if ($oldFiles.Count -ne $previous.Count) { throw 'Untracked Generator files' }
+    foreach ($old in $oldFiles) {
+        $name = [IO.Path]::GetRelativePath($live,$old.FullName).Replace('\','/')
+        if ("$((Get-FileHash -LiteralPath $old.FullName).Hash)  $prefix$name" -notin $previous) {
+            throw "Changed Generator asset $name"
+        }
+    }
+}
+$id = [guid]::NewGuid().ToString('N')
+$stage = "$live-$id"
+$backup = "$stage-old"
+$rows = foreach ($name in $files.Keys) {
+    $dest = Join-Path $stage $name
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+    [IO.File]::Copy($files[$name],$dest)
+    $digest = (Get-FileHash -LiteralPath $dest).Hash
+    if ($digest -ne $hashes[$name]) { throw "Copy failed $name" }
+    "$digest  $prefix$name"
+}
+[IO.File]::WriteAllLines("$stage/rig.txt",$rig)
+$rows += "$((Get-FileHash -LiteralPath "$stage/rig.txt").Hash)  $prefix" + 'rig.txt'
+[IO.File]::WriteAllLines("$inventory.$id",[string[]]($keep + $rows))
+if ($hadPack) { [IO.Directory]::Move($live,$backup) }
+try {
+    [IO.Directory]::Move($stage,$live)
+    [IO.File]::Move("$inventory.$id",$inventory,$true)
+} catch {
+    if ([IO.Directory]::Exists($live)) { [IO.Directory]::Move($live,$stage) }
+    if ($hadPack) { [IO.Directory]::Move($backup,$live) }
+    throw
+}
+if ($hadPack) {
+    $resolved = (Resolve-Path -LiteralPath $backup).ProviderPath
+    if ($resolved -cne $backup -or !(Split-Path -Parent $resolved).Equals($parent)) { throw 'Backup path' }
+    Remove-Item -Recurse -LiteralPath $resolved -Force
+}
+Write-Output "Generator R11 imported, $($rows.Count) files, $($keep.Count) other assets preserved."

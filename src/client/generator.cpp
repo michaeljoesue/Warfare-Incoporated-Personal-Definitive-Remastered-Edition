@@ -1,249 +1,307 @@
 #include "daylight.hpp"
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <list>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
-#include <string_view>
+#include <cstring>
 
 namespace wi::basin::ui {
+GeneratorClock::GeneratorClock(double age) {
+    // 25 simulation ticks are two seconds. Deriving both indices from age
+    // avoids drift at fractional speeds, after a pause or when seeking a replay.
+    const double cycle=std::fmod(std::max(0.,age),12.5);
+    rotor=int(cycle*60/12.5+1e-6)%60;
+    blink=rotor/2;
+}
 namespace {
 namespace fs=std::filesystem;
 using Pixel=SDL_Color;
 using Image=std::vector<Pixel>;
 using Texture=std::shared_ptr<SDL_Texture>;
 static_assert(sizeof(Pixel)==4);
-constexpr int sizePx=256;
+constexpr int canvas=512, sizePx=canvas/2;
+constexpr float extent=74,half=extent/2;
+static_assert(spec[generator].w==2 && spec[generator].h==2);
+void verify(bool ok) {
+    if (!ok) throw std::runtime_error("invalid Generator R11 pack");
+}
 std::string readFile(const fs::path& file) {
     const auto n=fs::file_size(file);
-    if (!n || n>16*1024*1024) throw std::runtime_error("generator file size");
+    verify(n && n<=16*1024*1024);
     std::string raw(std::size_t(n),'\0');
-    if (!std::ifstream(file,std::ios::binary).read(raw.data(),std::streamsize(n))) throw std::runtime_error("generator read");
+    verify(bool(std::ifstream(file,std::ios::binary).read(raw.data(),std::streamsize(n))));
     return raw;
 }
-// Fixed R10 v4 geometry is checked by the importer. Only the small playback
-// section is configurable. Never interpret scripts or paths in a pack.
-std::string_view value(std::string_view s,std::string_view key) {
-    const auto pos=s.find("\""+std::string(key)+"\"");
-    if (pos!=s.npos) {
-        const auto colon=s.find(':',pos+key.size()+2);
-        if (colon!=s.npos) return s.substr(s.find_first_not_of(" \r\n\t",colon+1));
-    }
-    throw std::runtime_error("generator key");
-}
-double rate(std::string_view field,double maxRate) {
-    double result=0;
-    auto [end,err]=std::from_chars(field.data(),field.data()+field.size(),result);
-    if (err!=std::errc{} || !std::isfinite(result) || result<0 || result>maxRate ||
-        end==field.data()+field.size() || std::string_view(" \r\n\t,}").find(*end)==field.npos)
-        throw std::runtime_error("generator speed");
-    return result;
-}
-bool enabled(std::string_view s) {
-    s=value(s,"enabled");
-    if (s.starts_with("true")) return true;
-    if (s.starts_with("false")) return false;
-    throw std::runtime_error("generator switch");
-}
-// Pre-filter in alpha-weighted colour so transparent pixels do not leave
-// black seams on the 64px footprint. All atlas cells have even dimensions.
-Image picture(const fs::path& file,int w,int h,int step=2) {
+// Keep native bytes until after replacement and tinting. In particular RGB8
+// lamp indices are data, not colours to average or sample with a texture filter.
+Image picture(const fs::path& file,int w=canvas,int h=canvas) {
     const auto raw=readFile(file);
     auto dim=[&](int n){return raw[n] || raw[n+1]?0:int(Uint8(raw[n+2]))*256+Uint8(raw[n+3]);};
-    if (raw.size()<33 || !raw.starts_with("\x89PNG\r\n\x1a\n") || raw.compare(12,4,"IHDR") ||
-        dim(16)!=w || dim(20)!=h) throw std::runtime_error("generator PNG");
+    verify(raw.size()>=33 && raw.starts_with("\x89PNG\r\n\x1a\n") && !raw.compare(12,4,"IHDR") &&
+           dim(16)==w && dim(20)==h);
     using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
     auto* io=SDL_IOFromConstMem(raw.data(),raw.size());
     Surface src(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
-    if (!src || src->w!=w || src->h!=h) throw std::runtime_error("generator geometry");
+    verify(src && src->w==w && src->h==h);
     src.reset(SDL_ConvertSurface(src.get(),SDL_PIXELFORMAT_RGBA32));
-    if (!src) throw std::runtime_error("generator pixels");
-    Image out;
-    out.reserve(w*h/(step*step));
-    for (int y=0;y<h;y+=step) for (int x=0;x<w;x+=step) {
-        int a=0,r=0,g=0,b=0;
-        for (int dy=0;dy<step;++dy) {
-            auto* p=static_cast<const Uint8*>(src->pixels)+(y+dy)*src->pitch+x*4;
-            for (int dx=0;dx<step;++dx,p+=4) {
-                a+=p[3]; r+=p[0]*p[3]; g+=p[1]*p[3]; b+=p[2]*p[3];
-            }
-        }
-        out.push_back(a?Pixel{Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+step-1)/(step*step))}:Pixel{});
-    }
+    verify(bool(src));
+    Image out(w*h);
+    for (int y=0;y<h;++y)
+        std::memcpy(out.data()+y*w,static_cast<const Uint8*>(src->pixels)+y*src->pitch,4*w);
     return out;
 }
 Texture texture(SDL_Renderer* r,const Image& pixels,int size) {
     Texture t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,size,size),SDL_DestroyTexture);
-    if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels.data(),4*size) ||
-        !SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_BLEND) || !SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR))
-        throw std::runtime_error("generator texture");
+    verify(t && SDL_UpdateTexture(t.get(),nullptr,pixels.data(),4*size) &&
+        SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_BLEND) && SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR));
     return t;
 }
-void paint(Pixel& p,int side) {
-    // Restrict team paint to blue enamel, leaving cyan windows and warm lamps intact.
-    if (side==1 && p.b>p.g+9 && p.b>p.r+22 && p.b*100>p.g*119) {
-        const auto b=p.b;
-        p.b=p.r; p.g=Uint8((p.r*2+p.g)/3); p.r=Uint8(std::min(255,int(b)*6/5));
+Uint8 channel(float x) { return Uint8(std::clamp(x+.5f,0.f,255.f)); }
+Pixel paint(Pixel p,Uint8 mask,int side) {
+    if (side==1 && mask && p.b>p.r && p.b>p.g) {
+        const float t=mask/255.f,c=std::min(float(p.b-p.r),1.85f*(p.b-p.g)),z=p.b-c;
+        p.r=channel(p.r+t*(p.b-p.r));
+        p.g=channel(p.g+t*(z+c*.075f-p.g));
+        p.b=channel(p.b+t*(z+c*.065f-p.b));
     }
     if (side==2) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
+    return p;
 }
-Pixel over(Pixel bottom,Pixel top) {
-    if (top.a==255 || !bottom.a) return top;
-    if (!top.a) return bottom;
-    const int a=bottom.a*(255-top.a)/255,b=top.a;
-    auto mix=[&](int x,int y){return Uint8((x*a+y*b)/(a+b));};
-    return {mix(bottom.r,top.r),mix(bottom.g,top.g),mix(bottom.b,top.b),Uint8(a+b)};
-}
-// The rotor at (163,67) straddles the 2x filter grid. Composite its
-// native-size patch against the matching body before reducing it. Include
-// one pixel of the body on every edge so neither offset gets rounded.
-Image rotorPatches(const fs::path& file,const fs::path& bodyFile) {
-    const auto sheet=picture(file,1920,1728,1),body=picture(bodyFile,512,512,1);
-    Image patches(120*97*73);
-    for (int frame=0;frame<120;++frame) {
-        const int u=frame%10*192,v=frame/10*144;
-        for (int j=0;j<73;++j) for (int i=0;i<97;++i) {
-            int a=0,r=0,g=0,b=0;
-            for (int dy=0;dy<2;++dy) for (int dx=0;dx<2;++dx) {
-                const int x=i*2+dx-1,y=j*2+dy-1;
-                auto p=body[(y+67)*512+x+163];
-                if (x>=0 && x<192 && y>=0 && y<144) p=over(p,sheet[(v+y)*1920+u+x]);
-                a+=p.a; r+=p.r*p.a; g+=p.g*p.a; b+=p.b*p.a;
-            }
-            if (a) patches[(frame*73+j)*97+i]={Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+1)/4)};
+struct Patch {
+    Image pixels;
+    int width=0,x=0,y=0,w=0,h=0;
+    std::array<int,60> start{};
+    void load(std::istream& in,const fs::path& path) {
+        int height=0;
+        verify(bool(in>>width>>height>>x>>y>>w>>h));
+        verify(width>0 && height>0 && width<=4096 && height<=4096 && w>0 && h>0 &&
+               w<=canvas && h<=canvas && x>=0 && y>=0 && x<=canvas-w && y<=canvas-h);
+        for (auto& offset:start) {
+            int u,v;
+            verify(bool(in>>u>>v) && u>=0 && v>=0 && u<=width-w && v<=height-h);
+            offset=v*width+u;
         }
+        pixels=picture(path/"0000.png",width,height);
     }
-    return patches;
-}
-void patch(Image& target,const Image& atlas,int pitch,int x,int y,int u,int v,int w,int h) {
-    for (int j=0;j<h;++j) for (int i=0;i<w;++i) {
-        auto& p=target[(y+j)*sizePx+x+i];
-        p=over(p,atlas[(v+j)*pitch+u+i]);
+    int index(int p) const {
+        const int i=p%canvas-x,j=p/canvas-y;
+        return i>=0 && j>=0 && i<w && j<h?j*width+i:-1;
     }
-}
+    Pixel sample(const Image& base,int p,int frame) const {
+        // Replace even transparent and zero pixels. Never blend patches over
+        // the previous blade position or reuse the other track's rectangle.
+        const int offset=index(p);
+        return offset<0?base[p]:pixels[start[frame]+offset];
+    }
+};
+struct Phase {
+    Image off,power,emissive,team;
+    Patch blades,current,light;
+    void load(std::istream& in,const fs::path& path,bool moving) {
+        off=picture(path/"Off.png");
+        team=picture(path/"TeamColor.png");
+        power=picture(path/"Power.png");
+        emissive=picture(path/"Emissive.png");
+        if (!moving) return;
+        const auto root=path/"Sheets"/"Rotor";
+        blades.load(in,root/"Off");
+        current.load(in,root/"Power");
+        light.load(in,root/"Emissive");
+    }
+};
 struct Key {
-    int state,side,rotor,beacon,night,power;
+    int state,side,night;
+    bool powered;
     bool operator==(const Key&) const=default;
 };
+struct Frame {
+    Key key;
+    int rotor=-1;
+    float pulse=-1;
+    Image pixels=Image(sizePx*sizePx);
+    Texture sprite;
+};
 struct Layers {
-    Image body[2],rotor[2],beacon,unlit;
+    Phase day,night;
+    Image beacon;
     Texture shadow;
-    Image compose(const Key& k,int night) const {
-        if (k.state==2) return body[night];
-        Image out=night && k.beacon<0?unlit:body[night];
-        if (night && k.beacon>=0) {
-            const int u=k.beacon%6*72,v=k.beacon/6*36;
-            patch(out,beacon,432,39,65,u,v,36,36);
-            patch(out,beacon,432,181,65,u+36,v,36,36);
+    std::vector<GeneratorLamp> points;
+    std::vector<int> animated;
+    void load(std::istream& in,SDL_Renderer* r,const fs::path& path,int lamps,const fs::path& weights) {
+        if (lamps) for (int i=0;i<lamps+2;++i) {
+            std::string tint;
+            float x,y;
+            verify(bool(in>>tint>>x>>y) && x>=0 && x<canvas && y>=0 && y<canvas);
+            verify(i<lamps?(tint=="ice" || tint=="amber"):tint=="signal");
+            const auto tone=tint=="signal"?GeneratorLamp::signal:tint=="ice"?GeneratorLamp::ice:GeneratorLamp::amber;
+            points.push_back({tone,x*extent/canvas-half,y*extent/canvas-half,0,{}});
         }
-        for (int j=0;j<73;++j)
-            std::copy_n(rotor[night].data()+(k.rotor*73+j)*97,97,out.data()+(33+j)*sizePx+81);
-        return out;
+        day.load(in,path/"Day",lamps!=0);
+        night.load(in,path/"Night",lamps!=0);
+        beacon=picture(path/"Night"/"Beacon.png");
+        if (lamps) {
+            mapLights(picture(weights),picture(path/"Night"/"BeaconMask.png"),lamps);
+            for (int i=0;i<canvas*canvas;++i) {
+                const auto b=beacon[i];
+                if (b.r || b.g || b.b || day.blades.index(i)>=0 || night.blades.index(i)>=0 ||
+                    day.current.index(i)>=0 || night.current.index(i)>=0)
+                    animated.push_back((i/canvas/2)*sizePx+(i%canvas/2));
+            }
+            std::sort(animated.begin(),animated.end());
+            animated.erase(std::unique(animated.begin(),animated.end()),animated.end());
+        }
+        // Soft projected silhouette. The art has no baked ground shadow.
+        Image shade(sizePx*sizePx);
+        for (int y=5;y<sizePx-5;++y) for (int x=5;x<sizePx-5;++x) {
+            int alpha=0;
+            for (int j=-8;j<=8;j+=4) for (int i=-8;i<=8;i+=4)
+                alpha+=day.off[(y*2+j)*canvas+x*2+i].a;
+            shade[y*sizePx+x]={9,13,19,Uint8(alpha/55)};
+        }
+        shadow=texture(r,shade,sizePx);
+    }
+    // The main circuit switches all regular lamps together. The weight map
+    // apportions the moving emission mask to each individual world light.
+    void mapLights(const Image& weights,const Image& mask,int lamps) {
+        for (int p=0;p<canvas*canvas;++p) {
+            if (mask[p].r) points[lamps+int(p%canvas>=canvas/2)].emission[0]+=mask[p].r/255.f;
+            const int at=night.light.index(p);
+            if (at<0 && !night.emissive[p].r) continue;
+            const auto w=weights[p];
+            verify(w.r<lamps && w.g<lamps);
+            for (int frame=0;frame<60;++frame) {
+                const float m=night.light.sample(night.emissive,p,frame).r/255.f;
+                const float second=m*(w.b/255.f);
+                points[w.r].emission[frame]+=m-second;
+                points[w.g].emission[frame]+=second;
+            }
+        }
+        for (auto& lamp:points) {
+            if (lamp.tint==GeneratorLamp::signal) lamp.emission.fill(lamp.emission.front());
+            const float peak=*std::max_element(lamp.emission.begin(),lamp.emission.end());
+            lamp.radius=std::clamp(7.f+.85f*std::sqrt(peak),9.f,54.f);
+            if (peak>0) for (auto& value:lamp.emission) value/=peak;
+        }
+    }
+    Pixel native(int p,const Key& k,int frame,float pulse) const {
+        const auto a=day.blades.sample(day.off,p,frame);
+        if (!a.a) return {};
+        const auto b=night.blades.sample(night.off,p,frame);
+        const float n=k.night/255.f;
+        auto mix=[n](int u,int v){return u+n*(v-u);};
+        Pixel base{channel(mix(a.r,b.r)),channel(mix(a.g,b.g)),channel(mix(a.b,b.b)),a.a};
+        base=paint(base,channel(mix(day.team[p].r,night.team[p].r)),k.state==3?2:k.side);
+        Pixel u{},v{};
+        if (k.powered) {
+            u=day.current.sample(day.power,p,frame);
+            v=night.current.sample(night.power,p,frame);
+        }
+        const auto red=beacon[p];
+        return {channel(base.r+mix(u.r,v.r)+pulse*red.r),channel(base.g+mix(u.g,v.g)+pulse*red.g),
+                channel(base.b+mix(u.b,v.b)+pulse*red.b),a.a};
+    }
+    Pixel filtered(int i,const Key& k,int frame,float pulse) const {
+        const int p=i/sizePx*2*canvas+i%sizePx*2;
+        int a=0,r=0,g=0,b=0;
+        for (int offset:{0,1,canvas,canvas+1}) {
+            const auto pixel=native(p+offset,k,frame,pulse);
+            a+=pixel.a; r+=pixel.a*pixel.r; g+=pixel.a*pixel.g; b+=pixel.a*pixel.b;
+        }
+        return a?Pixel{Uint8(r/a),Uint8(g/a),Uint8(b/a),Uint8((a+2)/4)}:Pixel{};
     }
 };
 }
 struct GeneratorArt::Pack {
-    double rpm=30,hz=1;
+    std::array<float,30> blink{};
     Layers layers[3];
     Texture icons[2];
-    std::list<std::pair<Key,Texture>> recent;
-    Texture get(SDL_Renderer* r,const Key& k) {
-        for (auto it=recent.begin();it!=recent.end();++it) if (it->first==k) {
+    std::list<Frame> recent;
+    SDL_Texture* get(SDL_Renderer* r,const Key& key,int rotor,float pulse) {
+        auto it=std::find_if(recent.begin(),recent.end(),[&](const auto& f){return f.key==key;});
+        const auto& set=layers[key.state%3];
+        if (it==recent.end()) {
+            // Cache the stationary pixels at this light level. Only the
+            // rotor, moving power layer and beacons change between poses.
+            if (recent.size()>=16) recent.pop_back();
+            auto& f=recent.emplace_front();
+            f.key=key;
+            for (int i=0;i<sizePx*sizePx;++i) f.pixels[i]=set.filtered(i,key,rotor,pulse);
+            f.sprite=texture(r,f.pixels,sizePx);
+        } else {
             recent.splice(recent.begin(),recent,it);
-            return recent.front().second;
+            auto& f=recent.front();
+            if (rotor==f.rotor && pulse==f.pulse) return f.sprite.get();
+            for (int i:set.animated) f.pixels[i]=set.filtered(i,key,rotor,pulse);
+            verify(SDL_UpdateTexture(f.sprite.get(),nullptr,f.pixels.data(),4*sizePx));
         }
-        auto& set=layers[k.state%3];
-        auto pixels=set.compose(k,k.night==255);
-        if (k.night && k.night<255) {
-            const auto night=set.compose(k,1);
-            for (std::size_t i=0;i<pixels.size();++i) {
-                auto& d=pixels[i]; const auto n=night[i];
-                const int a=d.a*(255-k.night),b=n.a*k.night;
-                if (!a && !b) continue;
-                auto mix=[&](int x,int y){return Uint8((x*a+y*b)/(a+b));};
-                d={mix(d.r,n.r),mix(d.g,n.g),mix(d.b,n.b),Uint8((a+b+127)/255)};
-            }
-        }
-        for (auto& p:pixels) if (p.a) {
-            paint(p,k.state==3?2:k.side);
-            if (k.power<255 && k.night) {
-                // The unlit body only removes the red beacon. Reduce the
-                // embedded cyan and amber emission separately during a dip.
-                const int emissive=std::clamp(std::max(int(p.g)-p.r,p.r-int(p.b))-16,0,96);
-                const int gain=255-(255-k.power)*k.night*emissive/(255*96);
-                p.r=Uint8(p.r*gain/255); p.g=Uint8(p.g*gain/255); p.b=Uint8(p.b*gain/255);
-            }
-        }
-        recent.emplace_front(k,texture(r,pixels,sizePx));
-        if (recent.size()>32) recent.pop_back();
-        return recent.front().second;
+        recent.front().rotor=rotor;
+        recent.front().pulse=pulse;
+        return recent.front().sprite.get();
     }
 };
 void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
     pack.reset();
     try {
         auto next=std::make_shared<Pack>();
-        const auto json=readFile(dir/"Animation.json");
-        if (!value(json,"artVersion").starts_with("\"R10 v4\"") || !value(json,"asset").starts_with("\"Generator\"")) return;
-        const auto config=value(json,"playback");
-        next->rpm=rate(value(value(config,"rotor"),"rpm"),90);
-        const auto beacon=value(config,"beacon");
-        next->hz=enabled(beacon)?rate(value(beacon,"frequencyHz"),3):0;
-        const bool shadow=enabled(value(config,"groundShadow"));
-        auto icon=picture(dir/"icon.png",128,128,1);
+        std::istringstream in(readFile(dir/"rig.txt"));
+        in.imbue(std::locale::classic());
+        std::string tag;
+        verify(bool(in>>tag) && tag=="Generator-R11");
+        for (auto& value:next->blink) verify(bool(in>>value) && value>=0 && value<=1);
+        const auto path=dir/"Icons"/"128";
+        auto icon=picture(path/"icon.png",128,128);
+        const auto tint=picture(path/"TeamColor.png",128,128);
         next->icons[0]=texture(r,icon,128);
-        for (auto& p:icon) paint(p,1);
+        for (std::size_t i=0;i<icon.size();++i) icon[i]=paint(icon[i],tint[i].r,1);
         next->icons[1]=texture(r,icon,128);
         for (int i=0;i<3;++i) {
             const std::string state=i==2?"Ruin":i?"Damaged":"Normal";
-            auto& l=next->layers[i];
-            if (shadow) l.shadow=texture(r,picture(dir/"Shadow"/(state+".png"),512,512),sizePx);
-            for (int n:{0,1}) {
-                const auto phase=n?"Night":"Day";
-                const auto path=dir/"Base"/phase/state/"Body.png";
-                l.body[n]=picture(path,512,512);
-                if (i<2) l.rotor[n]=rotorPatches(dir/"Sheets"/phase/state/"Rotor.png",path);
-            }
-            if (i<2) {
-                l.unlit=picture(dir/"Base"/"Night"/state/"BodyUnlit.png",512,512);
-                l.beacon=picture(dir/"Sheets"/"Night"/state/"Beacon.png",864,720);
-            }
+            next->layers[i].load(in,r,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"));
         }
+        verify(!(in>>tag));
         pack=std::move(next);
-    } catch (const std::exception&) { /* A missing or incomplete pack leaves Reactor intact. */ }
+    } catch (const std::exception& e) {
+        std::error_code error;
+        if (fs::exists(dir/"rig.txt",error)) SDL_Log("Generator R11 load failed: %s (%s)",e.what(),SDL_GetError());
+    }
 }
 bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect area{x-15,y-15,30,30};
     return pack && SDL_RenderTexture(r,pack->icons[side==1].get(),nullptr,&area);
 }
 float GeneratorArt::coverage(int state,float x,float y) const {
-    if (!pack || x<-37 || y<-37 || x>=37 || y>=37) return 0;
-    const int u=int((x+37)*sizePx/74),v=int((y+37)*sizePx/74);
-    return pack->layers[state].body[0][v*sizePx+u].a/255.f;
+    if (!pack || x<-half || y<-half || x>=half || y>=half) return 0;
+    const int u=std::min(canvas-1,int((x+half)*canvas/extent)),v=std::min(canvas-1,int((y+half)*canvas/extent));
+    return pack->layers[state].day.off[v*canvas+u].a/255.f;
 }
-float GeneratorArt::beacon(double age,float power) const {
-    if (!pack || !pack->hz || power<=.3f) return 0;
-    const float pulse=std::max(0.f,float(std::cos(std::max(0.,age)*.08*pack->hz*6.28318530718)));
-    return pulse*pulse;
+const std::vector<GeneratorLamp>& GeneratorArt::lamps(int state) const {
+    static const std::vector<GeneratorLamp> empty;
+    return pack && state>=0 && state<2?pack->layers[state].points:empty;
+}
+float GeneratorArt::beacon(GeneratorClock clock,float darkness) const {
+    return pack?pack->blink[clock.blink]*darkness:0.f;
 }
 bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,double age,float darkness,
                         float power,bool flash,bool ghost) const {
     if (!pack) return false;
-    const double seconds=state<2?std::max(age,0.)*.08:0.;
-    const int rotor=int(std::fmod(seconds*pack->rpm*2,120.));
-    const int night=state==3?0:int(std::round(darkness*255));
-    const int beacon=night && pack->hz && power>.3f && state<2?int(std::fmod(seconds*pack->hz*60,60.)):-1;
-    const Key key{state,side,rotor,beacon,night,night && state<2?int(power*32)*255/32:255};
-    // Canvas centre (256,256) sits at the centre of four 32px tiles.
-    const SDL_FRect dst{x-5,y-5,74,74};
+    const GeneratorClock clock(state<2?age:0);
+    const int night=state==3?0:channel(darkness*255);
+    const Key key{state,side,night,state<2 && power>0};
+    const float pulse=state<2?beacon(clock,darkness):0;
+    // Keep the 512px canvas centred on the existing two-by-two footprint.
+    const SDL_FRect dst{x+32-half,y+32-half,extent,extent};
     try {
-        const auto t=pack->get(r,key);
-        const auto& shadow=pack->layers[state%3].shadow;
-        if (!flash && !ghost && shadow) SDL_RenderTexture(r,shadow.get(),nullptr,&dst);
-        SDL_SetTextureAlphaMod(t.get(),ghost?136:flash?160:255);
-        SDL_SetTextureBlendMode(t.get(),flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
-        return SDL_RenderTexture(r,t.get(),nullptr,&dst);
+        auto* t=pack->get(r,key,clock.rotor,pulse);
+        if (!flash && !ghost) {
+            const SDL_FRect ground{dst.x+3.f*(1-darkness),dst.y+5.f,extent,extent};
+            SDL_RenderTexture(r,pack->layers[state%3].shadow.get(),nullptr,&ground);
+        }
+        SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
+        SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
+        return SDL_RenderTexture(r,t,nullptr,&dst);
     } catch (const std::exception&) { return false; }
 }
 }

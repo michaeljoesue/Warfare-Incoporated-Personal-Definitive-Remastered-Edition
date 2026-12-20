@@ -752,8 +752,63 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.get(enemy)->dir=2;
     check(pixels(field)!=west,"headlight direction");
     std::printf("LIGHTING sky=continuous minimap=identical pause=ok fog=hidden headlights=ok\n");
+    using b::ui::GeneratorClock;
+    for (int i=0;i<120;++i) {
+        const GeneratorClock clock(i*12.5/60);
+        check(clock.rotor==i%60 && clock.blink==i/2%30,"generator game clock");
+    }
+    b::World site;
+    const int power=site.spawn(0,b::generator,b::cell(60,60));
+    check(power && site.at(b::cell(61,61))==power && !site.at(b::cell(62,61)) &&
+          !site.at(b::cell(61,62)) && site.fits(b::generator,b::cell(62,62)),"generator 2x2");
+    for (int hp:{200,50}) {
+        auto& a=*site.get(power);
+        a.hp=hp;
+        check(b::ui::intensity(a,true,15)==0 && b::ui::intensity(a,false,15)==1,"main power circuit");
+    }
+    std::printf("GENERATOR footprint=2x2 rpm=60 blink_hz=1 main_outage=off\n");
     if (!library) return;
     check(v.art.reactor.ready(),"private generator pack");
+    const auto& reactor=v.art.reactor;
+    check(reactor.lamps(0).size()==11 && reactor.lamps(1).size()==7 && reactor.lamps(2).empty(),"R11 fixtures");
+    check(reactor.beacon(GeneratorClock(0),1)==1 && reactor.beacon(GeneratorClock(6.25),1)==0 &&
+          reactor.beacon(GeneratorClock(12.5),1)==1 && reactor.beacon(GeneratorClock(0),0)==0,"warning curve");
+    // Read back the actual sprite separately from the world lighting pass.
+    // A full turn takes 12.5 ticks. The dark half-cycle moves only the blades.
+    auto sample=[&](int state,float night,float grid,double ticks,SDL_Rect area) {
+        check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+              reactor.draw(r,105,105,0,state,ticks,night,grid),"R11 sprite draw");
+        area.x+=100; area.y+=100;
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
+        check(image && image->w==area.w && image->h==area.h,"R11 sample");
+        std::vector<Uint8> out;
+        for (int j=0;j<area.h;++j) {
+            auto* row=static_cast<Uint8*>(image->pixels)+image->pitch*j;
+            out.insert(out.end(),row,row+area.w*4);
+        }
+        return out;
+    };
+    const SDL_Rect lower{0,32,74,40},fan{27,14,20,13},whole{0,0,74,74};
+    for (int state:{0,1}) {
+        for (const auto& point:reactor.lamps(state))
+            check(point.emission.front()>0,"lamp without emission");
+        for (int x:{12,53}) {
+            const SDL_Rect red{x,20,9,9};
+            for (float grid:{0.f,1.f}) {
+                check(sample(state,0,grid,0,red)==sample(state,0,grid,6.25,red),"day beacon lit");
+                check(sample(state,1,grid,0,red)!=sample(state,1,grid,6.25,red),"night beacon missing");
+            }
+            check(sample(state,1,0,0,red)==sample(state,1,1,0,red),"beacon on main circuit");
+        }
+        check(sample(state,1,0,0,lower)==sample(state,1,0,6.25,lower) &&
+              sample(state,1,0,0,lower)!=sample(state,1,1,0,lower),"regular lamps on outage");
+        for (float grid:{0.f,1.f}) {
+            const auto start=sample(state,1,grid,0,fan);
+            check(start!=sample(state,1,grid,1.25,fan) && start==sample(state,1,grid,12.5,fan),"rotor phase");
+        }
+    }
+    check(sample(2,1,0,0,whole)==sample(2,1,1,6.25,whole),"powered ruin");
+    std::printf("R11 actual_pixels=ok normal=9+2 damaged=5+2 day_signal=off night_signal=blink outage=red_only ruin=static\n");
     auto shot=[&](const std::string& name) {
         v.until=0; frame(f,r,(root/("light-"+name+".png")).string().c_str());
     };
@@ -803,11 +858,15 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     check(pixels(field)!=still,"rotor did not turn");
     v.subTick=0; check(pixels(field)==still,"animation failed to rewind");
     const auto* gen=w.get(w.first(0,b::generator));
-    check(gen && b::ui::intensity(*gen,true,75)<b::ui::intensity(*gen,false,75),"grid dimming");
+    check(gen && b::ui::intensity(*gen,true,75)==0,"generator blackout");
     for (int i=0;i<3;++i)
         check(w.spawn(0,b::radar,b::cell(30+3*i,8)) && w.spawn(0,b::lab,b::cell(30+3*i,12)),"power load");
     check(w.grid(0).brownout() && pixels(field)!=still,"outage appearance");
     shot("brownout");
+    w.ticks=81; v.subTick=.25f; shot("brownout-low");
+    w.ticks=87; v.subTick=.5f; shot("brownout-peak");
+    w.light={1,0}; shot("day-outage");
+    v.subTick=0;
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
     v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;
     v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;

@@ -20,6 +20,8 @@ Atmosphere sky(double phase) {
 }
 float intensity(const Actor& a,bool shortage,double ticks) {
     if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
+    // The R11 damaged artwork already has a different set of working lamps.
+    if (a.kind==generator) return shortage?0.f:1.f;
     const double phase=ticks+a.id*3.17;
     float gain=1;
     if (2*a.hp<a.def().hp) gain=std::fmod(phase,31.)<2.5?.18f:.68f+.11f*float(std::sin(phase*1.37));
@@ -120,12 +122,20 @@ struct Lighting::Buffer {
                 glow(x,y-12,15,signal,f*pulse);
                 if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
             } else if (a.kind==generator) {
-                glow(x,y-12,53,ice,f*.36f);
-                glow(x,y+25,39,amber,f*.41f);
                 if (custom) {
-                    authored(v.art.reactor,int(2*a.hp<a.def().hp),x,y,night);
-                    const float pulse=v.art.reactor.beacon(ticks-a.born,intensity(a,v.art.shortage[a.side],ticks));
-                    for (int offset:{-20,20}) glow(x+offset,y-13,10,signal,pulse*f*.86f);
+                    const int state=int(2*a.hp<a.def().hp);
+                    const GeneratorClock clock(ticks-a.born);
+                    const auto& art=v.art.reactor;
+                    for (const auto& point:art.lamps(state)) {
+                        const bool red=point.tint==GeneratorLamp::signal;
+                        const auto color=red?signal:point.tint==GeneratorLamp::ice?ice:amber;
+                        const float gain=red?art.beacon(clock,night)*.88f:f*.55f;
+                        glow(x+point.x,y+point.y,point.radius,color,gain*point.emission[clock.rotor]);
+                    }
+                    authored(art,state,x,y,night);
+                } else {
+                    glow(x,y-12,53,ice,f*.36f);
+                    glow(x,y+25,39,amber,f*.41f);
                 }
             } else if (a.kind==replicator || a.kind==radar) {
                 glow(x,y-6,a.kind==radar?54.f:87.f,ice,f*.56f);

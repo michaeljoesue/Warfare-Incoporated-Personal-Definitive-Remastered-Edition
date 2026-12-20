@@ -73,7 +73,7 @@ int run(bool test,bool audit,bool review) {
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
-        std::printf("GENERATOR R10v4=%d\n",int(art.reactor.ready()));
+        std::printf("GENERATOR R11=%d\n",int(art.reactor.ready()));
         if (review) reviewField(r.get(),art);
 #else
         (void)review;
