@@ -1051,6 +1051,62 @@ static void fourPlayerCheck(SDL_Renderer* r,const std::filesystem::path& root,bo
     f.visit(Page::finished); f.draw(r);
     std::printf("RIVERS UI 1P+3AI locked=ok replay=ok last_base=ok\n");
 }
+static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path& root) {
+    namespace b=wi::basin;
+    auto& v=*f.field;
+    auto& w=v.world;
+    v.reset(2); v.cam.zoom=3; v.center(b::cell(11,8)); v.x=1050; v.y=99;
+    check(v.art.barracks.ready(),"missing Barracks T38");
+    w.light={1,0}; w.fog=0;
+    const int id=w.spawn(0,b::hrc,b::cell(11,7));
+    const int gen=w.spawn(0,b::generator,b::cell(14,7));
+    check(id && gen && w.spawn(0,b::hq,b::cell(6,6)),"T38 structures");
+    auto& a=*w.get(id);
+    auto sample=[&](float t=0.f){return b::ui::BarracksClock::at(w,a,t).frame;};
+    auto shot=[&](std::string label) {
+        v.until=0;
+        frame(f,r,(root/("barracks-"+label+".png")).string().c_str());
+    };
+    auto advance=[&](int n){while (n-->0) v.step();};
+    check(sample()==-1,"idle barracks");
+    shot("day");
+    w.light={3,0}; shot("idle");
+    check(!w.order(id,b::guard) && !w.order(id,b::guard),"barracks training");
+    advance(21);
+    check(sample()==50,"production clock");
+    shot("production");
+    const auto cash=w.team[0].credits;
+    w.team[0].credits=0; advance(15);
+    check(sample()==50 && sample(.96f)==50,"frozen reader");
+    shot("stalled");
+    w.team[0].credits=cash;
+    check(w.erase(gen) && w.grid(0).brownout(),"reader battery");
+    shot("outage");
+    check(w.spawn(0,b::generator,b::cell(14,7)) && w.cancel(id) && w.cancel(id) && sample()==-1,"lights cancel");
+    shot("cancel");
+    check(!w.order(id,b::guard) && !w.order(id,b::guard),"restart queue");
+    advance(200);
+    const int start=w.ticks;
+    for (int i=0;i<63;++i) {
+        const double time=i/2.4;
+        advance(start+int(time)-w.ticks);
+        v.subTick=float(time-int(time));
+        check(sample(v.subTick)==108+i,"dispatch clock");
+        if (i==5 || i==16 || i==22 || i==34 || i==49 || i==62) shot("dispatch-"+std::to_string(i));
+        else f.draw(r);
+    }
+    v.subTick=0; advance(1);
+    check(a.n==1 && a.work==b::doorCycle && sample()==64 && w.team[0].trained==1,"next job lights");
+    shot("continued");
+    advance(200);
+    check(!a.n && sample()==-1 && w.team[0].trained==2,"final lights off");
+    shot("finished");
+    a.hp=a.def().hp/4;
+    check(!w.order(id,b::guard),"damaged doors");
+    advance(210);
+    shot("damaged");
+    std::printf("BARRACKS T38 dispatch=63 queue=ok stall=ok reader=ok cancel=ok trained=2\n");
+}
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -1070,6 +1126,8 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     v.art.load(r);
     v.art.sharp=v.showArt=true;
     check(v.art.reactor.hasEntrance() && v.art.yard.hasEntrance(),"missing R21 or T24 art");
+    barracksReview(f,r,root);
+    v.reset(2);
     smokeBoundary(r,v,root);
     nightMaterialCheck(r,v);
     haloCheck(r,v);

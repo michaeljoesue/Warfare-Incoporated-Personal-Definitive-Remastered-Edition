@@ -34,7 +34,7 @@ void View::present(float fraction) {
     display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
-    const auto at=a.place(subTick);
+    const auto at=a.display(world.ticks,subTick);
     const auto b=base();
     return {float(b.x+at.x),float(b.y+at.y)};
 }
@@ -242,7 +242,7 @@ std::vector<Item> View::items() {
     std::vector<Item> list;
     auto add=[&](int k) {
         const auto* err=world.requirement(side,k);
-        const std::string name=k<count?spec[k].name:k==count?"ADVANCED HRC":"ADVANCED VTS";
+        const std::string name=k<count?spec[k].name:k==count?"ADVANCED BARRACKS":"ADVANCED VTS";
         list.push_back({k,name,err?std::string(err):std::to_string(cost(k))+" CR"});
     };
     if (!tab) {
@@ -670,7 +670,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             if (click) {
                 if (!hit || hit->side!=side || (hit->id!=a.id && (e.button.clicks!=2 || a.kind!=hit->kind))) continue;
             } else {
-                const auto [u,v]=a.place(subTick);
+                const auto [u,v]=a.display(world.ticks,subTick);
                 if (!portable(a.kind) || u<std::min(endX,startX) || u>std::max(endX,startX) ||
                     v<std::min(endY,startY) || v>std::max(endY,startY)) continue;
             }

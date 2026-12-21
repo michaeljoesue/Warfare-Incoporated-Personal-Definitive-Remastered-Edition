@@ -107,14 +107,14 @@ const char* World::requirement(int side,int k) const {
         if (!first(side,lab)) return "NEED R&D";
         if (team[side].tech&(1<<(k-count))) return "COMPLETE";
         if (research(side)>=0) return "RESEARCHING";
-        if (!first(side,k==count?hrc:vts)) return k==count?"NEED HRC":"NEED VTS";
+        if (!first(side,k==count?hrc:vts)) return k==count?"NEED BARRACKS":"NEED VTS";
         return nullptr;
     }
-    if (!first(side,source(k))) return source(k)==hq?"NEED HQ":source(k)==hrc?"NEED HRC":"NEED VTS";
+    if (!first(side,source(k))) return source(k)==hq?"NEED HQ":source(k)==hrc?"NEED BARRACKS":"NEED VTS";
     if (constructible(k) && k!=generator && !first(side,generator)) return "GENERATOR";
     if ((k==warehouse || k==bullpup) && !first(side,processor)) return "PROCESSOR";
     if ((k==gatling || k==rocket) && !first(side,radar)) return "SURVEILLANCE";
-    if ((k==trooper || k==raider) && !(team[side].tech&1)) return "HRC UPGRADE";
+    if ((k==trooper || k==raider) && !(team[side].tech&1)) return "BARRACKS UPGRADE";
     if ((k==hydra || k==liberator || k==cyclops || k==dominion) && !(team[side].tech&2)) return "VTS UPGRADE";
     return nullptr;
 }
@@ -269,6 +269,13 @@ int World::release(Actor& a,int k) {
         }
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }
         if (valid(a.rally)) direct(id,a.rally);
+        else if (a.kind==hrc) {
+            // Use normal Atlas orders to leave room for the next recruit.
+            for (int dx:{0,-1,1,-2,2}) {
+                const int p=offset(b->pos,dx,1);
+                if (fits(k,p) && !ore[p] && !direct(id,p)) break;
+            }
+        }
         if (factory(a.kind)) { ++team[a.side].trained; signal(*b,built); }
         return id;
     }

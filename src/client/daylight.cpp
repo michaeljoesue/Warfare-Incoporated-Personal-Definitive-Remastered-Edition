@@ -154,6 +154,9 @@ struct Lighting::Buffer {
                 const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
                 glow(x,y-12,15,signal,f*pulse);
                 if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
+            } else if (a.kind==hrc && v.showArt && v.art.barracks.ready()) {
+                // The T38 endpoints already include flood, steps and reader.
+                continue;
             } else if (a.kind==hq && yard) {
                 const auto& art=v.art.yard;
                 const auto clock=YardClock::at(world,a,v.subTick);

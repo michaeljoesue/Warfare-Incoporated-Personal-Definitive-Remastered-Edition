@@ -8,6 +8,7 @@
 #include "terrain.hpp"
 #include "daylight.hpp"
 #include "yard.hpp"
+#include "barracks.hpp"
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -42,6 +43,7 @@ struct Art {
     mutable HdLibrary hd;
     GeneratorArt reactor;
     YardArt yard;
+    BarracksArt barracks;
     mutable std::vector<NightMask> nightMasks;
     float darkness=0;
     bool shortage[maxSides]{};
@@ -108,7 +110,7 @@ struct View {
     void present(float fraction);
     SDL_FPoint point(const Actor& a) const;
     SDL_FPoint radarPoint(const Actor& a) const {
-        const auto p=a.place(subTick);
+        const auto p=a.display(world.ticks,subTick);
         constexpr float ratio=float(miniScale)/tile;
         return {miniX+float(p.x)*ratio,miniY+float(p.y)*ratio};
     }

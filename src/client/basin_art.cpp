@@ -162,6 +162,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         cues=dir/"all.sfx";
         reactor.load(r,dir/"structures"/"generator");
         yard.load(r,dir/"structures"/"yard");
+        barracks.load(r,dir/"structures"/"barracks");
         for (int item=0;item<=count;++item) {
             const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
@@ -303,6 +304,7 @@ bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
     if (sharp && k==generator && reactor.icon(r,x,y,side)) return true;
     if (k==hq && yard.icon(r,x,y,side)) return true;
+    if (k==hrc && barracks.icon(r,x,y,side)) return true;
     if (k==count || k==count+1) return show(r,badge,k-count,0,x,y,side,true);
     if (k<0 || k>=count) return false;
     const int strip=k<eagle?42:k==replicator?5:k==hrc || k==vts || k==processor?6:
@@ -320,6 +322,11 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int side=a.ready()?a.side:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
+    if (k==hrc) {
+        if (barracks.draw(r,x,y,a.side,a.ready()?int(harmed):3,BarracksClock::at(w,a,beat),darkness,
+                          !shortage[a.side],glow,false,&nightMasks)) return true;
+        x-=16; // Centre legacy art when the private building pack is absent.
+    }
     if (k==hq) {
         if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
                       a.ready() && !shortage[a.side],glow,false,&nightMasks)) return true;
@@ -352,6 +359,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     if (portable(k)) {
         x+=16; y+=16;
         if (k<eagle) {
+            if (a.exitFrom>=0) return show(r,k,16+dir,0,x,y,side,false,w.ticks-a.born);
             if (walking) return show(r,k,16+dir,0,x,y,side,false,w.ticks+a.id*3);
             if (fired>=0) {
                 const auto it=strips.find(code(k,8+dir));

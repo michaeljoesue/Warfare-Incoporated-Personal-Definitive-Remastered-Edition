@@ -163,13 +163,14 @@ void industry() {
     for (int k=guard;k<=dominion;++k) {
         if (k==scout || k==marksman) continue;
         const int f=k<=raider?barracks:plant;
+        const int trained=w.team[0].trained;
         check(!w.order(f,k),"unit production");
         run(w,200);
         if (f==barracks) {
-            check(w.get(f)->recruit==k && !w.first(0,k),"paid recruit waits for the door");
+            check(w.get(f)->recruit==k && w.team[0].trained==trained,"paid recruit waits for the door");
             run(w,doorOpen);
         }
-        check(w.first(0,k)!=0,"unit delivery");
+        check(w.first(0,k)!=0 && w.team[0].trained==trained+1,"unit delivery");
         w.erase(w.first(0,k));
     }
     for (int i=0;i<queueMax;++i) check(!w.order(plant,eagle),"enqueue");

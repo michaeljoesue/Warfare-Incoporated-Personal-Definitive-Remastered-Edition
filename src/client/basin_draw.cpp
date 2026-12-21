@@ -25,7 +25,7 @@ void button(Canvas& c,float x,float y,float w,float h,const std::string& label,C
     c.box(x,y,w,h,bg);
     c.label(x+w*.5f-float(label.size())*4*scale,y+h*.5f-4*scale,label,fg,scale);
 }
-std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TECH"; }
+std::string job(int k) { return k<count?spec[k].name:k==count?"BARRACKS TECH":"VTS TECH"; }
 std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
@@ -154,12 +154,12 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
         for (int i=0;i<6;++i) c.box(x+15.f+i*6,y+32.f-(i*7)%18,4,5.f+(i*7)%18,light);
         c.line(x+37,y+13,x+37,y,muted); c.box(x+36,y+1,3,3,gold);
     } else if (k==hrc) {
-        for (int i:{8,68}) {
+        for (int i:{3,41}) {
             c.box(x+i,y+10,20,31,0x34484e);
             for (int j=0;j<3;++j) c.box(x+i+3,y+14+9*j,14,4,0x97afae);
         }
-        c.box(x+32,y+9,32,37,ink); c.box(x+35,y+12,26,29,0x35645c);
-        c.box(x+39,y+23,18,6,paper); c.box(x+45,y+17,6,18,paper);
+        c.box(x+19,y+9,26,37,ink); c.box(x+22,y+12,20,29,0x35645c);
+        c.box(x+23,y+23,18,6,paper); c.box(x+29,y+17,6,18,paper);
     } else if (k==vts) {
         c.box(x+15,y+9,66,45,ink);
         for (int j=0;j<4;++j) c.box(x+19,y+13+6*j,58,4,0x879795);
@@ -229,7 +229,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
         for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
         c.box(x,y+heightPx-h-2,widthPx,2,gold);
         c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
-    } else if (!a.builder && factory(a.kind) && a.n && w.powered(a)) {
+    } else if (!a.builder && factory(a.kind) && a.n && w.powered(a) && !(a.kind==hrc && local)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
     if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
@@ -357,6 +357,9 @@ void effects(Canvas& c,const View& v,bool ground) {
                     if (e.kind==hq) {
                         if (!v.art.yard.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false,false,false,&v.art.nightMasks))
                             v.art.show(c.r,hq,2,0,u,t+16,e.side);
+                    } else if (e.kind==hrc) {
+                        if (!v.art.barracks.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false,false,false,&v.art.nightMasks))
+                            v.art.show(c.r,hrc,2,0,u-32,t-16,e.side);
                     } else if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
                                    c.r,u-16,t-16,e.side,2,0,v.art.darkness,0,false,false,&v.art.nightMasks)))
                         v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
@@ -510,7 +513,7 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     if (v.tab==2) {
         c.label(1088,232,"RESEARCH",blue,2);
-        c.label(1088,273,"HRC    TROOPER AND RAIDER",paper);
+        c.label(1088,273,"BARRACKS    TROOPER AND RAIDER",paper);
         c.label(1088,298,"VTS    HYDRA AND LIBERATOR",paper);
         c.label(1088,317,"       CYCLOPS AND DOMINION",paper);
         c.label(1088,352,"UPGRADING PAUSES THE FACTORY LINE.",muted);
@@ -554,13 +557,16 @@ void control(Canvas& c,View& v,Actor* a) {
         const Actor* owner=a->builder?w.get(a->builder):a;
         if (owner && owner->n) {
             const int k=owner->queue[0];
-            std::string label=!w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+            std::string label=owner->recruit>=0 && owner->dispatch==doorOpen?"EXIT BLOCKED":
+                !w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+                owner->kind==hrc && !s.credits?"NO FUNDS":
                 s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
             constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL","DEPLOYING"};
             std::string state=action[a->action];
+            if (a->dispatch) state=a->recruit>=0 && a->dispatch==doorOpen?"EXIT BLOCKED":"DISPATCHING";
             if (!w.powered(*a)) state="OFFLINE";
             else if (factory(a->kind) && g.brownout()) state="LOW POWER   HALF SPEED";
             if (a->kind==processor && w.docked(a->id)) {
@@ -638,7 +644,7 @@ void overlay(Canvas& c,const View& v) {
         totals("TRAINED / BUILT",s.trained,s.builtCount);
         totals("COPIED / CAPTURED",s.copies,s.captured);
         totals("KILLS / LOSSES",s.kills,s.lost);
-        c.label(410,646,"HRC  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
+        c.label(410,646,"BARRACKS  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
         c.label(410,692,"REPORT PAUSED   /   PRESS A KEY TO RETURN",paper);
         return;
     }
@@ -651,7 +657,7 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools() && !v.match.setup.fourWay()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
-            "CONSTRUCTION YARD (HQ)   TRAIN VIA HRC / VTS   TECH VIA R&D",
+            "CONSTRUCTION YARD   BARRACKS / VTS TRAIN   R&D UPGRADES",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
@@ -742,6 +748,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
             const auto color=ok?blue:red;
             if (tool==generator && showArt && art.sharp)
                 art.reactor.draw(r,v.px(p),v.py(p),side,0,0,art.darkness,1,false,true);
+            if (tool==hrc && showArt)
+                art.barracks.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
             if (tool==hq && showArt)
                 art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
