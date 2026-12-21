@@ -28,6 +28,10 @@ function Read-GeneratorLevel([string]$root, [int]$size, [int]$release) {
     function Read-CheckedAsset([string]$name) {
         $base = if ($name -in 'LICENSE.txt','Manifest.json') { $root } else { $folder }
         $path = Join-Path $base $name
+        if (!$IconSource -and $name.StartsWith('Icons/') -and !(Test-Path -LiteralPath $path)) {
+            # T38 stores all resolutions' shared icons beside the tier directories.
+            $path = Join-Path (Split-Path -Parent $root) $name
+        }
         if ($IconSource -and $name.StartsWith('Icons/')) {
             # An explicitly supplied standalone icon set has its own identity.
             # Pin each file before decoding and check it again after staging.

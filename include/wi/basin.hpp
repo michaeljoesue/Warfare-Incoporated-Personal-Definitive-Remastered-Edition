@@ -1,5 +1,7 @@
 #pragma once
 #include "wi/fleet.hpp"
+#include <algorithm>
+#include <cmath>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -45,7 +47,7 @@ inline constexpr std::array<Spec,count> spec{{
     {"CYCLOPS","Artillery",500,50,10,1,1,0,200,4,38,7,24,48},
     {"BULLPUP","GalaxMiner",600,200,14,1,1,0,200,0,0,0,0,0},
     {"DOMINION","MobileHeadquarters",1200,200,12,1,1,0,200,0,0,0,0,0},
-    {"HRC","HumanResourceCenter",1000,250,0,3,2,-10,187,0,0,0,0,0},
+    {"BARRACKS","HumanResourceCenter",1000,250,0,2,2,-10,187,0,0,0,0,0},
     {"PROCESSOR","Processor",1500,350,0,3,2,-10,187,0,0,0,0,0},
     {"GENERATOR","Reactor",750,200,0,2,2,40,125,0,0,0,0,0},
     {"CONSTRUCTION YARD","Headquarters",750,500,0,4,4,0,187,0,0,0,0,0},
@@ -91,6 +93,9 @@ struct Effect {
     int from=0;
     bool operator==(const Effect&) const=default;
 };
+// Dispatch is 63 samples at 30 Hz. A recruit enters the field during
+// samples 15..42, crossing the threshold before the shutters close.
+constexpr int doorOpen=7,doorCycle=27,walkOut=10;
 struct Actor {
     int id=0,side=0,kind=0,pos=0,hp=0;
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
@@ -99,6 +104,7 @@ struct Actor {
     int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
     int wait=0,stops=0,enabled=1;
     int last=-1;
+    int dispatch=0,recruit=-1,exitFrom=-1;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     // pos is always the cell under the hull and next the one it will stop
     // in. The leg between them runs from one map pixel to another, 32 to a
@@ -107,6 +113,14 @@ struct Actor {
     atlas::Point from{},to{},lean{};
     int bound=-1,within=0;
     struct Spot { double x,y; };
+    Spot display(int ticks,double fraction) const {
+        auto p=place(fraction);
+        if (exitFrom<0) return p;
+        const double t=std::clamp((ticks-born+fraction)/walkOut,0.,1.);
+        // Left threshold on the centred 74 px canvas. Keep the reserved
+        // landing cell stationary for Atlas while the sprite walks out.
+        return {std::lerp(col(exitFrom)*32.+34,p.x,t),std::lerp(row(exitFrom)*32.+49,p.y,t)};
+    }
     // New legs begin on a whole pixel. What that rounds away, in 1/256 of a
     // pixel, fades out over the first few updates instead of showing.
     atlas::Point slip{};

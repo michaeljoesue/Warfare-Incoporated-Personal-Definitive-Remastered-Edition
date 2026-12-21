@@ -2,19 +2,20 @@
 // Convert the supplied sheets to random-access material patches. Never execute
 // scripts from the art directory. The game reads only its private library.
 'use strict';
-const fs=require('node:fs'), path=require('node:path'), zlib=require('node:zlib');
+const fs=require('node:fs'), path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const check=(ok,why)=>{if(!ok) throw Error(why)};
 check(process.argv[2],'Expected the release directory');
 const source=fs.realpathSync(process.argv[2]);
-const modern=fs.existsSync(path.join(source,'Sheets-1024x1024'));
+const flat=fs.existsSync(path.join(source,'1024x1024/Manifest.json'));
+const modern=flat||fs.existsSync(path.join(source,'Sheets-1024x1024'));
 const tiers=modern?[1024,512,256]:[1024];
-const assets=path.join(__dirname,'../assets'), prefix='structures/yard/';
+const assets=path.join(__dirname,'../assets');
 const stage=path.join(assets,'structures','yard-'+randomUUID());
 const sha=b=>createHash('sha256').update(b).digest('hex').toUpperCase();
 function importTier(size) {
 const folder=size+'x'+size;
-const root=modern?path.join(source,'Sheets-'+folder):source;
+const root=modern?path.join(source,flat?folder:'Sheets-'+folder):source;
 const dir=fs.existsSync(path.join(root,'ConstructionYard/Lights.json'))?'ConstructionYard/':'';
 const target=modern?path.join(stage,folder):stage;
 fs.mkdirSync(target,{recursive:true});
@@ -52,39 +53,7 @@ rig.push(...[...sockets,lights.flood].map(p=>aim(p).join(' ')));
 for(const t of lights.tracks)
     rig.push([...t.beacon.screen,...aim(t.crane),...t.weld.screen,t.weld.gain].join(' '));
 
-// Only 8-bit, non-interlaced grayscale, RGB or RGBA data is accepted. Preserve
-// raw channel values for signed deltas, even in transparent parts of a sheet.
-function png(name) {
-    const b=read(name),w=b.readUInt32BE(16),h=b.readUInt32BE(20),c=({0:1,2:3,6:4})[b[25]];
-    check(b.readUInt32BE()===0x89504e47 && b[24]===8 && c && !b[28] &&
-        w>0 && h>0 && w<=4096 && h<=4096,'PNG format '+name);
-    const parts=[];
-    for(let i=8;i<b.length;) {
-        const n=b.readUInt32BE(i);
-        check(i+n+12<=b.length,'PNG size');
-        if(b.toString('ascii',i+4,i+8)==='IDAT') parts.push(b.subarray(i+8,i+8+n));
-        i+=n+12;
-    }
-    const pitch=w*c, limit=(pitch+1)*h;
-    const raw=zlib.inflateSync(Buffer.concat(parts),{maxOutputLength:limit});
-    check(raw.length===limit,'Scanlines');
-    const data=Buffer.alloc(pitch*h);
-    for(let y=0;y<h;y++) {
-        let i=y*(pitch+1),j=y*pitch;
-        const f=raw[i++]; check(f<=4,'PNG filter');
-        if(!f) { raw.copy(data,j,i,i+pitch); continue; }
-        for(let x=0;x<pitch;x++,i++,j++) {
-            const l=x<c?0:data[j-c],u=y?data[j-pitch]:0,d=x<c||!y?0:data[j-pitch-c];
-            let v=f===1?l:f===2?u:(u+l)>>1;
-            if(f===4) {
-                const a=Math.abs(u-d),b=Math.abs(l-d),z=Math.abs(u+l-2*d);
-                v=a<=b&&a<=z?l:b<=z?u:d;
-            }
-            data[j]=raw[i]+v;
-        }
-    }
-    return {w,h,c,data};
-}
+const png=require('./StructurePng.cjs').bind(null,read);
 const N=modern?size*size:512*512,depth=modern?21:17;
 const channels={Off:4,Power:3,TeamColor:1,Beacon:3,Weld:3,WeldSubtract:3};
 const offsets={Off:0,Power:4,TeamColor:7,Beacon:8,Weld:11,WeldSubtract:14};
@@ -256,38 +225,4 @@ if(size===1024) {
     })),'Inconsistent animation tracks at '+size);
 }
 }
-const inventory=path.join(assets,'SHA256SUMS'), live=path.join(assets,'structures/yard');
-const list=fs.readFileSync(inventory,'utf8').trim().split(/\r?\n/);
-const former=list.filter(line=>line.slice(66).startsWith(prefix));
-function paths(base,sub='') {
-    return fs.readdirSync(path.join(base,sub),{withFileTypes:true}).flatMap(item=>{
-        const name=sub+item.name;
-        check(!item.isSymbolicLink() && (item.isFile()||item.isDirectory()),'Unexpected yard entry');
-        return item.isDirectory()?paths(base,name+'/'):[name];
-    });
-}
-if(fs.existsSync(live)) {
-    const names=paths(live);
-    check(former.length===names.length && names.every(f=>former.includes(sha(fs.readFileSync(path.join(live,f)))+'  '+prefix+f)),
-          'Preserve changed or untracked yard files');
-} else check(!former.length,'Missing installed yard');
-for(const size of tiers) importTier(size);
-const newList=list.filter(line=>!former.includes(line));
-for(const name of paths(stage).sort())
-    newList.push(sha(fs.readFileSync(path.join(stage,name)))+'  '+prefix+name);
-check(fs.readFileSync(inventory,'utf8').trim().split(/\r?\n/).join('\n')===list.join('\n'),'Inventory changed during import');
-fs.writeFileSync(stage+'.txt',newList.join('\n')+'\n');
-const backup=path.join(__dirname,'../local-data/yard-backup-'+randomUUID());
-if(former.length) {
-    fs.mkdirSync(path.dirname(backup),{recursive:true});
-    fs.renameSync(live,backup);
-}
-try {
-    fs.renameSync(stage,live);
-    fs.renameSync(stage+'.txt',inventory);
-} catch(e) {
-    if(!fs.existsSync(stage)) fs.renameSync(live,stage);
-    if(former.length) fs.renameSync(backup,live);
-    throw e;
-}
-console.log('Yard installed. Private inventory:',newList.length);
+require('./InstallStructure.cjs')('yard',stage,()=>tiers.forEach(importTier));

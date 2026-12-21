@@ -14,7 +14,7 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit) {
+template<class W,class F> void fields(W& w,bool doors,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
     for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
@@ -46,6 +46,7 @@ template<class W,class F> void fields(W& w,F visit) {
               a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
         visit(a.motion.duration,a.motion.entry,a.motion.exit);
         visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
+        if (doors) visit(a.dispatch,a.recruit,a.exitFrom);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
         visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
@@ -98,6 +99,12 @@ bool sane(const World& w) {
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
+        if (a.dispatch<0 || a.dispatch>doorCycle || a.recruit< -1 || a.recruit>raider ||
+            (a.dispatch && (a.kind!=hrc || a.builder)) ||
+            ((a.recruit>=0)!=(a.dispatch>0 && a.dispatch<=doorOpen)) ||
+            (a.exitFrom!=-1 && (!valid(a.exitFrom) || a.kind>raider || a.next>=0 ||
+              a.born<0 || w.ticks-a.born>=walkOut ||
+              (a.pos!=offset(a.exitFrom,0,2) && a.pos!=offset(a.exitFrom,1,2))))) return false;
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             !w.active(a.side) || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
             a.dir<0 || a.dir>7 || a.action<idle || a.action>settling || a.n<0 || a.n>queueMax ||
@@ -175,12 +182,17 @@ bool sane(const World& w) {
 std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    fields(w,[&](auto... x){ ((out<<x<<' '),...); });
-    const bool lighting=w.sides()>2 || w.light!=Daylight{};
+    const bool doors=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a){
+        return a.alive() && (a.dispatch || a.exitFrom>=0);
+    });
+    fields(w,doors,[&](auto... x){ ((out<<x<<' '),...); });
+    const bool lighting=doors || w.sides()>2 || w.light!=Daylight{};
     if (lighting) out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return (w.sides()==4?"BASIN-9 ":lighting?"BASIN-8 ":w.land.empty()?"BASIN-6 ":"BASIN-7 ")+std::to_string(digest(data))+"\n"+data;
+    const char* version=doors?(w.sides()==4?"BASIN-11 ":"BASIN-10 "):
+        w.sides()==4?"BASIN-9 ":lighting?"BASIN-8 ":w.land.empty()?"BASIN-6 ":"BASIN-7 ";
+    return version+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
@@ -188,14 +200,16 @@ bool decode(const std::string& bytes,World& out) {
     const auto data=bytes.substr(pos+1);
     const auto hash=std::to_string(digest(data));
     bool hasLand=bytes.substr(0,pos)=="BASIN-7 "+hash;
-    const bool four=bytes.substr(0,pos)=="BASIN-9 "+hash;
-    const bool lighting=four || bytes.substr(0,pos)=="BASIN-8 "+hash;
+    const bool newFour=bytes.substr(0,pos)=="BASIN-11 "+hash;
+    const bool doors=newFour || bytes.substr(0,pos)=="BASIN-10 "+hash;
+    const bool four=newFour || bytes.substr(0,pos)=="BASIN-9 "+hash;
+    const bool lighting=doors || four || bytes.substr(0,pos)=="BASIN-8 "+hash;
     if (!lighting && !hasLand && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
     World w;
     if (four) w.team.resize(4);
     std::istringstream in(data);
     in.imbue(std::locale::classic());
-    fields(w,[&](auto&... x){ ((in>>x),...); });
+    fields(w,doors,[&](auto&... x){ ((in>>x),...); });
     if (lighting && (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) ||
                      !w.light.validAt(w.ticks))) return false;
     if (hasLand) {

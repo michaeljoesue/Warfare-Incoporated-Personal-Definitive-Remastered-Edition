@@ -112,6 +112,41 @@ void building() {
     run(w,10); check(base->hp==500 && w.team[0].credits>=credit-10,"repair");
     std::cout<<"BASIN build=ok capacity=8000 repair=ok radar=ok\n";
 }
+void barracksDoor() {
+    World w;
+    const int power=w.spawn(0,generator,cell(3,3)),id=w.spawn(0,hrc,cell(6,3));
+    auto& a=*w.get(id);
+    check(a.def().w==2 && a.def().h==2 && w.fits(generator,cell(8,3)),"barracks footprint");
+    check(!w.order(id,guard) && !w.order(id,guard) && !w.direct(id,cell(14,7)),"infantry queue");
+    run(w,32);
+    w.team[0].credits=0; run(w,40);
+    check(a.work==32 && !a.dispatch && a.n==2,"cash stall");
+    w.team[0].credits=1000;
+    run(w,168);
+    check(a.dispatch==1 && a.n==1 && a.recruit==guard && !w.team[0].trained,"opening");
+    resume(w,40);
+    run(w,doorOpen);
+    const int soldier=w.first(0,guard);
+    check(soldier && a.n==1 && a.work==doorOpen && w.get(soldier)->exitFrom==a.pos,"threshold");
+    check(w.get(soldier)->display(w.ticks,0).y<w.get(soldier)->place().y,"walk out");
+    resume(w,70);
+    run(w,doorCycle-doorOpen);
+    check(!a.dispatch && a.work==doorCycle && w.team[0].trained==1,"close and resume");
+    check(w.cancel(id) && !a.n && !a.work && !a.dispatch,"cancel training");
+    run(w,170);
+    check(w.get(soldier)->pos==cell(14,7) && w.safe(),"Atlas rally");
+    check(w.erase(power) && !w.order(id,guard),"low power order");
+    const int l=w.spawn(0,guard,cell(6,5)),r=w.spawn(0,guard,cell(7,5));
+    run(w,200); check(a.work==100,"brownout half speed");
+    run(w,240);
+    check(l && r && a.dispatch==doorOpen && a.recruit==guard && w.team[0].trained==1,"exit occupied");
+    resume(w,15);
+    w.erase(l); w.step();
+    check(w.team[0].trained==2 && a.recruit==-1 && w.at(cell(6,5)),"release once");
+    run(w,doorCycle);
+    check(!a.dispatch && !a.n && w.team[0].trained==2 && w.safe(),"back to idle");
+    std::cout<<"BARRACKS footprint=2x2 queue=ok cancel=ok stall=ok low_power=ok blocked=ok save=ok rally=ok\n";
+}
 void industry() {
     World w;
     w.team[0].credits=50000;
@@ -130,6 +165,10 @@ void industry() {
         const int f=k<=raider?barracks:plant;
         check(!w.order(f,k),"unit production");
         run(w,200);
+        if (f==barracks) {
+            check(w.get(f)->recruit==k && !w.first(0,k),"paid recruit waits for the door");
+            run(w,doorOpen);
+        }
         check(w.first(0,k)!=0,"unit delivery");
         w.erase(w.first(0,k));
     }
@@ -676,7 +715,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(solarClock),CASE(waterways),CASE(building),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

@@ -130,7 +130,7 @@ void World::route(const std::vector<atlas::Request>& intents) {
         r.press=r.goal>=0?a.press:0;
         // Parked units, trucks queuing for a bay and those without a field to
         // go to step aside on request.
-        r.soft=r.goal<0 && a.next<0 && (a.action==idle ||
+        r.soft=a.exitFrom<0 && r.goal<0 && a.next<0 && (a.action==idle ||
             (a.action==haul && a.ticket && !a.service) || (a.action==seek && a.goal<0));
         r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
