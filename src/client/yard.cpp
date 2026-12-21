@@ -18,7 +18,7 @@ YardClock::YardClock(double age,double progress) {
     const GeneratorClock shared(age);
     blink=shared.blink;
     cool=shared.cool;
-    fan=shared.rotor/2;
+    fan=int(std::fmod(std::max(0.,age),12.5)*30/12.5+1e-6)%30;
     work=int(std::fmod(std::max(0.,progress),75.)*4.8+1e-6)%360;
 }
 YardClock YardClock::at(const World& w,const Actor& a,float subTick) {

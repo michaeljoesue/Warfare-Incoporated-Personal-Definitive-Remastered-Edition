@@ -14,13 +14,14 @@ GeneratorClock::GeneratorClock(double age) {
     // 25 simulation ticks are two seconds. Deriving all indices from age
     // avoids drift at fractional speeds, after a pause or when seeking a replay.
     const double cycle=std::fmod(std::max(0.,age),25.);
-    rotor=int(cycle*60/12.5+1e-6)%60;
+    // Rotor.json contains one 60-frame revolution at 30 fps (30 rpm).
+    const int sample=int(cycle*30/12.5+1e-6)%60;
+    rotor=sample;
     // Entrance lamps play the six artist samples once, then stay dark
     // for four 8-frame gaps. This period must not restart at a fan wrap.
     cool=int(std::fmod(std::max(0.,age)*30/12.5,coolPeriod)+1e-6)%coolPeriod;
     // The red pulse straddles sample zero. Hold the dark midpoint for
     // one extra second so the rise and fall keep their original duration.
-    const int sample=int(cycle*30/12.5+1e-6)%60;
     blink=sample<45?std::min(sample,15):sample-30;
 }
 namespace material {

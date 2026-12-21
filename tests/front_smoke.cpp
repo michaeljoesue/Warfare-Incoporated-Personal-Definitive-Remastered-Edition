@@ -1531,7 +1531,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         const GeneratorClock clock(i*12.5/60);
         const int phase=i/2%60;
         const int pulse=phase<=15?phase:phase<45?15:phase-30;
-        check(clock.rotor==i%60 && clock.blink==pulse && clock.cool==i/2%38,"generator game clock");
+        check(clock.rotor==i/2%60 && clock.blink==pulse && clock.cool==i/2%38,"generator game clock");
     }
     v.reset(1); key(f,SDLK_SPACE);
     // Switching speed does not reset animation time. Two seconds realign
@@ -1539,14 +1539,15 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     int elapsedSeconds=0;
     for (int speed:{1,2,4,8}) {
         check(f.rate()==speed,"warning light game speed");
-        for (int turn=1;turn<=2;++turn) {
+        for (int second=1;second<=2;++second) {
             const Uint64 realNs=1000000000ULL/speed;
             Uint64 debt=realNs*60*f.rate();
             while (f.consumeTime(debt)) {}
             v.present(0);
             const GeneratorClock clock(w.ticks+v.subTick);
             ++elapsedSeconds;
-            check(clock.rotor==0 && clock.blink==(turn==1?15:0),"lamp period at speed");
+            check(clock.rotor==(second==1?30:0),"generator 30 rpm across speed changes");
+            check(clock.blink==(second==1?15:0),"lamp period at speed");
             check(clock.cool==elapsedSeconds*30%38,"entrance phase across speed changes");
             const YardClock construction(w.ticks+v.subTick,w.ticks+v.subTick);
             check(construction.work==elapsedSeconds*60%360 && construction.fan==0 &&
@@ -1564,7 +1565,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         a.hp=hp;
         check(b::ui::intensity(a,true,15)==0 && b::ui::intensity(a,false,15)==1,"main power circuit");
     }
-    std::printf("GENERATOR footprint=2x2 rpm=60 blink_hz=0.5 speeds=1+2+4+8 main_outage=off\n");
+    std::printf("GENERATOR footprint=2x2 rpm=30 blink_hz=0.5 speeds=1+2+4+8 main_outage=off\n");
     if (!library) return;
     check(v.art.reactor.ready(),"private generator pack");
     const auto& reactor=v.art.reactor;
@@ -1573,7 +1574,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
           reactor.beacon(GeneratorClock(12.5),1)==0 && reactor.beacon(GeneratorClock(18.75),1)==0 &&
           reactor.beacon(GeneratorClock(25),1)==1 && reactor.beacon(GeneratorClock(0),0)==0,"warning curve");
     // Read back the actual sprite separately from the world lighting pass.
-    // The rotor makes two complete turns between warning peaks.
+    // The rotor makes one complete turn between warning peaks.
     auto sample=[&](int state,float night,float grid,double ticks,SDL_Rect area) {
         check(SDL_SetRenderDrawColor(r,97,135,78,255) && SDL_RenderClear(r) &&
               reactor.draw(r,105,105,0,state,ticks,night,grid),"Generator sprite draw");
@@ -1637,7 +1638,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             const auto first=sample(state,night,1,0,fan);
             auto previous=first;
             for (int i=1;i<=60;++i) {
-                const double age=i*12.5/60;
+                const double age=i*12.5/30;
                 const auto current=sample(state,night,1,age,fan);
                 check(current!=previous && (i<60 || current==first),"Generator rotor frame or wrap");
                 check(reactor.beacon(GeneratorClock(age),0)==0,"warning visible by day");
@@ -1653,7 +1654,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                 check(sample(state,0,grid,0,red)==sample(state,0,grid,6.25,red),"day beacon lit");
                 const auto high=sample(state,1,grid,0,red),trough=sample(state,1,grid,6.25,red);
                 check(sample(state,1,grid,12.5,red)==trough && sample(state,1,grid,25,red)==high,
-                      "Generator beacon must skip the second rotor turn");
+                      "Generator beacon must stay dark halfway through the turn");
                 for (std::size_t i=0;i<high.size();++i) pulse[int(grid)]+=int(high[i])-int(trough[i]);
             }
             check(pulse[0]>0 && std::abs(pulse[1]-pulse[0])<pulse[0]/4,"beacon on main circuit");
@@ -1662,7 +1663,8 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
               sample(state,1,0,0,lower)!=sample(state,1,1,0,lower),"regular lamps on outage");
         for (float grid:{0.f,1.f}) {
             const auto start=sample(state,1,grid,0,fan);
-            check(start!=sample(state,1,grid,1.25,fan) && start==sample(state,1,grid,12.5,fan),"rotor phase");
+            check(start==sample(state,1,grid,12.5/60,fan) && start!=sample(state,1,grid,12.5/30,fan) &&
+                  start==sample(state,1,grid,25,fan),"rotor frame duration and two-second loop");
         }
     }
     {
