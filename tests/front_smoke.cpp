@@ -1132,10 +1132,18 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     check(sample()==-1,"idle barracks");
     shot("day");
     if (pictures) {
-        const int saved=v.tab;
+        const int saved=v.tab,savedPage=v.page;
+        const bool art=v.showArt;
         v.tab=2; frame(f,r,(root/"structure-tech.png").string().c_str());
-        v.tab=3; frame(f,r,(root/"structure-spawn.png").string().c_str());
-        v.tab=saved;
+        v.tab=3; v.page=1;
+        const auto entries=v.items();
+        for (int k:{b::generator,b::hq,b::hrc})
+            check(std::any_of(entries.begin(),entries.end(),[k](const auto& item){return item.k==k;}),
+                  "missing structure on spawn page");
+        frame(f,r,(root/"structure-spawn.png").string().c_str());
+        v.showArt=false;
+        frame(f,r,(root/"structure-built-in.png").string().c_str());
+        v.showArt=art; v.tab=saved; v.page=savedPage;
     }
     w.light={3,0}; shot("idle");
     check(!w.order(id,b::guard) && !w.order(id,b::guard),"barracks training");
