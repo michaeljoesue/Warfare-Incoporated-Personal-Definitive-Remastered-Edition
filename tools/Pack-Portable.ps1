@@ -25,7 +25,14 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     # Ignore retired Hostile Takeover scenery even with an older inventory.
     if ($relative -match '^terrain/|\.tc$|/(tree\d*|plant\d*|rocks|desertforbox)\.(png|bmp|act)$') { continue }
     if ($relative -match '/galax(ite)?([1-3][abc])?\.(png|bmp|act)$') { continue }
+    if ($relative -match '^(classic/(HQ|HRC|Reactor)\.anir[_.]|hd/(hq|hrc2?|reactor)\.hdp$|icons/(hires/)?(Headquarters|HumanResourceCenter|Reactor)\.png$|sequences/((hq|hrc|reactor)(/|\.amx$)|upgrades/ahrc\.png$))') { continue }
     $items.Add($relative,$digest)
+}
+foreach ($pack in @{ generator='Generator-R21'; yard='Yard-T24'; barracks='Barracks-T40' }.GetEnumerator()) {
+    $key = "structures/$($pack.Key)/rig.txt"
+    if ($items.ContainsKey($key) -and (Get-Content -LiteralPath (Join-Path $assets $key) -TotalCount 1) -cne $pack.Value) {
+        throw "Reimport $($pack.Key) using the current structure tools."
+    }
 }
 foreach ($required in 'LICENSE.txt','hd/manifest.txt','all.sfx') {
     if (!$items.ContainsKey($required)) { throw "Incomplete inventory, missing $required" }

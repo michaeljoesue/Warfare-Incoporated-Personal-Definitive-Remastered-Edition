@@ -1,15 +1,11 @@
 #requires -Version 7.2
-# Import a private R21 atlas set or a legacy R11 pack. Convert the JSON tracks to bounded numeric
+# Import the three Generator R21 tiers. Convert the JSON tracks to bounded numeric
 # records so the game never needs to resolve paths or run scripts from the pack.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Source, [string]$IconSource)
+param([Parameter(Mandatory)][string]$Source)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Source).ProviderPath
 if (Test-Path -LiteralPath "$root/../512x512/Manifest.json") { $root = Split-Path -Parent $root }
-if ($IconSource) { $IconSource = (Resolve-Path -LiteralPath $IconSource).ProviderPath }
-if (!(Test-Path -LiteralPath "$root/512x512/Manifest.json") -and !(Test-Path -LiteralPath "$root/Manifest.json") -and (Test-Path -LiteralPath "$root/../Manifest.json")) {
-    $root = Split-Path -Parent $root
-}
 $assets = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'assets')).ProviderPath
 $prefix = 'structures/generator/'
 $inventory = Join-Path $assets 'SHA256SUMS'
@@ -17,27 +13,16 @@ $existing = [IO.File]::ReadAllLines($inventory)
 $files = [ordered]@{}
 $digests = @{}
 $rigs = [ordered]@{}
-function Read-GeneratorLevel([string]$root, [int]$size, [int]$release) {
+function Read-GeneratorLevel([string]$root, [int]$size) {
     $outPrefix = if ($size -eq 512) { '' } else { "${size}x${size}/" }
     $hashes = @{}
     foreach ($line in [IO.File]::ReadAllLines("$root/SHA256SUMS.txt")) {
         if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Malformed source inventory' }
         $hashes.Add(($Matches[2] -creplace '^Generator/',''),$Matches[1])
     }
-    $folder = if (Test-Path -LiteralPath "$root/Generator/Lights.json") { "$root/Generator" } else { $root }
     function Read-CheckedAsset([string]$name) {
-        $base = if ($name -in 'LICENSE.txt','Manifest.json') { $root } else { $folder }
+        $base = if ($name.StartsWith('Icons/')) { Split-Path -Parent $root } else { $root }
         $path = Join-Path $base $name
-        if (!$IconSource -and $name.StartsWith('Icons/') -and !(Test-Path -LiteralPath $path)) {
-            # T38 stores all resolutions' shared icons beside the tier directories.
-            $path = Join-Path (Split-Path -Parent $root) $name
-        }
-        if ($IconSource -and $name.StartsWith('Icons/')) {
-            # An explicitly supplied standalone icon set has its own identity.
-            # Pin each file before decoding and check it again after staging.
-            $path = Join-Path $IconSource $name.Substring(6)
-            $hashes[$name] = (Get-FileHash -LiteralPath $path).Hash
-        }
         $file = Get-Item -LiteralPath $path
         if (!$file.Length -or $file.Length -gt 16MB -or (Get-FileHash -LiteralPath $path).Hash -ne $hashes[$name]) {
             throw "Missing or changed Generator asset $name"
@@ -61,29 +46,27 @@ function Read-GeneratorLevel([string]$root, [int]$size, [int]$release) {
     }
     $manifest = Read-Metadata 'Manifest.json'
     $gen = $manifest.buildings.Generator
-    if ($manifest.formatVersion -ne 1 -or $manifest.release -ne $release -or $manifest.fps -ne 30 -or
+    if ($manifest.formatVersion -ne 1 -or $manifest.release -ne 21 -or $manifest.fps -ne 30 -or
         ($gen.canvas -join ',') -ne "$size,$size" -or ($gen.anchorPx -join ',') -ne "$($size/2),$($size/2)" -or
-        $gen.lights -cne 'Lights.json' -or $gen.lampWeights -cne 'LampWeights/Mapping.json') { throw "Invalid Generator R$release ($size)" }
+        $gen.lights -cne 'Lights.json' -or $gen.lampWeights -cne 'LampWeights/Mapping.json') { throw "Invalid Generator R21 ($size)" }
     $null = Read-CheckedAsset 'LICENSE.txt'
     $lights = Read-Metadata 'Lights.json'
     $mapping = Read-Metadata 'LampWeights/Mapping.json'
     if ($lights.blink.gains.Count -ne 30 -or !$lights.blink.nightOnly -or !$lights.blink.independentOfMainPower -or
         $lights.blink.durationSeconds -ne 1 -or $mapping.indexBase -ne 0) { throw 'Unexpected light controls' }
     $rig = [Collections.Generic.List[string]]::new()
-    $rig.Add("Generator-R$release")
+    $rig.Add("Generator-R21")
     $rig.Add(($lights.blink.gains -join ' '))
-    if ($release -eq 21) {
-        $cool = $lights.cool
-        if ($cool.fps -ne 30 -or $cool.frameCount -ne 14 -or $cool.gains.Count -ne 14 -or
-            $cool.pulseTicks -ne 6 -or $cool.gapTicks -ne 8 -or !$cool.requiresMainPower -or
-            !$cool.synchronous -or ($cool.states -join ',') -cne 'Normal' -or
-            ($cool.sides -join ',') -cne 'indicator-L,indicator-R') { throw 'Unexpected entrance light track' }
-        for ($i=0; $i -lt 14; $i++) {
-            if ($cool.gains[$i] -lt 0 -or $cool.gains[$i] -gt 1 -or
-                (($cool.gains[$i] -gt 0) -ne ($i -lt 6))) { throw 'Invalid entrance light pulse' }
-        }
-        $rig.Add(($cool.gains -join ' '))
+    $cool = $lights.cool
+    if ($cool.fps -ne 30 -or $cool.frameCount -ne 14 -or $cool.gains.Count -ne 14 -or
+        $cool.pulseTicks -ne 6 -or $cool.gapTicks -ne 8 -or !$cool.requiresMainPower -or
+        !$cool.synchronous -or ($cool.states -join ',') -cne 'Normal' -or
+        ($cool.sides -join ',') -cne 'indicator-L,indicator-R') { throw 'Unexpected entrance light track' }
+    for ($i=0; $i -lt 14; $i++) {
+        if ($cool.gains[$i] -lt 0 -or $cool.gains[$i] -gt 1 -or
+            (($cool.gains[$i] -gt 0) -ne ($i -lt 6))) { throw 'Invalid entrance light pulse' }
     }
+    $rig.Add(($cool.gains -join ' '))
     if ($size -eq 512) {
         foreach ($s in 64,128,256) {
             $icon = $gen.icons.variants["$s"]
@@ -93,7 +76,8 @@ function Read-GeneratorLevel([string]$root, [int]$size, [int]$release) {
         }
     }
     $channels = @{ Off=6; Power=2; TeamColor=0; Emissive=0; Beacon=2; BeaconMask=0 }
-    if ($release -eq 21) { $channels.Cool = 2; $channels.CoolMask = 0 }
+    $channels.Cool = 2
+    $channels.CoolMask = 0
     foreach ($state in 'Normal','Damaged','Ruin') {
         if ($state -ne 'Ruin') {
             if ($mapping.files.$state -cne "$state.png") { throw 'Unexpected weight map' }
@@ -148,13 +132,7 @@ function Read-GeneratorLevel([string]$root, [int]$size, [int]$release) {
     }
     $rigs["${outPrefix}rig.txt"] = $rig
 }
-if (Test-Path -LiteralPath "$root/512x512/Manifest.json") {
-    $version = 21
-    foreach ($size in 512,256,128) { Read-GeneratorLevel "$root/${size}x${size}" $size $version }
-} else {
-    $version = 11
-    Read-GeneratorLevel $root 512 $version
-}
+foreach ($size in 512,256,128) { Read-GeneratorLevel "$root/${size}x${size}" $size }
 
 # Stage the entire replacement before switching. Reject edits to the previous
 # pack and leave other buildings and user files alone.
@@ -210,4 +188,4 @@ if ($hadPack) {
     if ($resolved -cne $backup -or !(Split-Path -Parent $resolved).Equals($parent)) { throw 'Backup path' }
     Remove-Item -Recurse -LiteralPath $resolved -Force
 }
-Write-Output "Generator R$version imported, $($rows.Count) files, $($keep.Count) other assets preserved."
+Write-Output "Generator R21 imported, $($rows.Count) files, $($keep.Count) other assets preserved."

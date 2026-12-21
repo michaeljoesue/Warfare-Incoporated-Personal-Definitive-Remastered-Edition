@@ -21,7 +21,7 @@
 
 ## 指挥和经济
 
-兵营（Barracks，原 HRC）保留原来的训练队列、科技条件、价格与训练工期。建筑占地 3×3，南侧三格留作出口。左门的出兵动作在付款完成后开始，开门后士兵走向空闲出口，再按集合点命令行动。优先使用中间出口，其次是左侧和右侧。三个出口都堵住时，门保持打开，通路恢复后只交付一次。
+兵营（Barracks）保留原来的训练队列、科技条件、价格与训练工期。建筑占地 3×3，南侧三格留作出口。左门的出兵动作在付款完成后开始，开门后士兵走向空闲出口，再按集合点命令行动。优先使用中间出口，其次是左侧和右侧。三个出口都堵住时，门保持打开，通路恢复后只交付一次。
 
 T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门卡灯每 36 帧脉动一次。出兵动画有两套，各 63 帧。队列还有订单时宿舍灯常亮，关门后门卡灯恢复脉动。最后一名士兵出门后，宿舍灯熄灭，门卡灯恢复弱光。取消唯一一项未完成的训练会回到待机。出兵时取消所有后续订单，动画从当前帧转入末单版本，已付清的士兵照常出门。缺钱暂停生产动画。断电时兵营维持半速训练，只有门卡灯使用备用电源。
 
@@ -68,23 +68,23 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | Cyclops | VTS | 高级 VTS | 500 | 50 | 10 | 0 | 4 | 7/24/48 |
 | Bullpup | VTS | 处理厂 | 600 | 200 | 14 | 0 | 0 | — |
 | Dominion | VTS | 高级 VTS | 1200 | 200 | 12 | 0 | 0 | — |
-| Barracks | HQ | 发电机 | 1000 | 250 | 3×3 | -10 | 0 | — |
-| Processor | HQ | 发电机 | 1500 | 350 | 3×2 | -10 | 0 | — |
-| Generator | HQ | — | 750 | 200 | 2×2 | 40 | 0 | — |
-| Construction Yard（HQ） | SPAWN 或 Dominion 展开 | — | 750 | 500 | 4×4 | 0 | 0 | — |
-| S.C. | HQ | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
-| R&D Center | HQ | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
-| V.T.S. | HQ | 发电机 | 1250 | 300 | 3×2 | -10 | 0 | — |
-| Warehouse | HQ | 发电机及处理厂 | 750 | 200 | 2×2 | -7 | 0 | — |
+| Barracks | Construction Yard | 发电机 | 1000 | 250 | 3×3 | -10 | 0 | — |
+| Processor | Construction Yard | 发电机 | 1500 | 350 | 3×2 | -10 | 0 | — |
+| Generator | Construction Yard | — | 750 | 200 | 2×2 | 40 | 0 | — |
+| Construction Yard | SPAWN 或 Dominion 展开 | — | 750 | 500 | 4×4 | 0 | 0 | — |
+| S.C. | Construction Yard | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
+| R&D Center | Construction Yard | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
+| V.T.S. | Construction Yard | 发电机 | 1250 | 300 | 3×2 | -10 | 0 | — |
+| Warehouse | Construction Yard | 发电机及处理厂 | 750 | 200 | 2×2 | -7 | 0 | — |
 | Wall | SPAWN | — | 100 | 300 | 1×1 | 0 | 0 | — |
 | Command Ctr. | SPAWN | — | 750 | 250 | 2×2 | 0 | 0 | — |
 | Replicator | SPAWN | — | 1000 | 300 | 5×4 | 0 | 0 | — |
-| Gatling | HQ | 发电机及监控中心 | 750 | 150 | 1×1 | -10 | 3 | 16/5/6 |
-| Rocket Twr | HQ | 发电机及监控中心 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
+| Gatling | Construction Yard | 发电机及监控中心 | 750 | 150 | 1×1 | -10 | 3 | 16/5/6 |
+| Rocket Twr | Construction Yard | 发电机及监控中心 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
 
 ## 验收路线
 
-1. 在 TOOLS 选 HQ START，建发电机和处理厂。第一次从总部建完处理厂，检查免费矿车。如果出口堵塞，腾空后才能交付。新矿车自动找矿。也可右键矿脉或处理厂。100 单位装满，按每 2 单位 20 资金入账。处理厂和仓库分别贡献 3,000、5,000 库容。仓满时暂停卸货，扩容或消费后继续。满车通常值 1,000，按整单位卸货，剩余空间不足 10 资金时保留车内余矿。参见[采矿](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp)、[处理厂](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Processor.cpp)和[常量](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/ht.h)。
+1. 在 TOOLS 选 YARD START，建发电机和处理厂。第一次从总部建完处理厂，检查免费矿车。如果出口堵塞，腾空后才能交付。新矿车自动找矿。也可右键矿脉或处理厂。100 单位装满，按每 2 单位 20 资金入账。处理厂和仓库分别贡献 3,000、5,000 库容。仓满时暂停卸货，扩容或消费后继续。满车通常值 1,000，按整单位卸货，剩余空间不足 10 资金时保留车内余矿。参见[采矿](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp)、[处理厂](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Processor.cpp)和[常量](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/ht.h)。
 2. 用 OUTPOSTS 开局，先在 Barracks 生产警卫，再从 TECH 执行高级 Barracks。观察步兵生产暂停，另一条生产线仍可工作。高级 Barracks 花费 750，高级 VTS 花费 1,000，依据[运行时按建筑常量扣费](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Research.cpp)。每次更新最多扣 3，研发完成对整个阵营生效。点 X 撤销检查实付退款。自由放置不扣款，也不自动附送采矿车。
 3. 切换 EAST 在空地放置目标。WEST 分别用不同火力攻击步兵、载具与建筑。墙只接受明确攻击。试着移除监控中心或发电机，比较[塔的手动和自动开火](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tower.cpp)。Raider 近身接管后消耗自身，墙和防御塔不可接管。处理厂被接管时结转储蓄份额及正在交货的一台矿车。
 4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。再试对复制器下令、堵塞一个出口、断开复制器开关、清空资金和重新付款。费用按单价的三分之一取整。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)和[复制器](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Replicator.cpp)。

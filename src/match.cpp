@@ -59,12 +59,12 @@ std::vector<Mission> makeMissions() {
         {{61,15,{{guard,4},{eagle,3},{trooper,1}}},{61,48,{{broadsword,3},{eagle,3},{trooper,2}}},
          {61,31,{{broadsword,4},{hydra,2},{liberator,1},{cyclops,2},{guard,4}}}},3};
     all[2]={"TWIN PASSES",
-        {"THE RAIDERS HAVE A BASE OF THEIR OWN.","THEY MINE AND BUILD WHAT THEY SEND.","BREAK THREE ATTACKS, OR THEIR HQ."},
+        {"THE RAIDERS HAVE A BASE OF THEIR OWN.","THEY MINE AND BUILD WHAT THEY SEND.","BREAK THREE ATTACKS, OR THEIR YARD."},
         {{relayLost,0,lose,0,"THE RELAY HAS FALLEN"},
          {repelled,1,say,0,"FIRST ATTACK BROKEN"},
          {repelled,2,say,0,"SECOND ATTACK BROKEN"},
          {repelled,3,win,0,"THE PASSES ARE OURS"}},
-        {{"KEEP THE RELAY STANDING",relayLost,0,0},{"BREAK THREE ATTACKS",repelled,3,4},{"OR DESTROY THE EAST HQ",cleared,-1,0}},
+        {{"KEEP THE RELAY STANDING",relayLost,0,0},{"BREAK THREE ATTACKS",repelled,3,4},{"OR DESTROY THE EAST YARD",cleared,-1,0}},
         {}};
     all[3]={"BEACON RUN",
         {"AN OLD BEACON STANDS IN THE NORTH PASS.","REACH IT IN TWO MINUTES AND HOLD FOR","THREE SECONDS. THEN BREAK THREE ATTACKS."},

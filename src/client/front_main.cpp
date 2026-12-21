@@ -78,14 +78,13 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
 #ifdef WI_FRONT_TEST
-        std::printf("GENERATOR ready=%d R21=%d\n",int(art.reactor.ready()),int(art.reactor.hasEntrance()));
-        std::printf("YARD ready=%d T24=%d\n",int(art.yard.ready()),int(art.yard.hasEntrance()));
+        std::printf("STRUCTURES Generator=%d Yard=%d Barracks=%d\n",int(art.reactor.ready()),int(art.yard.ready()),int(art.barracks.ready()));
         if (review) reviewField(r.get(),art);
 #else
         (void)review;
 #endif
-        return ground && art.types==b::count && art.documents>=38 && !bad && !art.hd.broken &&
-            art.hd.packsRead>=22 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
+        return ground && art.types==b::count && art.documents>=35 && !bad && !art.hd.broken &&
+            art.hd.packsRead>=19 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }

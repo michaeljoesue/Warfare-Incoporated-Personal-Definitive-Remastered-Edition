@@ -1,4 +1,4 @@
-// node tools/Import-Barracks.cjs <Barracks T40 or T38 directory>
+// node tools/Import-Barracks.cjs <Barracks T40 directory>
 // Unpack the left (Near) wing at import time. The client needs no external
 // art directory, JSON parser or script engine.
 'use strict';
@@ -6,9 +6,8 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const check=(ok,msg)=>{if(!ok) throw Error(msg)};
 const source=fs.realpathSync(process.argv[2]);
-const t40=fs.existsSync(path.join(source,'768x768/Manifest.json'));
-const tiers=t40?[768,384,192]:[512,256,128];
-const version=t40?'T40':'T38';
+const tiers=[768,384,192];
+const version='T40';
 const stage=path.join(__dirname,'../assets/structures','barracks-'+randomUUID());
 const sha=b=>createHash('sha256').update(b).digest('hex').toLowerCase();
 function tier(n) {
@@ -17,11 +16,9 @@ function tier(n) {
         const [,hash,name]=line.match(/^([a-f0-9]{64})  (.+)$/i);
         return [name.replace(/^Barracks\//,''),hash.toLowerCase()];
     }));
-    const dir=fs.existsSync(path.join(root,'Barracks/Lights.json'))?'Barracks':'';
     function read(name) {
         check(/^[\w][\w./-]*$/.test(name)&&!name.includes('..')&&files.has(name),'Unknown file '+name);
-        const p=path.join(name.startsWith('Icons/')?source:root,
-            /^(Manifest\.json|LICENSE\.txt|Icons\/)/.test(name)?'':dir,name);
+        const p=path.join(name.startsWith('Icons/')?source:root,name);
         const b=fs.readFileSync(p);
         check(sha(b)===files.get(name),'Checksum '+name);
         return b;
@@ -32,7 +29,7 @@ function tier(n) {
           art.canvas.join()===[n,n].join() && art.anchorPx.join()===[n/2,n/2].join(),version+' layout');
     const lights=JSON.parse(read('Lights.json'));
     check(lights.backup.layer==='Battery' && !lights.backup.requiresMainPower,'Door reader battery');
-    if(t40) {
+    {
         const {Production,Dispatch,DispatchQueued}=art.actions;
         check(lights.backup.includedInBothBases && lights.backup.periodFrames===36 &&
               lights.backup.idleLayer==='BatteryIdle.png' && lights.room.op==='addWrap' &&
@@ -98,8 +95,7 @@ function tier(n) {
         }
         try {
             word(n);
-            const base={};
-            const layered=t40 && state!=='Ruin';
+            const layered=state!=='Ruin';
             function rgb(file) {
                 const im=png(key+file+'.png');
                 check(im.c===3 && im.w===n && im.h===n,'RGB plane '+key+file);
@@ -113,37 +109,17 @@ function tier(n) {
                 // tinting cannot turn the dim reader into a team-colour lamp.
                 if(id==='Off' && idle) for(let p=0;p<pixels;p++) for(let i=0;i<3;i++)
                     im.data[4*p+i]-=idle[3*p+i];
-                write(base[id]=im.data);
+                write(im.data);
             }
             if(state==='Ruin') continue;
-            const clips=[['Production',108],['Dispatch',63]];
-            if(layered) {
-                spans(idle,3);
-                spans(rgb('NearRoom'),3);
-                clips.push(['DispatchQueued',63]);
-            }
-            let dorm;
+            spans(idle,3);
+            spans(rgb('NearRoom'),3);
+            const clips=[['Production',108],['Dispatch',63],['DispatchQueued',63]];
             for(const [action,count] of clips) {
                 const clip=JSON.parse(read(key+action+'.json'));
                 check(clip.count===count && clip.frames.length===count && clip.loop===(action==='Production'),'Clip '+action);
-                const production=action==='Production';
-                // In T38 the window fades at both ends of the loop and is
-                // absent from Dispatch. Hold its full sample west of the
-                // card reader. Retain the original pulse and sliding doors.
-                if(!layered && production) dorm=plane(clip.frames[30].layers.NearOn,3);
                 for(const frame of clip.frames) {
                     const q=frame.layers,lit=plane(q.NearOn,3);
-                    if(!layered) for(let y=0;y<n;y++) for(let x=0;x<232*n/512;x++) {
-                        const p=y*n+x;
-                        for(let c=0;c<3;c++){
-                            const i=p*3+c,b=base.On[4*p+c];
-                            if(production)lit[i]=dorm[i];
-                            else if(dorm[i]) {
-                                const value=((b+lit[i])&255)+((b+dorm[i])&255)-b;
-                                lit[i]=Math.min(255,Math.max(0,value))-b;
-                            }
-                        }
-                    }
                     spans(q.NearOff&&plane(q.NearOff,3),3);
                     spans(lit,3);
                     spans(q.NearTeamColor&&plane(q.NearTeamColor,1),1);

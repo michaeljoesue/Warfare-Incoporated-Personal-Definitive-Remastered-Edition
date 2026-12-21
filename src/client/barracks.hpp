@@ -7,6 +7,8 @@ struct BarracksClock {
     static constexpr int productionFrames=108,dispatchFrames=63;
     static constexpr int last=productionFrames,queued=last+dispatchFrames,total=queued+dispatchFrames;
     int frame=-1;
+    float opening() const;
+    float reader() const;
     static BarracksClock at(const World&,const Actor&,float fraction);
 };
 class BarracksArt {
@@ -15,7 +17,6 @@ class BarracksArt {
 public:
     void load(SDL_Renderer*,const std::filesystem::path&);
     bool ready() const { return bool(pack); }
-    bool hasQueuedTrack() const;
     bool icon(SDL_Renderer*,float x,float y,int side) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,BarracksClock,
               float darkness,bool powered,bool flash=false,bool ghost=false,

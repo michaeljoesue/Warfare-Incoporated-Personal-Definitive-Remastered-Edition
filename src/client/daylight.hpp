@@ -54,7 +54,6 @@ public:
     bool icon(SDL_Renderer*,float x,float y,int side) const;
     float coverage(int state,float x,float y) const;
     const std::vector<GeneratorLamp>& lamps(int state) const;
-    bool hasEntrance() const;
     float entrance(GeneratorClock clock,int state,bool powered) const;
     float beacon(GeneratorClock clock,float darkness) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,double age,

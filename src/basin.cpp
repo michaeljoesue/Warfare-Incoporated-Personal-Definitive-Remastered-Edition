@@ -110,7 +110,7 @@ const char* World::requirement(int side,int k) const {
         if (!first(side,k==count?hrc:vts)) return k==count?"NEED BARRACKS":"NEED VTS";
         return nullptr;
     }
-    if (!first(side,source(k))) return source(k)==hq?"NEED HQ":source(k)==hrc?"NEED BARRACKS":"NEED VTS";
+    if (!first(side,source(k))) return source(k)==hq?"NEED YARD":source(k)==hrc?"NEED BARRACKS":"NEED VTS";
     if (constructible(k) && k!=generator && !first(side,generator)) return "GENERATOR";
     if ((k==warehouse || k==bullpup) && !first(side,processor)) return "PROCESSOR";
     if ((k==gatling || k==rocket) && !first(side,radar)) return "SURVEILLANCE";

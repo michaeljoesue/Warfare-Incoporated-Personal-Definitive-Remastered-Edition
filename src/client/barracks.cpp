@@ -1,5 +1,6 @@
 #include "barracks.hpp"
 #include "structure_art.hpp"
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <list>
@@ -26,6 +27,26 @@ BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
         progress+=w.grid(a.side).brownout()?((w.ticks&1)+double(fraction))*.5:fraction;
     }
     return {int(progress*2.4+1e-6)%productionFrames};
+}
+
+// Only the built-in art needs scalar poses. Both renderers use at() above.
+float BarracksClock::opening() const {
+    if (frame<last) return 0;
+    const int i=(frame-last)%dispatchFrames;
+    if (i<4 || i>50) return 0;
+    if (i<=10) return std::min(i-3,5)*.1f;
+    if (i<15) return (i-5)*.1f;
+    return i<=42?1.f:(51-i)/9.f;
+}
+float BarracksClock::reader() const {
+    constexpr float weak=.09f;
+    if (frame<0) return weak;
+    const int i=frame>=last?(frame-last)%dispatchFrames:frame;
+    const float pulse=.5f-.5f*std::cos((i%36)*.174532925f);
+    if (frame<last) return weak+(1-weak)*pulse;
+    if (i<3) return .86f+.046f*i;
+    if (frame>=queued) return i<56?1.f:1-(1-pulse)*(i-56)/7.f;
+    return i<=51?1.f:weak+(1-weak)*(63-i)/12.f;
 }
 
 namespace {
@@ -85,7 +106,7 @@ struct Endpoint {
     Surface base;
     Plane idleReader,room;
     std::vector<Delta> frames;
-    void load(const fs::path& path,unsigned n,bool ruin,bool t40) {
+    void load(const fs::path& path,unsigned n,bool ruin) {
         const auto size=fs::file_size(path);
         checkPack(size>=4+9*n*n && size<=64*1024*1024);
         bytes.data.resize(std::size_t(size));
@@ -96,8 +117,8 @@ struct Endpoint {
         bytes.read(base.on.data(),4*n*n);
         bytes.read(base.mask.data(),n*n);
         if (!ruin) {
-            if (t40) { idleReader.load(bytes,n,3); room.load(bytes,n,3); }
-            frames.resize(t40?BarracksClock::total:BarracksClock::queued);
+            idleReader.load(bytes,n,3); room.load(bytes,n,3);
+            frames.resize(BarracksClock::total);
         }
         for (auto& f:frames) {
             f.off.load(bytes,n,3); f.on.load(bytes,n,3);
@@ -138,7 +159,7 @@ Pixel color(const Surface& s,int i,int side) {
 }
 }
 struct BarracksArt::Pack {
-    int canvas=512;
+    static constexpr int canvas=768;
     Variant variants[3][3];
     Texture icons[maxSides];
     Surface day,night;
@@ -175,10 +196,8 @@ void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
     try {
         std::string header;
         if (!std::getline(std::ifstream(dir/"rig.txt"),header)) return;
-        const bool t40=header=="Barracks-T40";
-        if (!t40 && header!="Barracks-T38") return;
+        if (header!="Barracks-T40") return;
         auto p=std::make_shared<Pack>();
-        if (t40) p->canvas=768;
         material::icons(r,dir/"Icons"/"128",p->icons);
         for (int level=0;level<3;++level) {
             const unsigned n=unsigned(p->canvas)>>level;
@@ -187,14 +206,13 @@ void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
             for (int s=0;s<3;++s) {
                 const std::string state=s==0?"Normal":s==1?"Damaged":"Ruin";
                 auto& v=p->variants[level][s];
-                v.day.load(root/(state+"Day.bin"),n,s==2,t40);
-                v.night.load(root/(state+"Night.bin"),n,s==2,t40);
+                v.day.load(root/(state+"Day.bin"),n,s==2);
+                v.night.load(root/(state+"Night.bin"),n,s==2);
             }
         }
         pack=std::move(p);
     } catch (const std::exception& error) { SDL_Log("Barracks: %s",error.what()); }
 }
-bool BarracksArt::hasQueuedTrack() const { return pack && pack->canvas==768; }
 bool BarracksArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect dst{x-15,y-15,30,30};
     return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&dst);
@@ -204,7 +222,6 @@ bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,Barrac
     if (!pack || state<0 || state>3) return false;
     const bool site=state==3;
     const int level=material::tier(r,spanPx,pack->canvas/4),night=site?0:material::channel(darkness*255);
-    if (!hasQueuedTrack() && clock.frame>=BarracksClock::queued) clock.frame-=BarracksClock::dispatchFrames;
     const Key k{level,site?0:state,site?maxSides:side,state<2?clock.frame:-1,night,powered && state<2};
     const SDL_FRect dst{x+48-spanPx/2,y+48-spanPx/2,spanPx,spanPx};
     try {

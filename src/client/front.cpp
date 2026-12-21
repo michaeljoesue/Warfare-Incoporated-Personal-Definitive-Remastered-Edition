@@ -100,7 +100,7 @@ void Front::start(const Setup& wanted) {
     enter();
     field->tell(s.mode==Mode::story?field->match.story()->brief.front():
         s.fourWay()?"YOU ARE CYAN   /   DEFEAT ALL THREE RIVALS   /   NO ALLIANCES":
-        s.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"DESTROY THE EAST HEADQUARTERS");
+        s.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"DESTROY THE EAST CONSTRUCTION YARD");
 }
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);

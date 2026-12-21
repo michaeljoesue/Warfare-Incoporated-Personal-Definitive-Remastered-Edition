@@ -184,7 +184,7 @@ void View::reset(int layout) {
         auto next=match.setup;
         next.map=layout+1;
         adopt(Match::begin(next));
-        tell(next.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"NEW MAP   /   SPACE TO START");
+        tell(next.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"NEW MAP   /   SPACE TO START");
         return;
     }
     cam.x=cam.y=0; scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear();
@@ -253,7 +253,7 @@ std::vector<Item> View::items() {
         add(count); add(count+1);
     } else if (tab==3) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
-            list.push_back({k,k==hq?"YARD (HQ)":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
+            list.push_back({k,k==hq?"YARD":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
     } else if (page && match.free()) {
         list={{waterBrush,"RIVER","BLOCKED"},{bridgeBrush,"BRIDGE","ON WATER"},
               {roadBrush,"ROAD","LINKS TO ROADS"},{addRock,"CLIFF","BLOCKED"},
@@ -265,7 +265,7 @@ std::vector<Item> View::items() {
               {eraseTile,"ERASE","ANY TILE"},{damage,"DAMAGE","-50 HP"},
               {grant,"ADD CREDITS","+5000"},{clearMoney,"EMPTY FUNDS","0 CR"},
               {grow,"REGROWTH",world.regrowth==0?"OFF":world.regrowth==1?"100 SEC":"200 SEC"},
-              {baseMap,"HQ START","RESET"},{readyMap,"OUTPOSTS","RESET"},{blankMap,"EMPTY MAP","RESET"}};
+              {baseMap,"YARD START","RESET"},{readyMap,"OUTPOSTS","RESET"},{blankMap,"EMPTY MAP","RESET"}};
     }
     return list;
 }
@@ -400,7 +400,7 @@ void View::command(int which) {
                 auto* u=world.get(id);
                 return u && portable(u->kind) && u->def().period;
             })) { assault=true; tell("RIGHT CLICK THE DESTINATION"); return; }
-        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE HQ GOES"); }
+        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE YARD GOES"); }
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
                 v->clearOrders(); v->action=v->cargo?haul:seek;

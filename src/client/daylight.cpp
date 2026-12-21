@@ -25,7 +25,7 @@ Atmosphere sky(double phase) {
 float intensity(const Actor& a,bool shortage,double ticks) {
     if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
     // The damaged Generator artwork already has a different set of working lamps.
-    if (a.kind==generator || a.kind==hq) return shortage?0.f:1.f;
+    if (a.kind==generator || a.kind==hq || a.kind==hrc) return shortage?0.f:1.f;
     const double phase=ticks+a.id*3.17;
     float gain=1;
     if (2*a.hp<a.def().hp) gain=std::fmod(phase,31.)<2.5?.18f:.68f+.11f*float(std::sin(phase*1.37));
@@ -135,7 +135,7 @@ struct Lighting::Buffer {
         const auto& world=v.world;
         const double ticks=double(world.ticks)+v.subTick;
         const float lamps=lampLevel(night);
-        const bool custom=v.showArt && v.art.sharp && v.art.reactor.ready();
+        const bool custom=v.showArt && v.art.reactor.ready();
         const bool yard=v.showArt && v.art.yard.ready();
         for (const auto& a:world.all) {
             if (!a.ready() || a.kind<eagle || a.kind==wall || (a.kind==bullpup && a.service) ||
@@ -154,8 +154,8 @@ struct Lighting::Buffer {
                 const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
                 glow(x,y-12,15,signal,f*pulse);
                 if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
-            } else if (a.kind==hrc && v.showArt && v.art.barracks.ready()) {
-                // The T38 endpoints already include flood, steps and reader.
+            } else if (a.kind==hrc || (a.kind==hq && !yard)) {
+                // These lamps are part of the building. No generic exterior pool.
                 continue;
             } else if (a.kind==hq && yard) {
                 const auto& art=v.art.yard;

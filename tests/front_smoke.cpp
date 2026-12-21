@@ -73,7 +73,7 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> png(
         SDL_CreateSurface(14,12,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
     check(bool(png),"fixture surface");
-    for (std::string name:{"ltank","HQ"}) {
+    for (std::string name:{"ltank","Radar"}) {
         const bool tank=name=="ltank";
         const auto stem=name+".anir";
         files.push_back(classic/(stem+".txt"));
@@ -107,11 +107,23 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     // Even a legacy directory containing ore images must not install them.
     for (auto name:{"Galaxite1a.png","Galaxite2b.png","Galaxite3c.png"})
         fs::copy_file(icon,icons/name);
+    // A stale installation must never resurrect a retired portrait or strip.
+    for (auto old:{"HQ","HRC","Reactor"}) {
+        auto path=classic/(std::string(old)+".anir.txt");
+        fs::copy_file(smokeStrip,path);
+        fs::copy_file(icon,classic/(std::string(old)+".anir_0_0.png"));
+    }
     b::ui::Art fieldArt;
     fieldArt.loadFrom(r,dir);
     for (int tier=0;tier<3;++tier) for (int variant=0;variant<3;++variant)
         check(!fieldArt.has(b::count+tier,40+variant),"legacy ore sprite imported");
     for (auto name:{"Galaxite1a.png","Galaxite2b.png","Galaxite3c.png"}) fs::remove(icons/name);
+    for (int k:{b::hq,b::hrc,b::generator})
+        check(!fieldArt.has(k,0) && !fieldArt.portrait(r,k,0,0,0),"retired building artwork");
+    for (auto old:{"HQ","HRC","Reactor"}) {
+        fs::remove(classic/(std::string(old)+".anir.txt"));
+        fs::remove(classic/(std::string(old)+".anir_0_0.png"));
+    }
     check(fieldArt.audio==dir/"sounds" && fieldArt.cues==dir/"all.sfx","bundled sound paths");
     {
         std::ofstream cues(fieldArt.cues);
@@ -752,12 +764,12 @@ static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
                     v.art.yard.draw(r,x,y,side,state,{age,side?78.75:0},sky.darkness,power,false,false,&masks):
                     v.art.reactor.draw(r,x,y,side,state,age,sky.darkness,power,false,false,&masks);
                 check(drawn && masks.size()==1,"missing night material coverage");
-                if (yard && v.art.yard.hasEntrance()) {
+                if (yard) {
                     const int resolution=z<=1?256:z<=2?512:1024;
                     check(masks.front().texture->w==resolution && masks.front().texture->h==resolution,
                           "yard zoom tier");
                 }
-                if (!yard && v.art.reactor.hasEntrance()) {
+                if (!yard) {
                     const int resolution=z<=1?128:z<=2?256:512;
                     check(masks.front().texture->w==resolution && masks.front().texture->h==resolution,
                           "generator zoom tier");
@@ -1057,7 +1069,18 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     auto& w=v.world;
     v.reset(2); v.cam.zoom=3; v.center(b::cell(11,8)); v.x=1050; v.y=99;
     v.cam.x-=12;
-    if (pictures) check(v.art.barracks.hasQueuedTrack(),"missing Barracks T40");
+    using Clock=b::ui::BarracksClock;
+    for (int track:{Clock::last,Clock::queued}) {
+        for (int i=0;i<Clock::dispatchFrames;++i) {
+            const Clock pose{track+i};
+            check((pose.opening()==1)==(i>=15 && i<=42) && pose.reader()>=.09f && pose.reader()<=1,
+                  "built-in door interval or battery");
+        }
+        check(Clock{track+8}.opening()==Clock{track+10}.opening(),"built-in door hold");
+    }
+    check(Clock{}.reader()==Clock{0}.reader() && Clock{18}.reader()==Clock{54}.reader() &&
+          Clock{Clock::queued+62}.reader()>Clock{Clock::last+62}.reader(),"reader handoff");
+    if (pictures) check(v.art.barracks.ready(),"missing Barracks T40");
     w.light={1,0}; w.fog=0;
     const int id=w.spawn(0,b::hrc,b::cell(11,7));
     const int gen=w.spawn(0,b::generator,b::cell(14,7));
@@ -1067,8 +1090,20 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     auto sample=[&](float t=0.f){return b::ui::BarracksClock::at(w,a,t).frame;};
     auto shot=[&](std::string label) {
         v.until=0;
-        if (pictures) frame(f,r,(root/("barracks-"+label+".png")).string().c_str());
-        else f.draw(r);
+        if (pictures) {
+            frame(f,r,(root/("barracks-"+label+".png")).string().c_str());
+            // Simulate missing private packs, retaining units and terrain.
+            b::ui::GeneratorArt generator;
+            b::ui::YardArt yard;
+            b::ui::BarracksArt barracks;
+            std::swap(v.art.reactor,generator);
+            std::swap(v.art.yard,yard);
+            std::swap(v.art.barracks,barracks);
+            frame(f,r,(root/("fallback-"+label+".png")).string().c_str());
+            std::swap(v.art.reactor,generator);
+            std::swap(v.art.yard,yard);
+            std::swap(v.art.barracks,barracks);
+        } else f.draw(r);
     };
     auto advance=[&](int n){while (n-->0) v.step();};
     check(sample()==-1,"idle barracks");
@@ -1145,7 +1180,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     auto& w=v.world;
     v.art.load(r);
     v.art.sharp=v.showArt=true;
-    check(v.art.reactor.hasEntrance() && v.art.yard.hasEntrance(),"missing R21 or T24 art");
+    check(v.art.reactor.ready() && v.art.yard.ready(),"missing R21 or T24 art");
     barracksReview(f,r,root,true);
     v.reset(2);
     smokeBoundary(r,v,root);
@@ -1479,7 +1514,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int state:{0,1}) {
         int feet=0,indicators=0;
         for (const auto& point:reactor.lamps(state)) {
-            if (reactor.hasEntrance() && !state && point.tint==b::ui::GeneratorLamp::ice && point.y>10) {
+            if (!state && point.tint==b::ui::GeneratorLamp::ice && point.y>10) {
                 check(!point.emission.front(),"entrance still on main light track");
                 ++indicators;
             } else check(point.emission.front()>0,"lamp without emission");
@@ -1488,7 +1523,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                 feet|=point.x<0?1:2;
             }
         }
-        check(feet==3 && indicators==(reactor.hasEntrance() && !state?2:0),"generator lamp assignment");
+        check(feet==3 && indicators==(!state?2:0),"generator lamp assignment");
         for (float night:{0.f,1.f}) {
             const auto first=sample(state,night,1,0,fan);
             auto previous=first;
@@ -1521,7 +1556,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             check(start!=sample(state,1,grid,1.25,fan) && start==sample(state,1,grid,12.5,fan),"rotor phase");
         }
     }
-    if (reactor.hasEntrance()) {
+    {
         // Sample the two lenses independently of the rotor and warning lamps.
         for (const float n:{0.f,1.f}) for (const int x:{29,39}) {
             const SDL_Rect door{x,49,6,7};
@@ -1603,7 +1638,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     };
     checkNoReflection();
     w.light={3,0}; shot("generator-night");
-    if (reactor.hasEntrance()) {
+    {
         // Record one full powered cycle from the running world, at its
         // native 30 samples/s, with no changes to simulation speed.
         const SDL_Rect region{80,208,240,208};
@@ -1751,6 +1786,11 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.fog=2; shot("fog-classic");
     const auto& yard=v.art.yard;
     check(yard.ready(),"private yard pack");
+    for (int i=0;i<360;++i) {
+        YardClock clock;
+        clock.work=i;
+        check(clock.welding()==(yard.lights(clock).arc>0),"built-in weld timing");
+    }
     const auto& crane=yard.lights({}).crane;
     check(crane.ground.y-crane.lens.y>15 && yard.lamps()[b::ui::YardLamp::flood].ground.x<-20,
           "yard projected lamp targets");
@@ -1780,7 +1820,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return out;
     };
     for (int state:{0,1}) {
-        if (yard.hasEntrance()) {
+        {
             YardClock bright(0),dark(0);
             bright.cool=1; dark.cool=6;
             for (const float light:{0.f,1.f}) {
@@ -1797,7 +1837,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
             for (int j=0;j<38*30;++j) {
                 const YardClock t(j*12.5/30,j*12.5/30);
-                check((!reactor.hasEntrance() || yard.entrance(t,state,true)==reactor.entrance(GeneratorClock(j*12.5/30),0,true)) &&
+                check(yard.entrance(t,state,true)==reactor.entrance(GeneratorClock(j*12.5/30),0,true) &&
                       (yard.entrance(t,state,true)>0)==(j%38<6) && !yard.entrance(t,state,false) &&
                       !yard.entrance(t,2,true),"yard gate clock");
             }
@@ -1917,7 +1957,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             if (load) for (int id:demand) check(w.erase(id),"remove yard test load");
         }
     }
-    if (yard.hasEntrance()) {
+    {
         // A real HRC job is long enough for a complete work loop. Sample at
         // 30 Hz between simulation updates, including the first wrap.
         check(!w.order(testYard,b::hrc,b::cell(9,2)),"yard cycle order");

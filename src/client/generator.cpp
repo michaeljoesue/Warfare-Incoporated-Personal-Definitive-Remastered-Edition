@@ -348,7 +348,6 @@ struct Layers {
 };
 }
 struct GeneratorArt::Pack {
-    bool r21=false;
     std::array<float,30> blink{};
     std::array<float,GeneratorClock::coolPeriod> cold{};
     Layers layers[3];
@@ -381,15 +380,14 @@ struct GeneratorArt::Pack {
         std::istringstream in(readFile(dir/"rig.txt"));
         in.imbue(std::locale::classic());
         std::string tag;
-        verify(bool(in>>tag) && (tag=="Generator-R21" || (!level && tag=="Generator-R11")));
-        if (!level) r21=tag=="Generator-R21";
+        verify(bool(in>>tag) && tag=="Generator-R21");
         auto gain=[&](float& value) {
             float v=0;
             verify(bool(in>>v) && v>=0 && v<=1 && (!level || value==v));
             value=v;
         };
         for (auto& value:blink) gain(value);
-        if (r21) {
+        {
             // The source contains one pulse and one gap. The extra three
             // gaps stay zero, leaving all six fade samples untouched.
             for (int i=0;i<GeneratorClock::coolPulse+GeneratorClock::coolGap;++i) {
@@ -399,7 +397,7 @@ struct GeneratorArt::Pack {
         }
         for (int i=0;i<3;++i) {
             const std::string state=i==2?"Ruin":i?"Damaged":"Normal";
-            layers[i].load(in,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"),level,r21 && i==0);
+            layers[i].load(in,dir/state,i==2?0:i?5:9,dir/"LampWeights"/(state+".png"),level,i==0);
         }
         verify(!(in>>tag));
     }
@@ -409,10 +407,8 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
     try {
         auto next=std::make_shared<Pack>();
         next->loadLevel(dir,0);
-        if (next->r21) {
-            next->loadLevel(dir/"256x256",1);
-            next->loadLevel(dir/"128x128",2);
-        }
+        next->loadLevel(dir/"256x256",1);
+        next->loadLevel(dir/"128x128",2);
         material::icons(r,dir/"Icons"/"128",next->icons);
         pack=std::move(next);
     } catch (const std::exception& e) {
@@ -420,7 +416,6 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
         if (fs::exists(dir/"rig.txt",error)) SDL_Log("Generator load failed: %s (%s)",e.what(),SDL_GetError());
     }
 }
-bool GeneratorArt::hasEntrance() const { return pack && pack->r21; }
 float GeneratorArt::entrance(GeneratorClock clock,int state,bool powered) const {
     return pack && !state && powered?pack->cold[clock.cool]:0.f;
 }
@@ -446,7 +441,7 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
     const GeneratorClock clock(state<2?age:0);
     const int night=state==3?0:channel(darkness*255);
     const bool powered=state<2 && power>0;
-    const int level=pack->r21?material::tier(r,extent,128):0;
+    const int level=material::tier(r,extent,128);
     const Key key{state,side,night,level,powered,powered && night>0 && coolReflections};
     const float pulse=state<2?beacon(clock,darkness):0;
     // Keep every canvas centred on the existing two-by-two footprint.
