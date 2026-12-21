@@ -1588,7 +1588,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         }
         return out;
     };
-    const SDL_Rect lower{0,32,74,40},fan{27,14,20,13},whole{0,0,74,74};
+    // The 52-degree rotor patch reaches row 35 on the 74-pixel canvas.
+    // Keep the outage probe below the moving blades, including the filter margin.
+    const SDL_Rect lower{0,37,74,35},fan{27,14,20,13},whole{0,0,74,74};
     // At 52 degrees the feet and rubble extend into the old 44-degree
     // sample. Check the clear rows below each silhouette and the ground
     // on both sides of its base, all inside the 74px destination.
@@ -1659,8 +1661,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
             check(pulse[0]>0 && std::abs(pulse[1]-pulse[0])<pulse[0]/4,"beacon on main circuit");
         }
-        check(sample(state,1,0,0,lower)==sample(state,1,0,6.25,lower) &&
-              sample(state,1,0,0,lower)!=sample(state,1,1,0,lower),"regular lamps on outage");
+        const auto unpowered=sample(state,1,0,0,lower);
+        check(unpowered==sample(state,1,0,6.25,lower) && unpowered==sample(state,1,0,12.5,lower) &&
+              unpowered!=sample(state,1,1,0,lower),"regular lamps on outage");
         for (float grid:{0.f,1.f}) {
             const auto start=sample(state,1,grid,0,fan);
             check(start==sample(state,1,grid,12.5/60,fan) && start!=sample(state,1,grid,12.5/30,fan) &&
