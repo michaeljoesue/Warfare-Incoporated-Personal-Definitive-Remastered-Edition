@@ -14,21 +14,25 @@
 namespace wi::basin::ui {
 YardClock::YardClock(double age,double progress) {
     // 12.5 ticks/s. Each fan has 30 poses per revolution. The independent
-    // 360-pose crane loop takes 150 ticks at 30 Hz. Idle is pose zero.
+    // 360-pose work loop takes 75 paid ticks at 60 Hz. Idle is pose zero.
     const GeneratorClock shared(age);
     blink=shared.blink;
     cool=shared.cool;
     fan=shared.rotor/2;
-    work=int(std::fmod(std::max(0.,progress),150.)*2.4+1e-6)%360;
+    work=int(std::fmod(std::max(0.,progress),75.)*4.8+1e-6)%360;
 }
 YardClock YardClock::at(const World& w,const Actor& a,float subTick) {
     double progress=0;
+    bool stalled=false;
     if (a.site && a.n) {
         const int kind=a.queue[0];
         const int next=cost(kind)*(a.work+1)/duration(kind)-a.paid;
-        progress=a.work+(w.team[a.side].credits>=next?double(subTick):0.);
+        stalled=w.team[a.side].credits<next;
+        progress=a.work+(stalled?0.:double(subTick));
     }
-    return {double(w.ticks-a.born)+subTick,progress};
+    YardClock clock(double(w.ticks-a.born)+subTick,progress);
+    clock.stalled=stalled;
+    return clock;
 }
 namespace {
 namespace fs=std::filesystem;
@@ -106,7 +110,7 @@ struct Bank {
             p+=len;
         }
     }
-    const Bytes& sample(YardClock clock) {
+    const Bytes& seek(YardClock clock) {
         if (base.empty()) {
             Bytes pixels(offsets[1]-offsets[0]);
             file.seekg(offsets[0]);
@@ -122,10 +126,84 @@ struct Bank {
         if (clock.fan) apply(clock.fan+361,true);
         return scratch;
     }
+
+    // T45 bakes the blue-white arc into Off, Power and the colour mask.
+    // Keep a small, unlit material sample for the current pass. Never replace
+    // the complete crane pose, fan phase, silhouette or unrelated lights.
+    struct Material { Pixel body,power; Uint8 team; };
+    std::vector<Material> clean;
+    int source=-1,left=0,top=0,width=0;
+    const Bytes& sample(YardClock clock,int size,const std::array<YardLights,360>& track) {
+        const int ref=clock.unlitPose();
+        if (ref==clock.work) return seek(clock);
+        const auto spot=track[clock.work].weld;
+        const float scale=size/extent;
+        const float cx=(spot.x+half)*scale,cy=(spot.y+half)*scale;
+        constexpr float reach=17.f;
+        const int x0=std::max(0,int(cx-reach*scale)),x1=std::min(size,int(cx+reach*scale)+1);
+        const int y0=std::max(0,int(cy-reach*scale)),y1=std::min(size,int(cy+reach*scale)+1);
+        if (source!=ref) {
+            YardClock quiet;
+            quiet.work=ref;
+            const auto& background=seek(quiet);
+            // Allow the tip to travel along the seam without another seek.
+            const int margin=int(3*scale)+1;
+            left=std::max(0,x0-margin);
+            top=std::max(0,y0-margin);
+            width=std::min(size,x1+margin)-left;
+            const int height=std::min(size,y1+margin)-top;
+            clean.resize(width*height);
+            for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
+                const int i=(top+y)*size+left+x,p=4*count+3*i;
+                clean[y*width+x]={{background[4*i],background[4*i+1],background[4*i+2],255},
+                                  {background[p],background[p+1],background[p+2],255},background[7*count+i]};
+            }
+            source=ref;
+        }
+        seek(clock);
+        verify(x0>=left && x1<=left+width && y0>=top && (y1-top)*width<=int(clean.size()));
+        // A pack with actual signed weld planes already has clean base pixels.
+        for (const auto& run:changed)
+            if (run.first<17u*count && run.end>11u*count) return scratch;
+        for (int y=y0;y<y1;++y) {
+            const int start=y*size+x0;
+            touch(7*count+start,x1-x0);
+            if (clock.stalled) {
+                touch(4*start,4*(x1-x0));
+                touch(4*count+3*start,3*(x1-x0));
+            }
+            for (int x=x0;x<x1;++x) {
+                const float dx=(x+.5f-cx)/scale,dy=(y+.5f-cy)/scale;
+                const float d2=dx*dx+dy*dy;
+                if (d2>=reach*reach) continue;
+                const int i=y*size+x;
+                const auto& dry=clean[(y-top)*width+x-left];
+                auto& mask=scratch[7*count+i];
+                if (!clock.stalled) {
+                    // White-hot metal has no faction dye. In the fringe only
+                    // retain paint that was already present before the flash.
+                    const float metal=std::clamp((d2-49.f)/72.f,0.f,1.f);
+                    mask=channel(metal*std::min(mask,dry.team));
+                    continue;
+                }
+                const float blend=std::min(1.f,(reach*reach-d2)/(reach*reach-100.f));
+                auto restore=[&](Uint8& value,Uint8 unlit) {
+                    value=channel(value+(unlit-value)*blend);
+                };
+                restore(mask,dry.team);
+                auto rgb=[&](int p,Pixel color) {
+                    restore(scratch[p],color.r); restore(scratch[p+1],color.g); restore(scratch[p+2],color.b);
+                };
+                rgb(4*i,dry.body);
+                rgb(4*count+3*i,dry.power);
+            }
+        }
+        return scratch;
+    }
 };
 struct Key {
     int state,side,night,work,fan,level;
-    bool power;
+    bool power,stalled;
     float pulse,cold;
     bool operator==(const Key&) const=default;
 };
@@ -161,7 +239,7 @@ struct Frame {
                     // the work pose. The independent gate layer already
                     // contains the local halo and the moving crane occlusion.
                     const float main=key.power?mix(4*N+j,lamp):0;
-                    const float arc=mix(11*N+j,n)-mix(14*N+j,n);
+                    const float arc=key.stalled?0.f:mix(11*N+j,n)-mix(14*N+j,n);
                     const float door=key.cold>0?key.cold*mix(17*N+j,n):0;
                     return channel(v+response*reflectedLight+main+key.pulse*night[8*N+j]+arc+door);
                 };
@@ -224,8 +302,8 @@ struct YardArt::Pack {
         const int sizePx=sizes[key.level];
         auto& state=bank[key.level][key.state];
         try {
-            const auto& day=state[0].sample(clock);
-            const auto& night=state[1].sample(clock);
+            const auto& day=state[0].sample(clock,sizePx,tracks);
+            const auto& night=state[1].sample(clock,sizePx,tracks);
             if (key.level==0) f.shade(day,night,large);
             else if (key.level==1) f.shade(day,night,medium);
             else f.shade(day,night,small);
@@ -289,7 +367,7 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
     if (state==2) clock={};
     const int level=material::tier(r,extent,256);
     const Key key{state,side,material::channel(darkness*255),clock.work,clock.fan,level,
-                  powered && state!=2,state==2?0.f:beacon(clock,darkness),entrance(clock,state,powered)};
+                  powered && state!=2,clock.stalled,state==2?0.f:beacon(clock,darkness),entrance(clock,state,powered)};
     const SDL_FRect dst{x+64-half,y+64-half,extent,extent};
     try {
         auto* t=pack->get(r,key,clock);
@@ -300,7 +378,11 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
     } catch (const std::exception& e) { SDL_Log("Yard frame failed: %s",e.what()); return false; }
 }
 const std::array<YardLamp,7>& YardArt::lamps() const { return pack->fixed; }
-const YardLights& YardArt::lights(YardClock clock) const { return pack->tracks.at(clock.work); }
+YardLights YardArt::lights(YardClock clock) const {
+    auto result=pack->tracks.at(clock.work);
+    if (clock.stalled) result.arc=0;
+    return result;
+}
 float YardArt::beacon(YardClock clock,float darkness) const {
     return pack?pack->blink.at(clock.blink)*lampLevel(darkness):0;
 }
