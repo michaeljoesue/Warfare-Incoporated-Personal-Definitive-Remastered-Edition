@@ -1512,28 +1512,31 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return out;
     };
     const SDL_Rect lower{0,32,74,40},fan{27,14,20,13},whole{0,0,74,74};
-    // Compare visible RGB, not backbuffer padding. Both strips sample
-    // transparent texels inside the same filtered 74px sprite. The lower
-    // one also covers the former projection onto the ground.
+    // At 52 degrees the feet and rubble extend into the old 44-degree
+    // sample. Check the clear rows below each silhouette and the ground
+    // on both sides of its base, all inside the 74px destination.
     int maxGroundDelta=0,rawDifferences=0;
     for (int state:{0,1,2,3}) for (float night:{0.f,1.f}) {
-        const int below=state==1?70:state==2?69:67;
-        const auto bottom=sample(state,night,1,0,{0,below,74,4});
-        rawDifferences+=bottom!=sample(state,night,1,0,{0,80,74,4});
-        const SDL_Rect area{100,100,74,84};
+        const int below=state==1?73:state==2?71:69;
+        const int rows=74-below;
+        const auto bottom=sample(state,night,1,0,{0,below,74,rows});
+        rawDifferences+=bottom!=sample(state,night,1,0,{0,80,74,rows});
+        const SDL_Rect area{100,100,74,85};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
         auto rgb=[&](int x,int y){
             Uint8 red{},green{},blue{},alpha{};
             check(image && SDL_ReadSurfacePixel(image.get(),x,y,&red,&green,&blue,&alpha),"ground colour");
             return std::array<int,3>{red,green,blue};
         };
-        for (int x=0;x<74;++x) for (int y=0;y<4;++y) {
-            const auto clear=rgb(x,y),base=rgb(x,y+below),outside=rgb(x,y+80);
+        for (int x=0;x<74;++x) for (int y=61;y<74;++y) {
+            const int edge=std::min(x,73-x);
+            if (y<below && edge>=(y<67?7:16)) continue;
+            const auto clear=rgb(x,y%4),base=rgb(x,y),outside=rgb(x,80+y%4);
             for (int c=0;c<3;++c) {
                 maxGroundDelta=std::max(maxGroundDelta,std::abs(base[c]-outside[c]));
                 if (clear[c]!=base[c] || maxGroundDelta>1)
                     std::fprintf(stderr,"ground state=%d light=%.0f xy=%d,%d channel=%d clear=%d base=%d outside=%d\n",
-                                 state,night,x,y+below,c,clear[c],base[c],outside[c]);
+                                 state,night,x,y,c,clear[c],base[c],outside[c]);
                 check(clear[c]==base[c] && maxGroundDelta<=1,"generator ground projection");
             }
         }
@@ -1588,7 +1591,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     {
         // Sample the two lenses independently of the rotor and warning lamps.
         for (const float n:{0.f,1.f}) for (const int x:{29,39}) {
-            const SDL_Rect door{x,49,6,7};
+            const SDL_Rect door{x,51,6,7};
             const auto lit=sample(0,n,1,12.5/30,door),unlit=sample(0,n,1,6*12.5/30,door);
             check(lit!=unlit && lit==sample(0,n,1,39*12.5/30,door),"entrance missing or out of phase");
             for (int j=6;j<38;++j)
@@ -1733,10 +1736,10 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
             return total/(16*radius*radius);
         };
-        return std::array{brightness(174,41),brightness(174,90),brightness(174,120),
+        return std::array{brightness(174,44),brightness(174,102),brightness(174,121),
                           brightness(99,115),brightness(248,115),brightness(133,186),brightness(215,186),
                           brightness(174,186),brightness(174,3,2),brightness(65,104),brightness(283,104),
-                          brightness(12,165),brightness(421,186),brightness(503,186),brightness(462,120)};
+                          brightness(12,165),brightness(421,186),brightness(503,186),brightness(462,121)};
     };
     // Isolate the work light on the same ground before and after a
     // brownout. The other grid stays powered throughout this comparison.
