@@ -167,9 +167,9 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
-        reactor.load(r,dir/"structures"/"generator");
-        yard.load(r,dir/"structures"/"yard");
-        barracks.load(r,dir/"structures"/"barracks");
+        reactor.load(dir/"structures"/"generator");
+        yard.load(dir/"structures"/"yard");
+        barracks.load(dir/"structures"/"barracks");
         for (int item=0;item<=count;++item) {
             const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
@@ -313,11 +313,60 @@ bool Art::once(SDL_Renderer* r,int k,int strip,float x,float y,int side,int age,
     if (!total || age<0 || (age>=total && !keep)) return false;
     return show(r,k,strip,0,x,y,side,false,std::min(age,total-1));
 }
+// Menu art stays independent of the three world sprite packs, including in F3 mode.
+// Draw on a 15 by 15 grid so the symbols stay legible at the panel's 30 px size.
+static void temporaryIcon(SDL_Renderer* r,int k,float x,float y,Uint32 team) {
+    wi::ui::Canvas c(r);
+    c.move(x-15,y-15);
+    constexpr Uint32 ink=0x0b1c24,steel=0x647d86,light=0xcde0df,gold=0xffc758;
+    auto bar=[&](int u,int v,int w,int h,Uint32 color) {
+        c.box(2.f*u,2.f*v,2.f*w,2.f*h,color);
+    };
+    bar(0,12,15,3,ink);
+    bar(1,13,13,1,steel);
+    if (k==generator) {
+        // Turbine housing and a high-contrast lightning bolt.
+        bar(3,1,9,12,ink);
+        bar(1,3,13,9,ink);
+        bar(4,2,7,1,light);
+        bar(2,4,2,7,steel); bar(11,4,2,7,steel);
+        for (int v:{4,7,10}) {
+            bar(2,v,2,1,team); bar(11,v,2,1,team);
+        }
+        bar(7,3,3,2,gold); bar(6,5,3,2,gold);
+        bar(5,7,5,1,gold); bar(7,8,2,2,gold);
+        bar(6,10,2,2,gold); bar(5,12,2,1,gold);
+    } else if (k==hq) {
+        // Construction crane, suspended hook and workshop bay.
+        bar(3,0,4,9,ink); bar(4,1,2,7,steel);
+        bar(0,2,15,3,ink); bar(1,3,13,1,gold);
+        bar(1,4,2,2,team); bar(11,5,1,4,light);
+        bar(11,9,3,1,gold); bar(13,8,1,1,gold);
+        bar(0,7,10,6,ink); bar(1,8,8,1,light);
+        bar(1,9,8,1,team); bar(1,10,2,3,steel); bar(7,10,2,3,steel);
+        bar(11,11,3,2,team);
+    } else {
+        // Twin barracks wings. Rank chevrons distinguish research from construction.
+        for (int u:{0,8}) {
+            bar(u,6,7,7,ink); bar(u+1,5,5,1,ink);
+            bar(u+1,7,5,5,steel); bar(u+2,6,3,1,light);
+            bar(u+1,8,5,1,team); bar(u+2,10,3,3,ink);
+        }
+        if (k==count) {
+            for (int j:{0,3}) for (int i=-3;i<=3;++i)
+                bar(7+i,j+std::abs(i)/2,1,2,gold);
+        } else {
+            bar(6,1,1,6,light); bar(7,1,5,3,team); bar(7,4,3,1,team);
+        }
+    }
+}
 bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
-    if (k==generator) return reactor.icon(r,x,y,side);
-    if (k==hq) return yard.icon(r,x,y,side);
-    if (k==hrc || k==count) return barracks.icon(r,x,y,side);
+    if (temporaryPortrait(k)) {
+        if (side<0 || side>=maxSides) return false;
+        temporaryIcon(r,k,x,y,factionColor[side]);
+        return true;
+    }
     if (k==count+1) return show(r,badge,1,0,x,y,side,true);
     if (k<0 || k>=count) return false;
     const int strip=k<eagle?42:k==replicator?5:k==vts || k==processor?6:

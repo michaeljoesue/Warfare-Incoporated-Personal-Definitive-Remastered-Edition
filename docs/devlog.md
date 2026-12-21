@@ -1,5 +1,23 @@
 # 开发日志
 
+## 2026-12-22 · T06.7 三座建筑的 52° 精灵、施工动画与局部光晕
+
+[PR #51](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/51) 接入发电厂、建造厂和兵营的 52° 精灵。离线试玩包 `WI-Lighting-cc417d37a4.zip` 对应游戏提交 [`cc417d37a4`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/cc417d37a46fb9027f44c73733aa1ce4ba92efee)。后续补记只更新本日志。个人素材、试玩包和实机截图留在本机。
+
+### 美术与玩法
+
+- **Generator（2×2）** 按新轮廓校准灯位和地面采样。不同分辨率下光晕覆盖的地图范围保持一致。入口冷灯在 1× 游戏速度下亮灭一次用时 0.2 秒，随后熄灭约 1.07 秒。
+- **Construction Yard（4×4）** 厂房门前的两盏冷灯沿用发电厂的闪烁节奏和光晕衰减曲线，冷光只照亮门框附近的结构。受损后仍可闪烁，断电时关闭。
+- **建造厂施工** 在 1× 游戏速度下，360 帧工作动画由 12 秒缩短到 6 秒，建造耗时、扣款和风扇转速不变。焊接火光保持原色，断电施工时仍可见。资金不足时机械臂停帧，焊接火光和光晕一起熄灭，资金恢复后从原进度继续。
+- **Barracks（3×3）** 暖色门灯、左侧宿舍窗和门卡分别按当前动画帧的发光位置和亮度产生光晕。连续训练时宿舍保持亮灯，末单出兵后熄灭，门卡回到待机弱光。缺钱时门卡脉动停帧，断电时仅保留门卡灯及其光晕。
+- **临时图标** 三座建筑和兵营升级改用内置阵营色图标，升级用双箭头区分。缺少本机精灵时仍可使用。正式图标待后续美术定稿后替换。
+
+### 回归结果
+
+- [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/50913784001)通过规则与存档测试、Windows 构建及窗口测试、Atlas 与 OpenD2K Modern 车队对照。重新解压离线包后核对了 2,685 个素材文件。25 类单位和建筑均通过加载检查，缺失和解码失败数均为 0。
+- 软件渲染逐帧检查建造厂完好及受损状态。四个阵营在昼夜、通电和断电条件下均通过焊接火光测试，缺钱时熄灭，复工时画面与相同施工进度一致。采矿卸货、小地图移动、存读档和回放回归通过。
+- Direct3D 11 实测覆盖兵营待机、训练、缺钱、取消、连续出兵、末单收尾、受损和断电。缺钱提示下方的灯光区域与暂停前逐像素一致。断电后仅门卡保留光晕，战争迷雾遮挡区域未检测到漏光。
+
 ## 2026-12-22 · T06.7 三座建筑定型与旧素材清理
 
 [PR #50](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/50) 将发电机、建造厂和兵营统一到定稿素材与内置画面两条显示路径。离线试玩包 `WI-Structures-37d12c178f.zip` 对应 [`37d12c178f`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/37d12c178f8a59d0bf7f9a56c0802022321506f8)。后续补记只更新本日志。个人素材、离线包和实机截图留在本机。

@@ -6,6 +6,11 @@ param([Parameter(Mandatory)][string]$Source)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Source).ProviderPath
 if (Test-Path -LiteralPath "$root/../512x512/Manifest.json") { $root = Split-Path -Parent $root }
+if (Test-Path -LiteralPath "$root/Runtime") {
+    & node (Join-Path $PSScriptRoot 'Import-StructureRuntime.cjs') generator $root
+    if ($LASTEXITCODE) { throw 'Invalid Generator runtime' }
+    return
+}
 $assets = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'assets')).ProviderPath
 $prefix = 'structures/generator/'
 $inventory = Join-Path $assets 'SHA256SUMS'
@@ -21,8 +26,7 @@ function Read-GeneratorLevel([string]$root, [int]$size) {
         $hashes.Add(($Matches[2] -creplace '^Generator/',''),$Matches[1])
     }
     function Read-CheckedAsset([string]$name) {
-        $base = if ($name.StartsWith('Icons/')) { Split-Path -Parent $root } else { $root }
-        $path = Join-Path $base $name
+        $path = Join-Path $root $name
         $file = Get-Item -LiteralPath $path
         if (!$file.Length -or $file.Length -gt 16MB -or (Get-FileHash -LiteralPath $path).Hash -ne $hashes[$name]) {
             throw "Missing or changed Generator asset $name"
@@ -67,14 +71,6 @@ function Read-GeneratorLevel([string]$root, [int]$size) {
             (($cool.gains[$i] -gt 0) -ne ($i -lt 6))) { throw 'Invalid entrance light pulse' }
     }
     $rig.Add(($cool.gains -join ' '))
-    if ($size -eq 512) {
-        foreach ($s in 64,128,256) {
-            $icon = $gen.icons.variants["$s"]
-            if ($icon.rgba -cne "Icons/$s/icon.png" -or $icon.teamColor -cne "Icons/$s/TeamColor.png") { throw 'Unexpected icons' }
-            Read-Picture $icon.rgba 6 $s
-            Read-Picture $icon.teamColor 0 $s
-        }
-    }
     $channels = @{ Off=6; Power=2; TeamColor=0; Emissive=0; Beacon=2; BeaconMask=0 }
     $channels.Cool = 2
     $channels.CoolMask = 0

@@ -82,16 +82,6 @@ Pixel paint(Pixel p,Uint8 mask,int side) {
     if (side==maxSides) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
     return p;
 }
-void icons(SDL_Renderer* r,const fs::path& path,Texture (&out)[maxSides]) {
-    const auto icon=picture(path/"icon.png",128,128);
-    const auto tint=picture(path/"TeamColor.png",128,128);
-    out[0]=texture(r,icon,128);
-    for (int side=1;side<maxSides;++side) {
-        auto variant=icon;
-        for (std::size_t i=0;i<icon.size();++i) variant[i]=paint(icon[i],tint[i].r,side);
-        out[side]=texture(r,variant,128);
-    }
-}
 }
 using namespace material;
 namespace {
@@ -131,7 +121,19 @@ struct Phase {
         off=picture(path/"Off.png",size,size);
         team=picture(path/"TeamColor.png",size,size);
         power=picture(path/"Power.png",size,size);
-        if (entrance) cool=picture(path/"Cool.png",size,size);
+        if (entrance) {
+            cool=picture(path/"Cool.png",size,size);
+            // The 52-degree export splits each indicator across Power and Cool.
+            // Preserve their combined peak, but give the pulse exclusive control
+            // of these pixels before building the steady reflected-light field.
+            for (int p=0;p<size*size;++p) {
+                auto& lens=cool[p];
+                if (!lens.r && !lens.g && !lens.b) continue;
+                auto& main=power[p];
+                lens={channel(float(lens.r+main.r)),channel(float(lens.g+main.g)),channel(float(lens.b+main.b)),255};
+                main={0,0,0,255};
+            }
+        }
         if (!moving) return;
         const auto root=path/"Sheets"/"Rotor";
         blades.load(in,root/"Off",size);
@@ -184,7 +186,10 @@ struct Layers {
             const auto tone=tint=="signal"?GeneratorLamp::signal:tint=="ice"?GeneratorLamp::ice:GeneratorLamp::amber;
             const bool foot=i==lamps-2 || i==lamps-1;
             verify(!foot || tone==GeneratorLamp::amber);
-            if (!level) points.push_back({tone,foot,x*extent/size-half,y*extent/size-half,0,{}});
+            // R21 lists the two pulsed indicators immediately before the feet.
+            const bool indicator=entrance && (i==lamps-4 || i==lamps-3);
+            verify(!indicator || tone==GeneratorLamp::ice);
+            if (!level) points.push_back({tone,foot,indicator,x*extent/size-half,y*extent/size-half,0,{}});
             else verify(points[i].tint==tone && std::abs(points[i].x-(x*extent/size-half))<.1f &&
                         std::abs(points[i].y-(y*extent/size-half))<.1f);
         }
@@ -216,19 +221,7 @@ struct Layers {
     // A short reflection on the entrance metal. Never put this track in
     // the steady power field or project it onto the ground.
     static std::vector<float> entranceLight(const Image& mask) {
-        std::vector<float> glow(sizePx*sizePx);
-        constexpr int radius=16;
-        for (int p=0;p<canvas*canvas;++p) {
-            if (!mask[p].r) continue;
-            const int x=p%canvas/2,y=p/canvas/2;
-            for (int j=std::max(0,y-radius);j<=std::min(sizePx-1,y+radius);++j)
-                for (int i=std::max(0,x-radius);i<=std::min(sizePx-1,x+radius);++i) {
-                    const float f=std::max(0.f,1.f-float((i-x)*(i-x)+(j-y)*(j-y))/(radius*radius));
-                    glow[j*sizePx+i]+=mask[p].r/255.f*f*f*f;
-                }
-        }
-        for (auto& x:glow) x=x/(x+3.f);
-        return glow;
+        return entranceGlow(canvas,sizePx,extent,[&](int p){return mask[p].r;});
     }
     // Bake the narrow highlight and the softer reflection around the actual
     // emitting arcs once per damage state, in the 256px sprite's coordinates.
@@ -270,16 +263,25 @@ struct Layers {
             if (mask[p].r) points[lamps+int(p%canvas>=canvas/2)].emission[0]+=mask[p].r/255.f;
             const int at=night.light.index(p);
             if (at<0 && !night.emissive[p].r) continue;
+            if (!night.cool.empty()) {
+                const auto lens=night.cool[p];
+                if (lens.r || lens.g || lens.b) continue;
+            }
             const auto w=weights[p];
             verify(w.r<lamps && w.g<lamps);
             float cool=0;
             for (int frame=0;frame<60;++frame) {
                 const float m=night.light.sample(night.emissive,p,frame).r/255.f;
                 const float second=m*(w.b/255.f);
-                points[w.r].emission[frame]+=m-second;
-                points[w.g].emission[frame]+=second;
-                if (points[w.r].tint==GeneratorLamp::ice) cool+=m-second;
-                if (points[w.g].tint==GeneratorLamp::ice) cool+=second;
+                // Proximity weights include neighbouring surfaces, even for the
+                // independent door circuit. Do not turn those into steady light.
+                auto contribute=[&](GeneratorLamp& lamp,float amount) {
+                    if (lamp.indicator) return;
+                    lamp.emission[frame]+=amount;
+                    if (lamp.tint==GeneratorLamp::ice) cool+=amount;
+                };
+                contribute(points[w.r],m-second);
+                contribute(points[w.g],second);
             }
             if (cool>0) scatter(p,cool/60);
         }
@@ -299,7 +301,10 @@ struct Layers {
         for (auto& lamp:points) {
             if (lamp.tint==GeneratorLamp::signal) lamp.emission.fill(lamp.emission.front());
             const float peak=*std::max_element(lamp.emission.begin(),lamp.emission.end());
-            lamp.radius=std::clamp(7.f+.85f*std::sqrt(peak),9.f,54.f);
+            // New masks include the reflection around the source. Keep the old
+            // world-space reach of the foot pools and warning lenses.
+            const float reach=lamp.foot?11.15f:lamp.tint==GeneratorLamp::signal?15.1f:54.f;
+            lamp.radius=std::clamp(7.f+.85f*std::sqrt(peak),9.f,reach);
             if (peak>0) for (auto& value:lamp.emission) value/=peak;
         }
     }
@@ -320,7 +325,7 @@ struct Layers {
         if (pose.cold>0) {
             coldDay=day.cool[p];
             coldNight=night.cool[p];
-            if (a.a==255) halo=pose.cold*(doorDay[at]*(1-n)+doorNight[at]*n)*(.18f+.82f*lamps);
+            if (a.a==255) halo=pose.cold*(doorDay[at]*(1-n)+doorNight[at]*n)*entranceGain(lamps);
         }
         const auto light=k.powered && k.night?illuminate(n,lamps,v,local.sample(ref)):SurfaceLight{n,{}};
         auto surface=[&](int from,int to){return channel(from+light.shade*(to-from));};
@@ -333,9 +338,9 @@ struct Layers {
             const float entrance=pose.cold*(cd+n*(cn-cd))+response*halo*tint;
             return channel(c+response*bounce+direct+pose.pulse*signal+entrance);
         };
-        Pixel out{lit(base.r,u.r,v.r,light.bounce.r,red.r,coldDay.r,coldNight.r,3),
-                  lit(base.g,u.g,v.g,light.bounce.g,red.g,coldDay.g,coldNight.g,25),
-                  lit(base.b,u.b,v.b,light.bounce.b,red.b,coldDay.b,coldNight.b,34),a.a};
+        Pixel out{lit(base.r,u.r,v.r,light.bounce.r,red.r,coldDay.r,coldNight.r,entranceTint.r),
+                  lit(base.g,u.g,v.g,light.bounce.g,red.g,coldDay.g,coldNight.g,entranceTint.g),
+                  lit(base.b,u.b,v.b,light.bounce.b,red.b,coldDay.b,coldNight.b,entranceTint.b),a.a};
         if (k.reflections && a.a==255 && reflected[at]>0) {
             const float metal=.5f+std::min(.55f,(out.r+out.g+out.b)/560.f);
             const float lightGain=reflected[at]*lamps*metal;
@@ -351,7 +356,6 @@ struct GeneratorArt::Pack {
     std::array<float,30> blink{};
     std::array<float,GeneratorClock::coolPeriod> cold{};
     Layers layers[3];
-    Texture icons[maxSides];
     std::list<Frame> recent;
     SDL_Texture* get(SDL_Renderer* r,const Key& key,Pose pose) {
         auto it=std::find_if(recent.begin(),recent.end(),[&](const auto& f){return f.key==key;});
@@ -402,14 +406,13 @@ struct GeneratorArt::Pack {
         verify(!(in>>tag));
     }
 };
-void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
+void GeneratorArt::load(const fs::path& dir) {
     pack.reset();
     try {
         auto next=std::make_shared<Pack>();
         next->loadLevel(dir,0);
         next->loadLevel(dir/"256x256",1);
         next->loadLevel(dir/"128x128",2);
-        material::icons(r,dir/"Icons"/"128",next->icons);
         pack=std::move(next);
     } catch (const std::exception& e) {
         std::error_code error;
@@ -418,10 +421,6 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
 }
 float GeneratorArt::entrance(GeneratorClock clock,int state,bool powered) const {
     return pack && !state && powered?pack->cold[clock.cool]:0.f;
-}
-bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
-    const SDL_FRect area{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&area);
 }
 float GeneratorArt::coverage(int state,float x,float y) const {
     if (!pack || state<0 || state>2 || x<-half || y<-half || x>=half || y>=half) return 0;

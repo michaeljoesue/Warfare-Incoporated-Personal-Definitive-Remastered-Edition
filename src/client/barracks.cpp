@@ -140,6 +140,47 @@ struct Endpoint {
         if (change) (powered?change->on:change->battery).add(bytes,out.on);
     }
 };
+// Use the smallest authored tier for the same physical lenses at every zoom.
+// Only compare matching poses, so moving shutters and the blue livery cannot
+// act as light sources. The translucent apron already has its own light pool.
+constexpr int lightSize=192;
+Pixel emission(const Surface& s,int i) {
+    const auto off=s.off[i],on=s.on[i];
+    if (off.a<245) return {};
+    auto gain=[](int delta){return Uint8(std::max(0,delta));};
+    return {gain(on.r-off.r),gain(on.g-off.g),gain(on.b-off.b),off.a};
+}
+struct LightFrame {
+    int state,frame;
+    bool powered;
+    Reflections<lightSize,3> local;
+    std::vector<BarracksLamp> lamps;
+
+    void collect(const Surface& surface,bool battery) {
+        // Collapse each small group of emitting texels to its weighted centre.
+        // The battery plane is much dimmer and contains only the card readers.
+        constexpr int block=16;
+        for (int y=0;y<lightSize;y+=block) for (int x=0;x<lightSize;x+=block) {
+            float weight=0,u=0,v=0;
+            Radiance tint{};
+            for (int j=y;j<y+block;++j) for (int i=x;i<x+block;++i) {
+                const auto p=emission(surface,j*lightSize+i);
+                const float peak=std::max({p.r,p.g,p.b});
+                const float value=peak-(battery?0.f:75.f);
+                if (value<=0) continue;
+                weight+=value;
+                u+=(i+.5f)*value; v+=(j+.5f)*value;
+                tint=tint+Radiance{float(p.r),float(p.g),float(p.b)}*(value/peak);
+            }
+            if (weight<(battery?12.f:60.f)) continue;
+            const float gain=weight/(weight+(battery?320.f:1350.f));
+            const auto color=tint*((battery?85.f:72.f)*gain/weight);
+            auto offset=[&](float sum){return (sum/weight/lightSize-.5f)*spanPx;};
+            lamps.push_back({offset(u),offset(v),battery?7.f:6.f+8.f*gain,
+                             {channel(color.r),channel(color.g),channel(color.b),255}});
+        }
+    }
+};
 struct Variant {
     Endpoint day,night;
     Texture mask;
@@ -161,10 +202,30 @@ Pixel color(const Surface& s,int i,int side) {
 struct BarracksArt::Pack {
     static constexpr int canvas=768;
     Variant variants[3][3];
-    Texture icons[maxSides];
     Surface day,night;
     Image result;
     std::list<Entry> cache;
+    Surface source;
+    std::list<LightFrame> lighting;
+    const LightFrame& lights(int state,int frame,bool powered) {
+        for (auto it=lighting.begin();it!=lighting.end();++it) {
+            if (it->state!=state || it->frame!=frame || it->powered!=powered) continue;
+            lighting.splice(lighting.begin(),lighting,it);
+            return lighting.front();
+        }
+        if (lighting.size()>=24) lighting.pop_back();
+        auto& light=lighting.emplace_front();
+        light.state=state; light.frame=frame; light.powered=powered;
+        const auto& sky=variants[2][state].night;
+        if (powered) {
+            sky.sample(source,frame,true);
+            light.local.build([&](int i){return emission(source,i);});
+            light.collect(source,false);
+        }
+        sky.sample(source,frame,false);
+        light.collect(source,true);
+        return light;
+    }
     SDL_Texture* get(SDL_Renderer* r,const Key& k) {
         for (auto it=cache.begin();it!=cache.end();++it) if (it->key==k) {
             cache.splice(cache.begin(),cache,it);
@@ -172,7 +233,7 @@ struct BarracksArt::Pack {
         }
         const int n=canvas>>k.level;
         auto& v=variants[k.level][k.state];
-        if (k.night<255) v.day.sample(day,k.frame,k.powered);
+        if (k.night<255 || k.powered) v.day.sample(day,k.frame,k.powered);
         if (k.night>0) v.night.sample(night,k.frame,k.powered);
         result.resize(n*n);
         for (int i=0;i<n*n;++i) {
@@ -186,19 +247,41 @@ struct BarracksArt::Pack {
             auto blend=[&](int x,int y){return Uint8((x*u+y*w+total/2)/total);};
             result[i]={blend(a.r,b.r),blend(a.g,b.g),blend(a.b,b.b),Uint8((total+127)/255)};
         }
+        if (k.night && k.state<2 && k.powered) {
+            const auto& light=lights(k.state,k.frame,true);
+            const float darkness=k.night/255.f,lamps=lampLevel(darkness);
+            for (int i=0;i<n*n;++i) {
+                auto& p=result[i];
+                if (p.a!=255 || night.off[i].a!=255) continue;
+                const auto incident=light.local.sample(i,n);
+                if (incident.level()<.1f) continue;
+                const auto response=illuminate(darkness,lamps,emission(night,i),incident);
+                // Preserve the authored window and door colours. Illuminate
+                // nearby metal with the local source, without a second sky tint.
+                const float fill=darkness-response.shade;
+                const float metal=reflectance(p);
+                const auto dayBase=paint(day.off[i],day.mask[i],k.side);
+                const auto base=paint(night.off[i],night.mask[i],k.side);
+                auto reflected=[&](int value,int sun,int moon,float bounce) {
+                    return channel(value+fill*std::clamp(sun-moon,0,100)+metal*bounce);
+                };
+                p.r=reflected(p.r,dayBase.r,base.r,response.bounce.r);
+                p.g=reflected(p.g,dayBase.g,base.g,response.bounce.g);
+                p.b=reflected(p.b,dayBase.b,base.b,response.bounce.b);
+            }
+        }
         cache.push_front({k,texture(r,result,n)});
         if (cache.size()>24) cache.pop_back();
         return cache.front().tex.get();
     }
 };
-void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
+void BarracksArt::load(const fs::path& dir) {
     pack.reset();
     try {
         std::string header;
         if (!std::getline(std::ifstream(dir/"rig.txt"),header)) return;
         if (header!="Barracks-T40") return;
         auto p=std::make_shared<Pack>();
-        material::icons(r,dir/"Icons"/"128",p->icons);
         for (int level=0;level<3;++level) {
             const unsigned n=unsigned(p->canvas)>>level;
             const auto size=std::to_string(n);
@@ -213,9 +296,10 @@ void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
         pack=std::move(p);
     } catch (const std::exception& error) { SDL_Log("Barracks: %s",error.what()); }
 }
-bool BarracksArt::icon(SDL_Renderer* r,float x,float y,int side) const {
-    const SDL_FRect dst{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&dst);
+const std::vector<BarracksLamp>& BarracksArt::lamps(int state,BarracksClock clock,bool powered) const {
+    static const std::vector<BarracksLamp> none;
+    if (!pack || state<0 || state>1 || clock.frame< -1 || clock.frame>=BarracksClock::total) return none;
+    return pack->lights(state,clock.frame,powered).lamps;
 }
 bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,BarracksClock clock,
                        float darkness,bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {

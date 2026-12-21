@@ -34,7 +34,7 @@ struct GeneratorClock {
 };
 struct GeneratorLamp {
     enum Tint { ice,amber,signal } tint;
-    bool foot;
+    bool foot,indicator;
     float x,y,radius;
     std::array<float,60> emission{};
 };
@@ -49,9 +49,8 @@ class GeneratorArt {
 public:
     // Independent of the direct lamp emission and exterior work lights.
     bool coolReflections=true;
-    void load(SDL_Renderer*,const std::filesystem::path&);
+    void load(const std::filesystem::path&);
     bool ready() const { return bool(pack); }
-    bool icon(SDL_Renderer*,float x,float y,int side) const;
     float coverage(int state,float x,float y) const;
     const std::vector<GeneratorLamp>& lamps(int state) const;
     float entrance(GeneratorClock clock,int state,bool powered) const;

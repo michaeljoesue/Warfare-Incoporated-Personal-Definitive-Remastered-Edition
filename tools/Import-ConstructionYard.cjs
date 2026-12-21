@@ -7,6 +7,10 @@ const {createHash,randomUUID}=require('node:crypto');
 const check=(ok,why)=>{if(!ok) throw Error(why)};
 check(process.argv[2],'Expected the release directory');
 const source=fs.realpathSync(process.argv[2]);
+if(fs.existsSync(path.join(source,'Runtime'))) {
+    require('./Import-StructureRuntime.cjs')('yard',source);
+    return;
+}
 const tiers=[1024,512,256];
 const assets=path.join(__dirname,'../assets');
 const stage=path.join(assets,'structures','yard-'+randomUUID());
@@ -22,7 +26,7 @@ const sums=new Map(fs.readFileSync(path.join(root,'SHA256SUMS.txt'),'utf8').trim
 }));
 function read(name) {
     check(/^[\w./-]+$/.test(name) && !name.includes('..') && !name.startsWith('/'),name);
-    const file=path.join(name.startsWith('Icons/')?source:root,name);
+    const file=path.join(root,name);
     const bytes=fs.readFileSync(file);
     check(sha(bytes)===sums.get(name),'Asset checksum '+name);
     return bytes;
@@ -171,15 +175,6 @@ function convert(state,sky) {
 }
 
 for(const state of ['Normal','Damaged','Ruin']) for(const sky of ['Day','Night']) convert(state,sky);
-for(const dim of [64,128,256]) {
-    const dest=path.join(stage,'Icons',String(dim));
-    fs.mkdirSync(dest,{recursive:true});
-    for(const name of ['icon.png','TeamColor.png']) {
-        const key='Icons/'+dim+'/'+name,im=png(key);
-        check(im.w===dim && im.h===dim,'Icon size');
-        if(size===1024) fs.writeFileSync(path.join(dest,name),read(key));
-    }
-}
 if(size===1024) {
     fs.writeFileSync(path.join(stage,'LICENSE.txt'),read('LICENSE.txt'));
     fs.writeFileSync(path.join(stage,'rig.txt'),rig.join('\n')+'\n');

@@ -26,6 +26,7 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     if ($relative -match '^terrain/|\.tc$|/(tree\d*|plant\d*|rocks|desertforbox)\.(png|bmp|act)$') { continue }
     if ($relative -match '/galax(ite)?([1-3][abc])?\.(png|bmp|act)$') { continue }
     if ($relative -match '^(classic/(HQ|HRC|Reactor)\.anir[_.]|hd/(hq|hrc2?|reactor)\.hdp$|icons/(hires/)?(Headquarters|HumanResourceCenter|Reactor)\.png$|sequences/((hq|hrc|reactor)(/|\.amx$)|upgrades/ahrc\.png$))') { continue }
+    if ($relative -match '^structures/(generator|yard|barracks)/icons/') { continue }
     $items.Add($relative,$digest)
 }
 foreach ($pack in @{ generator='Generator-R21'; yard='Yard-T24'; barracks='Barracks-T40' }.GetEnumerator()) {

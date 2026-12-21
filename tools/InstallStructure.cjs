@@ -5,7 +5,7 @@ const sha=b=>createHash('sha256').update(b).digest('hex').toUpperCase();
 const check=(ok,why)=>{if(!ok) throw Error(why)};
 // Reject changes to private assets before switching a complete staged pack.
 module.exports=function install(key,stage,convert) {
-check(['yard','barracks'].includes(key),'Unknown structure');
+check(['generator','yard','barracks'].includes(key),'Unknown structure');
 const assets=path.join(__dirname,'../assets'),prefix='structures/'+key+'/';
 const inventory=path.join(assets,'SHA256SUMS'), live=path.join(assets,'structures',key);
 const list=fs.readFileSync(inventory,'utf8').trim().split(/\r?\n/);
