@@ -121,7 +121,19 @@ struct Phase {
         off=picture(path/"Off.png",size,size);
         team=picture(path/"TeamColor.png",size,size);
         power=picture(path/"Power.png",size,size);
-        if (entrance) cool=picture(path/"Cool.png",size,size);
+        if (entrance) {
+            cool=picture(path/"Cool.png",size,size);
+            // The 52-degree export splits each indicator across Power and Cool.
+            // Preserve their combined peak, but give the pulse exclusive control
+            // of these pixels before building the steady reflected-light field.
+            for (int p=0;p<size*size;++p) {
+                auto& lens=cool[p];
+                if (!lens.r && !lens.g && !lens.b) continue;
+                auto& main=power[p];
+                lens={channel(lens.r+main.r),channel(lens.g+main.g),channel(lens.b+main.b),255};
+                main={0,0,0,255};
+            }
+        }
         if (!moving) return;
         const auto root=path/"Sheets"/"Rotor";
         blades.load(in,root/"Off",size);
@@ -174,7 +186,10 @@ struct Layers {
             const auto tone=tint=="signal"?GeneratorLamp::signal:tint=="ice"?GeneratorLamp::ice:GeneratorLamp::amber;
             const bool foot=i==lamps-2 || i==lamps-1;
             verify(!foot || tone==GeneratorLamp::amber);
-            if (!level) points.push_back({tone,foot,x*extent/size-half,y*extent/size-half,0,{}});
+            // R21 lists the two pulsed indicators immediately before the feet.
+            const bool indicator=entrance && (i==lamps-4 || i==lamps-3);
+            verify(!indicator || tone==GeneratorLamp::ice);
+            if (!level) points.push_back({tone,foot,indicator,x*extent/size-half,y*extent/size-half,0,{}});
             else verify(points[i].tint==tone && std::abs(points[i].x-(x*extent/size-half))<.1f &&
                         std::abs(points[i].y-(y*extent/size-half))<.1f);
         }
@@ -260,16 +275,25 @@ struct Layers {
             if (mask[p].r) points[lamps+int(p%canvas>=canvas/2)].emission[0]+=mask[p].r/255.f;
             const int at=night.light.index(p);
             if (at<0 && !night.emissive[p].r) continue;
+            if (!night.cool.empty()) {
+                const auto lens=night.cool[p];
+                if (lens.r || lens.g || lens.b) continue;
+            }
             const auto w=weights[p];
             verify(w.r<lamps && w.g<lamps);
             float cool=0;
             for (int frame=0;frame<60;++frame) {
                 const float m=night.light.sample(night.emissive,p,frame).r/255.f;
                 const float second=m*(w.b/255.f);
-                points[w.r].emission[frame]+=m-second;
-                points[w.g].emission[frame]+=second;
-                if (points[w.r].tint==GeneratorLamp::ice) cool+=m-second;
-                if (points[w.g].tint==GeneratorLamp::ice) cool+=second;
+                // Proximity weights include neighbouring surfaces, even for the
+                // independent door circuit. Do not turn those into steady light.
+                auto contribute=[&](GeneratorLamp& lamp,float amount) {
+                    if (lamp.indicator) return;
+                    lamp.emission[frame]+=amount;
+                    if (lamp.tint==GeneratorLamp::ice) cool+=amount;
+                };
+                contribute(points[w.r],m-second);
+                contribute(points[w.g],second);
             }
             if (cool>0) scatter(p,cool/60);
         }
@@ -289,7 +313,10 @@ struct Layers {
         for (auto& lamp:points) {
             if (lamp.tint==GeneratorLamp::signal) lamp.emission.fill(lamp.emission.front());
             const float peak=*std::max_element(lamp.emission.begin(),lamp.emission.end());
-            lamp.radius=std::clamp(7.f+.85f*std::sqrt(peak),9.f,54.f);
+            // New masks include the reflection around the source. Keep the old
+            // world-space reach of the foot pools and warning lenses.
+            const float reach=lamp.foot?11.15f:lamp.tint==GeneratorLamp::signal?15.1f:54.f;
+            lamp.radius=std::clamp(7.f+.85f*std::sqrt(peak),9.f,reach);
             if (peak>0) for (auto& value:lamp.emission) value/=peak;
         }
     }

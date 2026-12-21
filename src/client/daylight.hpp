@@ -34,7 +34,7 @@ struct GeneratorClock {
 };
 struct GeneratorLamp {
     enum Tint { ice,amber,signal } tint;
-    bool foot;
+    bool foot,indicator;
     float x,y,radius;
     std::array<float,60> emission{};
 };

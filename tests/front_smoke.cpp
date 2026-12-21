@@ -1555,11 +1555,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         int feet=0,indicators=0;
         for (const auto& point:reactor.lamps(state)) {
             if (!state && point.tint==b::ui::GeneratorLamp::ice && point.y>10) {
-                check(!point.emission.front(),"entrance still on main light track");
+                check(point.indicator && std::all_of(point.emission.begin(),point.emission.end(),
+                      [](float level){return level==0;}),"entrance still on main light track");
                 ++indicators;
             } else check(point.emission.front()>0,"lamp without emission");
             if (point.foot) {
-                check(point.tint==b::ui::GeneratorLamp::amber && point.y>20,"misplaced generator foot lamp");
+                check(point.tint==b::ui::GeneratorLamp::amber && point.y>20 && point.radius<12,"generator foot lamp placement or spread");
                 feet|=point.x<0?1:2;
             }
         }
@@ -1744,10 +1745,10 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
             return total/(16*radius*radius);
         };
-        return std::array{brightness(174,44),brightness(174,102),brightness(174,121),
+        return std::array{brightness(174,44),brightness(174,102),brightness(174,130),
                           brightness(99,115),brightness(248,115),brightness(133,186),brightness(215,186),
                           brightness(174,186),brightness(174,3,2),brightness(65,104),brightness(283,104),
-                          brightness(12,165),brightness(421,186),brightness(503,186),brightness(462,121)};
+                          brightness(12,165),brightness(421,186),brightness(503,186),brightness(462,130)};
     };
     // Isolate the work light on the same ground before and after a
     // brownout. The other grid stays powered throughout this comparison.
