@@ -1056,6 +1056,7 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     auto& v=*f.field;
     auto& w=v.world;
     v.reset(2); v.cam.zoom=3; v.center(b::cell(11,8)); v.x=1050; v.y=99;
+    v.cam.x-=12;
     if (pictures) check(v.art.barracks.ready(),"missing Barracks T38");
     w.light={1,0}; w.fog=0;
     const int id=w.spawn(0,b::hrc,b::cell(11,7));
@@ -1097,6 +1098,10 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         if (i==5 || i==16 || i==22 || i==34 || i==49 || i==62) shot("dispatch-"+std::to_string(i));
         else if (pictures) f.draw(r);
     }
+    // Frame 62 is at update 25 + 5/6. At 26 + 1/4 exactly
+    // 2.1 seconds have passed, inside the last simulation update.
+    advance(start+b::doorCycle-1-w.ticks);
+    check(sample(0)==170 && sample(.25f)<108,"door-to-production handoff");
     v.subTick=0; advance(1);
     check(a.n==1 && a.work==b::doorCycle && sample()==64 && w.team[0].trained==1,"next job lights");
     shot("continued");

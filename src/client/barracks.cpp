@@ -12,7 +12,8 @@ BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
         // If both landing squares are occupied the queue keeps its paid
         // recruit inside the open door. The door motor has backup power.
         const double age=a.dispatch-1+(a.recruit>=0 && a.dispatch>doorOpen?0.:double(fraction));
-        return {108+std::min(62,int(age*2.4+1e-6))};
+        const int frameIndex=int(age*2.4+1e-6);
+        if (frameIndex<63) return {108+frameIndex};
     }
     if (!a.n) return {};
     const int k=a.queue[0];

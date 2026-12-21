@@ -715,7 +715,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
         if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
-            const int lift=b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?29:b.kind==processor?32:b.kind==replicator?84:
+            const int lift=b.exitFrom>=0?8:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?29:b.kind==processor?32:b.kind==replicator?84:
                            b.kind==wall || tower(b.kind)?14:30;
             order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
         }

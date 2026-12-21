@@ -359,7 +359,25 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     if (portable(k)) {
         x+=16; y+=16;
         if (k<eagle) {
-            if (a.exitFrom>=0) return show(r,k,16+dir,0,x,y,side,false,w.ticks-a.born);
+            if (a.exitFrom>=0) {
+                const int age=w.ticks-a.born;
+                // Reveal the walking sprite below the lintel, without
+                // scaling the soldier or touching the camera's outer clip.
+                if (age<4 && barracks.ready() && SDL_RenderClipEnabled(r)) {
+                    SDL_Rect clip{};
+                    wi::ui::require(SDL_GetRenderClipRect(r,&clip));
+                    const auto p=a.display(w.ticks,beat);
+                    const float top=y-float(p.y)+row(a.exitFrom)*32.f;
+                    const int low=std::max(clip.y,int(std::round(top+52-3*(age+beat))));
+                    const SDL_Rect visible{clip.x,low,clip.w,clip.y+clip.h-low};
+                    if (visible.h<=0) return true;
+                    wi::ui::require(SDL_SetRenderClipRect(r,&visible));
+                    const bool drawn=show(r,k,16+dir,0,x,y,side,false,age);
+                    wi::ui::require(SDL_SetRenderClipRect(r,&clip));
+                    return drawn;
+                }
+                return show(r,k,16+dir,0,x,y,side,false,age);
+            }
             if (walking) return show(r,k,16+dir,0,x,y,side,false,w.ticks+a.id*3);
             if (fired>=0) {
                 const auto it=strips.find(code(k,8+dir));

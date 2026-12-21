@@ -119,7 +119,7 @@ struct Actor {
         const double t=std::clamp((ticks-born+fraction)/walkOut,0.,1.);
         // Left threshold on the centred 74 px canvas. Keep the reserved
         // landing cell stationary for Atlas while the sprite walks out.
-        return {std::lerp(col(exitFrom)*32.+34,p.x,t),std::lerp(row(exitFrom)*32.+49,p.y,t)};
+        return {std::lerp(col(exitFrom)*32.+33,p.x,t),std::lerp(row(exitFrom)*32.+45,p.y,t)};
     }
     // New legs begin on a whole pixel. What that rounds away, in 1/256 of a
     // pixel, fades out over the first few updates instead of showing.
