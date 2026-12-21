@@ -38,7 +38,7 @@ struct GeneratorLamp {
     float x,y,radius;
     std::array<float,60> emission{};
 };
-// Screen-space coverage for a sprite which has already sampled its night art.
+// A sprite covers its alpha silhouette. A built-in lamp covers its solid rectangle.
 struct NightMask {
     std::shared_ptr<SDL_Texture> texture;
     SDL_FRect bounds;

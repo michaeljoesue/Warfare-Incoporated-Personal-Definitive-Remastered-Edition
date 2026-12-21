@@ -86,9 +86,13 @@ void scars(Canvas& c,const View& v) {
 }
 // Temporary art follows the same simulation clocks as the private packs.
 // Pixel positions here belong only to the built-in drawings.
-void fixture(Canvas& c,float x,float y,float w,float h,Color color,float level) {
+void fixture(Canvas& c,const View& v,float x,float y,float w,float h,Color color,float level) {
     c.box(x,y,w,h,ink);
-    if (level>0) c.box(x,y,w,h,color,Uint8(std::clamp(level,0.f,1.f)*255+.5f));
+    if (level<=0) return;
+    const auto bounds=c.box(x,y,w,h,color,Uint8(std::min(level,1.f)*255+.5f));
+    // The simulation already dimmed this lamp. Leave the casing and ground
+    // under ambient light, just as for the textured building masks.
+    if (v.art.darkness>0) v.art.nightMasks.push_back({{},bounds});
 }
 void fan(Canvas& c,float x,float y,float radius,float angle) {
     c.box(x-radius-1,y-radius-1,2*radius+2,2*radius+2,ink);
@@ -120,16 +124,16 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
         c.box(u,y+42,6,33,slate);
         c.box(u-2,y+72,10,5,gold);
         if (crane.welding()) {
-            c.box(u,y+78,5,5,paper);
+            fixture(c,v,u,y+78,5,5,paper,1.f);
             for (int i:{-1,1}) c.line(u+2,y+80,u+2+i*(4+crane.work%6),y+87,light);
         }
     } else {
         fan(c,x+32,y+26,17,gen.rotor*.10471976f);
     }
     for (int sign:{-1,1}) {
-        fixture(c,x+w/2+sign*(w/2-9)-2,y+8,4,4,0xff3425,beacon);
-        fixture(c,x+w/2+sign*(w/2-12)-3,y+h-16,6,4,gold,power?night:0);
-        fixture(c,x+w/2+sign*10-2,y+h-14,4,4,light,door);
+        fixture(c,v,x+w/2+sign*(w/2-9)-2,y+8,4,4,0xff3425,beacon);
+        fixture(c,v,x+w/2+sign*(w/2-12)-3,y+h-16,6,4,gold,power?night:0);
+        fixture(c,v,x+w/2+sign*10-2,y+h-14,4,4,light,door);
     }
 }
 void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
@@ -139,18 +143,18 @@ void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
     for (int i:{7,63}) {
         c.box(x+i,y+13,26,58,0x34484e);
         for (int j=0;j<4;++j)
-            fixture(c,x+i+4,y+18+13*j,18,6,light,power && i==7 && clock.frame>=0?1:0);
+            fixture(c,v,x+i+4,y+18+13*j,18,6,light,power && i==7 && clock.frame>=0?1.f:0.f);
     }
     c.box(x+31,y+13,34,65,ink); c.box(x+34,y+16,28,48,0x35645c);
     c.box(x+36,y+34,24,8,paper); c.box(x+44,y+26,8,24,paper);
     c.box(x+38,y+60,24,20,ink);
-    const float panel=11*(1-clock.opening());
-    if (panel>0) {
-        c.box(x+39,y+61,panel,18,muted);
-        c.box(x+61-panel,y+61,panel,18,muted);
+    const float shutter=11*(1-clock.opening());
+    if (shutter>0) {
+        c.box(x+39,y+61,shutter,18,muted);
+        c.box(x+61-shutter,y+61,shutter,18,muted);
     }
-    fixture(c,x+39,y+56,22,3,gold,power?night:0);
-    fixture(c,x+33,y+70,4,6,0x80eeff,a.ready()?clock.reader():0);
+    fixture(c,v,x+39,y+56,22,3,gold,power?night:0);
+    fixture(c,v,x+33,y+70,4,6,0x80eeff,a.ready()?clock.reader():0);
 }
 void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color) {
     const float clock=v.world.ticks+v.subTick;
@@ -237,8 +241,8 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
     } else if (k==radar) {
         c.box(x+30,y+15,4,31,paper); c.box(x+19,y+38,27,5,slate);
         for (int j=-14;j<=14;++j) {
-            const float v=float(26-j/2-j*j/22);
-            c.box(x+32+j,y+v,2,4,0xcad3c9);
+            const float offsetY=float(26-j/2-j*j/22);
+            c.box(x+32+j,y+offsetY,2,4,0xcad3c9);
         }
         c.line(x+31,y+24,x+23,y+8,paper); c.box(x+21,y+6,5,5,gold);
     } else if (k==warehouse) {

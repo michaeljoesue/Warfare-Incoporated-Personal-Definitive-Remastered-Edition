@@ -1080,7 +1080,16 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     }
     check(Clock{}.reader()==Clock{0}.reader() && Clock{18}.reader()==Clock{54}.reader() &&
           Clock{Clock::queued+62}.reader()>Clock{Clock::last+62}.reader(),"reader handoff");
-    if (pictures) check(v.art.barracks.ready(),"missing Barracks T40");
+    if (pictures) {
+        check(v.art.barracks.ready(),"missing Barracks T40");
+        for (const bool sharp:{true,false}) {
+            v.art.sharp=sharp;
+            for (int k:{int(b::hrc),int(b::hq),int(b::generator),int(b::count)}) {
+                check(!v.art.has(k,0) && v.art.portrait(r,k,105,105,0),"building portrait or old strip");
+            }
+        }
+        v.art.sharp=true;
+    }
     w.light={1,0}; w.fog=0;
     const int id=w.spawn(0,b::hrc,b::cell(11,7));
     const int gen=w.spawn(0,b::generator,b::cell(14,7));

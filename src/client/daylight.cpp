@@ -291,6 +291,11 @@ struct Lighting::Buffer {
                 return byte(mod?std::clamp(255+shift,0.f,255.f):std::max(0.f,shift*.34f));
             };
             for (const auto& mask:masks) {
+                if (!mask.texture) {
+                    require(SDL_SetRenderDrawColor(r,neutral,neutral,neutral,255));
+                    require(SDL_RenderFillRect(r,&mask.bounds));
+                    continue;
+                }
                 require(SDL_SetTextureColorMod(mask.texture.get(),tint(s.red,moon.red),
                         tint(s.green,moon.green),tint(s.blue,moon.blue)));
                 require(SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds));
