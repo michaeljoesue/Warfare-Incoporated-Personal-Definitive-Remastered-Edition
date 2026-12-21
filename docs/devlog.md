@@ -1,5 +1,31 @@
 # 开发日志
 
+## 2026-12-22 · T06.7 三座建筑定型与旧素材清理
+
+[PR #50](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/50) 将发电机、建造厂和兵营统一到定稿素材与内置画面两条显示路径。离线试玩包 `WI-Structures-37d12c178f.zip` 对应 [`37d12c178f`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/37d12c178f8a59d0bf7f9a56c0802022321506f8)。后续补记只更新本日志。个人素材、离线包和实机截图留在本机。
+
+### 建筑规则
+
+| 建筑 | 占地 | 定稿行为 |
+|---|---|---|
+| Generator · R21 | 2×2 | 1× 游戏速度下风扇每秒一圈，夜间红灯每两秒闪一次。白天红灯关闭，断电时仅保留夜间警示灯。 |
+| Construction Yard · T24 | 4×4 | 吊臂按施工进度播放 360 帧、12 秒的工作循环。待机时吊臂静止，资金不足时停帧，排风扇独立转动。断电时保留夜间警示灯和焊接火光。 |
+| Barracks · T40 | 3×3 | 待机时门卡保持弱光。训练时左侧宿舍亮灯，门卡每 36 帧脉动一次。缺钱时停帧，断电时仅门卡灯工作，训练速度减半。 |
+
+兵营南侧预留三格出口。士兵从左门走出，优先使用中间格，其次为左、右两格。三格全堵时门保持打开，恢复通行后只出兵一次，再由 T03 Atlas 接管集合点移动。续队和末单各有 63 帧出兵动画。续队从上一名士兵开始出门时计时，关门后宿舍保持亮灯。取消全部后续订单时，动画从当前帧转入末单收尾，已付清的士兵照常出门。
+
+### 素材清理与兼容性
+
+- 移除旧格式读取分支，清理本机游戏素材库中的 83 个旧文件和 13 条高清映射。同步更新建造及科技图标、放置预览、DOMINION 展开、废墟、导入和打包工具。保留移动基地车、车辆工厂及矿车升级图和在用语音。
+- 高清与经典画面均使用定稿建筑。单座素材读取失败时，只有该建筑切换到内置画面。两种画面共用模拟时钟、供电和生产队列。内置灯具的发光区域免受夜色重复压暗。按 F3 切换画面，按 F8 检查完整素材库，预期显示 `DOCS 35`、`BAD 0`。
+- 地图格式和单位编号保持不变。旧 2×2 兵营扩为 3×3 后，若与相邻单位或建筑重叠，旧存档可能无法载入。本次没有自动迁移拥挤布局。
+
+### 回归结果
+
+- [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/50828854513)通过规则与存档测试、Windows 构建和窗口试玩、Atlas 与 OpenD2K Modern 车队对照。另复测了四方遭遇战、采矿卸货、小地图平滑移动和回放。
+- 隔离重导的 271 个建筑文件与定稿逐一相同。离线包重新解压后核对了 2,711 个素材文件，25 类单位和建筑均可加载。分别移走三座建筑的关键文件，确认其余两座仍加载定稿素材。
+- Direct3D 11 实测中，22 张正式画面与清理前的同场景截图逐份相同。另检查 22 张内置画面，覆盖昼夜、断电、缺钱停帧、取消、受损及两种出兵收尾。
+
 ## 2026-12-21 · 四河富矿区四人遭遇战合并记录
 
 [PR #49](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/49) 新增 [FourRivers.map](../maps/FourRivers.map)。在 `PLAY → SKIRMISH → MAP` 选择 `FOUR RIVERS / 4P`，点 `START` 后按空格开始。离线试玩包 `WI-FourRivers-eda64bc574.zip` 对应 [`eda64bc574`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/eda64bc5747e6f2f56a0f94cbf36034c8450c254)。本次补记仅更新开发日志。

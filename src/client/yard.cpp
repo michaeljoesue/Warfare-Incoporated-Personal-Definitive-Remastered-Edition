@@ -60,13 +60,13 @@ struct Bank {
         else changed.push_back({first,first+len});
     }
     int count=0;
-    void open(const fs::path& path,int size,bool modern) {
+    void open(const fs::path& path,int size) {
         count=size*size;
-        const int bytes=(modern?21:17)*count;
+        const int bytes=21*count;
         file.open(path,std::ios::binary);
         std::array<Uint8,4+392*4> header{};
         verify(bool(file.read(reinterpret_cast<char*>(header.data()),header.size())) &&
-               std::string_view(reinterpret_cast<char*>(header.data()),4)==(modern?"CY02":"CY01"));
+               std::string_view(reinterpret_cast<char*>(header.data()),4)=="CY02");
         for (int i=0;i<392;++i) offsets[i]=word(header.data()+4+i*4);
         verify(offsets.front()==header.size() && offsets[1]==header.size()+bytes &&
                std::is_sorted(offsets.begin(),offsets.end()) && offsets.back()==fs::file_size(path));
@@ -194,7 +194,6 @@ struct YardArt::Pack {
     std::array<float,30> blink{};
     std::array<YardLamp,7> fixed{};
     std::array<YardLights,360> tracks{};
-    bool modern=false;
     std::array<float,GeneratorClock::coolPeriod> cold{};
     Reflections<1024,16> large;
     Reflections<512> medium;
@@ -244,11 +243,10 @@ void YardArt::load(SDL_Renderer* r,const fs::path& dir) {
         if (!in) return;
         in.imbue(std::locale::classic());
         std::string tag;
-        verify(bool(in>>tag) && (tag=="Yard-1" || tag=="Yard-2" || tag=="Yard-T24"));
+        verify(bool(in>>tag) && tag=="Yard-T24");
         auto next=std::make_shared<Pack>();
-        next->modern=tag=="Yard-T24";
         for (auto& v:next->blink) verify(bool(in>>v) && v>=0 && v<=1);
-        if (next->modern) {
+        {
             for (int i=0;i<GeneratorClock::coolPulse+GeneratorClock::coolGap;++i) {
                 auto& gain=next->cold[i];
                 verify(bool(in>>gain) && gain>=0 && gain<=1 && (gain>0)==(i<GeneratorClock::coolPulse));
@@ -260,8 +258,7 @@ void YardArt::load(SDL_Renderer* r,const fs::path& dir) {
         };
         auto fixture=[&](YardLamp& lamp) {
             point(lamp.lens);
-            if (tag!="Yard-1") point(lamp.ground);
-            else lamp.ground=lamp.lens;
+            point(lamp.ground);
         };
         for (auto& p:next->fixed) fixture(p);
         for (auto& t:next->tracks) {
@@ -269,22 +266,20 @@ void YardArt::load(SDL_Renderer* r,const fs::path& dir) {
             verify(bool(in>>t.arc) && t.arc>=0 && t.arc<=1);
         }
         verify(!(in>>tag));
-        material::icons(r,next->modern?dir/"Icons"/"128":dir,next->icons);
+        material::icons(r,dir/"Icons"/"128",next->icons);
         for (int level=0;level<3;++level) {
-            if (!next->modern && level!=1) continue;
             const std::string size=std::to_string(sizes[level]);
-            const auto root=next->modern?dir/(size+"x"+size):dir;
+            const auto root=dir/(size+"x"+size);
             for (int i=0;i<3;++i) {
                 const std::string name=i==2?"Ruin":i?"Damaged":"Normal";
                 auto& state=next->bank[level][i];
-                state[0].open(root/(name+"Day.bin"),sizes[level],next->modern);
-                state[1].open(root/(name+"Night.bin"),sizes[level],next->modern);
+                state[0].open(root/(name+"Day.bin"),sizes[level]);
+                state[1].open(root/(name+"Night.bin"),sizes[level]);
             }
         }
         pack=std::move(next);
     } catch (const std::exception& e) { SDL_Log("Yard load failed: %s",e.what()); }
 }
-bool YardArt::hasEntrance() const { return pack && pack->modern; }
 float YardArt::entrance(YardClock clock,int state,bool powered) const {
     return pack && powered && (state==0 || state==1)?pack->cold.at(clock.cool):0.f;
 }
@@ -298,7 +293,7 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
         clock.fan<0 || clock.fan>=30 || clock.blink<0 || clock.blink>=30 ||
         clock.cool<0 || clock.cool>=GeneratorClock::coolPeriod) return false;
     if (state==2) clock={};
-    const int level=pack->modern?material::tier(r,extent,256):1;
+    const int level=material::tier(r,extent,256);
     const Key key{state,side,material::channel(darkness*255),clock.work,clock.fan,level,
                   powered && state!=2,state==2?0.f:beacon(clock,darkness),entrance(clock,state,powered)};
     const SDL_FRect dst{x+64-half,y+64-half,extent,extent};

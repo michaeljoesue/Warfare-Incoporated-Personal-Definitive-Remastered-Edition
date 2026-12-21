@@ -134,7 +134,7 @@ void drawMenu(Canvas& c,const Front& f) {
                 break;
             }
             info(std::string(basin::fieldNames[f.setup.map])+"   /   64 X 64",about[f.setup.map],
-                f.setup.map==3?"SPAWN AN HQ FOR EACH SIDE. F2 SWAPS.":"DESTROY THE EAST HQ TO WIN.","SPAWN AND TOOLS WORK HERE TOO"); break;
+                f.setup.map==3?"SPAWN A YARD FOR EACH SIDE. F2 SWAPS.":"DESTROY THE EAST YARD TO WIN.","SPAWN AND TOOLS WORK HERE TOO"); break;
         case Page::story: {
             const auto& s=basin::mission(std::min(f.focus,basin::missions-1));
             info(s.title,s.brief[0],s.brief[1],s.brief[2]); break;

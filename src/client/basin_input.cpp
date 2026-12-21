@@ -34,7 +34,7 @@ void View::present(float fraction) {
     display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
-    const auto at=a.place(subTick);
+    const auto at=a.display(world.ticks,subTick);
     const auto b=base();
     return {float(b.x+at.x),float(b.y+at.y)};
 }
@@ -184,7 +184,7 @@ void View::reset(int layout) {
         auto next=match.setup;
         next.map=layout+1;
         adopt(Match::begin(next));
-        tell(next.map==3?"EMPTY MAP   /   SPAWN AN HQ FOR EACH SIDE":"NEW MAP   /   SPACE TO START");
+        tell(next.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"NEW MAP   /   SPACE TO START");
         return;
     }
     cam.x=cam.y=0; scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear();
@@ -242,7 +242,7 @@ std::vector<Item> View::items() {
     std::vector<Item> list;
     auto add=[&](int k) {
         const auto* err=world.requirement(side,k);
-        const std::string name=k<count?spec[k].name:k==count?"ADVANCED HRC":"ADVANCED VTS";
+        const std::string name=k<count?spec[k].name:k==count?"ADVANCED BARRACKS":"ADVANCED VTS";
         list.push_back({k,name,err?std::string(err):std::to_string(cost(k))+" CR"});
     };
     if (!tab) {
@@ -253,7 +253,7 @@ std::vector<Item> View::items() {
         add(count); add(count+1);
     } else if (tab==3) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
-            list.push_back({k,k==hq?"YARD (HQ)":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
+            list.push_back({k,k==hq?"YARD":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
     } else if (page && match.free()) {
         list={{waterBrush,"RIVER","BLOCKED"},{bridgeBrush,"BRIDGE","ON WATER"},
               {roadBrush,"ROAD","LINKS TO ROADS"},{addRock,"CLIFF","BLOCKED"},
@@ -265,7 +265,7 @@ std::vector<Item> View::items() {
               {eraseTile,"ERASE","ANY TILE"},{damage,"DAMAGE","-50 HP"},
               {grant,"ADD CREDITS","+5000"},{clearMoney,"EMPTY FUNDS","0 CR"},
               {grow,"REGROWTH",world.regrowth==0?"OFF":world.regrowth==1?"100 SEC":"200 SEC"},
-              {baseMap,"HQ START","RESET"},{readyMap,"OUTPOSTS","RESET"},{blankMap,"EMPTY MAP","RESET"}};
+              {baseMap,"YARD START","RESET"},{readyMap,"OUTPOSTS","RESET"},{blankMap,"EMPTY MAP","RESET"}};
     }
     return list;
 }
@@ -400,7 +400,7 @@ void View::command(int which) {
                 auto* u=world.get(id);
                 return u && portable(u->kind) && u->def().period;
             })) { assault=true; tell("RIGHT CLICK THE DESTINATION"); return; }
-        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE HQ GOES"); }
+        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE YARD GOES"); }
         else if (a->kind==bullpup) {
             for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
                 v->clearOrders(); v->action=v->cargo?haul:seek;
@@ -670,7 +670,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             if (click) {
                 if (!hit || hit->side!=side || (hit->id!=a.id && (e.button.clicks!=2 || a.kind!=hit->kind))) continue;
             } else {
-                const auto [u,v]=a.place(subTick);
+                const auto [u,v]=a.display(world.ticks,subTick);
                 if (!portable(a.kind) || u<std::min(endX,startX) || u>std::max(endX,startX) ||
                     v<std::min(endY,startY) || v>std::max(endY,startY)) continue;
             }

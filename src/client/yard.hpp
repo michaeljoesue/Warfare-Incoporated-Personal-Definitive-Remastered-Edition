@@ -5,6 +5,7 @@ namespace wi::basin::ui {
 struct YardClock {
     int work,fan,blink,cool;
     YardClock(double age=0,double progress=0);
+    bool welding() const { return (work>=181 && work<=204) || (work>=214 && work<=238); }
     static YardClock at(const World&,const Actor&,float subTick);
 };
 struct YardLamp {
@@ -22,7 +23,6 @@ class YardArt {
 public:
     void load(SDL_Renderer*,const std::filesystem::path&);
     bool ready() const { return bool(pack); }
-    bool hasEntrance() const;
     float entrance(YardClock,int state,bool powered) const;
     bool icon(SDL_Renderer*,float x,float y,int side) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,YardClock,

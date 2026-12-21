@@ -17,7 +17,7 @@
 
 临时地形由游戏生成，草地、雪地和沙漠用 **F10** 切换。三个环境共用同一份 `.map`，均不需要导入原游戏地形或植物。
 
-**T06.7** 进入 PLAY → SANDBOX。按两次 F12 查看夜景，空格运行，Shift+F12 选择快速昼夜循环。离线素材版包含新版 Generator 和 4×4 的 Construction Yard（HQ）。从 BUILD 放下工地即可查看建造厂的工作动画。地图仍用 `.map`，光照设置和旧地图兼容方式见[开发日志](docs/devlog.md)。
+**T06.7** 进入 PLAY → SANDBOX。按两次 F12 查看夜景，空格运行，Shift+F12 选择快速昼夜循环。离线素材版包含 T38 的 Generator（2×2）和 Construction Yard（4×4），以及 T40 的 Barracks（3×3）。在 TRAIN 中连续训练两名 GUARD 可以查看左侧宿舍、门卡脉冲与出兵动画。从 BUILD 放下工地即可查看建造厂的工作动画。这三座建筑在经典画面中也使用定稿素材。单座素材缺失或格式错误时，内置画面沿用同一套建造和训练规则。地图仍用 `.map`，光照设置和旧地图兼容方式见[开发日志](docs/devlog.md)。
 
 在[云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml)里下载 **WI-Windows-x64**，完整解压，运行 **wi_front.exe**。各模式开局都是暂停，按 **空格** 运行。
 

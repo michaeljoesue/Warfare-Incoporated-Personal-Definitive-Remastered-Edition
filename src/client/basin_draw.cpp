@@ -25,7 +25,7 @@ void button(Canvas& c,float x,float y,float w,float h,const std::string& label,C
     c.box(x,y,w,h,bg);
     c.label(x+w*.5f-float(label.size())*4*scale,y+h*.5f-4*scale,label,fg,scale);
 }
-std::string job(int k) { return k<count?spec[k].name:k==count?"HRC TECH":"VTS TECH"; }
+std::string job(int k) { return k<count?spec[k].name:k==count?"BARRACKS TECH":"VTS TECH"; }
 std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
@@ -84,15 +84,89 @@ void scars(Canvas& c,const View& v) {
             for (int i=-1;i<2;++i) c.box(x-6-m.kind*3,y+i*(3+m.kind),12.f+m.kind*6,2.f+m.kind,0x3a322a);
     }
 }
-void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) {
+// Temporary art follows the same simulation clocks as the private packs.
+// Pixel positions here belong only to the built-in drawings.
+void fixture(Canvas& c,const View& v,float x,float y,float w,float h,Color color,float level) {
+    c.box(x,y,w,h,ink);
+    if (level<=0) return;
+    const auto bounds=c.box(x,y,w,h,color,Uint8(std::min(level,1.f)*255+.5f));
+    // The simulation already dimmed this lamp. Leave the casing and ground
+    // under ambient light, just as for the textured building masks.
+    if (v.art.darkness>0) v.art.nightMasks.push_back({{},bounds});
+}
+void fan(Canvas& c,float x,float y,float radius,float angle) {
+    c.box(x-radius-1,y-radius-1,2*radius+2,2*radius+2,ink);
+    for (int i=0;i<5;++i) {
+        const float a=angle+i*1.25663706f;
+        const float dx=std::cos(a)*radius,dy=std::sin(a)*radius;
+        c.line(x,y,x+dx,y+dy,muted);
+        c.line(x+1,y,x+dx+1,y+dy,0x768e96);
+    }
+    c.box(x-2,y-2,4,4,slate);
+}
+void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
+    const bool yard=a.kind==hq,live=a.ready(),power=live && !v.art.shortage[a.side];
+    const float night=lampLevel(v.art.darkness);
+    const GeneratorClock gen(live?v.world.ticks-a.born+double(v.subTick):0.);
+    const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
+    const int blink=yard?crane.blink:gen.blink,cool=yard?crane.cool:gen.cool;
+    const float beacon=live && blink<15?night*(.5f+.5f*std::cos(blink*.39269908f)):0;
+    constexpr float pulse[]{.16f,1,1,.93f,.52f,.1f};
+    static_assert(std::size(pulse)==GeneratorClock::coolPulse);
+    const float door=power && (yard || a.hp*2>=a.def().hp) && cool<GeneratorClock::coolPulse?pulse[cool]:0;
+    const float w=a.def().w*32.f,h=a.def().h*32.f;
+    if (yard) {
+        for (int i=0;i<3;++i) fan(c,x+29+i*35,y+24,10,-crane.fan*.20943951f);
+        c.box(x+20,y+45,88,56,ink);
+        c.box(x+25,y+49,78,48,0x384852);
+        const float u=x+26+35*(1-std::cos(crane.work*.017453293f));
+        c.box(x+17,y+40,94,4,muted);
+        c.box(u,y+42,6,33,slate);
+        c.box(u-2,y+72,10,5,gold);
+        if (crane.welding()) {
+            fixture(c,v,u,y+78,5,5,paper,1.f);
+            for (int i:{-1,1}) c.line(u+2,y+80,u+2+i*(4+crane.work%6),y+87,light);
+        }
+    } else {
+        fan(c,x+32,y+26,17,gen.rotor*.10471976f);
+    }
+    for (int sign:{-1,1}) {
+        fixture(c,v,x+w/2+sign*(w/2-9)-2,y+8,4,4,0xff3425,beacon);
+        fixture(c,v,x+w/2+sign*(w/2-12)-3,y+h-16,6,4,gold,power?night:0);
+        fixture(c,v,x+w/2+sign*10-2,y+h-14,4,4,light,door);
+    }
+}
+void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
+    const auto clock=BarracksClock::at(v.world,a,v.subTick);
+    const bool power=a.ready() && !v.art.shortage[a.side];
+    const float night=lampLevel(v.art.darkness);
+    for (int i:{7,63}) {
+        c.box(x+i,y+13,26,58,0x34484e);
+        for (int j=0;j<4;++j)
+            fixture(c,v,x+i+4,y+18+13*j,18,6,light,power && i==7 && clock.frame>=0?1.f:0.f);
+    }
+    c.box(x+31,y+13,34,65,ink); c.box(x+34,y+16,28,48,0x35645c);
+    c.box(x+36,y+34,24,8,paper); c.box(x+44,y+26,8,24,paper);
+    c.box(x+38,y+60,24,20,ink);
+    const float shutter=11*(1-clock.opening());
+    if (shutter>0) {
+        c.box(x+39,y+61,shutter,18,muted);
+        c.box(x+61-shutter,y+61,shutter,18,muted);
+    }
+    fixture(c,v,x+39,y+56,22,3,gold,power?night:0);
+    fixture(c,v,x+33,y+70,4,6,0x80eeff,a.ready()?clock.reader():0);
+}
+void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color) {
+    const float clock=v.world.ticks+v.subTick;
     const int k=a.kind;
     const float w=32.f*a.def().w,h=32.f*a.def().h;
     if (k<hrc) {
         if (k<eagle) {
             const float aim=(a.dir-2)*.785398163f;
             const float dx=std::cos(aim),dy=std::sin(aim);
-            const float stride=a.next>=0?std::sin(clock*.93f)*4:0;
-            const float bob=a.next>=0?std::abs(stride)*.45f:std::sin(clock*.14f);
+            const bool moving=a.next>=0 || a.exitFrom>=0;
+            const float stride=moving?std::sin(clock*.93f)*4:0;
+            const float bob=moving?std::abs(stride)*.45f:std::sin(clock*.14f);
             for (int sign:{-1,1}) {
                 const float side=sign*4.f;
                 c.box(x+13+sign*stride*dx-dy*side,y+20+sign*stride*dy+dx*side,6,6,ink);
@@ -133,9 +207,7 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
     }
     if (k==gatling || k==rocket) {
         c.box(x+9,y+7,14,16,ink); c.label(x+12,y+11,k==rocket?"R":"G",gold);
-    } else if (k==generator) {
-        for (int j:{0,1}) { c.box(x+9+j*25,y+7,19,20,0x586564); c.box(x+11+j*25,y+8,15,12,gold); }
-    }
+    } else if (k==generator || k==hq) machinery(c,v,a,x,y);
     if (k==replicator) {
         c.box(x+26,y+8,108,104,ink);
         c.box(x+32,y+11,96,95,0x254551);
@@ -154,12 +226,7 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
         for (int i=0;i<6;++i) c.box(x+15.f+i*6,y+32.f-(i*7)%18,4,5.f+(i*7)%18,light);
         c.line(x+37,y+13,x+37,y,muted); c.box(x+36,y+1,3,3,gold);
     } else if (k==hrc) {
-        for (int i:{8,68}) {
-            c.box(x+i,y+10,20,31,0x34484e);
-            for (int j=0;j<3;++j) c.box(x+i+3,y+14+9*j,14,4,0x97afae);
-        }
-        c.box(x+32,y+9,32,37,ink); c.box(x+35,y+12,26,29,0x35645c);
-        c.box(x+39,y+23,18,6,paper); c.box(x+45,y+17,6,18,paper);
+        quarters(c,v,a,x,y);
     } else if (k==vts) {
         c.box(x+15,y+9,66,45,ink);
         for (int j=0;j<4;++j) c.box(x+19,y+13+6*j,58,4,0x879795);
@@ -174,8 +241,8 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
     } else if (k==radar) {
         c.box(x+30,y+15,4,31,paper); c.box(x+19,y+38,27,5,slate);
         for (int j=-14;j<=14;++j) {
-            const float v=float(26-j/2-j*j/22);
-            c.box(x+32+j,y+v,2,4,0xcad3c9);
+            const float offsetY=float(26-j/2-j*j/22);
+            c.box(x+32+j,y+offsetY,2,4,0xcad3c9);
         }
         c.line(x+31,y+24,x+23,y+8,paper); c.box(x+21,y+6,5,5,gold);
     } else if (k==warehouse) {
@@ -184,11 +251,35 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
             c.box(x+i+6,y+j+2,3,10,0xeac388);
         }
     }
-    if (k==hq || k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color);
+    if (k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color);
         c.box(x+w/2-22,y+8,44,36,0x283b42);
         c.box(x+w/2-19,y+11,38,25,0x98a6a0);
         c.box(x+w/2-17,y+23,34,6,slate);
         for (int i=-1;i<2;++i) c.box(x+w/2-11+i*9+9,y+24,5,3,light);
+    }
+}
+// Ruins and placement previews take the same route, including Dominion deployment.
+void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool ghost) {
+    const auto& art=v.art;
+    const int state=ghost?0:2;
+    const bool power=ghost && !art.shortage[side];
+    auto* masks=ghost?nullptr:&art.nightMasks;
+    if (v.showArt) {
+        if (k==generator && art.reactor.draw(c.r,x,y,side,state,0,art.darkness,power,false,ghost,masks)) return;
+        if (k==hq && art.yard.draw(c.r,x,y,side,state,{},art.darkness,power,false,ghost,masks)) return;
+        if (k==hrc && art.barracks.draw(c.r,x,y,side,state,{},art.darkness,power,false,ghost,masks)) return;
+    }
+    if (ghost) {
+        Actor preview;
+        preview.kind=k; preview.side=side;
+        fallback(c,v,preview,x,y,factionColor[side]);
+    } else {
+        const float w=32.f*spec[k].w,h=32.f*spec[k].h;
+        c.box(x+5,y+9,w-10,h-17,0x373737);
+        for (int i=0;i<spec[k].w;++i) {
+            c.box(x+8+32*i,y+12+7*(i%2),16,h-38,0x555452);
+            c.box(x+10+32*i,y+h-22,12,8,0x25292c);
+        }
     }
 }
 bool drawBody(Canvas& c,const View& v,const Actor& a) {
@@ -204,7 +295,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
     }
-    if (!local) fallback(c,a,x,y,color,w.ticks+v.subTick);
+    if (!local) fallback(c,v,a,x,y,color);
     if (a.kind==processor && a.ready() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
             const bool leaving=!truck->cargo && truck->service>=dockIn;
@@ -229,7 +320,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
         for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
         c.box(x,y+heightPx-h-2,widthPx,2,gold);
         c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
-    } else if (!a.builder && factory(a.kind) && a.n && w.powered(a)) {
+    } else if (!a.builder && a.kind==vts && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
     if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
@@ -274,7 +365,8 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         if (const auto* builder=w.get(a.builder))
             meter(c,x+3,y+heightPx-5,widthPx-6,builder->work,duration(a.kind),gold);
     }
-    if (!portable(a.kind) && a.def().w>1 && (!local || chosen)) {
+    const bool barracksArt=a.kind==hrc;
+    if (!portable(a.kind) && a.def().w>1 && (!local || chosen) && !barracksArt && (local || (a.kind!=generator && a.kind!=hq))) {
         std::string label=a.def().name;
         if (a.kind==radar) label="S.C.";
         if (a.kind==generator) label="GEN";
@@ -294,7 +386,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         for (int j:{1,3}) button(c,x+32*j,y+130,32,16,"OUT",ink,gold);
     }
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
-    if (a.n) meter(c,x+2,y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    if (a.n) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=(a.repair || a.n) && w.team[a.side].credits==0;
     if (!a.ready() || a.repair || !w.powered(a) || broke) {
         const int icon=!w.powered(a)?0:broke?1:2;
@@ -333,6 +425,9 @@ void effects(Canvas& c,const View& v,bool ground) {
         }
         if (e.damage>=built) {
             if (ground || !v.world.visible(v.side,e.dest)) continue;
+            // The infantry READY label and pulse would cover the door
+            // and reader during the walk. Keep the original audio cue.
+            if (e.damage==built && e.kind<=raider) continue;
             const auto& d=spec[e.kind];
             const float pulse=float(time-e.start)+v.subTick;
             const float pad=2+pulse*.7f;
@@ -352,14 +447,11 @@ void effects(Canvas& c,const View& v,bool ground) {
             if (ground) {
                 // Bodies and ruins lie under everything that still moves.
                 if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,e.side,age,true);
-                if (v.showArt && building && e.kind!=wall) {
+                if (e.kind==hq || e.kind==generator || e.kind==hrc) {
+                    structurePose(c,v,e.kind,u-16,t-16,e.side,false);
+                } else if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
-                    if (e.kind==hq) {
-                        if (!v.art.yard.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false,false,false,&v.art.nightMasks))
-                            v.art.show(c.r,hq,2,0,u,t+16,e.side);
-                    } else if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
-                                   c.r,u-16,t-16,e.side,2,0,v.art.darkness,0,false,false,&v.art.nightMasks)))
-                        v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
+                    v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
                 }
                 if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
                     const float drop=std::min(1.f,age*.12f),pivot=cx+(e.side?-1:1)*drop*10;
@@ -510,7 +602,7 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     if (v.tab==2) {
         c.label(1088,232,"RESEARCH",blue,2);
-        c.label(1088,273,"HRC    TROOPER AND RAIDER",paper);
+        c.label(1088,273,"BARRACKS    TROOPER AND RAIDER",paper);
         c.label(1088,298,"VTS    HYDRA AND LIBERATOR",paper);
         c.label(1088,317,"       CYCLOPS AND DOMINION",paper);
         c.label(1088,352,"UPGRADING PAUSES THE FACTORY LINE.",muted);
@@ -554,7 +646,9 @@ void control(Canvas& c,View& v,Actor* a) {
         const Actor* owner=a->builder?w.get(a->builder):a;
         if (owner && owner->n) {
             const int k=owner->queue[0];
-            std::string label=!w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+            std::string label=owner->recruit>=0 && owner->dispatch>doorOpen?"EXIT BLOCKED":
+                !w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+                owner->kind==hrc && !s.credits?"NO FUNDS":
                 s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
@@ -563,6 +657,7 @@ void control(Canvas& c,View& v,Actor* a) {
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
             else if (factory(a->kind) && g.brownout()) state="LOW POWER   HALF SPEED";
+            if (a->dispatch) state=a->recruit>=0 && a->dispatch>doorOpen?"EXIT BLOCKED":"DISPATCHING";
             if (a->kind==processor && w.docked(a->id)) {
                 const auto* truck=w.get(w.docked(a->id));
                 state=truck->service<dockIn?"DOCKING":!truck->cargo?"DEPARTING":g.storage<=s.credits?"STORAGE FULL":"UNLOADING";
@@ -638,7 +733,7 @@ void overlay(Canvas& c,const View& v) {
         totals("TRAINED / BUILT",s.trained,s.builtCount);
         totals("COPIED / CAPTURED",s.copies,s.captured);
         totals("KILLS / LOSSES",s.kills,s.lost);
-        c.label(410,646,"HRC  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
+        c.label(410,646,"BARRACKS  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
         c.label(410,692,"REPORT PAUSED   /   PRESS A KEY TO RETURN",paper);
         return;
     }
@@ -651,9 +746,9 @@ void overlay(Canvas& c,const View& v) {
             v.match.tools() && !v.match.setup.fourWay()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
-            "CONSTRUCTION YARD (HQ)   TRAIN VIA HRC / VTS   TECH VIA R&D",
+            "CONSTRUCTION YARD   BARRACKS / VTS TRAIN   R&D UPGRADES",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
-            "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS HQ",
+            "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS YARD",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
             v.match.tools()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
@@ -705,7 +800,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
         if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
-            const int lift=b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?29:b.kind==processor?32:b.kind==replicator?84:
+            const int lift=b.exitFrom>=0?10:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?43:b.kind==processor?32:b.kind==replicator?84:
                            b.kind==wall || tower(b.kind)?14:30;
             order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
         }
@@ -740,15 +835,13 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
             const auto& d=spec[tool];
             const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
             const auto color=ok?blue:red;
-            if (tool==generator && showArt && art.sharp)
-                art.reactor.draw(r,v.px(p),v.py(p),side,0,0,art.darkness,1,false,true);
-            if (tool==hq && showArt)
-                art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
+            if (tool==generator || tool==hrc || tool==hq)
+                structurePose(c,v,tool,v.px(p),v.py(p),side,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
             if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
         } else if (tool==unfold) {
             const bool ok=a && world.canSettle(a->id,p);
-            if (showArt) art.yard.draw(r,v.px(p),v.py(p),side,0,{},art.darkness,!art.shortage[side],false,true);
+            structurePose(c,v,hq,v.px(p),v.py(p),side,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*spec[hq].w-1,32.f*spec[hq].h-1,ok?blue:red);
         } else outline(c,float(v.px(p)),float(v.py(p)),31,31,tool>=0?gold:paper);
     }

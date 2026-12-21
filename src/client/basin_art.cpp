@@ -9,7 +9,7 @@
 namespace wi::basin::ui {
 namespace {
 namespace fs=std::filesystem;
-constexpr const char* stems[]{"","","","","","tmac","ltank","troc","mtank","artillery","miner","mobilehq","HRC","proc","Reactor","HQ","Radar","Research","VTS","Warehouse","walls","Research","","mtower","rtower"};
+constexpr const char* stems[]{"","","","","","tmac","ltank","troc","mtank","artillery","miner","mobilehq","","proc","","","Radar","Research","VTS","Warehouse","walls","Research","","mtower","rtower"};
 static_assert(std::size(stems)==count);
 constexpr int vacuum=count+3;
 constexpr int code(int k,int s) { return k*64+s; }
@@ -19,7 +19,7 @@ constexpr float artScale=4.f/3;
 struct Sheet { int k; const char* stem; };
 constexpr Sheet sheets[]={{guard,"sri"},{trooper,"lri"},{raider,"spi"},{scout,"andy"},{marksman,"andy"},
     {eagle,"tmac"},{broadsword,"ltank"},{hydra,"troc"},{liberator,"mtank"},{cyclops,"artillery"},
-    {bullpup,"miner"},{dominion,"mobilehq"},{hrc,"hrc"},{processor,"proc"},{generator,"reactor"},{hq,"hq"},
+    {bullpup,"miner"},{dominion,"mobilehq"},{processor,"proc"},
     {radar,"radar"},{lab,"research"},{vts,"vts"},{warehouse,"warehouse"},{wall,"walls"},{command,"research"},
     {gatling,"mtower"},{rocket,"rtower"},{vacuum,"vacuum"},
     {replicator,"replicator"},{sparks,"bullet"},{missile,"rocket"},{burst,"vexplosion"},
@@ -103,6 +103,13 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
         for (const auto& clip:clips) {
             int slot=number++;
             const bool menu=clip.name=="icon" || clip.name=="help";
+            if (k==badge) {
+                // The Barracks supplies its own technology portrait. Keep the
+                // other two slots stable even in older shared documents.
+                if (clip.name=="vts1") slot=1;
+                else if (clip.name=="bullpup1") slot=2;
+                else continue;
+            }
             if (k<eagle) {
                 const int d=clip.name.back()-'0';
                 if (clip.name=="icon") slot=42;
@@ -162,9 +169,16 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         cues=dir/"all.sfx";
         reactor.load(r,dir/"structures"/"generator");
         yard.load(r,dir/"structures"/"yard");
+        barracks.load(r,dir/"structures"/"barracks");
         for (int item=0;item<=count;++item) {
             const int k=item==count?vacuum:item;
             if (k==marksman || k==scout) continue;
+            if (k==generator || k==hrc || k==hq) {
+                const bool ok=k==generator?reactor.ready():k==hrc?barracks.ready():yard.ready();
+                if (ok) ++types;
+                else ++missing;
+                continue;
+            }
             const auto start=loaded;
             {
                 const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
@@ -301,11 +315,12 @@ bool Art::once(SDL_Renderer* r,int k,int strip,float x,float y,int side,int age,
 }
 bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
-    if (sharp && k==generator && reactor.icon(r,x,y,side)) return true;
-    if (k==hq && yard.icon(r,x,y,side)) return true;
-    if (k==count || k==count+1) return show(r,badge,k-count,0,x,y,side,true);
+    if (k==generator) return reactor.icon(r,x,y,side);
+    if (k==hq) return yard.icon(r,x,y,side);
+    if (k==hrc || k==count) return barracks.icon(r,x,y,side);
+    if (k==count+1) return show(r,badge,1,0,x,y,side,true);
     if (k<0 || k>=count) return false;
-    const int strip=k<eagle?42:k==replicator?5:k==hrc || k==vts || k==processor?6:
+    const int strip=k<eagle?42:k==replicator?5:k==vts || k==processor?6:
         k==rocket || k==gatling || (k>=eagle && k<=liberator)?(portable(k)?24:19):
         k==bullpup || k==dominion?8:k==cyclops?16:k==wall?0:3;
     // Buildings have no painted menu picture, so show the building itself.
@@ -320,15 +335,12 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int side=a.ready()?a.side:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
-    if (k==hq) {
-        if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
-                      a.ready() && !shortage[a.side],glow,false,&nightMasks)) return true;
-        // Centre the legacy 3x2 fallback in a build without private art.
-        x+=16; y+=32;
-    }
-    if (sharp && k==generator && reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
-            double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks))
-        return true;
+    if (k==hrc) return barracks.draw(r,x,y,a.side,a.ready()?int(harmed):3,
+        BarracksClock::at(w,a,beat),darkness,!shortage[a.side],glow,false,&nightMasks);
+    if (k==hq) return yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),
+        darkness,a.ready() && !shortage[a.side],glow,false,&nightMasks);
+    if (k==generator) return reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
+        double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks);
     if (k==replicator && has(k,6)) {
         const int phase=a.enabled?2:0;
         show(r,k,phase,0,x,y,side);
@@ -352,6 +364,25 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     if (portable(k)) {
         x+=16; y+=16;
         if (k<eagle) {
+            if (a.exitFrom>=0) {
+                const int age=w.ticks-a.born;
+                // Reveal the walking sprite below the lintel, without
+                // scaling the soldier or touching the camera's outer clip.
+                if (age<4 && SDL_RenderClipEnabled(r)) {
+                    SDL_Rect clip{};
+                    wi::ui::require(SDL_GetRenderClipRect(r,&clip));
+                    const auto p=a.display(w.ticks,beat);
+                    const float top=y-float(p.y)+row(a.exitFrom)*32.f;
+                    const int low=std::max(clip.y,int(std::round(top+77-4*(age+beat))));
+                    const SDL_Rect visible{clip.x,low,clip.w,clip.y+clip.h-low};
+                    if (visible.h<=0) return true;
+                    wi::ui::require(SDL_SetRenderClipRect(r,&visible));
+                    const bool drawn=show(r,k,16+dir,0,x,y,side,false,age);
+                    wi::ui::require(SDL_SetRenderClipRect(r,&clip));
+                    return drawn;
+                }
+                return show(r,k,16+dir,0,x,y,side,false,age);
+            }
             if (walking) return show(r,k,16+dir,0,x,y,side,false,w.ticks+a.id*3);
             if (fired>=0) {
                 const auto it=strips.find(code(k,8+dir));
@@ -382,7 +413,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
         }
         return show(r,k,int(harmed),mask,x,y,side);
     }
-    const bool upgrade=(k==hrc && (w.team[a.side].tech&1)) || (k==vts && (w.team[a.side].tech&2));
+    const bool upgrade=k==vts && (w.team[a.side].tech&2);
     const int strip=int(harmed)+(upgrade?3:0);
     const int clock=a.ready() && w.powered(a)?w.ticks-a.born:0;
     if (k==warehouse) {

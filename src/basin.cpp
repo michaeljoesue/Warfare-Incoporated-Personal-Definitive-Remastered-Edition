@@ -107,14 +107,14 @@ const char* World::requirement(int side,int k) const {
         if (!first(side,lab)) return "NEED R&D";
         if (team[side].tech&(1<<(k-count))) return "COMPLETE";
         if (research(side)>=0) return "RESEARCHING";
-        if (!first(side,k==count?hrc:vts)) return k==count?"NEED HRC":"NEED VTS";
+        if (!first(side,k==count?hrc:vts)) return k==count?"NEED BARRACKS":"NEED VTS";
         return nullptr;
     }
-    if (!first(side,source(k))) return source(k)==hq?"NEED HQ":source(k)==hrc?"NEED HRC":"NEED VTS";
+    if (!first(side,source(k))) return source(k)==hq?"NEED YARD":source(k)==hrc?"NEED BARRACKS":"NEED VTS";
     if (constructible(k) && k!=generator && !first(side,generator)) return "GENERATOR";
     if ((k==warehouse || k==bullpup) && !first(side,processor)) return "PROCESSOR";
     if ((k==gatling || k==rocket) && !first(side,radar)) return "SURVEILLANCE";
-    if ((k==trooper || k==raider) && !(team[side].tech&1)) return "HRC UPGRADE";
+    if ((k==trooper || k==raider) && !(team[side].tech&1)) return "BARRACKS UPGRADE";
     if ((k==hydra || k==liberator || k==cyclops || k==dominion) && !(team[side].tech&2)) return "VTS UPGRADE";
     return nullptr;
 }
@@ -213,6 +213,7 @@ void World::retire(Actor& a,bool take,int owner) {
         b.home=b.service=b.ticket=0;
     }
     if (take) {
+        a.dispatch=0; a.recruit=-1;
         a.side=owner; a.repair=a.n=a.paid=a.work=a.site=a.freeMiner=0;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
         ++team[owner].captured; ++team[prev].lost; ++team[owner].kills; signal(a,taken);
@@ -256,12 +257,25 @@ const char* World::settleAt(int id,int p) {
 }
 int World::release(Actor& a,int k) {
     for (int i:{1,0,2}) {
+        if (i>=a.def().w) continue;
         const int id=spawn(a.side,k,offset(a.pos,i,a.def().h));
         if (!id) continue;
         auto* b=get(id);
         b->dir=b->oldDir=4; b->turret=8;
+        if (a.kind==hrc) {
+            b->exitFrom=a.pos;
+            b->dir=b->oldDir=i==1?4:i==0?5:3;
+            b->turret=b->dir*2;
+        }
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }
         if (valid(a.rally)) direct(id,a.rally);
+        else if (a.kind==hrc) {
+            // Use normal Atlas orders to leave room for the next recruit.
+            for (int dx:{0,-1,1,-2,2}) {
+                const int p=offset(b->pos,dx,1);
+                if (fits(k,p) && !ore[p] && !direct(id,p)) break;
+            }
+        }
         if (factory(a.kind)) { ++team[a.side].trained; signal(*b,built); }
         return id;
     }
@@ -282,12 +296,25 @@ void World::produce(Actor& a) {
             if (valid(out) && !rock[out]) { b->action=travel; b->goal=out; }
         }
     }
+    // A paid recruit is independent of the next job. Finish the door
+    // motion even during a power loss, research or cancellation of the tail.
+    if (a.dispatch) {
+        if (a.recruit>=0 && a.dispatch>=doorOpen) {
+            // Hold the first fully open simulation pose. When a bay
+            // clears, the walk still gets the complete open interval.
+            if (!release(a,a.recruit)) { a.dispatch=doorOpen+1; return; }
+            a.dispatch=doorOpen;
+            a.recruit=-1;
+        }
+        if (++a.dispatch>doorCycle) a.dispatch=0;
+    }
     if (!a.n || !powered(a)) return;
     // Factories run at half rate in a brownout. The HQ does not need power.
     if (factory(a.kind) && grid(a.side).brownout() && ticks%2) return;
     const int k=a.queue[0],time=duration(k);
     auto* site=get(a.site);
     if (a.work<time) {
+        if (a.kind==hrc && !s.credits) return;
         const int payment=k>=count?std::min(cost(k),3*(a.work+1)):cost(k)*(a.work+1)/time;
         if (s.credits<payment-a.paid) return;
         book(a.side,payment-a.paid,false);
@@ -302,7 +329,9 @@ void World::produce(Actor& a) {
         site->builder=0; site->born=ticks; ++s.builtCount; signal(*site,built);
         if (k==processor && !release(*site,bullpup)) site->freeMiner=1;
     } else if (k>=count) { s.tech|=1<<(k-count); signal(a,upgraded); }
-    else if (!release(a,k)) return;
+    else if (a.kind==hrc) {
+        a.dispatch=1; a.recruit=k;
+    } else if (!release(a,k)) return;
     finish(a);
     if (factory(a.kind) && a.repeat>=0 && !requirement(a.side,a.repeat)) a.queue[a.n++]=a.repeat;
 }
@@ -862,7 +891,13 @@ void World::step() {
     const int before=serial;
     // Production has priority over orders issued by this tick's new arrivals.
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
-    for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) act(a);
+    for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) {
+        if (a.exitFrom>=0) {
+            if (ticks-a.born<walkOut) continue;
+            a.exitFrom=-1;
+        }
+        act(a);
+    }
     // A turret leads the hull towards the destination.
     for (auto& a:all) if (a.alive() && a.next>=0 && turreted(a.kind))
         if (const int p=requests[&a-all.data()].goal;p>=0) aim(a,p);

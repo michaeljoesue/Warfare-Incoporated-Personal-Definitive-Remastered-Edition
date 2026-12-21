@@ -195,6 +195,7 @@ void Commander::train(World& w) {
         if (armed(a)) ++army;
         if (a.kind==vts || a.kind==hrc) {
             ++factories;
+            if (a.recruit>=0) ++army;
             for (int i=0;i<a.n;++i) (a.queue[std::size_t(i)]==bullpup?trucks:army)+=1;
         }
     }
