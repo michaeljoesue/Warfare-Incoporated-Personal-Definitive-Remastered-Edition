@@ -36,6 +36,28 @@ struct Radiance {
     Radiance operator+(Radiance v) const { return {r+v.r,g+v.g,b+v.b}; }
     Radiance operator*(float v) const { return {r*v,g*v,b*v}; }
 };
+// The Generator's 512 px mask spans 74 world pixels. Preserve the light
+// energy and the 4.625 px falloff when sampling a different structure or tier.
+inline constexpr Radiance entranceTint{3,25,34};
+inline float entranceGain(float lamps) { return .18f+.82f*lamps; }
+template<class Mask> std::vector<float> entranceGlow(int size,int grid,float span,Mask mask) {
+    std::vector<float> glow(grid*grid);
+    const float pitch=(span/size)*(512.f/74);
+    const int radius=std::max(1,int(std::round(grid*4.625f/span)));
+    for (int p=0;p<size*size;++p) {
+        const Uint8 m=mask(p);
+        if (!m) continue;
+        const float energy=m/255.f*pitch*pitch;
+        const int x=p%size*grid/size,y=p/size*grid/size;
+        for (int j=std::max(0,y-radius);j<=std::min(grid-1,y+radius);++j)
+            for (int i=std::max(0,x-radius);i<=std::min(grid-1,x+radius);++i) {
+                const float f=std::max(0.f,1.f-float((i-x)*(i-x)+(j-y)*(j-y))/(radius*radius));
+                glow[j*grid+i]+=energy*f*f*f;
+            }
+    }
+    for (auto& value:glow) value=value/(value+3.f);
+    return glow;
+}
 // The artist's Power plane includes beam direction, shadows and moving
 // occluders. Use it at full resolution for direct light. A short filtered
 // copy supplies only the softer coloured light reflected by nearby surfaces.
@@ -68,9 +90,10 @@ template<int sizePx,int block=8> struct Reflections {
         spread(field,temp);
         spread(temp,field);
     }
-    Radiance sample(int i) const {
-        const float u=std::clamp((float(i%sizePx)+.5f)/block-.5f,0.f,float(side-1));
-        const float v=std::clamp((float(i/sizePx)+.5f)/block-.5f,0.f,float(side-1));
+    Radiance sample(int i,int resolution=sizePx) const {
+        const float stride=float(resolution)/side;
+        const float u=std::clamp((float(i%resolution)+.5f)/stride-.5f,0.f,float(side-1));
+        const float v=std::clamp((float(i/resolution)+.5f)/stride-.5f,0.f,float(side-1));
         const int x=std::min(int(u),side-2),y=std::min(int(v),side-2);
         auto row=[&](int j) {
             const int k=j*side+x;

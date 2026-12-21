@@ -130,7 +130,7 @@ struct Phase {
                 auto& lens=cool[p];
                 if (!lens.r && !lens.g && !lens.b) continue;
                 auto& main=power[p];
-                lens={channel(lens.r+main.r),channel(lens.g+main.g),channel(lens.b+main.b),255};
+                lens={channel(float(lens.r+main.r)),channel(float(lens.g+main.g)),channel(float(lens.b+main.b)),255};
                 main={0,0,0,255};
             }
         }
@@ -221,19 +221,7 @@ struct Layers {
     // A short reflection on the entrance metal. Never put this track in
     // the steady power field or project it onto the ground.
     static std::vector<float> entranceLight(const Image& mask) {
-        std::vector<float> glow(sizePx*sizePx);
-        constexpr int radius=16;
-        for (int p=0;p<canvas*canvas;++p) {
-            if (!mask[p].r) continue;
-            const int x=p%canvas/2,y=p/canvas/2;
-            for (int j=std::max(0,y-radius);j<=std::min(sizePx-1,y+radius);++j)
-                for (int i=std::max(0,x-radius);i<=std::min(sizePx-1,x+radius);++i) {
-                    const float f=std::max(0.f,1.f-float((i-x)*(i-x)+(j-y)*(j-y))/(radius*radius));
-                    glow[j*sizePx+i]+=mask[p].r/255.f*f*f*f;
-                }
-        }
-        for (auto& x:glow) x=x/(x+3.f);
-        return glow;
+        return entranceGlow(canvas,sizePx,extent,[&](int p){return mask[p].r;});
     }
     // Bake the narrow highlight and the softer reflection around the actual
     // emitting arcs once per damage state, in the 256px sprite's coordinates.
@@ -337,7 +325,7 @@ struct Layers {
         if (pose.cold>0) {
             coldDay=day.cool[p];
             coldNight=night.cool[p];
-            if (a.a==255) halo=pose.cold*(doorDay[at]*(1-n)+doorNight[at]*n)*(.18f+.82f*lamps);
+            if (a.a==255) halo=pose.cold*(doorDay[at]*(1-n)+doorNight[at]*n)*entranceGain(lamps);
         }
         const auto light=k.powered && k.night?illuminate(n,lamps,v,local.sample(ref)):SurfaceLight{n,{}};
         auto surface=[&](int from,int to){return channel(from+light.shade*(to-from));};
@@ -350,9 +338,9 @@ struct Layers {
             const float entrance=pose.cold*(cd+n*(cn-cd))+response*halo*tint;
             return channel(c+response*bounce+direct+pose.pulse*signal+entrance);
         };
-        Pixel out{lit(base.r,u.r,v.r,light.bounce.r,red.r,coldDay.r,coldNight.r,3),
-                  lit(base.g,u.g,v.g,light.bounce.g,red.g,coldDay.g,coldNight.g,25),
-                  lit(base.b,u.b,v.b,light.bounce.b,red.b,coldDay.b,coldNight.b,34),a.a};
+        Pixel out{lit(base.r,u.r,v.r,light.bounce.r,red.r,coldDay.r,coldNight.r,entranceTint.r),
+                  lit(base.g,u.g,v.g,light.bounce.g,red.g,coldDay.g,coldNight.g,entranceTint.g),
+                  lit(base.b,u.b,v.b,light.bounce.b,red.b,coldDay.b,coldNight.b,entranceTint.b),a.a};
         if (k.reflections && a.a==255 && reflected[at]>0) {
             const float metal=.5f+std::min(.55f,(out.r+out.g+out.b)/560.f);
             const float lightGain=reflected[at]*lamps*metal;

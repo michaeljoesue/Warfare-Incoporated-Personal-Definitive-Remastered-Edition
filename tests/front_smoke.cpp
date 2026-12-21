@@ -127,7 +127,7 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> iconPixels(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
         Uint32 sum=0;
         for (int j=0;j<30;++j) for (int i=0;i<30;++i) {
-            Uint8 red,green,blue,alpha;
+            Uint8 red{},green{},blue{},alpha{};
             check(iconPixels && SDL_ReadSurfacePixel(iconPixels.get(),i,j,&red,&green,&blue,&alpha),"menu pixel");
             sum=sum*31+red*65536u+green*256u+blue;
         }
@@ -995,6 +995,36 @@ static void haloCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
     }
     v.art.shortage[0]=false;
     check(SDL_SetRenderScale(r,1,1),"lens scale restore");
+    // Only the authored lenses contribute to this pass on black. Check both
+    // time-of-day shading and foreground visibility without a terrain texture.
+    v.reset(2); v.cam={0,0,1};
+    auto& w=v.world;
+    const int site=b::cell(4,3);
+    check(w.spawn(0,b::hrc,site)!=0,"quarters fixture");
+    w.fog=0;
+    const SDL_Rect region{int(v.px(site))-8,int(v.py(site))-8,112,112};
+    auto optical=[&](bool outage) {
+        v.art.shortage[0]=outage;
+        v.art.nightMasks.clear();
+        check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r),"quarters lens clear");
+        auto sky=b::ui::sky(3);
+        sky.hazeR=sky.hazeG=sky.hazeB=0;
+        v.lighting.paint(r,v,sky);
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&region),SDL_DestroySurface);
+        check(im && im->w==region.w && im->h==region.h,"quarters halo readback");
+        int energy=0;
+        for (int y=0;y<region.h;++y) for (int x=0;x<region.w;++x) {
+            Uint8 red{},green{},blue{},alpha{};
+            check(SDL_ReadSurfacePixel(im.get(),x,y,&red,&green,&blue,&alpha),"quarters halo pixel");
+            energy+=red+green+blue;
+        }
+        return energy;
+    };
+    const auto lit=optical(false),battery=optical(true);
+    w.fog=1; std::fill(w.sight.begin(),w.sight.end(),0);
+    check(lit>battery && battery>0 && !optical(false) && !optical(true),"barracks halo power or fog");
+    v.art.shortage[0]=false;
+    std::printf("BARRACKS halo powered=%d battery=%d fog=clear\n",lit,battery);
 }
 static void healthBarCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     namespace b=wi::basin;
@@ -1096,6 +1126,30 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
           Clock{Clock::queued+62}.reader()>Clock{Clock::last+62}.reader(),"reader handoff");
     if (pictures) {
         check(v.art.barracks.ready(),"missing Barracks T40");
+        const auto& barracks=v.art.barracks;
+        for (int state:{0,1}) {
+            auto windows=[&](int frame) {
+                int light=0;
+                for (const auto& l:barracks.lamps(state,{frame},true))
+                    if (l.x< -8 && l.y>0 && l.color.b>l.color.r) light+=l.color.b;
+                return light;
+            };
+            auto reader=[&](int frame) {
+                int light=0;
+                for (const auto& l:barracks.lamps(state,{frame},false)) {
+                    const bool nearDoor=std::hypot(l.x+2,l.y-31)<5;
+                    const bool farDoor=std::hypot(l.x-28,l.y-8)<5;
+                    check(nearDoor || farDoor,"non-reader lit in barracks outage");
+                    if (nearDoor) light+=l.color.b;
+                }
+                return light;
+            };
+            check(!windows(-1) && windows(18)>0 && windows(Clock::last+22)>0 &&
+                  windows(Clock::queued+62)>0,"quarters lights out of phase");
+            check(reader(-1)>0 && reader(18)>reader(0) && reader(Clock::queued+22)>reader(-1),
+                  "battery glow did not pulse");
+        }
+        check(barracks.lamps(2,{},true).empty() && barracks.lamps(3,{},true).empty(),"ruin or site glowed");
         for (const bool sharp:{true,false}) {
             v.art.sharp=sharp;
             for (int k:{int(b::hrc),int(b::hq),int(b::generator),int(b::count)}) {
@@ -1146,6 +1200,13 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         v.showArt=art; v.tab=saved; v.page=savedPage;
     }
     w.light={3,0}; shot("idle");
+    if (pictures) {
+        v.subTick=.5f; shot("gate-peak");
+        v.subTick=0;
+        const int start=w.ticks;
+        w.ticks+=3; shot("gate-dark");
+        w.ticks=start;
+    }
     check(!w.order(id,b::guard) && !w.order(id,b::guard),"barracks training");
     advance(21);
     check(sample()==50,"production clock");
@@ -1869,19 +1930,27 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     };
     for (int state:{0,1}) {
         {
-            YardClock bright(0),dark(0);
-            bright.cool=1; dark.cool=6;
+            YardClock bright(0),dim(0);
+            bright.cool=1; dim.cool=6;
             for (const float light:{0.f,1.f}) {
-                const auto hi=yardPixels(state,light,true,bright),lo=yardPixels(state,light,true,dark);
-                check(yardPixels(state,light,false,bright)==yardPixels(state,light,false,dark),"yard cold outage");
-                int lamps[2]{};
+                const auto hi=yardPixels(state,light,true,bright),lo=yardPixels(state,light,true,dim);
+                check(yardPixels(state,light,false,bright)==yardPixels(state,light,false,dim),"yard cold outage");
+                int lamps[2]{},fringe[2]{};
                 for (int y=0;y<144;++y) for (int x=0;x<144;++x) {
                     const int p=4*(y*144+x);
                     if (std::equal(hi.begin()+p,hi.begin()+p+3,lo.begin()+p)) continue;
-                    check(x>=51 && x<=76 && y>=68 && y<=89,"gate spill outside entrance");
-                    ++lamps[int(x>=64)];
+                    // T45 CoolMask centres on the two angled sides of the gate.
+                    const auto left=std::hypot(x+.5f-59,y+.5f-77.5f);
+                    const auto right=std::hypot(x+.5f-68.2f,y+.5f-84.8f);
+                    const int lens=int(right<left);
+                    const auto distance=std::min(left,right);
+                    check(distance<9,"gate spill outside entrance");
+                    ++lamps[lens];
+                    if (distance>3.5f) ++fringe[lens];
                 }
-                check(lamps[0] && lamps[1],"missing yard entrance light");
+                check(lamps[0] && lamps[1] && (!light || (fringe[0] && fringe[1])),"missing yard entrance halo");
+                std::printf("YARD cold state=%d night=%.0f coverage=%d+%d fringe=%d+%d\n",
+                            state,light,lamps[0],lamps[1],fringe[0],fringe[1]);
             }
             for (int j=0;j<38*30;++j) {
                 const YardClock t(j*12.5/30,j*12.5/30);

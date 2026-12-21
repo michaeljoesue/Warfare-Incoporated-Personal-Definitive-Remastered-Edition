@@ -154,9 +154,27 @@ struct Lighting::Buffer {
                 const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
                 glow(x,y-12,15,signal,f*pulse);
                 if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
-            } else if (a.kind==hrc || (a.kind==hq && !yard)) {
-                // These lamps are part of the building. No generic exterior pool.
-                continue;
+            } else if (a.kind==hrc) {
+                const auto clock=BarracksClock::at(world,a,v.subTick);
+                if (v.showArt && v.art.barracks.ready()) {
+                    // The battery readers survive an outage. The frame itself
+                    // supplies their phase, including stalls and door handoff.
+                    const int state=int(2*a.hp<a.def().hp);
+                    for (const auto& lens:v.art.barracks.lamps(state,clock,!v.art.shortage[a.side])) {
+                        const auto c=lens.color;
+                        halo(v,x+lens.x,y+lens.y,lens.radius,{float(c.r),float(c.g),float(c.b)},lamps);
+                    }
+                } else {
+                    halo(v,x-13,y+25,7,ice,lamps*clock.reader()*.24f);
+                    halo(v,x+2,y+9,12,amber,f*.22f);
+                    if (clock.frame>=0) for (int i=0;i<4;++i)
+                        halo(v,x-31,y-32+i*18,10,ice,f*.19f);
+                }
+            } else if (a.kind==hq && !yard) {
+                const auto clock=YardClock::at(world,a,v.subTick);
+                constexpr float pulse[]{.16f,1,1,.93f,.52f,.1f};
+                if (clock.cool<GeneratorClock::coolPulse) for (int sign:{-1,1})
+                    halo(v,x+sign*10,y+52,6,ice,f*pulse[clock.cool]*.22f);
             } else if (a.kind==hq && yard) {
                 const auto& art=v.art.yard;
                 const auto clock=YardClock::at(world,a,v.subTick);

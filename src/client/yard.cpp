@@ -53,6 +53,12 @@ struct Bank {
     std::ifstream file;
     std::array<Uint32,392> offsets{};
     Bytes base,scratch,patch;
+    // CY02's CoolMask is independent of the moving work and fan planes.
+    std::vector<float> gate;
+    const std::vector<float>& gateGlow(int size) {
+        if (gate.empty()) gate=entranceGlow(size,256,extent,[&](int p){return base[20*count+p];});
+        return gate;
+    }
     struct Range { Uint32 first,end; };
     std::vector<Range> changed;
     // Restore only the touched runs before seeking to another pose. A full
@@ -151,9 +157,9 @@ struct Bank {
             left=std::max(0,x0-margin);
             top=std::max(0,y0-margin);
             width=std::min(size,x1+margin)-left;
-            const int height=std::min(size,y1+margin)-top;
-            clean.resize(width*height);
-            for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
+            const int rows=std::min(size,y1+margin)-top;
+            clean.resize(width*rows);
+            for (int y=0;y<rows;++y) for (int x=0;x<width;++x) {
                 const int i=(top+y)*size+left+x,p=4*count+3*i;
                 clean[y*width+x]={{background[4*i],background[4*i+1],background[4*i+2],255},
                                   {background[p],background[p+1],background[p+2],255},background[7*count+i]};
@@ -214,7 +220,8 @@ struct Frame {
     // All three source sizes cover the same 144 world pixels. Keep the
     // physical reflection radius constant with a 64 by 64 light field.
     template<int sizePx,int block>
-    void shade(const Bytes& day,const Bytes& night,Reflections<sizePx,block>& reflected) {
+    void shade(const Bytes& day,const Bytes& night,Reflections<sizePx,block>& reflected,
+               const std::vector<float>& gateDay,const std::vector<float>& gateNight) {
         constexpr int N=sizePx*sizePx;
         pixels.resize(N);
         const float n=key.night/255.f,lamp=lampLevel(n);
@@ -234,16 +241,28 @@ struct Frame {
             p=paint(p,channel(mix(7*N+i,shade)),key.side);
             if (key.state!=2) {
                 const float response=reflectance(p);
-                auto lit=[&](int j,Uint8 v,float reflectedLight) {
+                float halo=0,cover=0;
+                if (key.cold>0) {
+                    // Warm work lights sit behind the two cyan lenses. Suppress
+                    // their overlap only on the glass, during the pulse.
+                    cover=key.cold*mix(20*N+i,n)*(.85f/255);
+                    if (p.a==255) {
+                        constexpr int stride=sizePx/256;
+                        const int at=(i/sizePx/stride)*256+(i%sizePx)/stride;
+                        halo=key.cold*entranceGain(lamp)*response*(gateDay[at]+(gateNight[at]-gateDay[at])*n);
+                    }
+                }
+                auto lit=[&](int j,Uint8 v,float reflectedLight,float tint) {
                     // Welding and its negative correction are authored into
-                    // the work pose. The independent gate layer already
-                    // contains the local halo and the moving crane occlusion.
-                    const float main=key.power?mix(4*N+j,lamp):0;
+                    // the work pose. Keep both independent of the gate pulse.
+                    const float main=key.power?(1-cover)*mix(4*N+j,lamp):0;
                     const float arc=key.stalled?0.f:mix(11*N+j,n)-mix(14*N+j,n);
                     const float door=key.cold>0?key.cold*mix(17*N+j,n):0;
-                    return channel(v+response*reflectedLight+main+key.pulse*night[8*N+j]+arc+door);
+                    return channel(v+response*reflectedLight+main+key.pulse*night[8*N+j]+arc+door+halo*tint);
                 };
-                p.r=lit(b,p.r,bounce.r); p.g=lit(b+1,p.g,bounce.g); p.b=lit(b+2,p.b,bounce.b);
+                p.r=lit(b,p.r,bounce.r,entranceTint.r);
+                p.g=lit(b+1,p.g,bounce.g,entranceTint.g);
+                p.b=lit(b+2,p.b,bounce.b,entranceTint.b);
             }
             pixels[i]=p;
         };
@@ -304,9 +323,11 @@ struct YardArt::Pack {
         try {
             const auto& day=state[0].sample(clock,sizePx,tracks);
             const auto& night=state[1].sample(clock,sizePx,tracks);
-            if (key.level==0) f.shade(day,night,large);
-            else if (key.level==1) f.shade(day,night,medium);
-            else f.shade(day,night,small);
+            const auto& gateDay=state[0].gateGlow(sizePx);
+            const auto& gateNight=state[1].gateGlow(sizePx);
+            if (key.level==0) f.shade(day,night,large,gateDay,gateNight);
+            else if (key.level==1) f.shade(day,night,medium,gateDay,gateNight);
+            else f.shade(day,night,small,gateDay,gateNight);
             if (!f.sprite) f.sprite=material::texture(r,f.pixels,sizePx);
             else verify(SDL_UpdateTexture(f.sprite.get(),nullptr,f.pixels.data(),4*sizePx));
             return f.sprite.get();
