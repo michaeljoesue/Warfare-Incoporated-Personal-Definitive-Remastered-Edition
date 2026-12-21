@@ -1057,11 +1057,11 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     auto& w=v.world;
     v.reset(2); v.cam.zoom=3; v.center(b::cell(11,8)); v.x=1050; v.y=99;
     v.cam.x-=12;
-    if (pictures) check(v.art.barracks.ready(),"missing Barracks T38");
+    if (pictures) check(v.art.barracks.hasQueuedTrack(),"missing Barracks T40");
     w.light={1,0}; w.fog=0;
     const int id=w.spawn(0,b::hrc,b::cell(11,7));
     const int gen=w.spawn(0,b::generator,b::cell(14,7));
-    check(id && gen && w.spawn(0,b::hq,b::cell(6,6)),"T38 structures");
+    check(id && gen && w.spawn(0,b::hq,b::cell(6,6)),"T40 structures");
     auto& a=*w.get(id);
     v.selected={id};
     auto sample=[&](float t=0.f){return b::ui::BarracksClock::at(w,a,t).frame;};
@@ -1088,31 +1088,44 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     check(w.spawn(0,b::generator,b::cell(14,7)) && w.cancel(id) && w.cancel(id) && sample()==-1,"lights cancel");
     shot("cancel");
     check(!w.order(id,b::guard) && !w.order(id,b::guard),"restart queue");
-    advance(200);
-    const int start=w.ticks;
-    for (int i=0;i<63;++i) {
-        const double time=i/2.4;
-        advance(start+int(time)-w.ticks);
-        v.subTick=float(time-int(time));
-        check(sample(v.subTick)==108+i,"dispatch clock");
-        if (i==5 || i==16 || i==22 || i==34 || i==49 || i==62) shot("dispatch-"+std::to_string(i));
-        else if (pictures) f.draw(r);
+    const int training=w.ticks;
+    for (int i=0;i<480;++i) {
+        const double t=i/2.4;
+        advance(training+int(t)-w.ticks);
+        check(sample(float(t-int(t)))==i%108 && !a.dispatch,"480 frame training clock");
     }
-    // Frame 62 is at update 25 + 5/6. At 26 + 1/4 exactly
-    // 2.1 seconds have passed, inside the last simulation update.
-    advance(start+b::doorCycle-1-w.ticks);
-    check(sample(0)==170 && sample(.25f)<108,"door-to-production handoff");
-    v.subTick=0; advance(1);
-    check(a.n==1 && a.work==b::doorCycle && sample()==64 && w.team[0].trained==1,"next job lights");
-    shot("continued");
-    advance(200);
+    for (bool queued:{true,false}) {
+        const int start=training+(queued?200:400),base=queued?171:108;
+        for (int i=0;i<63;++i) {
+            const double time=i/2.4;
+            advance(start+int(time)-w.ticks);
+            v.subTick=float(time-int(time));
+            check(sample(v.subTick)==base+i,"dispatch clock");
+            if (i==5 || i==16 || i==22 || i==34 || i==49 || i==62)
+                shot(std::string(queued?"queued-":"last-")+std::to_string(i));
+            else if (pictures) f.draw(r);
+        }
+        // 2.1 s is 26.25 simulation updates. No repeat of the closing pose.
+        advance(start+b::doorCycle-1-w.ticks);
+        check(sample(0)==base+62 && sample(.25f)==(queued?63:-1),"door handoff");
+        v.subTick=0; advance(1);
+        if (queued) {
+            check(a.n==1 && a.work==b::doorCycle && sample()==64 && w.team[0].trained==1,"next job lights");
+            shot("continued");
+        }
+    }
     check(!a.n && sample()==-1 && w.team[0].trained==2,"final lights off");
     shot("finished");
     a.hp=a.def().hp/4;
-    check(!w.order(id,b::guard),"damaged doors");
+    check(!w.order(id,b::guard) && !w.order(id,b::guard),"damaged doors");
     advance(210);
     shot("damaged");
-    std::printf("BARRACKS T38 dispatch=63 queue=ok stall=ok reader=ok cancel=ok trained=2\n");
+    const int before=sample();
+    check(before==171+24 && w.cancel(id) && sample()==108+24,"cancel without resetting door");
+    shot("cancel-tail");
+    advance(17);
+    check(sample()==-1 && w.team[0].trained==3 && !a.n,"paid recruit completes");
+    std::printf("BARRACKS T40 guard=480 dispatch=63 queued=63 stall=ok reader=ok cancel=ok trained=3\n");
 }
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
@@ -1158,7 +1171,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     auto scene=[&] {
         v.reset(2); v.cam.zoom=3; v.center(b::cell(11,7)); v.x=1050; v.y=99; w.light={3,0};
         const int yard=w.spawn(0,b::hq,b::cell(8,6));
-        check(yard && w.spawn(0,b::generator,b::cell(14,7)) && !w.order(yard,b::hrc,b::cell(9,3)),"build scene");
+        check(yard && w.spawn(0,b::generator,b::cell(14,7)) && !w.order(yard,b::hrc,b::cell(9,2)),"build scene");
         return yard;
     };
     // Four zoom levels, a moving cable and a welding pose. Switch back to
@@ -1907,7 +1920,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     if (yard.hasEntrance()) {
         // A real HRC job is long enough for a complete work loop. Sample at
         // 30 Hz between simulation updates, including the first wrap.
-        check(!w.order(testYard,b::hrc,b::cell(9,3)),"yard cycle order");
+        check(!w.order(testYard,b::hrc,b::cell(9,2)),"yard cycle order");
         const SDL_Rect area{176,276,432,432};
         for (int i=0;i<=360;++i) {
             const double tick=i*12.5/30;

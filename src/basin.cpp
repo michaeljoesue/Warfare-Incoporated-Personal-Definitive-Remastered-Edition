@@ -264,7 +264,7 @@ int World::release(Actor& a,int k) {
         b->dir=b->oldDir=4; b->turret=8;
         if (a.kind==hrc) {
             b->exitFrom=a.pos;
-            b->dir=b->oldDir=i?3:5;
+            b->dir=b->oldDir=i==1?4:i==0?5:3;
             b->turret=b->dir*2;
         }
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }

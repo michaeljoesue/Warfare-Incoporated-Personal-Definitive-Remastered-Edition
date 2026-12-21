@@ -325,7 +325,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     if (k==hrc) {
         if (barracks.draw(r,x,y,a.side,a.ready()?int(harmed):3,BarracksClock::at(w,a,beat),darkness,
                           !shortage[a.side],glow,false,&nightMasks)) return true;
-        x-=16; // Centre legacy art when the private building pack is absent.
+        y+=16; // Centre the legacy 3x2 sprite in a 3x3 lot.
     }
     if (k==hq) {
         if (yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),darkness,
@@ -368,7 +368,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
                     wi::ui::require(SDL_GetRenderClipRect(r,&clip));
                     const auto p=a.display(w.ticks,beat);
                     const float top=y-float(p.y)+row(a.exitFrom)*32.f;
-                    const int low=std::max(clip.y,int(std::round(top+52-3*(age+beat))));
+                    const int low=std::max(clip.y,int(std::round(top+77-4*(age+beat))));
                     const SDL_Rect visible{clip.x,low,clip.w,clip.y+clip.h-low};
                     if (visible.h<=0) return true;
                     wi::ui::require(SDL_SetRenderClipRect(r,&visible));

@@ -116,7 +116,10 @@ void barracksDoor() {
     World w;
     const int power=w.spawn(0,generator,cell(3,3)),id=w.spawn(0,hrc,cell(6,3));
     auto& a=*w.get(id);
-    check(a.def().w==2 && a.def().h==2 && w.fits(generator,cell(8,3)),"barracks footprint");
+    check(a.def().w==3 && a.def().h==3 && !w.fits(generator,cell(8,3)) &&
+          w.fits(generator,cell(9,3)) && !w.fits(hrc,cell(61,61)) && w.fits(hrc,cell(61,60)),"barracks footprint");
+    for (int y=3;y<=5;++y) for (int x=6;x<=8;++x)
+        check(w.at(cell(x,y))==id && !w.fits(guard,cell(x,y)),"all nine tiles occupied");
     check(!w.order(id,guard) && !w.order(id,guard) && !w.direct(id,cell(14,7)),"infantry queue");
     run(w,32);
     w.team[0].credits=0; run(w,40);
@@ -127,7 +130,8 @@ void barracksDoor() {
     resume(w,40);
     run(w,doorOpen);
     const int soldier=w.first(0,guard);
-    check(soldier && a.n==1 && a.work==doorOpen && w.get(soldier)->exitFrom==a.pos,"threshold");
+    check(soldier && a.n==1 && a.work==doorOpen && w.get(soldier)->exitFrom==a.pos &&
+          w.get(soldier)->pos==cell(7,6),"threshold");
     check(w.get(soldier)->display(w.ticks,0).y<w.get(soldier)->place().y,"walk out");
     resume(w,70);
     run(w,doorCycle-doorOpen);
@@ -136,16 +140,17 @@ void barracksDoor() {
     run(w,170);
     check(w.get(soldier)->pos==cell(14,7) && w.safe(),"Atlas rally");
     check(w.erase(power) && !w.order(id,guard),"low power order");
-    const int l=w.spawn(0,guard,cell(6,5)),r=w.spawn(0,guard,cell(7,5));
+    const int l=w.spawn(0,guard,cell(6,6)),mid=w.spawn(0,guard,cell(7,6)),r=w.spawn(0,guard,cell(8,6));
     run(w,200); check(a.work==100,"brownout half speed");
     run(w,240);
-    check(l && r && a.dispatch==doorOpen+1 && a.recruit==guard && w.team[0].trained==1,"exit occupied");
+    check(l && mid && r && a.dispatch==doorOpen+1 && a.recruit==guard && w.team[0].trained==1,"exit occupied");
     resume(w,15);
-    w.erase(l); w.step();
-    check(w.team[0].trained==2 && a.recruit==-1 && w.at(cell(6,5)),"release once");
+    w.erase(r); w.step();
+    check(w.team[0].trained==2 && a.recruit==-1 && w.at(cell(8,6)),"release once");
+    resume(w,15);
     run(w,doorCycle);
     check(!a.dispatch && !a.n && w.team[0].trained==2 && w.safe(),"back to idle");
-    std::cout<<"BARRACKS footprint=2x2 queue=ok cancel=ok stall=ok low_power=ok blocked=ok save=ok rally=ok\n";
+    std::cout<<"BARRACKS footprint=3x3 queue=ok cancel=ok stall=ok low_power=ok blocked=ok save=ok rally=ok\n";
 }
 void industry() {
     World w;

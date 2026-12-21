@@ -154,12 +154,12 @@ void fallback(Canvas& c,const Actor& a,float x,float y,Color color,float clock) 
         for (int i=0;i<6;++i) c.box(x+15.f+i*6,y+32.f-(i*7)%18,4,5.f+(i*7)%18,light);
         c.line(x+37,y+13,x+37,y,muted); c.box(x+36,y+1,3,3,gold);
     } else if (k==hrc) {
-        for (int i:{3,41}) {
-            c.box(x+i,y+10,20,31,0x34484e);
-            for (int j=0;j<3;++j) c.box(x+i+3,y+14+9*j,14,4,0x97afae);
+        for (int i:{7,63}) {
+            c.box(x+i,y+13,26,58,0x34484e);
+            for (int j=0;j<4;++j) c.box(x+i+4,y+18+13*j,18,6,0x97afae);
         }
-        c.box(x+19,y+9,26,37,ink); c.box(x+22,y+12,20,29,0x35645c);
-        c.box(x+23,y+23,18,6,paper); c.box(x+29,y+17,6,18,paper);
+        c.box(x+31,y+13,34,65,ink); c.box(x+34,y+16,28,48,0x35645c);
+        c.box(x+36,y+34,24,8,paper); c.box(x+44,y+26,8,24,paper);
     } else if (k==vts) {
         c.box(x+15,y+9,66,45,ink);
         for (int j=0;j<4;++j) c.box(x+19,y+13+6*j,58,4,0x879795);
@@ -363,7 +363,7 @@ void effects(Canvas& c,const View& v,bool ground) {
                             v.art.show(c.r,hq,2,0,u,t+16,e.side);
                     } else if (e.kind==hrc) {
                         if (!v.art.barracks.draw(c.r,u-16,t-16,e.side,2,{},v.art.darkness,false,false,false,&v.art.nightMasks))
-                            v.art.show(c.r,hrc,2,0,u-32,t-16,e.side);
+                            v.art.show(c.r,hrc,2,0,u-16,t,e.side);
                     } else if (!(e.kind==generator && v.art.sharp && v.art.reactor.draw(
                                    c.r,u-16,t-16,e.side,2,0,v.art.darkness,0,false,false,&v.art.nightMasks)))
                         v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
@@ -715,7 +715,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
         if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
-            const int lift=b.exitFrom>=0?8:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?29:b.kind==processor?32:b.kind==replicator?84:
+            const int lift=b.exitFrom>=0?10:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?43:b.kind==processor?32:b.kind==replicator?84:
                            b.kind==wall || tower(b.kind)?14:30;
             order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
         }

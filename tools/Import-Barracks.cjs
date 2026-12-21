@@ -1,4 +1,4 @@
-// node tools/Import-Barracks.cjs <Barracks T38 directory>
+// node tools/Import-Barracks.cjs <Barracks T40 or T38 directory>
 // Unpack the left (Near) wing at import time. The client needs no external
 // art directory, JSON parser or script engine.
 'use strict';
@@ -6,6 +6,9 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const check=(ok,msg)=>{if(!ok) throw Error(msg)};
 const source=fs.realpathSync(process.argv[2]);
+const t40=fs.existsSync(path.join(source,'768x768/Manifest.json'));
+const tiers=t40?[768,384,192]:[512,256,128];
+const version=t40?'T40':'T38';
 const stage=path.join(__dirname,'../assets/structures','barracks-'+randomUUID());
 const sha=b=>createHash('sha256').update(b).digest('hex').toLowerCase();
 function tier(n) {
@@ -25,13 +28,23 @@ function tier(n) {
     }
     const png=require('./StructurePng.cjs').bind(null,read);
     const meta=JSON.parse(read('Manifest.json')),art=meta.buildings.Barracks;
-    check(meta.packageRevision==='T38' && meta.fps===30 && meta.patchDefault==='addWrap' &&
-          art.canvas.join()===[n,n].join() && art.anchorPx.join()===[n/2,n/2].join(),'T38 layout');
+    check(meta.packageRevision===version && meta.fps===30 && meta.patchDefault==='addWrap' &&
+          art.canvas.join()===[n,n].join() && art.anchorPx.join()===[n/2,n/2].join(),version+' layout');
     const lights=JSON.parse(read('Lights.json'));
     check(lights.backup.layer==='Battery' && !lights.backup.requiresMainPower,'Door reader battery');
+    if(t40) {
+        const {Production,Dispatch,DispatchQueued}=art.actions;
+        check(lights.backup.includedInBothBases && lights.backup.periodFrames===36 &&
+              lights.backup.idleLayer==='BatteryIdle.png' && lights.room.op==='addWrap' &&
+              lights.room.applyBefore==='On' && lights.room.requiresMainPower &&
+              Production.pulseFrames===36 && art.queue.guardFrames===480 &&
+              Dispatch.nextAction==='Idle' && DispatchQueued.nextAction==='Production' &&
+              DispatchQueued.nextTick===63 && [Dispatch,DispatchQueued].every(a=>
+                  a.holdInclusive.join()==='8,10' && a.openInclusive.join()==='15,42'),'T40 action tracks');
+    }
     const dest=path.join(stage,folder);
     fs.mkdirSync(dest,{recursive:true});
-    if(n===512) {
+    if(n===tiers[0]) {
         for(const dim of [64,128,256]) for(const file of ['icon.png','TeamColor.png']) {
             const key='Icons/'+dim+'/'+file,im=png(key);
             check(im.w===dim && im.h===dim,'Icon size');
@@ -39,7 +52,7 @@ function tier(n) {
             fs.writeFileSync(path.join(stage,key),read(key));
         }
         fs.writeFileSync(path.join(stage,'LICENSE.txt'),read('LICENSE.txt'));
-        fs.writeFileSync(path.join(stage,'rig.txt'),'Barracks-T38\n');
+        fs.writeFileSync(path.join(stage,'rig.txt'),'Barracks-'+version+'\n');
     }
     const pixels=n*n;
     for(const state of ['Normal','Damaged','Ruin']) for(const sky of ['Day','Night']) {
@@ -86,24 +99,41 @@ function tier(n) {
         try {
             word(n);
             const base={};
+            const layered=t40 && state!=='Ruin';
+            function rgb(file) {
+                const im=png(key+file+'.png');
+                check(im.c===3 && im.w===n && im.h===n,'RGB plane '+key+file);
+                return im.data;
+            }
+            const idle=layered && rgb('BatteryIdle');
             for(const [id,c] of [['Off',4],['On',4],['TeamColor',1]]) {
                 const im=png(key+id+'.png');
                 check(im.w===n&&im.h===n&&im.c===c,'Base '+key+id);
+                // Store unlit paint separately from the battery so team
+                // tinting cannot turn the dim reader into a team-colour lamp.
+                if(id==='Off' && idle) for(let p=0;p<pixels;p++) for(let i=0;i<3;i++)
+                    im.data[4*p+i]-=idle[3*p+i];
                 write(base[id]=im.data);
             }
             if(state==='Ruin') continue;
+            const clips=[['Production',108],['Dispatch',63]];
+            if(layered) {
+                spans(idle,3);
+                spans(rgb('NearRoom'),3);
+                clips.push(['DispatchQueued',63]);
+            }
             let dorm;
-            for(const [action,count] of [['Production',108],['Dispatch',63]]) {
+            for(const [action,count] of clips) {
                 const clip=JSON.parse(read(key+action+'.json'));
                 check(clip.count===count && clip.frames.length===count && clip.loop===(action==='Production'),'Clip '+action);
                 const production=action==='Production';
-                // The supplied window fades at both ends of the loop and is
+                // In T38 the window fades at both ends of the loop and is
                 // absent from Dispatch. Hold its full sample west of the
                 // card reader. Retain the original pulse and sliding doors.
-                if(production) dorm=plane(clip.frames[30].layers.NearOn,3);
+                if(!layered && production) dorm=plane(clip.frames[30].layers.NearOn,3);
                 for(const frame of clip.frames) {
                     const q=frame.layers,lit=plane(q.NearOn,3);
-                    for(let y=0;y<n;y++) for(let x=0;x<232*n/512;x++) {
+                    if(!layered) for(let y=0;y<n;y++) for(let x=0;x<232*n/512;x++) {
                         const p=y*n+x;
                         for(let c=0;c<3;c++){
                             const i=p*3+c,b=base.On[4*p+c];
@@ -125,4 +155,4 @@ function tier(n) {
     }
     console.log('Verified',folder);
 }
-require('./InstallStructure.cjs')('barracks',stage,()=>[512,256,128].forEach(tier));
+require('./InstallStructure.cjs')('barracks',stage,()=>tiers.forEach(tier));

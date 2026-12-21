@@ -104,7 +104,8 @@ bool sane(const World& w) {
             (a.recruit>=0 ? !a.dispatch || a.dispatch>doorOpen+1 : a.dispatch && a.dispatch<=doorOpen) ||
             (a.exitFrom!=-1 && (!valid(a.exitFrom) || a.kind>raider || a.next>=0 ||
               a.born<0 || w.ticks-a.born>=walkOut ||
-              (a.pos!=offset(a.exitFrom,0,2) && a.pos!=offset(a.exitFrom,1,2))))) return false;
+              !valid(a.pos) || row(a.pos)!=row(a.exitFrom)+spec[hrc].h ||
+              col(a.pos)<col(a.exitFrom) || col(a.pos)>=col(a.exitFrom)+spec[hrc].w))) return false;
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             !w.active(a.side) || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
             a.dir<0 || a.dir>7 || a.action<idle || a.action>settling || a.n<0 || a.n>queueMax ||

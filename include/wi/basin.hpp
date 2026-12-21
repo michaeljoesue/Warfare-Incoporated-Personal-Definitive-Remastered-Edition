@@ -47,7 +47,7 @@ inline constexpr std::array<Spec,count> spec{{
     {"CYCLOPS","Artillery",500,50,10,1,1,0,200,4,38,7,24,48},
     {"BULLPUP","GalaxMiner",600,200,14,1,1,0,200,0,0,0,0,0},
     {"DOMINION","MobileHeadquarters",1200,200,12,1,1,0,200,0,0,0,0,0},
-    {"BARRACKS","HumanResourceCenter",1000,250,0,2,2,-10,187,0,0,0,0,0},
+    {"BARRACKS","HumanResourceCenter",1000,250,0,3,3,-10,187,0,0,0,0,0},
     {"PROCESSOR","Processor",1500,350,0,3,2,-10,187,0,0,0,0,0},
     {"GENERATOR","Reactor",750,200,0,2,2,40,125,0,0,0,0,0},
     {"CONSTRUCTION YARD","Headquarters",750,500,0,4,4,0,187,0,0,0,0,0},
@@ -117,9 +117,9 @@ struct Actor {
         auto p=place(fraction);
         if (exitFrom<0) return p;
         const double t=std::clamp((ticks-born+fraction)/walkOut,0.,1.);
-        // Left threshold on the centred 74 px canvas. Keep the reserved
+        // Near threshold on the centred 111 px canvas. Keep the reserved
         // landing cell stationary for Atlas while the sprite walks out.
-        return {std::lerp(col(exitFrom)*32.+33,p.x,t),std::lerp(row(exitFrom)*32.+45,p.y,t)};
+        return {std::lerp(col(exitFrom)*32.+50,p.x,t),std::lerp(row(exitFrom)*32.+69,p.y,t)};
     }
     // New legs begin on a whole pixel. What that rounds away, in 1/256 of a
     // pixel, fades out over the first few updates instead of showing.

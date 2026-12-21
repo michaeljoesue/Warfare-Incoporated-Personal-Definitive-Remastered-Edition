@@ -9,11 +9,13 @@ namespace wi::basin::ui {
 BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
     if (!a.ready()) return {};
     if (a.dispatch) {
-        // If both landing squares are occupied the queue keeps its paid
+        // If all landing squares are occupied the queue keeps its paid
         // recruit inside the open door. The door motor has backup power.
         const double age=a.dispatch-1+(a.recruit>=0 && a.dispatch>doorOpen?0.:double(fraction));
         const int frameIndex=int(age*2.4+1e-6);
-        if (frameIndex<63) return {108+frameIndex};
+        // Orders can be added or cancelled while a paid recruit is
+        // walking out. Switch tracks without restarting the shutters.
+        if (frameIndex<dispatchFrames) return {(a.n?queued:last)+frameIndex};
     }
     if (!a.n) return {};
     const int k=a.queue[0];
@@ -23,14 +25,14 @@ BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
     if (w.powered(a) && canPay) {
         progress+=w.grid(a.side).brownout()?((w.ticks&1)+double(fraction))*.5:fraction;
     }
-    return {int(progress*2.4+1e-6)%108};
+    return {int(progress*2.4+1e-6)%productionFrames};
 }
 
 namespace {
 using namespace material;
 namespace fs=std::filesystem;
-constexpr float spanPx=74;
-static_assert(spec[hrc].w==2 && spec[hrc].h==2);
+constexpr float spanPx=111;
+static_assert(spec[hrc].w==3 && spec[hrc].h==3);
 void checkPack(bool test) {
     if (!test) throw std::runtime_error("Invalid Barracks pack");
 }
@@ -81,8 +83,9 @@ struct Surface { Image off,on; std::vector<Uint8> mask; };
 struct Endpoint {
     Bytes bytes;
     Surface base;
+    Plane idleReader,room;
     std::vector<Delta> frames;
-    void load(const fs::path& path,unsigned n,bool ruin) {
+    void load(const fs::path& path,unsigned n,bool ruin,bool t40) {
         const auto size=fs::file_size(path);
         checkPack(size>=4+9*n*n && size<=64*1024*1024);
         bytes.data.resize(std::size_t(size));
@@ -92,7 +95,10 @@ struct Endpoint {
         bytes.read(base.off.data(),4*n*n);
         bytes.read(base.on.data(),4*n*n);
         bytes.read(base.mask.data(),n*n);
-        if (!ruin) frames.resize(171);
+        if (!ruin) {
+            if (t40) { idleReader.load(bytes,n,3); room.load(bytes,n,3); }
+            frames.resize(t40?BarracksClock::total:BarracksClock::queued);
+        }
         for (auto& f:frames) {
             f.off.load(bytes,n,3); f.on.load(bytes,n,3);
             f.mask.load(bytes,n,1); f.battery.load(bytes,n,3);
@@ -108,6 +114,8 @@ struct Endpoint {
                 for (unsigned j=0;j<n;++j) out.mask[index+j]+=bytes.data[start+j];
         }
         out.on=powered?base.on:out.off;
+        if (powered && change) room.add(bytes,out.on);
+        if (!powered) idleReader.add(bytes,out.on);
         if (change) (powered?change->on:change->battery).add(bytes,out.on);
     }
 };
@@ -130,6 +138,7 @@ Pixel color(const Surface& s,int i,int side) {
 }
 }
 struct BarracksArt::Pack {
+    int canvas=512;
     Variant variants[3][3];
     Texture icons[maxSides];
     Surface day,night;
@@ -140,7 +149,7 @@ struct BarracksArt::Pack {
             cache.splice(cache.begin(),cache,it);
             return cache.front().tex.get();
         }
-        const int n=512>>k.level;
+        const int n=canvas>>k.level;
         auto& v=variants[k.level][k.state];
         if (k.night<255) v.day.sample(day,k.frame,k.powered);
         if (k.night>0) v.night.sample(night,k.frame,k.powered);
@@ -165,23 +174,27 @@ void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
     pack.reset();
     try {
         std::string header;
-        if (!std::getline(std::ifstream(dir/"rig.txt"),header) || header!="Barracks-T38") return;
+        if (!std::getline(std::ifstream(dir/"rig.txt"),header)) return;
+        const bool t40=header=="Barracks-T40";
+        if (!t40 && header!="Barracks-T38") return;
         auto p=std::make_shared<Pack>();
+        if (t40) p->canvas=768;
         material::icons(r,dir/"Icons"/"128",p->icons);
         for (int level=0;level<3;++level) {
-            const unsigned n=512u>>level;
+            const unsigned n=unsigned(p->canvas)>>level;
             const auto size=std::to_string(n);
             const auto root=dir/(size+"x"+size);
             for (int s=0;s<3;++s) {
                 const std::string state=s==0?"Normal":s==1?"Damaged":"Ruin";
                 auto& v=p->variants[level][s];
-                v.day.load(root/(state+"Day.bin"),n,s==2);
-                v.night.load(root/(state+"Night.bin"),n,s==2);
+                v.day.load(root/(state+"Day.bin"),n,s==2,t40);
+                v.night.load(root/(state+"Night.bin"),n,s==2,t40);
             }
         }
         pack=std::move(p);
     } catch (const std::exception& error) { SDL_Log("Barracks: %s",error.what()); }
 }
+bool BarracksArt::hasQueuedTrack() const { return pack && pack->canvas==768; }
 bool BarracksArt::icon(SDL_Renderer* r,float x,float y,int side) const {
     const SDL_FRect dst{x-15,y-15,30,30};
     return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&dst);
@@ -190,9 +203,10 @@ bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,Barrac
                        float darkness,bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {
     if (!pack || state<0 || state>3) return false;
     const bool site=state==3;
-    const int level=material::tier(r,spanPx,128),night=site?0:material::channel(darkness*255);
+    const int level=material::tier(r,spanPx,pack->canvas/4),night=site?0:material::channel(darkness*255);
+    if (!hasQueuedTrack() && clock.frame>=BarracksClock::queued) clock.frame-=BarracksClock::dispatchFrames;
     const Key k{level,site?0:state,site?maxSides:side,state<2?clock.frame:-1,night,powered && state<2};
-    const SDL_FRect dst{x+32-spanPx/2,y+32-spanPx/2,spanPx,spanPx};
+    const SDL_FRect dst{x+48-spanPx/2,y+48-spanPx/2,spanPx,spanPx};
     try {
         auto* t=pack->get(r,k);
         if (darkness>0 && !site && masks && !ghost && !flash) {
@@ -200,7 +214,7 @@ bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,Barrac
             // RGB patches preserve alpha. Mask the physical structure, not
             // the translucent light pool baked into the powered endpoint.
             auto& cut=v.mask;
-            if (!cut) cut=material::silhouette(r,v.day.base.off,512>>level);
+            if (!cut) cut=material::silhouette(r,v.day.base.off,pack->canvas>>level);
             masks->push_back({cut,dst});
         }
         SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
