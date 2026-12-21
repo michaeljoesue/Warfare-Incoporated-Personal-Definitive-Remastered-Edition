@@ -118,8 +118,22 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     for (int tier=0;tier<3;++tier) for (int variant=0;variant<3;++variant)
         check(!fieldArt.has(b::count+tier,40+variant),"legacy ore sprite imported");
     for (auto name:{"Galaxite1a.png","Galaxite2b.png","Galaxite3c.png"}) fs::remove(icons/name);
-    for (int k:{b::hq,b::hrc,b::generator})
-        check(!fieldArt.has(k,0) && !fieldArt.portrait(r,k,0,0,0),"retired building artwork");
+    // The four temporary menu entries are distinct even in an asset-free build.
+    std::vector<Uint32> portraits;
+    for (int k:{b::hq,b::hrc,b::generator,b::count}) for (int side=0;side<b::maxSides;++side) {
+        check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
+              !fieldArt.has(k,0) && fieldArt.portrait(r,k,35,35,side),"temporary structure portrait");
+        const SDL_Rect box{20,20,30,30};
+        std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> iconPixels(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
+        Uint32 sum=0;
+        for (int j=0;j<30;++j) for (int i=0;i<30;++i) {
+            Uint8 red,green,blue,alpha;
+            check(iconPixels && SDL_ReadSurfacePixel(iconPixels.get(),i,j,&red,&green,&blue,&alpha),"menu pixel");
+            sum=sum*31+red*65536u+green*256u+blue;
+        }
+        check(sum && std::find(portraits.begin(),portraits.end(),sum)==portraits.end(),"missing or duplicate menu art");
+        portraits.push_back(sum);
+    }
     for (auto old:{"HQ","HRC","Reactor"}) {
         fs::remove(classic/(std::string(old)+".anir.txt"));
         fs::remove(classic/(std::string(old)+".anir_0_0.png"));
@@ -1117,6 +1131,12 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     auto advance=[&](int n){while (n-->0) v.step();};
     check(sample()==-1,"idle barracks");
     shot("day");
+    if (pictures) {
+        const int saved=v.tab;
+        v.tab=2; frame(f,r,(root/"structure-tech.png").string().c_str());
+        v.tab=3; frame(f,r,(root/"structure-spawn.png").string().c_str());
+        v.tab=saved;
+    }
     w.light={3,0}; shot("idle");
     check(!w.order(id,b::guard) && !w.order(id,b::guard),"barracks training");
     advance(21);
@@ -1862,10 +1882,13 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         const YardClock arc(12.5,78.75);
         check(yard.lights(arc).arc>.9f && !yard.beacon(arc,1) &&
               yardPixels(state,1,false,arc)!=yardPixels(state,1,true,arc),"yard outage");
-        // At pose 189 the weld is at (50,105) in the rendered 144px sprite.
+        // The weld moves with the camera projection. Sample its authored position.
+        const auto weld=yard.lights(arc).weld;
+        const int wx=int(72+weld.x),wy=int(72+weld.y);
+        check(wx>=4 && wx<140 && wy>=4 && wy<140,"weld outside yard");
         const auto off=yardPixels(state,1,false,arc),idle=yardPixels(state,1,false,{12.5});
         int gain=0;
-        for (int j=101;j<109;++j) for (int i=46;i<55;++i)
+        for (int j=wy-4;j<wy+4;++j) for (int i=wx-4;i<=wx+4;++i)
             for (int k=0;k<3;++k) {
                 const int index=(144*j+i)*4+k;
                 gain+=int(off[index])-int(idle[index]);

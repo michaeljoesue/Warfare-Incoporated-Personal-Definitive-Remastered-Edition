@@ -82,16 +82,6 @@ Pixel paint(Pixel p,Uint8 mask,int side) {
     if (side==maxSides) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
     return p;
 }
-void icons(SDL_Renderer* r,const fs::path& path,Texture (&out)[maxSides]) {
-    const auto icon=picture(path/"icon.png",128,128);
-    const auto tint=picture(path/"TeamColor.png",128,128);
-    out[0]=texture(r,icon,128);
-    for (int side=1;side<maxSides;++side) {
-        auto variant=icon;
-        for (std::size_t i=0;i<icon.size();++i) variant[i]=paint(icon[i],tint[i].r,side);
-        out[side]=texture(r,variant,128);
-    }
-}
 }
 using namespace material;
 namespace {
@@ -351,7 +341,6 @@ struct GeneratorArt::Pack {
     std::array<float,30> blink{};
     std::array<float,GeneratorClock::coolPeriod> cold{};
     Layers layers[3];
-    Texture icons[maxSides];
     std::list<Frame> recent;
     SDL_Texture* get(SDL_Renderer* r,const Key& key,Pose pose) {
         auto it=std::find_if(recent.begin(),recent.end(),[&](const auto& f){return f.key==key;});
@@ -402,14 +391,13 @@ struct GeneratorArt::Pack {
         verify(!(in>>tag));
     }
 };
-void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
+void GeneratorArt::load(const fs::path& dir) {
     pack.reset();
     try {
         auto next=std::make_shared<Pack>();
         next->loadLevel(dir,0);
         next->loadLevel(dir/"256x256",1);
         next->loadLevel(dir/"128x128",2);
-        material::icons(r,dir/"Icons"/"128",next->icons);
         pack=std::move(next);
     } catch (const std::exception& e) {
         std::error_code error;
@@ -418,10 +406,6 @@ void GeneratorArt::load(SDL_Renderer* r,const fs::path& dir) {
 }
 float GeneratorArt::entrance(GeneratorClock clock,int state,bool powered) const {
     return pack && !state && powered?pack->cold[clock.cool]:0.f;
-}
-bool GeneratorArt::icon(SDL_Renderer* r,float x,float y,int side) const {
-    const SDL_FRect area{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&area);
 }
 float GeneratorArt::coverage(int state,float x,float y) const {
     if (!pack || state<0 || state>2 || x<-half || y<-half || x>=half || y>=half) return 0;

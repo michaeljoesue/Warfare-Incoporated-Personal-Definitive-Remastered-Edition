@@ -9,7 +9,6 @@ using wi::ui::Color;
 using std::to_string;
 constexpr Color ink=0x0c181f,slate=0x162c34,edge=0x29434a,muted=0x9eb9ba,
     paper=0xf7eed5,gold=0xfeb55d,blue=0x63e4c6,red=0xff8172,light=0x6acbed;
-constexpr Color factionColor[]{blue,red,0xffcf48,0xc88bff};
 const char* factionName(const World& w,int side) {
     return w.sides()==4?riverColors[side]:side?"EAST":"WEST";
 }
@@ -589,7 +588,8 @@ void control(Canvas& c,View& v,Actor* a) {
         const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
         c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
         c.box(x,y,3,54,active?paper:lock?muted:v.tab>=3?gold:blue);
-        const bool image=v.showArt && v.tab<4 && v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,v.side);
+        const bool image=v.tab<4 && (v.showArt || Art::temporaryPortrait(entry.k)) &&
+            v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,v.side);
         const int scale=entry.title.size()<=(image?7u:9u)?2:1;
         const float left=x+(image?37:11);
         c.label(left,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);

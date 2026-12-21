@@ -190,7 +190,6 @@ struct Frame {
 };
 }
 struct YardArt::Pack {
-    material::Texture icons[maxSides];
     std::array<float,30> blink{};
     std::array<YardLamp,7> fixed{};
     std::array<YardLights,360> tracks{};
@@ -236,7 +235,7 @@ struct YardArt::Pack {
         } catch (...) { cache.pop_front(); throw; }
     }
 };
-void YardArt::load(SDL_Renderer* r,const fs::path& dir) {
+void YardArt::load(const fs::path& dir) {
     pack.reset();
     try {
         std::ifstream in(dir/"rig.txt");
@@ -266,7 +265,6 @@ void YardArt::load(SDL_Renderer* r,const fs::path& dir) {
             verify(bool(in>>t.arc) && t.arc>=0 && t.arc<=1);
         }
         verify(!(in>>tag));
-        material::icons(r,dir/"Icons"/"128",next->icons);
         for (int level=0;level<3;++level) {
             const std::string size=std::to_string(sizes[level]);
             const auto root=dir/(size+"x"+size);
@@ -282,10 +280,6 @@ void YardArt::load(SDL_Renderer* r,const fs::path& dir) {
 }
 float YardArt::entrance(YardClock clock,int state,bool powered) const {
     return pack && powered && (state==0 || state==1)?pack->cold.at(clock.cool):0.f;
-}
-bool YardArt::icon(SDL_Renderer* r,float x,float y,int side) const {
-    const SDL_FRect dst{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&dst);
 }
 bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock clock,float darkness,
                    bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {

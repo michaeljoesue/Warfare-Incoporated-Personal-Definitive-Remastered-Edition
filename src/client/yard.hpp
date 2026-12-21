@@ -21,10 +21,9 @@ class YardArt {
     struct Pack;
     std::shared_ptr<Pack> pack;
 public:
-    void load(SDL_Renderer*,const std::filesystem::path&);
+    void load(const std::filesystem::path&);
     bool ready() const { return bool(pack); }
     float entrance(YardClock,int state,bool powered) const;
-    bool icon(SDL_Renderer*,float x,float y,int side) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,YardClock,
               float darkness,bool powered,bool flash=false,bool ghost=false,
               std::vector<NightMask>* masks=nullptr) const;

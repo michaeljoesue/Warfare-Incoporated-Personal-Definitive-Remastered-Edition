@@ -161,7 +161,6 @@ Pixel color(const Surface& s,int i,int side) {
 struct BarracksArt::Pack {
     static constexpr int canvas=768;
     Variant variants[3][3];
-    Texture icons[maxSides];
     Surface day,night;
     Image result;
     std::list<Entry> cache;
@@ -191,14 +190,13 @@ struct BarracksArt::Pack {
         return cache.front().tex.get();
     }
 };
-void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
+void BarracksArt::load(const fs::path& dir) {
     pack.reset();
     try {
         std::string header;
         if (!std::getline(std::ifstream(dir/"rig.txt"),header)) return;
         if (header!="Barracks-T40") return;
         auto p=std::make_shared<Pack>();
-        material::icons(r,dir/"Icons"/"128",p->icons);
         for (int level=0;level<3;++level) {
             const unsigned n=unsigned(p->canvas)>>level;
             const auto size=std::to_string(n);
@@ -212,10 +210,6 @@ void BarracksArt::load(SDL_Renderer* r,const fs::path& dir) {
         }
         pack=std::move(p);
     } catch (const std::exception& error) { SDL_Log("Barracks: %s",error.what()); }
-}
-bool BarracksArt::icon(SDL_Renderer* r,float x,float y,int side) const {
-    const SDL_FRect dst{x-15,y-15,30,30};
-    return pack && SDL_RenderTexture(r,pack->icons[side].get(),nullptr,&dst);
 }
 bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,BarracksClock clock,
                        float darkness,bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {

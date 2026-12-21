@@ -6,6 +6,10 @@ const fs=require('node:fs'),path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const check=(ok,msg)=>{if(!ok) throw Error(msg)};
 const source=fs.realpathSync(process.argv[2]);
+if(fs.existsSync(path.join(source,'Runtime'))) {
+    require('./Import-StructureRuntime.cjs')('barracks',source);
+    return;
+}
 const tiers=[768,384,192];
 const version='T40';
 const stage=path.join(__dirname,'../assets/structures','barracks-'+randomUUID());
@@ -18,7 +22,7 @@ function tier(n) {
     }));
     function read(name) {
         check(/^[\w][\w./-]*$/.test(name)&&!name.includes('..')&&files.has(name),'Unknown file '+name);
-        const p=path.join(name.startsWith('Icons/')?source:root,name);
+        const p=path.join(root,name);
         const b=fs.readFileSync(p);
         check(sha(b)===files.get(name),'Checksum '+name);
         return b;
@@ -42,12 +46,6 @@ function tier(n) {
     const dest=path.join(stage,folder);
     fs.mkdirSync(dest,{recursive:true});
     if(n===tiers[0]) {
-        for(const dim of [64,128,256]) for(const file of ['icon.png','TeamColor.png']) {
-            const key='Icons/'+dim+'/'+file,im=png(key);
-            check(im.w===dim && im.h===dim,'Icon size');
-            fs.mkdirSync(path.dirname(path.join(stage,key)),{recursive:true});
-            fs.writeFileSync(path.join(stage,key),read(key));
-        }
         fs.writeFileSync(path.join(stage,'LICENSE.txt'),read('LICENSE.txt'));
         fs.writeFileSync(path.join(stage,'rig.txt'),'Barracks-'+version+'\n');
     }
