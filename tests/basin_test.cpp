@@ -139,7 +139,7 @@ void barracksDoor() {
     const int l=w.spawn(0,guard,cell(6,5)),r=w.spawn(0,guard,cell(7,5));
     run(w,200); check(a.work==100,"brownout half speed");
     run(w,240);
-    check(l && r && a.dispatch==doorOpen && a.recruit==guard && w.team[0].trained==1,"exit occupied");
+    check(l && r && a.dispatch==doorOpen+1 && a.recruit==guard && w.team[0].trained==1,"exit occupied");
     resume(w,15);
     w.erase(l); w.step();
     check(w.team[0].trained==2 && a.recruit==-1 && w.at(cell(6,5)),"release once");

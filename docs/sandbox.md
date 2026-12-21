@@ -21,6 +21,10 @@
 
 ## 指挥和经济
 
+兵营（Barracks，原 HRC）保留原来的训练队列、科技条件、价格与训练工期。建筑占地 2×2，南侧两格留作出口。左门的出兵动作在付款完成后开始，开门后士兵走向空闲出口，再按集合点命令行动。两个出口都堵住时，门保持打开，通路恢复后只交付一次。
+
+连续生产时，左侧宿舍灯保持亮起，门卡灯在关门后恢复脉动。取消最后一项未完成的训练会熄灭生产灯，已开始的出兵动作仍然完成。缺钱暂停生产动画。断电时兵营维持半速训练，只有门卡灯使用备用电源。
+
 - G 点地面后守卫该区域，点友军后跟随护卫，按 P 指定往返巡逻终点。随行距离为两格，警戒半径五格，脱离八格后返回。护卫对象死亡或易主会解除命令。S 停止后原地警戒，H 切换停火。Ctrl 右键持续射击指定格，可造成友伤，友伤不增加击杀数。
 - 在移动、攻击移动或攻击期间 Shift 右键追加最多十六项后续命令。队列保存目的地、命令类型及敌方对象编号，攻击目标丢失后执行下一项。复制与采矿是作业命令。指定矿区后优先返回该区域，M 恢复自动采矿。
 - 复制器可直接点击建筑或上方入口。入口等待期间不扣款。己方空闲单位可经 Atlas 让出出口。不能强制推动其他阵营或中断已有命令。复制后尝试分流，矿车无法复制货物。
@@ -52,9 +56,9 @@
 
 | 对象 | 入口 | 额外条件 | 价格 | 生命 | 移动或占地 | 电力 | 射程 | 伤害 |
 | --- | --- | --- | ---: | ---: | --- | ---: | ---: | --- |
-| Guard | HRC | — | 150 | 39 | 18 | 0 | 2 | 9/3/3 |
-| Trooper | HRC | 高级 HRC | 300 | 50 | 11 | 0 | 3 | 6/17/6 |
-| Raider | HRC | 高级 HRC | 550 | 50 | 10 | 0 | 1 | 占领 |
+| Guard | Barracks | — | 150 | 39 | 18 | 0 | 2 | 9/3/3 |
+| Trooper | Barracks | 高级 Barracks | 300 | 50 | 11 | 0 | 3 | 6/17/6 |
+| Raider | Barracks | 高级 Barracks | 550 | 50 | 10 | 0 | 1 | 占领 |
 | Scout | SPAWN | — | 550 | 100 | 22 | 0 | 4 | 56/24/8 |
 | Marksman | SPAWN | — | 550 | 80 | 18 | 0 | 4 | 56/24/8 |
 | Eagle | VTS | — | 300 | 75 | 24 | 0 | 3 | 8/4/4 |
@@ -64,7 +68,7 @@
 | Cyclops | VTS | 高级 VTS | 500 | 50 | 10 | 0 | 4 | 7/24/48 |
 | Bullpup | VTS | 处理厂 | 600 | 200 | 14 | 0 | 0 | — |
 | Dominion | VTS | 高级 VTS | 1200 | 200 | 12 | 0 | 0 | — |
-| H.R.C. | HQ | 发电机 | 1000 | 250 | 3×2 | -10 | 0 | — |
+| Barracks | HQ | 发电机 | 1000 | 250 | 2×2 | -10 | 0 | — |
 | Processor | HQ | 发电机 | 1500 | 350 | 3×2 | -10 | 0 | — |
 | Generator | HQ | — | 750 | 200 | 2×2 | 40 | 0 | — |
 | Construction Yard（HQ） | SPAWN 或 Dominion 展开 | — | 750 | 500 | 4×4 | 0 | 0 | — |
@@ -81,7 +85,7 @@
 ## 验收路线
 
 1. 在 TOOLS 选 HQ START，建发电机和处理厂。第一次从总部建完处理厂，检查免费矿车。如果出口堵塞，腾空后才能交付。新矿车自动找矿。也可右键矿脉或处理厂。100 单位装满，按每 2 单位 20 资金入账。处理厂和仓库分别贡献 3,000、5,000 库容。仓满时暂停卸货，扩容或消费后继续。满车通常值 1,000，按整单位卸货，剩余空间不足 10 资金时保留车内余矿。参见[采矿](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp)、[处理厂](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Processor.cpp)和[常量](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/ht.h)。
-2. 用 OUTPOSTS 开局，先在 HRC 生产警卫，再从 TECH 执行高级 HRC。观察步兵生产暂停，另一条生产线仍可工作。高级 HRC 花费 750，高级 VTS 花费 1,000，依据[运行时按建筑常量扣费](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Research.cpp)。每次更新最多扣 3，研发完成对整个阵营生效。点 X 撤销检查实付退款。自由放置不扣款，也不自动附送采矿车。
+2. 用 OUTPOSTS 开局，先在 Barracks 生产警卫，再从 TECH 执行高级 Barracks。观察步兵生产暂停，另一条生产线仍可工作。高级 Barracks 花费 750，高级 VTS 花费 1,000，依据[运行时按建筑常量扣费](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Research.cpp)。每次更新最多扣 3，研发完成对整个阵营生效。点 X 撤销检查实付退款。自由放置不扣款，也不自动附送采矿车。
 3. 切换 EAST 在空地放置目标。WEST 分别用不同火力攻击步兵、载具与建筑。墙只接受明确攻击。试着移除监控中心或发电机，比较[塔的手动和自动开火](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tower.cpp)。Raider 近身接管后消耗自身，墙和防御塔不可接管。处理厂被接管时结转储蓄份额及正在交货的一台矿车。
 4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。再试对复制器下令、堵塞一个出口、断开复制器开关、清空资金和重新付款。费用按单价的三分之一取整。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)和[复制器](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Replicator.cpp)。
 5. 生产中途 F6，继续运行再次 F6。按 Shift+F9 返回上次备份，F9 读取最新现场。模型存储地形、矿量、时钟、资金、科技、施工、队列、移动进度、攻击目标与计时。读档后暂停。选区、编组、界面倍率和面板属于临时控制状态，单独处理。

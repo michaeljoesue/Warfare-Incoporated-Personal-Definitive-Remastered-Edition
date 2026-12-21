@@ -33,5 +33,4 @@ module.exports=function png(read,name) {
         }
     }
     return {w,h,c,data};
-}
-;
+};

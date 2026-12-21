@@ -1051,21 +1051,23 @@ static void fourPlayerCheck(SDL_Renderer* r,const std::filesystem::path& root,bo
     f.visit(Page::finished); f.draw(r);
     std::printf("RIVERS UI 1P+3AI locked=ok replay=ok last_base=ok\n");
 }
-static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path& root) {
+static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
     namespace b=wi::basin;
     auto& v=*f.field;
     auto& w=v.world;
     v.reset(2); v.cam.zoom=3; v.center(b::cell(11,8)); v.x=1050; v.y=99;
-    check(v.art.barracks.ready(),"missing Barracks T38");
+    if (pictures) check(v.art.barracks.ready(),"missing Barracks T38");
     w.light={1,0}; w.fog=0;
     const int id=w.spawn(0,b::hrc,b::cell(11,7));
     const int gen=w.spawn(0,b::generator,b::cell(14,7));
     check(id && gen && w.spawn(0,b::hq,b::cell(6,6)),"T38 structures");
     auto& a=*w.get(id);
+    v.selected={id};
     auto sample=[&](float t=0.f){return b::ui::BarracksClock::at(w,a,t).frame;};
     auto shot=[&](std::string label) {
         v.until=0;
-        frame(f,r,(root/("barracks-"+label+".png")).string().c_str());
+        if (pictures) frame(f,r,(root/("barracks-"+label+".png")).string().c_str());
+        else f.draw(r);
     };
     auto advance=[&](int n){while (n-->0) v.step();};
     check(sample()==-1,"idle barracks");
@@ -1093,7 +1095,7 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         v.subTick=float(time-int(time));
         check(sample(v.subTick)==108+i,"dispatch clock");
         if (i==5 || i==16 || i==22 || i==34 || i==49 || i==62) shot("dispatch-"+std::to_string(i));
-        else f.draw(r);
+        else if (pictures) f.draw(r);
     }
     v.subTick=0; advance(1);
     check(a.n==1 && a.work==b::doorCycle && sample()==64 && w.team[0].trained==1,"next job lights");
@@ -1126,7 +1128,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     v.art.load(r);
     v.art.sharp=v.showArt=true;
     check(v.art.reactor.hasEntrance() && v.art.yard.hasEntrance(),"missing R21 or T24 art");
-    barracksReview(f,r,root);
+    barracksReview(f,r,root,true);
     v.reset(2);
     smokeBoundary(r,v,root);
     nightMaterialCheck(r,v);
@@ -2344,6 +2346,11 @@ void smoke(SDL_Renderer* r) {
     terrainTest(r);
     healthBarCheck(r,root);
     fourPlayerCheck(r,root,false);
+    {
+        Front recruits(root);
+        choose(recruits,0); choose(recruits,3);
+        barracksReview(recruits,r,root,false);
+    }
     markerCheck(r,root);
     mapCheck(r,root);
     daylightCheck(r,root);

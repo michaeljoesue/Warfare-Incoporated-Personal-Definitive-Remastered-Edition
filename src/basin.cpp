@@ -299,8 +299,11 @@ void World::produce(Actor& a) {
     // A paid recruit is independent of the next job. Finish the door
     // motion even during a power loss, research or cancellation of the tail.
     if (a.dispatch) {
-        if (a.recruit>=0 && a.dispatch==doorOpen) {
-            if (!release(a,a.recruit)) return; // keep the door open while blocked
+        if (a.recruit>=0 && a.dispatch>=doorOpen) {
+            // Hold the first fully open simulation pose. When a bay
+            // clears, the walk still gets the complete open interval.
+            if (!release(a,a.recruit)) { a.dispatch=doorOpen+1; return; }
+            a.dispatch=doorOpen;
             a.recruit=-1;
         }
         if (++a.dispatch>doorCycle) a.dispatch=0;

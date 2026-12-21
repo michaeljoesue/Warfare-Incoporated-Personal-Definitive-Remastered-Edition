@@ -101,7 +101,7 @@ bool sane(const World& w) {
     for (const auto& a:w.all) if (a.id) {
         if (a.dispatch<0 || a.dispatch>doorCycle || a.recruit< -1 || a.recruit>raider ||
             (a.dispatch && (a.kind!=hrc || a.builder)) ||
-            ((a.recruit>=0)!=(a.dispatch>0 && a.dispatch<=doorOpen)) ||
+            (a.recruit>=0 ? !a.dispatch || a.dispatch>doorOpen+1 : a.dispatch && a.dispatch<=doorOpen) ||
             (a.exitFrom!=-1 && (!valid(a.exitFrom) || a.kind>raider || a.next>=0 ||
               a.born<0 || w.ticks-a.born>=walkOut ||
               (a.pos!=offset(a.exitFrom,0,2) && a.pos!=offset(a.exitFrom,1,2))))) return false;

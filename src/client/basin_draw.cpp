@@ -274,7 +274,8 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         if (const auto* builder=w.get(a.builder))
             meter(c,x+3,y+heightPx-5,widthPx-6,builder->work,duration(a.kind),gold);
     }
-    if (!portable(a.kind) && a.def().w>1 && (!local || chosen)) {
+    const bool barracksArt=a.kind==hrc && local && v.art.barracks.ready();
+    if (!portable(a.kind) && a.def().w>1 && (!local || chosen) && !barracksArt) {
         std::string label=a.def().name;
         if (a.kind==radar) label="S.C.";
         if (a.kind==generator) label="GEN";
@@ -294,7 +295,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         for (int j:{1,3}) button(c,x+32*j,y+130,32,16,"OUT",ink,gold);
     }
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
-    if (a.n) meter(c,x+2,y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    if (a.n) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=(a.repair || a.n) && w.team[a.side].credits==0;
     if (!a.ready() || a.repair || !w.powered(a) || broke) {
         const int icon=!w.powered(a)?0:broke?1:2;
@@ -333,6 +334,9 @@ void effects(Canvas& c,const View& v,bool ground) {
         }
         if (e.damage>=built) {
             if (ground || !v.world.visible(v.side,e.dest)) continue;
+            // The infantry READY label and pulse would cover the door
+            // and reader during the walk. Keep the original audio cue.
+            if (e.damage==built && e.kind<=raider && v.showArt && v.art.barracks.ready()) continue;
             const auto& d=spec[e.kind];
             const float pulse=float(time-e.start)+v.subTick;
             const float pad=2+pulse*.7f;
@@ -557,7 +561,7 @@ void control(Canvas& c,View& v,Actor* a) {
         const Actor* owner=a->builder?w.get(a->builder):a;
         if (owner && owner->n) {
             const int k=owner->queue[0];
-            std::string label=owner->recruit>=0 && owner->dispatch==doorOpen?"EXIT BLOCKED":
+            std::string label=owner->recruit>=0 && owner->dispatch>doorOpen?"EXIT BLOCKED":
                 !w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
                 owner->kind==hrc && !s.credits?"NO FUNDS":
                 s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
@@ -566,9 +570,9 @@ void control(Canvas& c,View& v,Actor* a) {
         } else {
             constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL","DEPLOYING"};
             std::string state=action[a->action];
-            if (a->dispatch) state=a->recruit>=0 && a->dispatch==doorOpen?"EXIT BLOCKED":"DISPATCHING";
             if (!w.powered(*a)) state="OFFLINE";
             else if (factory(a->kind) && g.brownout()) state="LOW POWER   HALF SPEED";
+            if (a->dispatch) state=a->recruit>=0 && a->dispatch>doorOpen?"EXIT BLOCKED":"DISPATCHING";
             if (a->kind==processor && w.docked(a->id)) {
                 const auto* truck=w.get(w.docked(a->id));
                 state=truck->service<dockIn?"DOCKING":!truck->cargo?"DEPARTING":g.storage<=s.credits?"STORAGE FULL":"UNLOADING";
