@@ -779,13 +779,13 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         // Fog and faction are render overrides only. Restore both even
         // if SDL aborts a frame. Never reveal cells to the AI.
         {
-        struct Restore {
-            View& view; int side,fog;
-            ~Restore(){ view.side=side; view.world.fog=fog; }
-        } restore{*playback,playback->side,playback->world.fog};
-        playback->side=watching();
-        if (fullVision) playback->world.fog=0;
-        playback->draw(r,alwaysBars);
+            struct Restore {
+                View& view; int side,fog;
+                ~Restore(){ view.side=side; view.world.fog=fog; }
+            } restore{*playback,playback->side,playback->world.fog};
+            playback->side=watching();
+            if (fullVision) playback->world.fog=0;
+            playback->draw(r,alwaysBars);
         }
         replayOverlay(r);
         return;

@@ -120,7 +120,10 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
         front.advanceClock(now-previous,speed,debt,[&]{audio.observe(front);});
         previous=now;
         if (front.page==Page::field && (SDL_GetWindowFlags(window.get())&SDL_WINDOW_FULLSCREEN) &&
-            (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MOUSE_FOCUS)) (front.field->playback?*front.field->playback:*front.field).glide(std::min(.1f,elapsed));
+            (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MOUSE_FOCUS)) {
+            auto& view=*front.field;
+            (view.playback?*view.playback:view).glide(std::min(.1f,elapsed));
+        }
         audio.observe(front);
         audio.pump(front.prefs);
         front.fraction=std::min(1.f,float(debt)/1000000000.f);

@@ -64,7 +64,9 @@ void View::fit(Screen to) {
     if (to.w==screen.w && to.h==screen.h && to.density==screen.density) return;
     // The middle of the picture stays where it is.
     const float mx=cam.x+mapW()/scale()/2,my=cam.y+mapH()/scale()/2;
-    screen=to; drag=false;
+    screen=to;
+    // Resizing the spectator window cannot cancel a recorded box selection.
+    if (!spectator) drag=false;
     aim(mx,my);
 }
 void View::aim(float mx,float my) {
@@ -569,7 +571,9 @@ void View::event(const SDL_Event& e) {
     }
     const auto modifiers=SDL_GetModState();
     if (!report && !help && !leave && !confirm && look(e)) return;
-    const bool record=key || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
+    // A repeated key that closes a modal panel must play back as well.
+    const bool record=key || (e.type==SDL_EVENT_KEY_DOWN && (help || report || leave || confirm)) ||
+        e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
     if (record && !reviewing() && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
         if (tape.size()<replayLimit) tape.push_back({world.ticks,e,modifiers,subTick,cam,screen});

@@ -193,7 +193,7 @@ struct View {
     // The owner keeps the live game or an archive's reference endpoint.
     // Only the child executes recorded commands. Its anchor is always null.
     bool spectator=false,fromFile=false,replayPaused=false,fullVision=false,scrubbing=false;
-    int replaySpeed=1,viewSide=-1,seekGoal=-1;
+    int replaySpeed=1,viewSide=-1,seekGoal=-1,livePhase=0;
     bool autoSaved=false;
     std::vector<std::unique_ptr<View>> checkpoints;
     bool beginReplay();

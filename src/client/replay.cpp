@@ -15,7 +15,7 @@ bool View::beginReplay() {
     if (fromFile) v->home();
     playback=std::move(v);
     checkpoints.clear();
-    cursor=0; phase=0; paused=true; replayOk=false;
+    cursor=0; livePhase=phase; phase=0; paused=true; replayOk=false;
     replaySpeed=1; viewSide=seekGoal=-1; fullVision=replayPaused=scrubbing=false;
     grabbing=scrolling=false;
     return true;
@@ -23,7 +23,7 @@ bool View::beginReplay() {
 void View::endReplay(bool complete) {
     replayOk=complete && cursor==tape.size() && playback->match==match;
     playback.reset(); checkpoints.clear();
-    paused=true; phase=0; scrubbing=false; seekGoal=-1;
+    paused=true; phase=livePhase; scrubbing=false; seekGoal=-1;
     tell(!complete?"REPLAY STOPPED":replayOk?"REPLAY VERIFIED":"REPLAY MISMATCH   /   ORIGINAL PRESERVED");
 }
 
@@ -99,6 +99,7 @@ void View::replayInput(const SDL_Event& e) {
         replayPaused=true; scrubbing=v.grabbing=v.scrolling=false; seekGoal=-1;
         return;
     }
+    if (e.type==SDL_EVENT_KEY_DOWN && e.key.repeat && (e.key.mod&SDL_KMOD_SHIFT)) return;
     const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
     const auto k=key?e.key.key:0;
     const bool down=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button==SDL_BUTTON_LEFT;

@@ -1468,14 +1468,21 @@ static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool 
     const auto n=v.world.ticks;
     key(f,SDLK_F5,SDL_KMOD_SHIFT);
     check(!v.playback && b::ui::listReplays(folder).size()==1,"manual sandbox archive");
-    v.speed=4;
+    v.speed=4; v.phase=13;
     key(f,SDLK_F5); key(f,SDLK_SPACE);
     check(v.playback && v.replayPaused && !f.rate(),"pause replay");
     key(f,SDLK_PERIOD); check(v.playback->world.ticks==1,"single replay tick");
     key(f,SDLK_TAB); check(v.replaySpeed==2 && v.speed==4,"independent replay speed");
     key(f,SDLK_RIGHT,SDL_KMOD_SHIFT); seek(f);
     check(v.playback->world.ticks==126,"ten second jump");
-    click(f,720,821); seek(f);
+    SDL_Event drag{};
+    drag.type=SDL_EVENT_MOUSE_BUTTON_DOWN; drag.button.button=SDL_BUTTON_LEFT;
+    drag.button.x=310; drag.button.y=821; f.event(drag);
+    drag.type=SDL_EVENT_MOUSE_MOTION; drag.motion.x=720; drag.motion.y=821; f.event(drag);
+    check(v.scrubbing && v.seekGoal==250 && v.playback->world.ticks==126,"drag previews without simulation");
+    drag.type=SDL_EVENT_MOUSE_BUTTON_UP; drag.button.button=SDL_BUTTON_LEFT;
+    drag.button.x=720; drag.button.y=821; f.event(drag);
+    seek(f);
     check(v.playback->world.ticks==250,"timeline midpoint");
     const auto halfway=v.playback->match;
     key(f,SDLK_F2); key(f,SDLK_F4);
@@ -1493,7 +1500,7 @@ static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool 
     check(v.playback->match==halfway,"rewind matches forward run");
     click(f,89,868);
     for (int i=0;i<1800 && v.playback;++i) f.tick();
-    check(!v.playback && v.replayOk && v.paused && v.speed==4 && v.match==original && v.tape.size()==orders,
+    check(!v.playback && v.replayOk && v.paused && v.speed==4 && v.phase==13 && v.match==original && v.tape.size()==orders,
           "verified after seeks, live game unchanged");
 
     Front g(folder);
@@ -1504,7 +1511,11 @@ static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool 
     key(g,SDLK_SPACE);
     for (int i=0;i<3000 && g.field;++i) g.tick();
     check(!g.field && g.page==Page::replays && g.note=="REPLAY VERIFIED","archive completion to library");
-    choose(g,0); key(g,SDLK_ESCAPE);
+    choose(g,0);
+    g.field->playback->drag=true;
+    g.field->playback->fit({1920,1080,1});
+    check(g.field->playback->drag,"observer resize cannot cancel a recorded selection");
+    key(g,SDLK_ESCAPE);
     check(g.page==Page::replays && !g.field,"stop archive");
     const auto file=g.library[0].file;
     { std::ofstream bad(file,std::ios::app|std::ios::binary); bad<<"broken"; }
