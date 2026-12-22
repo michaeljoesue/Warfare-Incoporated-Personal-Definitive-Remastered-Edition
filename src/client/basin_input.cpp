@@ -396,10 +396,14 @@ void View::target(int p,bool more) {
     if (b && !world.seen(side,*b)) b=nullptr;
     if (b && portable(b->kind) && b->side!=side) p=b->pos;
     // Right click on the selected Dominion itself starts a deployment.
-    if (b && b->kind==dominion && b==focus() && selected.size()==1 && !directive) { command(1); return; }
+    if (b && b->kind==dominion && b==focus() && selected.size()==1 && !directive) { command(deployOrder); return; }
     const char* error=nullptr;
     int accepted=0;
     for (int id:selected) {
+        if (assault) {
+            const auto& u=*world.get(id);
+            if (!portable(u.kind) || !u.def().range || u.kind==raider) continue;
+        }
         if (directive) {
             const int ally=directive==defend && b && b->side==side?b->id:0;
             if (world.protect(id,p,directive==patrol,ally)) ++accepted;
@@ -418,70 +422,92 @@ void View::target(int p,bool more) {
     }
     directive=0; assault=false;
 }
-void View::command(int which) {
+bool View::canCommand(Command which,const Actor* a) const {
+    if (reviewing()) return false;
+    if (which==swapSide) return match.free();
+    if (which==saveOrder || which==loadOrder || which==loadBackup || which==guide) return true;
+    if (!a) return false;
+    const bool structure=selected.size()==1 && !portable(a->kind) && a->kind!=wall;
+    switch (which) {
+        case stopOrder: return portable(a->kind) || tower(a->kind);
+        case repairOrder: return structure && a->hp<a->def().hp;
+        case sellOrder: return structure;
+        case cancelOrder: return a->n>0;
+        case deployOrder: return selected.size()==1 && a->kind==dominion;
+        case mineOrder: case advanceOrder: case fireMode:
+            return std::any_of(selected.begin(),selected.end(),[&](int id){
+                const auto* u=world.get(id);
+                if (!u) return false;
+                if (which==mineOrder) return u->kind==bullpup;
+                return u->def().range && u->kind!=raider && (which==fireMode || portable(u->kind));
+            });
+        default: return false;
+    }
+}
+View::Command View::primary(const Actor* a) const {
+    if (canCommand(deployOrder,a)) return deployOrder;
+    if (!canCommand(advanceOrder,a) && canCommand(mineOrder,a)) return mineOrder;
+    return advanceOrder;
+}
+void View::command(Command which) {
     auto* a=focus();
-    if (!match.free() && (which==6 || which==7 || which==10)) {
-        if (anchor) wish=which==6?quickSave:which==7?quickLoad:quickBackup;
+    if (!canCommand(which,a)) return;
+    if (!match.free() && (which==saveOrder || which==loadOrder || which==loadBackup)) {
+        if (anchor) wish=which==saveOrder?quickSave:which==loadOrder?quickLoad:quickBackup;
         return;
     }
-    if (which==6) {
+    if (which==saveOrder) {
         if (anchor) tell(write(slot(folder),world)?"SANDBOX SAVED":"SAVE FAILED");
         return;
     }
-    if (which==7 || which==10) {
+    if (which==loadOrder || which==loadBackup) {
         if (!anchor) return;
-        tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":
-             incompatible(which==10)?"INCOMPATIBLE SAVE VERSION":"SLOT MISSING OR INVALID");
+        tell(restore(which==loadBackup)?"SANDBOX RESTORED   /   PAUSED":
+             incompatible(which==loadBackup)?"INCOMPATIBLE SAVE VERSION":"SLOT MISSING OR INVALID");
         return;
     }
-    if (which==8 && !match.free()) return;
     clearTool();
-    if (which==8) { side=(side+1)%world.sides(); selected.clear(); voices.clear(); home(); until=0; return; }
-    if (which==9) { help=true; return; }
-    if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
-    if (which==0) {
+    if (which==swapSide) { side=(side+1)%world.sides(); selected.clear(); voices.clear(); home(); until=0; return; }
+    if (which==guide) { help=true; return; }
+    if (which==stopOrder) {
         for (int id:selected) {
             auto* v=world.get(id);
             v->clearOrders();
         }
         tell("STOP   /   GUARD IN PLACE");
     }
-    if (which==1) {
-        if (selected.size()>1 && std::any_of(selected.begin(),selected.end(),[&](int id){
-                auto* u=world.get(id);
-                return u && portable(u->kind) && u->def().period;
-            })) { assault=true; tell("RIGHT CLICK THE DESTINATION"); return; }
-        if (a->kind==dominion) { tool=unfold; brush=false; tell("CLICK WHERE THE YARD GOES"); }
-        else if (a->kind==bullpup) {
-            for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
-                v->clearOrders(); v->action=v->cargo?haul:seek;
-            }
-            tell("MINING CYCLE ACTIVE");
-        } else { assault=true; tell("RIGHT CLICK THE DESTINATION"); }
+    if (which==advanceOrder) { assault=true; tell("CLICK THE DESTINATION"); }
+    if (which==deployOrder) { tool=unfold; tell("CLICK WHERE THE YARD GOES"); }
+    if (which==mineOrder) {
+        for (int id:selected) if (auto* v=world.get(id);v->kind==bullpup) {
+            v->clearOrders(); v->action=v->cargo?haul:seek;
+        }
+        tell("MINING CYCLE ACTIVE");
     }
-    if (which==2) {
-        if (portable(a->kind) || !a->ready() || a->kind==wall || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
-        else { a->repair=!a->repair; say(structureSound(a->kind,a->repair?"Repair":"AbortRepair")); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
+    if (which==repairOrder) {
+        a->repair=!a->repair;
+        say(structureSound(a->kind,a->repair?"Repair":"AbortRepair"));
+        tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF");
     }
-    if (which==3) {
+    if (which==sellOrder) {
         const int refund=a->def().price/2+a->paid+(a->recruit>=0?cost(a->recruit):0);
         if (world.sell(a->id)) tell("SOLD   /   "+std::to_string(refund)+" CR RETURNED");
         else tell("CANNOT SELL");
     }
-    if (which==4) {
+    if (which==cancelOrder) {
         const bool holding=a->kind==hq && a->n && a->enabled && a->work<duration(a->queue[0])*100;
         const int before=world.team[side].credits;
-        if (!world.cancel(a->id)) { tell(a->recruit>=0?waitingMessage(*a):"QUEUE EMPTY"); return; }
+        if (!world.cancel(a->id)) return;
         if (!holding) say(a->kind==hq?"HeadquartersAbortConstruction":
                           a->kind==hrc?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
         tell(holding?"ON HOLD   /   "+hint(wi::ui::cancel)+" AGAIN CANCELS":
              cancelled(world.team[side].credits-before));
-        if (tool>=0 && !brush && !world.building(side)) tool=-1;
     }
-    if (which==5) {
-        if (a->kind==dominion) { command(1); return; }
-        if (a->kind==bullpup) { command(1); return; }
-        const bool hold=a->action!=guarding;
+    if (which==fireMode) {
+        const bool hold=std::any_of(selected.begin(),selected.end(),[&](int id){
+            const auto* u=world.get(id);
+            return u->def().range && u->kind!=raider && u->action!=guarding;
+        });
         for (int id:selected) if (auto* v=world.get(id);v->def().range && v->kind!=raider) {
             v->clearOrders(); v->action=hold?guarding:idle;
         }
@@ -567,7 +593,7 @@ void View::event(const SDL_Event& e) {
     if (!report && !help && !leave && !confirm && look(e)) return;
     const bool record=key || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
-    if (record && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
+    if (record && !reviewing() && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
         if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers,subTick,cam,screen});
         else overflow=true;
     }
@@ -590,6 +616,13 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_RETURN || (left && inside(mid,level,490,488,202,52))) {
             if (leave) wish=leaveField; else reset(confirm-1);
         }
+        return;
+    }
+    // Camera, replay and visual preferences are handled before process().
+    // The final field cannot issue orders or alter the completed match.
+    if (reviewing()) {
+        if (code==SDLK_ESCAPE || (left && (inside(x,y,24,18,40,50) || inside(rx,y,panel,20,192,48)))) wish=openMenu;
+        if (code==SDLK_F7 || (left && inside(rx,y,panel,144,344,52))) report=true;
         return;
     }
     const bool sunlight=key && !e.key.repeat && code==SDLK_F12;
@@ -642,27 +675,29 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
                  "   FRAMES "+std::to_string(art.frames)+"   HD "+std::to_string(art.hd.pictures)+"   BAD "+std::to_string(art.rejected+art.missing+art.hd.broken)); return;
         }
         if (code==SDLK_F7) { report=true; drag=scrolling=false; return; }
-        if ((code==SDLK_G || code==SDLK_P) && focus()) {
+        if ((code==SDLK_G || code==SDLK_P) && canCommand(advanceOrder,focus())) {
             clearTool();
             directive=code==SDLK_G?defend:patrol;
             tell(directive==patrol?"PATROL   /   CLICK OTHER END":"GUARD   /   CLICK GROUND OR AN ALLY");
         }
         if (code==SDLK_F11 && match.free()) { clearTool(); tab=3; page=1; until=0; return; }
-        if (code==SDLK_F1) command(9);
-        if (code==SDLK_F2) command(8);
+        if (code==SDLK_F1) command(guide);
+        if (code==SDLK_F2) command(swapSide);
         if (code==SDLK_F3) {
             // HD, classic, built-in.
             if (showArt && art.sharp && !art.hd.empty()) art.sharp=false;
             else if (showArt) showArt=false;
             else { showArt=true; art=Art{}; }
         }
-        if (code==SDLK_F6 && anchor) command(6);
-        if (code==SDLK_F9 && anchor) command(shift?10:7);
-        if (code==SDLK_S) command(0);
-        if (code==SDLK_F || code==SDLK_D || code==SDLK_M) command(1);
-        if (code==SDLK_R) command(2);
-        if (code==SDLK_X) command(4);
-        if (code==SDLK_H) command(5);
+        if (code==SDLK_F6 && anchor) command(saveOrder);
+        if (code==SDLK_F9 && anchor) command(shift?loadBackup:loadOrder);
+        if (code==SDLK_S) command(stopOrder);
+        if (code==SDLK_F) command(advanceOrder);
+        if (code==SDLK_D) command(deployOrder);
+        if (code==SDLK_M) command(mineOrder);
+        if (code==SDLK_R) command(repairOrder);
+        if (code==SDLK_X) command(cancelOrder);
+        if (code==SDLK_H) command(fireMode);
         if (code==SDLK_A) {
             selected.clear(); tool=-1;
             for (const auto& a:world.all) if (a.alive() && a.side==side && portable(a.kind)) selected.push_back(a.id);
@@ -724,12 +759,13 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
     if (left) {
         if (inside(rx,y,1072,20,112,48)) { paused=!paused; return; }
         if (inside(rx,y,1192,20,72,48)) { speed=speed==8?1:speed*2; return; }
-        if (inside(rx,y,1272,20,144,48)) { command(8); return; }
+        if (inside(rx,y,1272,20,144,48)) { command(swapSide); return; }
         if (inside(x,y,24,18,40,50)) { if (match.free()) leave=true; else wish=openMenu; return; }
-        if (inside(x,foot,884,850,164,36)) { command(9); return; }
-        if (inside(rx,y,panel,oy,345,42)) {
-            const int n=std::min(3,int(rx-panel)/86);
-            tab=n; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
+        if (inside(x,foot,884,850,164,36)) { command(guide); return; }
+        if (inside(rx,y,panel,oy,344,42)) {
+            const int n=int(rx-panel)/fieldTabWidth;
+            if (rx-panel-n*fieldTabWidth>=fieldTabWidth-3) return;
+            tab=n; page=0; clearTool(); until=0; return;
         }
         if (inside(rx,y,panel,144,344,290)) {
             const int n=2*(int(y-144)/58)+int(rx-panel)/172;
@@ -740,12 +776,15 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (match.free() && tab==3 && inside(rx,y,1220,477,194,50)) {
             clearTool(); page=1-page; until=0; return;
         }
-        if (inside(rx,y,1220,540,196,38)) {
+        if (inside(rx,y,1220,540,194,38)) {
             if (tab!=2) { world.reveal(); world.fog=(world.fog+2)%3; return; }
-            page=1-page; tool=-1; return;
+            clearTool(); page=1-page; return;
         }
         if (inside(rx,y,panel,736,344,144)) {
-            command(int(y-736)/36*2+int(rx-panel)/172); return;
+            const int i=int(y-736)/36*2+int(rx-panel)/172;
+            if (int(rx-panel)%172<168 && int(y-736)%36<32)
+                command(i==1?primary(focus()):Command(i));
+            return;
         }
         if (!valid(p)) return;
         if (tool>=0) { apply(p); return; }

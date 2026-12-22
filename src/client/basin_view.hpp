@@ -23,6 +23,8 @@ namespace wi::basin::ui {
 constexpr int tile=32,designW=1440,designH=900;
 constexpr float ox=24,oy=92;
 constexpr int panel=1072,miniX=1081,miniY=448,miniScale=2;
+inline constexpr const char* fieldTabs[]{"BUILD","TRAIN","SPAWN","TOOLS"};
+constexpr int fieldTabCount=int(std::size(fieldTabs)),fieldTabWidth=344/fieldTabCount;
 // For a point in panel coordinates, which are those of a 1440 wide window.
 inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
@@ -215,12 +217,17 @@ struct View {
     bool incompatible(bool backup) const;
     bool restore(bool backup);
     void tell(std::string msg);
-    void command(int which);
+    enum Command { stopOrder,advanceOrder,repairOrder,sellOrder,cancelOrder,fireMode,
+                   saveOrder,loadOrder,swapSide,guide,loadBackup,mineOrder,deployOrder };
+    bool reviewing() const { return !match.free() && world.result!=0; }
+    bool canCommand(Command which,const Actor* a) const;
+    Command primary(const Actor* a) const;
+    void command(Command which);
     void apply(int p);
     void target(int p,bool more);
     void event(const SDL_Event& e);
     void tick(int pulses=5);
     void draw(SDL_Renderer* r,bool alwaysBars=true);
-    int rate() const { return playback?speed:paused || report || help || leave || confirm?0:speed; }
+    int rate() const { return playback?speed:reviewing() || paused || report || help || leave || confirm?0:speed; }
 };
 }

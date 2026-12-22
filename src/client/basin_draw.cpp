@@ -515,11 +515,14 @@ void control(Canvas& c,View& v,Actor* a) {
     stat(507,"POWER / LOAD",to_string(g.power)+"/"+to_string(g.load),g.brownout()?red:blue);
     stat(679,"UNITS / BASE",to_string(g.mobiles)+"/"+to_string(g.structures),paper);
     stat(842,"GAME TIME",timeText(w.ticks),paper);
-    c.label(965,17,"TICK",muted); c.label(965,44,to_string(w.ticks),muted);
     // From here on in panel coordinates.
     c.move(v.shift(),0);
-    button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
-    button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
+    const bool review=v.reviewing();
+    if (review) button(c,panel,20,192,48,"ESC RESULTS",gold,ink,2);
+    else {
+        button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
+        button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
+    }
     if (!free) {
         c.box(1272,20,144,48,edge);
         for (int i=0;i<w.sides();++i) {
@@ -529,11 +532,11 @@ void control(Canvas& c,View& v,Actor* a) {
             c.label(1282+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
         }
     } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
-    constexpr const char* titles[]{"BUILD","TRAIN","SPAWN","TOOLS"};
-    for (int j=0;j<4;++j) button(c,panel+86.f*j,oy,83,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    if (!review) for (int j=0;j<fieldTabCount;++j)
+        button(c,float(panel+fieldTabWidth*j),oy,fieldTabWidth-3,42,fieldTabs[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
     int n=0;
-    for (const auto& entry:v.items()) {
+    if (!review) for (const auto& entry:v.items()) {
         const float x=float(panel+n%2*172),y=144.f+(n/2)*58;
         const bool active=entry.k==v.tool,hot=v.x-v.shift()>=x && v.x-v.shift()<x+168 && v.y>=y && v.y<y+54;
         const bool lock=v.tab<2 && w.requirement(v.side,entry.k);
@@ -553,7 +556,13 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(left,y+34,entry.detail,active?ink:lock?muted:gold);
         ++n;
     }
-    if (v.tab==0) {
+    if (review) {
+        c.label(panel+12,105,"FIELD REVIEW",paper,2);
+        button(c,panel,144,344,52,"F7 REPORT",edge,blue,2);
+        c.label(panel+14,230,"BATTLE ENDED",gold,2);
+        c.label(panel+14,274,"USE THE MINIMAP TO LOOK AROUND",paper);
+        c.label(panel+14,306,v.hint(wi::ui::replayKey)+" REPLAY",paper);
+    } else if (v.tab==0) {
         c.label(1256,391,"BUILD, THEN PLACE",muted);
         c.label(1256,411,"3 TILES   TOWER 4",gold);
     }
@@ -574,6 +583,7 @@ void control(Canvas& c,View& v,Actor* a) {
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
+    if (review) { c.move(0,0); return; }
     if (free && v.tab==3) button(c,1220,477,194,50,v.page?"< TOOLS":"F11  MAPS >",edge,gold,2);
     else {
         c.label(1223,476,"WHEEL TO ZOOM",paper);
@@ -640,11 +650,13 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(1087,613,"FIELD CONSOLE",paper,2); c.label(1087,654,"SELECT A UNIT OR STRUCTURE",muted);
         c.label(1087,688,"F1 GUIDE   F7 REPORT",blue);
     }
+    const auto main=v.primary(a);
     const std::string commands[]{v.hint(wi::ui::hold)+" STOP",
-        a && a->kind==dominion?"D DEPLOY":a && a->kind==bullpup?"M MINE":v.hint(wi::ui::attack)+" ADVANCE",
-        "R REPAIR","SELL",v.hint(wi::ui::cancel)+" CANCEL","H FIRE MODE",
+        main==View::deployOrder?"D DEPLOY":main==View::mineOrder?"M MINE":v.hint(wi::ui::attack)+" ADVANCE",
+        a && a->repair?"R STOP REPAIR":"R REPAIR","SELL",v.hint(wi::ui::cancel)+" CANCEL","H FIRE MODE",
         v.hint(wi::ui::saveKey)+" SAVE",v.hint(wi::ui::loadKey)+" LOAD"};
-    for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
+    for (int j=0;j<8;++j) if (v.canCommand(j==1?main:View::Command(j),a))
+        button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
     c.move(0,0);
 }
 void overlay(Canvas& c,const View& v) {
@@ -676,23 +688,25 @@ void overlay(Canvas& c,const View& v) {
         c.box(246,149,948,602,ink);
         outline(c,246,149,948,602,blue);
         c.label(286,185,v.match.title()+"   /   FIELD GUIDE",gold,3);
+        const bool free=v.match.free();
         const std::string lines[]{
             v.hint(wi::ui::pause)+" RUN  "+v.hint(wi::ui::rateKey)+" SPEED  . STEP  "+
-                (!v.match.free()?"ESC MENU":"F2 TEAM"),
+                (free?"F2 SWITCH TEAM":"ESC BATTLE MENU"),
             "DRAG SELECT   SHIFT ADD   "+v.hint(wi::ui::selectAll)+" ALL   CTRL+0-9 GROUP",
-            "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
+            "RIGHT CLICK MOVE OR ATTACK    SHIFT ADD WAYPOINT",
             "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
-            "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
-            "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS YARD",
-            v.hint(wi::ui::cancel)+" OR RIGHT CLICK JOB   HOLD, THEN CANCEL",
-            "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
-            "SPAWN BYPASSES COST AND NEEDS    TOOLS CHANGE MAP",
+            "M MINE   D DEPLOY YARD   H HOLD FIRE   R REPAIR",
+            v.hint(wi::ui::attack)+" ADVANCE   G GUARD OR ESCORT   P PATROL",
+            "RIGHT CLICK JOB TO HOLD, AGAIN TO CANCEL ONE",
+            "SELECT A FACTORY THEN RIGHT CLICK FOR RALLY",
             v.hint(wi::ui::replayKey)+" REPLAY  "+v.hint(wi::ui::saveKey)+" SAVE  "+v.hint(wi::ui::loadKey)+
                 " LOAD  SHIFT+"+v.hint(wi::ui::loadKey)+" BACKUP",
-            "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
-            "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN",
-            v.match.free()?"F12 LIGHT   SHIFT F12 CYCLE LENGTH   F11 MAPS":"F12 LIGHT   SHIFT F12 CYCLE LENGTH"};
-        for (int j=0;j<13;++j) c.label(286,242+j*38.f,lines[j],j>=10?blue:paper,2);
+            "MIDDLE DRAG TO PAN   WHEEL ZOOM   HOME BASE",
+            "F7 REPORT   F10 TERRAIN   F12 LIGHT   SHIFT F12 CYCLE",
+            free?"SPAWN FREE UNITS   TOOLS EDIT   F11 MAP FILES":"DESTROY ENEMY YARDS AND DOMINIONS TO WIN",
+            free?"ESC LEAVE   SANDBOX HAS ITS OWN SAVE":"TEAMS SHARE VISION   ESC FOR SAVE SLOTS"};
+        for (int j=0;j<int(std::size(lines));++j)
+            c.label(286,242+j*38.f,lines[j],j>=10?blue:paper,lines[j].size()>54?1:2);
     } else {
         c.box(405,339,630,240,ink);
         outline(c,405,339,630,240,gold);
@@ -780,6 +794,11 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     control(c,*this,a);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         !match.free()?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
+    if (reviewing()) {
+        c.label(24,screen.h-80,"FIELD REVIEW   /   ESC RETURNS TO RESULTS",paper,2);
+        overlay(c,*this);
+        return;
+    }
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
         std::string(paused?"PAUSED   /   "+hint(wi::ui::pause)+" TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":"LAST TEAM STANDING   ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
@@ -804,8 +823,6 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (tip.size()>room) tip.resize(room);
     const float foot=screen.h-designH;
     c.label(24,foot+816,tip,tool>=0?gold:paper,2);
-    const auto artLabel=showArt && art.types?to_string(art.types)+"/"+to_string(count)+" "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
-    c.label(24,foot+863,"F3 "+artLabel+"  "+hint(wi::ui::replayKey)+" REPLAY  F7 REPORT  F8 ART  ESC "+(match.free()?"BACK":"MENU"),muted);
     const char* phases[]{"DAWN","DAY","DUSK","NIGHT"};
     const auto& sun=world.light;
     const int phaseNow=sun.nearest(world.ticks);
