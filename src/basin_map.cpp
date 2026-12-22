@@ -120,12 +120,14 @@ bool parse(const std::string& bytes,World& out) {
                 std::string name;
                 if (!(fields>>side>>name>>x>>r)) return false;
                 for (int k=0;k<count;++k) if (name==spec[k].image) kind=k;
-                if (kind<0) return false;
+                // Retired buildings in older maps are left out.
+                if (kind<0 && name!="CommandCenter" && name!="Replicator") return false;
             } else {
                 // Older maps number the kinds. Agents, the Surveillance
-                // Center and the R&D Center are gone and left out.
+                // Center, the R&D Center, the Command Center and the
+                // Replicator are gone and left out.
                 constexpr int older[]{guard,trooper,raider,-1,-1,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
-                    hrc,processor,generator,hq,-1,-1,vts,warehouse,wall,command,replicator,gatling,rocket};
+                    hrc,processor,generator,hq,-1,-1,vts,warehouse,wall,-1,-1,gatling,rocket};
                 if (!(fields>>side>>kind>>x>>r) || kind<0 || kind>=int(std::size(older))) return false;
                 kind=older[kind];
             }

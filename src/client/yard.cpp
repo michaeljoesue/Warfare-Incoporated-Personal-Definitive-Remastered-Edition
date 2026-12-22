@@ -394,8 +394,8 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
     const SDL_FRect dst{x+64-half,y+64-half,extent,extent};
     try {
         auto* t=pack->get(r,key,clock);
-        if (darkness>0 && masks && !ghost && !flash) masks->push_back({pack->cutout(r,key),dst});
-        SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
+        if (darkness>0 && masks && !ghost && !flash) masks->push_back({pack->cutout(r,key),dst,buildFade});
+        SDL_SetTextureAlphaMod(t,Uint8((ghost?136:flash?160:255)*buildFade));
         SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
         return SDL_RenderTexture(r,t,nullptr,&dst);
     } catch (const std::exception& e) { SDL_Log("Yard frame failed: %s",e.what()); return false; }

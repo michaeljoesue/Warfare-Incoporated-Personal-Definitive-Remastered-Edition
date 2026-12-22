@@ -9,6 +9,14 @@
 #include "daylight.hpp"
 #include "yard.hpp"
 #include "barracks.hpp"
+#include <array>
+namespace wi::ui {
+enum Binding { repeatKey,loopKey,attack,hold,cancel,selectAll,pause,rateKey,replayKey,saveKey,loadKey,barsKey,bindCount };
+inline constexpr std::array<SDL_Keycode,bindCount> defaults{
+    SDLK_T,SDLK_C,SDLK_F,SDLK_S,SDLK_X,SDLK_A,SDLK_SPACE,SDLK_TAB,SDLK_F5,SDLK_F6,SDLK_F9,SDLK_V
+};
+std::string keyName(SDL_Keycode key);
+}
 namespace wi::basin::ui {
 // The layout is made for 1440 by 900 units and grows with the window. The map
 // takes whatever the frame leaves, the panel keeps to the right edge.
@@ -20,18 +28,25 @@ inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
 inline constexpr Uint32 factionColor[]{0x63e4c6,0xff8172,0xffcf48,0xc88bff};
+// How far a just-placed building has faded in, 0 to 1. A stand-in for
+// OpenD2K's build-up animation until one is made.
+inline float placement(const World& w,const Actor& a,float subTick) {
+    for (const auto& e:w.effects) if (e.damage==placed && e.start==a.born && e.kind==a.kind && e.origin==a.pos && e.side==a.side)
+        return std::clamp((float(w.ticks-e.start)+subTick)/float(buildUp),0.f,1.f);
+    return 1;
+}
 // A building's own recording for Select, Damaged, Destroyed, Repair or
 // AbortRepair, named as in the original sound list. Empty means the original
-// is silent: walls when selected or damaged, the replicator throughout.
+// is silent: walls when selected or damaged.
 inline std::string structureSound(int k,std::string_view cue) {
     const char* owner=k==hq?"Headquarters":k==hrc?"HumanResourceCenter":k==processor?"GalaxiteProcessor":
-        k==generator?"Reactor":k==command?"ResearchCenter":
+        k==generator?"Reactor":
         k==vts?"VehicleTransportStation":k==warehouse?"GalaxiteWarehouse":
         k==gatling || k==wall?"MachineGunTower":k==rocket?"RocketTower":nullptr;
     if (!owner || (k==wall && (cue=="Select" || cue=="Damaged"))) return {};
     return std::string(owner)+std::string(cue);
 }
-enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,padLight,symbol };
+enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,symbol };
 struct Art {
     struct Layer {
         std::shared_ptr<SDL_Texture> image;
@@ -49,6 +64,16 @@ struct Art {
     };
     std::map<int,std::vector<Frame>> strips;
     int loaded=0,missing=0,types=0,blanks=0,documents=0,frames=0,images=0,rejected=0;
+    std::string firstProblem;
+    void problem(const std::string& item,bool corrupt=false) {
+        if (corrupt) ++rejected; else ++missing;
+        if (firstProblem.empty()) firstProblem=item;
+    }
+    void unreadable(const std::filesystem::path& dir,const std::string& name) {
+        std::error_code ec;
+        problem(name,std::filesystem::exists(dir/name,ec));
+    }
+    int badFiles() const { return missing+rejected+hd.broken; }
     std::filesystem::path audio,cues;
     // Strip numbers by document and original strip name.
     std::map<int,std::map<std::string,int>> named;
@@ -74,6 +99,7 @@ struct Art {
     bool portrait(SDL_Renderer*,int kind,float x,float y,int side) const;
     bool once(SDL_Renderer*,int kind,int strip,float x,float y,int side,int age,bool keep=false) const;
     void sequences(SDL_Renderer*,const std::filesystem::path&);
+    bool completeSequences() const;
     bool tried=false;
     void load(SDL_Renderer* r);
     void loadFrom(SDL_Renderer* r,const std::filesystem::path& dir);
@@ -83,12 +109,16 @@ struct Art {
 };
 enum Tool { addOre=count+2,addRock,eraseTile,damage,grant,clearMoney,grow,baseMap,readyMap,blankMap,unfold,
             waterBrush,bridgeBrush,roadBrush,priorMap,nextMap,openMap,saveMap };
-struct Item { int k; std::string title,detail; };
+// progress: the yard's share of the building in hand, or -1. held: the
+// building waits on hold.
+struct Item { int k; std::string title,detail; float progress=-1; bool held=false; };
 // What the player looks at: the map pixel in the upper left corner, and how
 // many layout units one map pixel takes.
 struct Camera { float x=0,y=0,zoom=1; };
 struct Screen { float w=designW,h=designH,density=1; };
 struct View {
+    std::array<SDL_Keycode,wi::ui::bindCount> bindings=wi::ui::defaults;
+    std::string hint(wi::ui::Binding action) const { return wi::ui::keyName(bindings[action]); }
     Match match;
     World& world=match.world;
     Camera cam;
@@ -180,6 +210,7 @@ struct View {
     void reset(int layout);
     void begin(const Setup& setup) { adopt(Match::begin(setup)); }
     void adopt(Match next);
+    bool incompatible(bool backup) const;
     bool restore(bool backup);
     void tell(std::string msg);
     void command(int which);

@@ -23,7 +23,7 @@ Atmosphere sky(double phase) {
             mix(noon.hazeG,midnight.hazeG,-.5f,-1),mix(noon.hazeB,midnight.hazeB,-2,-3),dark};
 }
 float intensity(const Actor& a,bool shortage,double ticks) {
-    if (!a.ready() || a.kind==wall || (a.kind==replicator && !a.enabled)) return 0;
+    if (!a.ready() || a.kind==wall) return 0;
     // The damaged Generator artwork already has a different set of working lamps.
     if (a.kind==generator || a.kind==hq || a.kind==hrc) return shortage?0.f:1.f;
     const double phase=ticks+a.id*3.17;
@@ -142,7 +142,8 @@ struct Lighting::Buffer {
                 !world.seen(v.side,a)) continue;
             const auto p=a.place(v.subTick);
             const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
-            const float f=lamps*intensity(a,v.art.shortage[a.side],ticks);
+            const float opacity=portable(a.kind)?1.f:placement(world,a,v.subTick);
+            const float f=lamps*intensity(a,v.art.shortage[a.side],ticks)*opacity;
             if (portable(a.kind)) {
                 const int delta=(a.dir-a.oldDir+12)%8-4;
                 const double face=a.next>=0 && a.motion.elapsed<4?
@@ -150,10 +151,9 @@ struct Lighting::Buffer {
                 const float dx=float(std::sin(face*.7853981634)),dy=-float(std::cos(face*.7853981634));
                 glow(x+dx*7,y+dy*7,65,lamp,f*.43f,dx,dy);
                 for (int s:{-5,5}) glow(x+dx*10+dy*s,y+dy*10-dx*s,7,lamp,f*.64f);
-            } else if (tower(a.kind) || a.kind==command) {
+            } else if (tower(a.kind)) {
                 const float pulse=.55f+.4f*float(std::cos(ticks*.502655));
                 glow(x,y-12,15,signal,f*pulse);
-                if (a.kind==command) glow(x,y+22,56,amber,f*.53f);
             } else if (a.kind==hrc) {
                 const auto clock=BarracksClock::at(world,a,v.subTick);
                 if (v.showArt && v.art.barracks.ready()) {
@@ -162,7 +162,7 @@ struct Lighting::Buffer {
                     const int state=int(2*a.hp<a.def().hp);
                     for (const auto& point:v.art.barracks.lamps(state,clock,!v.art.shortage[a.side])) {
                         const auto c=point.color;
-                        halo(v,x+point.x,y+point.y,point.radius,{float(c.r),float(c.g),float(c.b)},lamps);
+                        halo(v,x+point.x,y+point.y,point.radius,{float(c.r),float(c.g),float(c.b)},lamps*opacity);
                         // Only the low bench lamp reaches the walkway. The
                         // tower windows scatter light around their own frames.
                         if (point.byBench) glow(x+point.x-3,y+point.y+5,14,amber,f*.14f);
@@ -173,7 +173,7 @@ struct Lighting::Buffer {
                     glow(x+7,y+38,17,workLight,f*(.19f-.10f*clock.opening()));
                     glow(x+37,y+15,17,workLight,f*.19f);
                 } else {
-                    halo(v,x-13,y+25,7,ice,lamps*clock.reader()*.24f);
+                    halo(v,x-13,y+25,7,ice,lamps*opacity*clock.reader()*.24f);
                     halo(v,x+2,y+9,14,amber,f*.22f);
                     glow(x+2,y+36,17,workLight,f*(.19f-.10f*clock.opening()));
                     if (clock.frame>=0) for (int i=0;i<4;++i)
@@ -204,10 +204,10 @@ struct Lighting::Buffer {
                 // The short service lamp reaches the threshold only.
                 const auto door=fixed[YardLamp::service].lens;
                 pool({door,door},18,workLight,.38f);
-                halo(v,x+t.beacon.x,y+t.beacon.y,13,signal,art.beacon(clock,night)*.34f);
+                halo(v,x+t.beacon.x,y+t.beacon.y,13,signal,opacity*art.beacon(clock,night)*.34f);
                 // The welding arc has an independent supply.
-                glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.25f);
-                halo(v,x+t.weld.x,y+t.weld.y,15,ice,night*t.arc*.29f);
+                glow(x+t.weld.x,y+t.weld.y,19,ice,opacity*night*t.arc*.25f);
+                halo(v,x+t.weld.x,y+t.weld.y,15,ice,opacity*night*t.arc*.29f);
             } else if (a.kind==generator) {
                 if (custom) {
                     const int state=int(2*a.hp<a.def().hp);
@@ -216,7 +216,7 @@ struct Lighting::Buffer {
                     for (const auto& point:art.lamps(state)) {
                         const float px=x+point.x,py=y+point.y,level=point.emission[clock.rotor];
                         if (point.tint==GeneratorLamp::signal)
-                            halo(v,px,py,point.radius,signal,art.beacon(clock,night)*.34f*level);
+                            halo(v,px,py,point.radius,signal,opacity*art.beacon(clock,night)*.34f*level);
                         // Only the two low sconces reach the ground. Aim each
                         // pool just ahead of its lens, away from the doorway.
                         else if (point.foot) {
@@ -228,8 +228,6 @@ struct Lighting::Buffer {
                     glow(x,y-12,53,workLight,f*.36f);
                     glow(x,y+25,39,amber,f*.41f);
                 }
-            } else if (a.kind==replicator) {
-                glow(x,y-6,87.f,ice,f*.56f);
             } else {
                 glow(x,y+22,62,amber,f*.47f);
                 for (float s:{-1.f,1.f}) glow(x+s*a.def().w*10,y+16,19,lamp,f*.73f);
@@ -323,6 +321,7 @@ struct Lighting::Buffer {
                     require(SDL_RenderFillRect(r,&mask.bounds));
                     continue;
                 }
+                require(SDL_SetTextureAlphaModFloat(mask.texture.get(),mask.opacity));
                 require(SDL_SetTextureColorMod(mask.texture.get(),tint(s.red,moon.red),
                         tint(s.green,moon.green),tint(s.blue,moon.blue)));
                 require(SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds));

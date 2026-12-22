@@ -29,6 +29,29 @@ int duel(int map,int a,int b,int seed,int& longest) {
     }
     return m.world.result;
 }
+void recovery() {
+    World w;
+    const int yard=w.spawn(1,hq,cell(50,50));
+    check(yard && w.spawn(1,generator,cell(46,50)) && w.spawn(1,gatling,cell(45,47)),"recovery layout");
+    check(w.spawn(1,rocket,cell(46,47)) && w.spawn(1,gatling,cell(47,47)) &&
+          w.spawn(1,rocket,cell(48,47)),"reserves");
+    check(!w.order(yard,hrc),"optional building");
+    w.team[1].credits=100;
+    for (int i=0;i<30;++i) w.step();
+    check(w.team[1].credits<10 && w.building(1)==yard,"income outage");
+    Commander ai; ai.builds=true; ai.level=2;
+    ai.think(w);
+    check(!w.building(1) && w.team[1].credits==100,"stalled job not refunded");
+    for (int i=0;i<800 && !w.first(1,processor);++i) { w.step(); ai.think(w); }
+    check(w.first(1,processor) && w.first(1,bullpup) && w.team[1].lost>0 && w.safe(),"economy not restarted");
+    std::cout<<"ECONOMY stalled=refunded rebuilt=processor+truck\n";
+}
+void historicalTraffic() {
+    int wait=0;
+    const int result=duel(1,2,2,7,wait);
+    std::cout<<"TWIN BASINS hard/hard seed=7 result="<<result<<" max_wait_ticks="<<wait<<"\n";
+    check((result==1 || result==2) && wait<1500,"Twin Basins seed 7 queue regression");
+}
 void ladder() {
     int longest=0,battles=0,higher=0;
     for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map)
@@ -193,8 +216,8 @@ void oldSaves() {
     auto m=Match::begin({Mode::skirmish,1,1,5000,2,1});
     for (int i=0;i<300;++i) m.step();
     auto old=encode(m);
-    check(old.starts_with("MATCH-3 "),"current save");
-    for (const char* tag:{"MATCH-1","MATCH-2"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
+    check(old.starts_with("MATCH-4 "),"current save");
+    for (const char* tag:{"MATCH-1","MATCH-2","MATCH-3"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
     std::cout<<"OLD SAVES refused\n";
 }
 void files() {
@@ -236,6 +259,6 @@ void workshop() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) ladder(); }
+    try { recovery(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

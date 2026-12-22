@@ -34,12 +34,11 @@ static void structureSoundTest() {
     check(structureSound(hq,"Select")=="HeadquartersSelect" && structureSound(hrc,"Damaged")=="HumanResourceCenterDamaged" &&
           structureSound(processor,"Repair")=="GalaxiteProcessorRepair" && structureSound(generator,"AbortRepair")=="ReactorAbortRepair" &&
           structureSound(gatling,"Destroyed")=="MachineGunTowerDestroyed" &&
-          structureSound(command,"Damaged")=="ResearchCenterDamaged" && structureSound(vts,"Repair")=="VehicleTransportStationRepair" &&
+          structureSound(vts,"Repair")=="VehicleTransportStationRepair" &&
           structureSound(warehouse,"Destroyed")=="GalaxiteWarehouseDestroyed" && structureSound(gatling,"Select")=="MachineGunTowerSelect" &&
           structureSound(rocket,"Damaged")=="RocketTowerDamaged","building sound names");
     check(structureSound(wall,"Destroyed")=="MachineGunTowerDestroyed" && structureSound(wall,"Select").empty() &&
-          structureSound(wall,"Damaged").empty() && structureSound(replicator,"Destroyed").empty() &&
-          structureSound(replicator,"Select").empty() && structureSound(eagle,"Select").empty(),"silent building sounds");
+          structureSound(wall,"Damaged").empty() && structureSound(eagle,"Select").empty(),"silent building sounds");
 }
 static void terrainTest(SDL_Renderer* r) {
     namespace b=wi::basin;
@@ -48,8 +47,9 @@ static void terrainTest(SDL_Renderer* r) {
     const SDL_FRect area{0,0,512,512};
     const int p=b::cell(10,10),q=b::cell(11,10);
     check(field.landscape(q,'~'),"river setup");
-    auto probe=[&](auto biome) {
-        check(surface.draw(r,field,area,biome),"terrain draw");
+    auto probe=[&](auto biome,SDL_FRect view=SDL_FRect{}) {
+        check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r),"clear ground");
+        check(surface.draw(r,field,area,biome,view),"terrain draw");
         SDL_Rect box{80,80,8,8};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
         check(bool(sample),"terrain readback");
@@ -65,6 +65,7 @@ static void terrainTest(SDL_Renderer* r) {
     for (auto biome:b::ui::biomes) {
         const auto before=field;
         const auto base=probe(biome);
+        check(probe(biome,{79.5f,79.5f,9,9})==base,"visible tiles match the complete map");
         values[int(biome)]=base;
         const auto plain=surface.color(biome,p);
         check(field==before && plain && surface.color(biome,q)!=plain,"terrain touched field");
@@ -75,6 +76,24 @@ static void terrainTest(SDL_Renderer* r) {
         check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");
     }
     check(values[0]!=values[1] && values[0]!=values[2] && values[1]!=values[2],"distinct ground pixels");
+    // Keep the same texture alive through an off-centre scaled draw, a
+    // map swap and a small edit. Exercise the actual software update path.
+    const auto outposts=b::World::start(1);
+    for (auto biome:b::ui::biomes) {
+        const auto index=int(biome);
+        for (int pass=0;pass<2;++pass) {
+            check(SDL_SetRenderScale(r,2,2),"terrain scale");
+            const SDL_Rect clip{12,46,514,354};
+            check(SDL_SetRenderClipRect(r,&clip),"terrain viewport");
+            check(surface.draw(r,outposts,{12,-82,2048,2048},biome,{12,46,512,352}) &&
+                  SDL_RenderPresent(r),"draw cropped base");
+            check(SDL_SetRenderClipRect(r,nullptr) && SDL_SetRenderScale(r,1,1),"restore presentation");
+            check(probe(biome)==values[index],"restore empty map");
+            check(field.landscape(p,'#') && probe(biome)!=values[index] &&
+                  field.landscape(p,'.') && probe(biome)==values[index],"subregion after clipped draw");
+        }
+    }
+    std::printf("TERRAIN redraw=outposts+empty+edit clipped=ok biomes=3\n");
     std::printf("TERRAIN procedural=grass+snow+desert pixels=distinct brush=ok world=unchanged\n");
 }
 // Synthetic pixels exercise the file contract without packaging personal art.
@@ -202,7 +221,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     fixture("piece.png");
     b::ui::Art multi;
     multi.sequences(r,docs);
-    check(multi.documents==1 && multi.images==1 && multi.frames==1 && multi.has(b::guard,18),"sequence references");
+    check(multi.documents==1 && !multi.completeSequences() && multi.images==1 && multi.frames==1 &&
+          multi.has(b::guard,18),"sequence references");
     const auto& layers=multi.strips.at(18).front();
     check(layers.x==-7 && layers.hold==4 && layers.overlays.size()==1 && layers.overlays.front().x==9,"layers and timing");
     check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r) &&
@@ -323,7 +343,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     };
     image("front-basin.png");
     check(w.ore[b::cell(8,3)] && w.ore[b::cell(55,60)] && w.rock[b::cell(15,5)],"map resources");
-    check(w.grid(0).storage==8000 && w.grid(1).storage==8000 && w.first(0,b::replicator),"outposts");
+    check(w.grid(0).storage==8000 && w.grid(1).storage==8000,"outposts");
     panelTab(1); item(1);
     check(v.focus() && v.focus()->kind==b::hrc && v.focus()->n==1,"every unit from the start");
     item(0); check(v.focus()->n==2,"queue guard");
@@ -337,7 +357,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     key(f,SDLK_SPACE); for (int i=0;i<600;++i) f.tick();
     key(f,SDLK_SPACE);
     check(w.ticks==126 && w.get(yard)->work==12600 && w.get(yard)->paid==1250*12600/18700 && !w.finished(0),"construction clock");
-    image("front-research.png");
+    image("front-yard-progress.png");
     key(f,SDLK_F6); const auto saved=w;
     key(f,SDLK_SPACE); for (int i=0;i<1800;++i) f.tick();
     check(w.finished(0) && w.first(0,b::guard),"building ready");
@@ -347,6 +367,18 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(spot>=0,"room for the VTS");
     point(25,5); check(w.finished(0) && v.tool==b::vts,"far from base refused");
     point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts && v.tool<0,"placed");
+    {
+        auto scene=w;
+        auto& placed=*scene.get(scene.at(spot));
+        check(b::ui::placement(scene,placed,0)==0,"new building starts transparent");
+        scene.ticks+=b::buildUp/2;
+        check(std::abs(b::ui::placement(scene,placed,.5f)-.5f)<.0001f,"halfway through placement");
+        ++placed.born;
+        check(b::ui::placement(scene,placed,0)==1,"replacement does not inherit fade");
+        --placed.born;
+        scene.ticks+=b::buildUp-b::buildUp/2;
+        check(b::ui::placement(scene,placed,0)==1,"finished building is opaque");
+    }
     key(f,SDLK_F6); const auto later=w;
     key(f,SDLK_F5);
     check(bool(v.playback),"replay starts");
@@ -379,15 +411,36 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(v.selected.size()==1 && v.focus()->kind==b::hydra,"spawned group");
     point(19,16,true);
     check(v.focus()->action==b::travel,"spawned move");
-    click(f,1350,556); item(9); point(20,13); point(20,13,true);
+    click(f,1350,556); item(7); point(20,13); point(20,13,true);
     check(w.first(1,b::gatling)!=0,"spawn page two");
     image("front-spawn.png");
     panelTab(3); item(7); key(f,SDLK_RETURN);
     check(w.first(0,b::hq) && !w.first(0,b::generator) && !v.side,"HQ reset");
     panelTab(0); item(0); check(w.building(0),"start generator");
+    {
+        // Right clicking the building in the yard holds it, then refunds it.
+        auto rightItem=[&](int n){ click(f,1135.f+172*(n%2),158.f+58*(n/2),true); };
+        const int funds=w.team[0].credits;
+        key(f,SDLK_SPACE); for (int i=0;i<60;++i) f.tick(); key(f,SDLK_SPACE);
+        const auto list=v.items();
+        check(list[0].progress>0 && list[0].progress<1 && list[1].progress<0,"build list progress");
+        rightItem(1); check(w.get(w.building(0))->enabled,"right click elsewhere");
+        rightItem(0); check(w.get(w.building(0))->enabled==0 && v.items()[0].held,"right click holds");
+        rightItem(0); check(!w.building(0) && w.team[0].credits==funds,"right click refunds");
+        item(0); check(w.building(0),"restart generator");
+    }
     key(f,SDLK_SPACE); for (int i=0;i<610;++i) f.tick(); key(f,SDLK_SPACE);
     check(w.finished(0) && !w.first(0,b::generator),"generator waits to be placed");
     item(0); point(1,6); check(w.first(0,b::generator)!=0,"place generator");
+    {
+        // A placed building fades in over buildUp ticks with no READY box.
+        const int g=w.first(0,b::generator);
+        const bool ready=std::any_of(w.effects.begin(),w.effects.end(),[](const auto& e) { return e.damage==b::built && e.kind==b::generator; });
+        const auto start=w.ticks;
+        check(!ready && wi::basin::ui::placement(w,*w.get(g),0)==0.f,"placement starts clear");
+        key(f,SDLK_SPACE); for (int i=0;i<600 && w.ticks<start+b::buildUp;++i) f.tick(); key(f,SDLK_SPACE);
+        check(w.ticks-start>=b::buildUp && wi::basin::ui::placement(w,*w.get(g),0)==1.f,"placement fades in");
+    }
     item(1); key(f,SDLK_SPACE); for (int i=0;i<1620 && !w.finished(0);++i) f.tick(); key(f,SDLK_SPACE);
     item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<10;++i) f.tick(); key(f,SDLK_SPACE);
     check(w.first(0,b::processor) && w.first(0,b::bullpup)!=0,"built miner");
@@ -539,7 +592,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(f.field && f.field->world==victory && f.field->paused,"load from the menu");
     key(f,SDLK_ESCAPE); key(f,SDLK_RETURN);
     for (auto name:{"basin-v6.sav","basin-v6.sav.bak"}) std::filesystem::remove(root/name);
-    std::printf("BASIN UI menu=ok layouts=3 queue=ok tech=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
+    std::printf("BASIN UI menu=ok layouts=3 queue=ok place=ok sides=ok groups=ok terrain=ok save=ok backup=ok exit=ok\n");
 }
 // Set pieces with every unit, building and effect, in both picture sets.
 static void gallery(SDL_Renderer* r,const std::filesystem::path& root,const wi::basin::ui::Art& art) {
@@ -1206,9 +1259,10 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         check(barracks.lamps(2,{},true).empty() && barracks.lamps(3,{},true).empty(),"ruin or site glowed");
         for (const bool sharp:{true,false}) {
             v.art.sharp=sharp;
-            for (int k:{int(b::hrc),int(b::hq),int(b::generator),int(b::count)}) {
+            for (int k:{b::hrc,b::hq,b::generator}) {
                 check(!v.art.has(k,0) && v.art.portrait(r,k,105,105,0),"building portrait or old strip");
             }
+            check(!v.art.portrait(r,b::count,105,105,0),"unexpected portrait beyond roster");
         }
         v.art.sharp=true;
     }
@@ -1441,6 +1495,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return out;
     };
     const SDL_Rect radar{1081,448,128,128},field{25,93,980,690};
+    if (library) std::printf("LIGHTING review=outposts\n");
     const auto map=pixels(radar),day=pixels(field);
     key(f,SDLK_F12); click(f,522,867);
     const auto nightFrame=pixels(field);
@@ -1652,6 +1707,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     // on both sides of its base, all inside the 74px destination.
     int maxGroundDelta=0,rawDifferences=0;
     for (int state:{0,1,2,3}) for (float night:{0.f,1.f}) {
+        std::printf("GROUND generator state=%d night=%.0f\n",state,night);
         const int below=state==1?73:state==2?71:69;
         const int rows=74-below;
         const auto bottom=sample(state,night,1,0,{0,below,74,rows});
@@ -1679,6 +1735,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear max_rgb_delta=%d raw_differences=%d\n",
                 maxGroundDelta,rawDifferences);
     for (int state:{0,1}) {
+        std::printf("ROTOR generator state=%d\n",state);
         int feet=0,indicators=0;
         for (const auto& point:reactor.lamps(state)) {
             if (!state && point.tint==b::ui::GeneratorLamp::ice && point.y>10) {
@@ -2484,9 +2541,67 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     for (auto name:{"match-1.sav","match-1.sav.bak","match-3.sav"}) std::filesystem::remove(root/name);
     std::printf("BATTLE skirmish=ok saves=ok replay=ok missions=menu wide=ok\n");
 }
+static void stabilityCheck(const std::filesystem::path& root) {
+    const auto path=root/"stability";
+    check(std::filesystem::create_directory(path),"isolate stability tests");
+    Front f(path); f.fixedSeed=7;
+    choose(f,0); choose(f,0); choose(f,0);
+    check(f.page==Page::field && f.field && f.field->paused,"stability match");
+    auto& v=*f.field;
+    v.voices.clear(); key(f,SDLK_X);
+    check(v.voices.empty(),"no spurious cancel");
+    click(f,1135,158);
+    check(v.world.building(0) && v.items()[0].progress==0,"start generator");
+    key(f,SDLK_SPACE);
+    for (int n=0;n<120;++n) f.tick();
+    check(v.items()[0].detail=="20%","yard progress");
+    const auto balance=v.world.team[0].credits;
+    const int fog=v.world.fog;
+    key(f,SDLK_ESCAPE); choose(f,4);
+    check(v.help && f.page==Page::field,"guide from menu");
+    key(f,SDLK_F4);
+    check(!v.help && v.world.fog==fog,"guide consumes fog key");
+    key(f,SDLK_ESCAPE); choose(f,4); key(f,SDLK_X);
+    check(!v.help && !v.items()[0].held,"guide consumes cancel key");
+    key(f,SDLK_ESCAPE); choose(f,4); click(f,1135,158,true);
+    check(!v.help && !v.items()[0].held,"guide consumes right click");
+    v.voices.clear();
+    key(f,SDLK_X);
+    check(v.items()[0].held && v.voices.empty(),"hold is silent");
+    click(f,1135,158,true);
+    check(!v.world.building(0) && v.world.team[0].credits>balance && v.voices.size()==1 &&
+          v.voices[0]=="HeadquartersAbortConstruction","right click refunds and sounds once");
+    key(f,SDLK_F5);
+    for (int i=0;i<50 && v.playback;++i) v.replayTick();
+    check(v.replayOk && v.world.fog==fog,"menu guide replay");
+    f.rebind=pause; f.bind(SDLK_F4);
+    check(f.rebind==pause,"fixed keys stay available");
+    f.bind(SDLK_Q); key(f,SDLK_SPACE);
+    check(v.paused && f.rebind==-1,"old binding cleared");
+    key(f,SDLK_Q); check(!v.paused,"new pause binding");
+    { std::ofstream old(path/"match-1.sav"); old<<"MATCH-3 0\n"; }
+    { std::ofstream old(path/"basin-v6.sav"); old<<"BASIN-12 0\n"; }
+    check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.incompatible(false),"old versions identified");
+    check(f.save(0) && std::filesystem::exists(path/"match-1.sav.previous"),"old save archived");
+    for (int fps:{30,60,120}) for (int speed:{1,2,4,8}) {
+        v.reset(2); v.paused=false; v.speed=speed;
+        Uint64 previous=0,debt=0;
+        for (int frame=1;frame<=fps*2;++frame) {
+            const Uint64 now=Uint64(frame)*1000000000/fps;
+            f.advanceClock(now-previous,speed,debt,[]{});
+            previous=now;
+        }
+        check(v.world.ticks==25*speed && debt==0,"speed independent of frame rate");
+    }
+    for (const char* file:{"front.ini","match-1.sav","match-1.sav.previous","basin-v6.sav"})
+        std::filesystem::remove(path/file);
+    check(std::filesystem::remove(path),"stability fixture cleanup");
+    std::printf("STABILITY UI clocks=12 guide_replay=fog+cancel+mouse keys=ok cancel=hold+refund old_saves=protected\n");
+}
 void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
+    stabilityCheck(root);
     { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-9 1 0 1 1 0\n"; }
     Front f(root);
     check(f.prefs==Prefs{},"unknown settings ignored");

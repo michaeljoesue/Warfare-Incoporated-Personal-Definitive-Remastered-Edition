@@ -12,7 +12,7 @@ int facing16(int a,int b) {
 }
 int dist(int a,int b) { return atlas::square(col(a)-col(b))+atlas::square(row(a)-row(b)); }
 bool capturable(const Actor& a) {
-    return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=replicator && a.kind!=gatling && a.kind!=rocket;
+    return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=gatling && a.kind!=rocket;
 }
 int reserved(int k) { return spec[k].h+int(factory(k)||k==processor); }
 int source(int k) {
@@ -40,7 +40,7 @@ void Actor::onward() {
         return;
     }
     action=orders[0]; target=refs[0]; goal=route[0]; wait=0;
-    if (action==attack || action==duplicate) goal=-1;
+    if (action==attack) goal=-1;
     if (action==seek) { patch=goal; if (cargo>90) { action=haul; goal=-1; } }
     for (auto* list:{&route,&orders,&refs}) {
         for (int j=1;j<stops;++j) (*list)[j-1]=(*list)[j];
@@ -89,7 +89,6 @@ Grid World::grid(int side) const {
     return g;
 }
 bool World::powered(const Actor& a) const {
-    if (a.kind==replicator) return a.enabled!=0;
     // Towers guide themselves. They only need the power to run.
     if (tower(a.kind)) return !grid(a.side).brownout();
     return true;
@@ -108,7 +107,6 @@ const char* World::requirement(int side,int k) const {
 }
 bool World::fits(int k,int p,int ignore) const {
     if (k<0 || k>=count || !valid(p)) return false;
-    if (k==replicator && (row(p)==0 || row(p)+spec[k].h>=height)) return false;
     for (int y=0;y<reserved(k);++y) for (int x=0;x<spec[k].w;++x) {
         const int q=offset(p,x,y);
         if (!valid(q) || rock[q] || (!portable(k) && (ore[q] || (!land.empty() && land[q]=='=')))) return false;
@@ -203,6 +201,7 @@ const char* World::place(int side,int p) {
     if (!id) return "FIELD FULL";
     auto* b=get(id);
     ++team[side].builtCount;
+    if (effects.size()<limit*3) effects.push_back({k,side,p,p,ticks,ticks,ticks+buildUp,0,placed});
     if (k==processor && !release(*b,bullpup)) b->freeMiner=1;
     finish(*a);
     return nullptr;
@@ -238,7 +237,7 @@ bool World::erase(int id) {
 }
 bool World::sell(int id) {
     auto* a=get(id);
-    if (!a || !a->ready() || portable(a->kind) || a->kind==command || a->kind==replicator || a->kind==wall) return false;
+    if (!a || !a->ready() || portable(a->kind) || a->kind==wall) return false;
     const int refund=a->def().price/2,side=a->side;
     while (a->n) cancel(id);
     signal(*a,salvaged); retire(*a); team[side].credits+=refund; ++team[side].lost;
@@ -300,14 +299,6 @@ void World::produce(Actor& a) {
         if (a.hp==a.def().hp) a.repair=0;
     }
     if (a.freeMiner && release(a,bullpup)) a.freeMiner=0;
-    if (a.kind==replicator) {
-        // Keep the output bays clear even before anyone asks for a copy.
-        for (int bay:{1,3}) if (auto* b=get(at(offset(a.pos,bay,4)));
-            b && portable(b->kind) && b->action==idle && b->next<0) {
-            const int out=offset(b->pos,bay-2,1);
-            if (valid(out) && !rock[out]) { b->action=travel; b->goal=out; }
-        }
-    }
     // A paid recruit is independent of the next job. Finish the door
     // motion even during a power loss, research or cancellation of the tail.
     if (a.dispatch) {
@@ -359,12 +350,8 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     if (factory(a->kind)) { a->rally=dest; return nullptr; }
     if (dest==a->pos && a->next<0 && !append && !ore[dest]) { stop(*a); return nullptr; }
     auto* b=get(at(dest));
-    if (b==a) b=nullptr;
-    if (!b && portable(a->kind) && !attackMove) {
-        const auto* gate=get(at(offset(dest,0,1)));
-        if (gate && gate->kind==replicator && dest==offset(gate->pos,2,-1) && seen(a->side,*gate))
-            b=get(gate->id);
-    }
+    // Hidden occupants cannot change the order, target id or feedback.
+    if (b==a || (b && !seen(a->side,*b))) b=nullptr;
     auto give=[&](int mode,int ref=0)->const char* {
         if (append && portable(a->kind) && (a->action==travel || a->action==sweep || a->action==attack)) {
             if (a->stops>=int(a->route.size())) return "ROUTE FULL";
@@ -380,8 +367,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         }
         return nullptr;
     };
-    if (b && b->side!=a->side && b->kind!=replicator) {
-        if (!seen(a->side,*b)) return "TARGET OUT OF SIGHT";
+    if (b && b->side!=a->side) {
         if (a->kind==raider) {
             if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
@@ -389,9 +375,6 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         return give(attack,b->id);
     }
     if (!portable(a->kind)) return "SELECT MOBILE UNIT";
-    if (b && b->kind==replicator && seen(a->side,*b)) {
-        return give(duplicate,b->id);
-    }
     if (a->kind==bullpup) {
         if (b && b->kind==processor && b->ready()) {
             stop(*a); a->home=b->id; a->action=a->cargo?haul:seek; return nullptr;
@@ -491,14 +474,16 @@ int World::findOre(const Actor& a) const {
     }
     return -1;
 }
-int World::findPlant(const Actor& a) const {
+int World::findPlant(const Actor& a,int skip) const {
     int best=0,cost=1<<30;
     for (const auto& b:all) if (b.ready() && b.kind==processor && b.side==a.side) {
         const int door=offset(b.pos,1,2);
         int n=std::max(std::abs(col(door)-col(a.pos)),std::abs(row(door)-row(a.pos)));
         for (const auto& c:all) if (c.alive() && c.id!=a.id && c.home==b.id && c.kind==bullpup && c.action==haul) n+=8;
         if (b.id==a.home) n-=2;
-        if (n<cost) { cost=n; best=b.id; }
+        // Use the same terrain and no-corner-cutting reachability test as
+        // ground orders. Atlas still chooses and reserves every actual leg.
+        if (b.id!=skip && n<cost && approach(a.pos,door)==door) { cost=n; best=b.id; }
     }
     return best;
 }
@@ -552,11 +537,26 @@ void World::gather(Actor& a) {
     auto* home=get(a.home);
     if (!home || home->side!=a.side || home->kind!=processor || !home->ready()) {
         a.ticket=a.service=0;
+        // Throttle repeated searches when no pad is connected.
+        if (!a.home && a.wait && ticks%25!=a.id%25) return;
         a.home=findPlant(a);
+        a.wait=a.home?0:1;
         home=get(a.home);
         if (!home) return;
     }
-    const int pad=offset(home->pos,1,2);
+    int pad=offset(home->pos,1,2);
+    // A route may close after a truck has committed. Never interrupt service,
+    // skip a working bay because storage is full, or re-ticket a waiting tail.
+    if (a.next<0 && a.pos!=pad && a.wait>=100 && a.wait%50==0) {
+        const bool blocked=approach(a.pos,pad)!=pad;
+        const int next=blocked || !docked(home->id)?findPlant(a,home->id):0;
+        if (blocked || next) {
+            a.home=next; a.ticket=a.service=0; a.wait=next?0:1;
+            if (!next) return;
+            home=get(next);
+            pad=offset(home->pos,1,2);
+        }
+    }
     if (a.next>=0 || a.pos!=pad) {
         a.service=0;
         // The queue stands back so a departing truck always has a way out.
@@ -604,10 +604,10 @@ void World::gather(Actor& a) {
     }
     auto& s=team[a.side];
     const int room=grid(a.side).storage-s.credits;
-    if (room<=0) return;
-    // The last load fills the store to the brim.
-    const int payment=std::min(room,20);
-    s.credits+=payment; s.delivered+=payment; a.cargo=std::max(0,a.cargo-2); a.receipt=++receipts;
+    const int amount=std::min({room/oreValue,2,a.cargo});
+    if (amount<=0) return;
+    const int payment=amount*oreValue;
+    s.credits+=payment; s.delivered+=payment; a.cargo-=amount; a.receipt=++receipts;
 }
 bool World::fireAt(int id,int dest) {
     auto* a=get(id);
@@ -650,7 +650,7 @@ void World::fire(Actor& a,int pos,const Actor* enemy) {
 // What this weapon does per second against what is left of the target, plus
 // what the target does back, doubled once we are nearly in its reach.
 int World::score(const Actor& a,const Actor& b) const {
-    auto rate=[](int from,int to){ return interval(from)?hitOn(from,to)*100/interval(from):0; };
+    auto rate=[](int from,int to){ return interval(from)?burstHit(from,to)*100/interval(from):0; };
     const int far=b.range(a.pos),mine=rate(a.kind,b.kind);
     if (!mine) return -10000-far;
     int threat=rate(b.kind,a.kind);
@@ -697,7 +697,7 @@ void World::impacts() {
     std::array<int,limit> attacker{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
-        if (i<0 || (e.damage!=forced && all[i].side==e.side) || all[i].kind==replicator) continue;
+        if (i<0 || (e.damage!=forced && all[i].side==e.side)) continue;
         if (all[i].side!=e.side) {
             hostile[i]=e.from?e.from:-1;
             attacker[i]=e.side; // The shooter may already be dead when its shell lands.
@@ -753,45 +753,6 @@ void World::act(Actor& a) {
     }
     if (a.action==seek || a.action==haul) { gather(a); return; }
     auto* b=get(a.target);
-    if (a.action==duplicate) {
-        if (!b || b->kind!=replicator) { a.onward(); return; }
-        const int entry=offset(b->pos,2,-1),out=offset(b->pos,1,4),copy=offset(b->pos,3,4);
-        if (!valid(entry) || !valid(out) || !valid(copy)) { stop(a); return; }
-        if (a.next>=0 || a.pos!=entry) { move(a,entry,0); return; }
-        const int fee=a.def().price/3;
-        auto& s=team[a.side];
-        if (!b->enabled || s.credits<fee) return;
-        // Only move our own idle units out of the exits. Never push
-        // an opponent, cancel someone's order or teleport an obstruction.
-        if (!fits(a.kind,out) || !fits(a.kind,copy)) {
-            for (int p:{out,copy}) {
-                auto* blocker=get(at(p));
-                if (!blocker || blocker->side!=a.side || blocker->action!=idle ||
-                    !portable(blocker->kind) || blocker->next>=0) continue;
-                const int sign=p==out?-1:1;
-                for (int d:{sign,0,-sign}) {
-                    const int clear=offset(p,d,1);
-                    if (!fits(blocker->kind,clear)) continue;
-                    blocker->action=travel; blocker->goal=clear;
-                    move(*blocker,clear,0);
-                    break;
-                }
-            }
-            return;
-        }
-        const int twin=spawn(a.side,a.kind,copy);
-        if (!twin) return;
-        s.credits-=fee; s.spent+=fee; get(twin)->hp=a.hp;
-        a.pos=out; a.cargo=0; ++s.copies; signal(*b,copied); a.onward();
-        for (auto* unit:{&a,get(twin)}) if (unit->action==idle) {
-            const int outside=unit==&a?-1:1;
-            for (int dx:{outside,0}) {
-                const int clear=offset(unit->pos,dx,1);
-                if (fits(unit->kind,clear)) { unit->goal=clear; unit->action=travel; break; }
-            }
-        }
-        return;
-    }
     if ((a.action==travel || a.action==sweep) && a.wait>=40 && valid(a.goal)) {
         // Twelve seconds in a crowd this close to the place count as arrival.
         if (a.wait>=150 && a.next<0 && span(a.pos,a.goal)<=3) { a.onward(); return; }
@@ -951,8 +912,6 @@ World World::start(int preset) {
     for (const auto& [x,y]:{std::pair{8,3},{8,18},{21,6},{21,24},{5,38},{13,57},{26,35}})
         for (int j=-2;j<=2;++j) for (int i=-3;i<=3;++i)
             if (i*i+2*j*j<=7 && !w.rock[cell(x+i,y+j)]) pair(x+i,y+j,50);
-    if (preset==1 && !w.spawn(0,replicator,cell(30,29)))
-        throw std::logic_error("Blocked central replicator");
     w.fog=preset==0?2:0;
     w.reveal(); w.settle();
     return w;

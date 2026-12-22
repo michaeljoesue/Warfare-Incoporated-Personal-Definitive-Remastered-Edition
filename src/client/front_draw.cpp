@@ -95,7 +95,7 @@ void drawMenu(Canvas& c,const Front& f) {
     c.magnify(1);
     c.move(0,std::floor((H-basin::ui::designH)/2));
     c.box(84,60,46,8,amber);
-    c.label(145,56,"SINGLE PLAYER    /    T06.5",muted,2);
+    c.label(145,56,"SINGLE PLAYER    /    T06.8",muted,2);
     c.label(80,110,"COPPER",ivory,8);
     c.label(80,183,"CROSSING",amber,8);
     const char* title[]{"MAIN MENU","PLAY","SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","LOAD SAVED GAME","SAVE GAME",
@@ -139,7 +139,7 @@ void drawMenu(Canvas& c,const Front& f) {
         case Page::custom: info("CUSTOM MISSIONS","NOTHING TO PLAY HERE YET.","IMPORTING MISSIONS COMES LATER.","ESC BACK"); break;
         case Page::loading: case Page::saving:
             info(f.backup?"PREVIOUS COPIES":"SAVES   /   SKIRMISH","EACH SLOT KEEPS ONE OLDER COPY.",
-                f.page==Page::saving?"SAVING REPLACES WHAT IS THERE.":"A LOADED GAME STARTS PAUSED.","IN THE FIELD   F6 SAVE   F9 LOAD"); break;
+                f.page==Page::saving?"SAVING REPLACES WHAT IS THERE.":"A LOADED GAME STARTS PAUSED.","IN FIELD   "+f.hot(saveKey)+" SAVE   "+f.hot(loadKey)+" LOAD"); break;
         case Page::paused: case Page::restart: case Page::abandon:
             info(m->title(),std::string("COMPUTER   ")+basin::levelNames[m->setup.level],"GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
         case Page::finished: {
@@ -156,7 +156,7 @@ void drawMenu(Canvas& c,const Front& f) {
             info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW","WEST  "+line(0),"EAST  "+line(1),m->title()); break;
         }
         case Page::options:
-            info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.","TAB CHANGES SPEED IN THE GAME."); break;
+            info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.",f.hot(rateKey)+" CHANGES SPEED IN THE GAME."); break;
         case Page::video:
             if (f.focus==3) info("HEALTH BARS",f.hot(barsKey)+"   TOGGLE DURING PLAY OR REPLAY",
                                  "ON   SHOW ALL VISIBLE HEALTH BARS","OFF   SELECTED, HOVERED OR DAMAGED");
@@ -174,7 +174,7 @@ void drawMenu(Canvas& c,const Front& f) {
 }
 }
 void Front::draw(SDL_Renderer* r) {
-    if (page==Page::field) { field->fit(screen); field->present(fraction); field->draw(r,prefs.alwaysBars); return; }
+    if (page==Page::field) { field->bindings=prefs.key; field->fit(screen); field->present(fraction); field->draw(r,prefs.alwaysBars); return; }
     Canvas c(r,screen.density);
     c.color(ink); require(SDL_RenderClear(r));
     drawMenu(c,*this);

@@ -7,10 +7,17 @@
 namespace wi::ui {
 namespace {
 using std::to_string;
-bool allowed(SDL_Keycode k) {
+bool legacyKey(SDL_Keycode k) {
     return (k>=SDLK_A && k<=SDLK_Z) || (k>=SDLK_F1 && k<=SDLK_F12) ||
         k==SDLK_SPACE || k==SDLK_TAB || k==SDLK_BACKSPACE || k==SDLK_DELETE ||
         k==SDLK_COMMA || k==SDLK_PERIOD || k==SDLK_SLASH || k==SDLK_MINUS || k==SDLK_EQUALS;
+}
+bool allowed(SDL_Keycode k) {
+    if (!legacyKey(k)) return false;
+    if (k>=SDLK_F1 && k<=SDLK_F12) return k==SDLK_F5 || k==SDLK_F6 || k==SDLK_F9;
+    for (SDL_Keycode fixed:{SDLK_J,SDLK_R,SDLK_P,SDLK_G,SDLK_H,SDLK_D,SDLK_M,SDLK_PERIOD,SDLK_BACKSPACE})
+        if (k==fixed) return false;
+    return true;
 }
 bool parse(std::istream& file,Prefs& p) {
     std::string id;
@@ -34,7 +41,15 @@ bool parse(std::istream& file,Prefs& p) {
             for (auto candidate:{SDLK_V,SDLK_L,SDLK_K,SDLK_Y,SDLK_U,SDLK_I,SDLK_O,SDLK_Q,SDLK_W,SDLK_E,SDLK_N,SDLK_Z})
                 if (!used.count(candidate)) { code=candidate; break; }
         } else if (!(file>>code)) return false;
-        if (!allowed(code) || !used.insert(code).second) return false;
+        if (!legacyKey(code) || !used.insert(code).second) return false;
+    }
+    // Migrate only conflicting shortcuts. Keep video, audio and other keys.
+    for (int i=0;i<bindCount;++i) if (!allowed(p.key[i])) {
+        auto key=defaults[i];
+        if (used.count(key)) for (auto candidate:defaults)
+            if (!used.count(candidate)) { key=candidate; break; }
+        used.insert(key);
+        p.key[i]=key;
     }
     for (auto& gain:p.gain) if (!(file>>gain) || gain<0 || gain>100 || gain%25) return false;
     file>>std::ws;

@@ -9,7 +9,7 @@
 namespace wi::basin::ui {
 namespace {
 namespace fs=std::filesystem;
-constexpr const char* stems[]{"","","","tmac","ltank","troc","mtank","artillery","miner","mobilehq","","proc","","","VTS","Warehouse","walls","Research","","mtower","rtower"};
+constexpr const char* stems[]{"","","","tmac","ltank","troc","mtank","artillery","miner","mobilehq","","proc","","","VTS","Warehouse","walls","mtower","rtower"};
 static_assert(std::size(stems)==count);
 constexpr int vacuum=count+3;
 constexpr int code(int k,int s) { return k*64+s; }
@@ -20,11 +20,11 @@ struct Sheet { int k; const char* stem; };
 constexpr Sheet sheets[]={{guard,"sri"},{trooper,"lri"},{raider,"spi"},
     {eagle,"tmac"},{broadsword,"ltank"},{hydra,"troc"},{liberator,"mtank"},{cyclops,"artillery"},
     {bullpup,"miner"},{dominion,"mobilehq"},{processor,"proc"},
-    {vts,"vts"},{warehouse,"warehouse"},{wall,"walls"},{command,"research"},
+    {vts,"vts"},{warehouse,"warehouse"},{wall,"walls"},
     {gatling,"mtower"},{rocket,"rtower"},{vacuum,"vacuum"},
-    {replicator,"replicator"},{sparks,"bullet"},{missile,"rocket"},{burst,"vexplosion"},
+    {sparks,"bullet"},{missile,"rocket"},{burst,"vexplosion"},
     {blast,"sexplosion"},{dust,"ricochet"},{targetRing,"movetarget"},{slug,"tankshot"},
-    {shell,"artilleryshot"},{plume,"smoke"},{padLight,"activator"}};
+    {shell,"artilleryshot"},{plume,"smoke"}};
 std::string lower(std::string s) { for (char& c:s) if (c>='A' && c<='Z') c=char(c+32); return s; }
 std::string bytes(const fs::path& path,std::size_t max) {
     std::error_code error;
@@ -90,12 +90,13 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
     return true;
 }
 }
+bool Art::completeSequences() const { return documents==int(std::size(sheets)); }
 void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
     for (auto [k,stem]:sheets) {
         const auto raw=bytes(dir/(std::string(stem)+".amx"),262144);
-        if (raw.empty()) continue;
+        if (raw.empty()) { unreadable(dir,std::string(stem)+".amx"); continue; }
         const auto clips=sequence::read(raw,stem);
-        if (clips.empty()) { ++rejected; continue; }
+        if (clips.empty()) { problem(std::string(stem)+".amx",true); continue; }
         std::map<std::string,Frame> cache;
         std::map<int,std::vector<Frame>> staging;
         bool complete=true;
@@ -137,7 +138,7 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
         }
         // Install one complete document atomically. A missing bitmap
         // should never replace an entire working unit with a blank.
-        if (!complete || staging.empty()) { ++rejected; continue; }
+        if (!complete || staging.empty()) { problem(std::string(stem)+".amx",true); continue; }
         if (k<count && !has(k,40) && !has(k,0)) ++types;
         ++documents; frames+=total; images+=int(cache.size());
         for (auto& [index,clip]:staging) strips[index]=std::move(clip);
@@ -156,7 +157,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
     if (tried) return;
     tried=true;
     try {
-        if (!dir.is_absolute() || !fs::is_directory(dir)) return;
+        if (!dir.is_absolute() || !fs::is_directory(dir)) { problem("assets"); return; }
         const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
@@ -168,13 +169,16 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             if (k==generator || k==hrc || k==hq) {
                 const bool ok=k==generator?reactor.ready():k==hrc?barracks.ready():yard.ready();
                 if (ok) ++types;
-                else ++missing;
+                else unreadable(dir/"structures",k==generator?"generator":k==hrc?"barracks":"yard");
                 continue;
             }
             const auto start=loaded;
             {
                 const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
-                std::istringstream in(bytes(classic/(stem+".txt"),65536));
+                const auto data=bytes(classic/(stem+".txt"),65536);
+                // Infantry use an icon and AMX clips, without classic strips.
+                if (data.empty() && k>=eagle) unreadable(classic,stem+".txt");
+                std::istringstream in(data);
                 std::string line,word;
                 for (int i=0;i<32 && std::getline(in,line);++i) {
                     std::istringstream header(line);
@@ -186,22 +190,23 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                     if (!(tail>>word>>n>>word>>delay) || n<1 || n>32 || delay<0 || delay>255) break;
                     auto& strip=strips[code(k,id)];
                     for (int j=0;j<n;++j) {
-                        if (!std::getline(in,line)) break;
+                        if (!std::getline(in,line)) { problem(stem+".txt"); break; }
                         auto& f=strip.emplace_back();
                         std::istringstream rowInfo(line);
                         int index=-1,right=0,bottom=0,hold=0;
                         if (!(rowInfo>>word>>index>>word>>f.x>>f.y>>right>>bottom>>word>>hold) ||
                             index!=j || f.x< -256 || f.y< -256 || f.x>255 || f.y>255 ||
-                            right>256 || bottom>256 || hold<0 || hold>255) { ++missing; continue; }
+                            right>256 || bottom>256 || hold<0 || hold>255) { problem(stem+".txt"); continue; }
                         f.hold=1+hold+delay;
                         // An empty frame is a timed pause, not a lost PNG.
                         if (f.x==0 && f.y==0 && right==0 && bottom==0) {
                             f.blank=true; ++blanks; continue;
                         }
-                        if (right<=f.x || bottom<=f.y) { ++missing; continue; }
+                        if (right<=f.x || bottom<=f.y) { problem(stem+".txt"); continue; }
                         f.w=right-f.x; f.h=bottom-f.y;
-                        if (texture(r,classic/(stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png"),f)) ++loaded;
-                        else ++missing;
+                        const auto frameName=stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png";
+                        if (texture(r,classic/frameName,f)) ++loaded;
+                        else unreadable(classic,frameName);
                     }
                 }
             }
@@ -211,7 +216,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                 Frame image;
                 if (texture(r,icons/(name+".png"),image,true)) {
                     strips[code(k,40)].push_back(std::move(image)); ++loaded;
-                } else ++missing;
+                } else unreadable(icons,name+".png");
             }
             if (loaded>start) ++types;
         }
@@ -223,18 +228,20 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             if (texture(r,extra/"bitmaps"/(std::string(bits[i])+".bmp"),f,true)) {
                 f.x=-f.w/2; f.y=-f.h/2; f.zoom=artScale;
                 strips[code(symbol,i)].push_back(std::move(f));
-            }
+            } else unreadable(extra/"bitmaps",std::string(bits[i])+".bmp");
         }
         hd.load(dir/"hd",[&](const std::string& document,const std::string& strip) {
             const auto name=lower(document);
             int k=-1;
-            if (name=="commandcenter.anir") k=command;
-            else for (const auto& sheet:sheets) if (name==std::string(sheet.stem)+".anir") { k=sheet.k; break; }
+            for (const auto& sheet:sheets) if (name==std::string(sheet.stem)+".anir") { k=sheet.k; break; }
             if (k<0) return -1;
             const auto it=named[k].find(strip);
             return it==named[k].end()?-1:code(k,it->second);
         });
-    } catch (const fs::filesystem_error&) { ++missing; }
+        for (const char* name:{"broadsword","bullpup","cyclops","dominion","eagle","guard","hydra","liberator",
+                              "mtower","proc","rtower","trooper","vts","vts2","wall","warehouse"})
+            if (!hd.hasPack(name)) unreadable(dir/"hd",std::string(name)+".hdp");
+    } catch (const fs::filesystem_error&) { problem("assets"); }
 }
 int Art::length(int k,int strip) const {
     const auto it=strips.find(code(k,strip));
@@ -245,9 +252,15 @@ int Art::length(int k,int strip) const {
 void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool glow) {
     // Added over itself the picture flares up in its own shape.
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
-    if (glow) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain) && SDL_SetTextureBlendMode(texture,
+    if (glow || buildFade<1) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain));
+    const bool premult=buildFade<1 && plain==SDL_BLENDMODE_BLEND_PREMULTIPLIED;
+    if (premult) wi::ui::require(SDL_SetTextureColorModFloat(texture,buildFade,buildFade,buildFade));
+    if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,
         plain==SDL_BLENDMODE_BLEND?SDL_BLENDMODE_ADD:SDL_BLENDMODE_ADD_PREMULTIPLIED));
+    if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,buildFade));
     const bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
+    if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,1));
+    if (premult) wi::ui::require(SDL_SetTextureColorModFloat(texture,1,1,1));
     if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
     wi::ui::require(drawn);
 }
@@ -338,7 +351,7 @@ static void temporaryIcon(SDL_Renderer* r,int k,float x,float y,Uint32 team) {
         bar(1,9,8,1,team); bar(1,10,2,3,steel); bar(7,10,2,3,steel);
         bar(11,11,3,2,team);
     } else {
-        // Twin barracks wings. Rank chevrons distinguish research from construction.
+        // Twin barracks wings and rank chevrons.
         for (int u:{0,8}) {
             bar(u,6,7,7,ink); bar(u+1,5,5,1,ink);
             bar(u+1,7,5,5,steel); bar(u+2,6,3,1,light);
@@ -360,7 +373,7 @@ bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
         return true;
     }
     if (k<0 || k>=count) return false;
-    const int strip=k<eagle?42:k==replicator?5:k==vts || k==processor?6:
+    const int strip=k<eagle?42:k==vts || k==processor?6:
         k==rocket || k==gatling || (k>=eagle && k<=liberator)?(portable(k)?24:19):
         k==bullpup || k==dominion?8:k==cyclops?16:k==wall?0:3;
     // Buildings have no painted menu picture, so show the building itself.
@@ -381,13 +394,6 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
         darkness,a.ready() && !shortage[a.side],glow,false,&nightMasks);
     if (k==generator) return reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
         double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks);
-    if (k==replicator && has(k,6)) {
-        const int phase=a.enabled?2:0;
-        show(r,k,phase,0,x,y,side);
-        show(r,k,phase+1,0,x,y,side);
-        if (a.enabled) show(r,k,6,0,x,y,side,false,w.ticks/2);
-        return true;
-    }
     if (!has(k,0) && show(r,k,40,0,x+a.def().w*16.f,y+a.def().h*16.f,side,true)) return true;
     const int delta=(a.dir-a.oldDir+12)%8-4;
     const int dir=(walking && a.motion.elapsed<4)?(a.oldDir+8+delta*a.motion.elapsed/4)%8:a.dir;

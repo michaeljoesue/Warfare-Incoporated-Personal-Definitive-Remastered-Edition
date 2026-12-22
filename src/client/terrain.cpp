@@ -216,7 +216,10 @@ struct Terrain::Layer {
         x1=std::min(width-1,x1+1); y1=std::min(height-1,y1+1);
         const SDL_Rect region{x0*edge,y0*edge,(x1-x0+1)*edge,(y1-y0+1)*edge};
         if (!texture) {
-            texture.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STATIC,width*edge,height*edge));
+            // This surface is edited and reused after clipped, scaled draws.
+            // A static software texture can have no writable pixel storage at
+            // that point. A streaming texture owns the writable update path.
+            texture.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,width*edge,height*edge));
             if (!texture || !SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_LINEAR)) return false;
         }
         const auto& grain=grainFor(biome);
@@ -225,16 +228,41 @@ struct Terrain::Layer {
             auto* start=scratch.data()+((y-y0)*region.w+x-x0)*edge;
             mini[cell(x,y)]=paintTile(start,region.w,world,cell(x,y),biome,grain);
         }
-        if (!SDL_UpdateTexture(texture.get(),&region,scratch.data(),region.w*4)) return false;
+        // Lock only the dirty rectangle. The returned pitch belongs to SDL,
+        // which may keep the entire atlas behind a small updated rectangle.
+        void* target=nullptr;
+        int pitch=0;
+        if (!SDL_LockTexture(texture.get(),&region,&target,&pitch)) return false;
+        const int bytes=region.w*int(sizeof(Color));
+        const bool writable=target && pitch>=bytes;
+        if (writable) for (int j=0;j<region.h;++j)
+            SDL_memcpy(static_cast<Uint8*>(target)+j*pitch,scratch.data()+j*region.w,bytes);
+        SDL_UnlockTexture(texture.get());
+        if (!writable) return false;
         if (scratch.size()>256*1024) std::vector<Color>().swap(scratch);
         last=next;
         return true;
     }
 };
-bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome) {
+bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible) {
     auto& layer=layers.at(int(biome));
     if (!layer) layer=std::make_shared<Layer>();
-    return layer->refresh(r,world,biome) && SDL_RenderTexture(r,layer->texture.get(),nullptr,&bounds);
+    if (!layer->refresh(r,world,biome)) return false;
+    // Software renderers can scale the entire map before clipping it. At
+    // 300% that would be 6144 x 6144 even in a small window. Snap to whole
+    // tiles so camera motion and rounding retain the same sample grid.
+    if (visible.w<=0 || visible.h<=0)
+        return SDL_RenderTexture(r,layer->texture.get(),nullptr,&bounds);
+    const float dx=bounds.w/width,dy=bounds.h/height;
+    auto first=[](float v){return std::max(0,int(std::floor(v))-1);};
+    auto last=[](float v,int n){return std::min(n,int(std::ceil(v))+1);};
+    const int x=first((visible.x-bounds.x)/dx),y=first((visible.y-bounds.y)/dy);
+    const int w=last((visible.x+visible.w-bounds.x)/dx,width)-x;
+    const int h=last((visible.y+visible.h-bounds.y)/dy,height)-y;
+    if (w<=0 || h<=0) return true;
+    const SDL_FRect source{float(x*edge),float(y*edge),float(w*edge),float(h*edge)};
+    const SDL_FRect dest{bounds.x+x*dx,bounds.y+y*dy,w*dx,h*dy};
+    return SDL_RenderTexture(r,layer->texture.get(),&source,&dest);
 }
 Uint32 Terrain::color(Biome biome,int p) const {
     const auto& layer=layers.at(int(biome));

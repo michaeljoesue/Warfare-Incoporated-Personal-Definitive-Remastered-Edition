@@ -454,9 +454,9 @@ bool GeneratorArt::draw(SDL_Renderer* r,float x,float y,int side,int state,doubl
             auto& sheet=pack->layers[state].sheets[level];
             auto& alpha=sheet.cutout;
             if (!alpha) alpha=silhouette(r,pack->recent.front().pixels,sheet.size);
-            masks->push_back({alpha,dst});
+            masks->push_back({alpha,dst,buildFade});
         }
-        SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
+        SDL_SetTextureAlphaMod(t,Uint8((ghost?136:flash?160:255)*buildFade));
         SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
         return SDL_RenderTexture(r,t,nullptr,&dst);
     } catch (const std::exception&) { return false; }

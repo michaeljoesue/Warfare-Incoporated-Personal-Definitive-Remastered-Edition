@@ -165,7 +165,7 @@ void View::step() {
     watch();
     for (const auto& line:match.news) { tell(line); until+=3000; }
     if (!prior && world.result) {
-        paused=true; if (match.free()) tell("BATTLE ENDED   /   SPACE TO KEEP PLAYING");
+        paused=true; if (match.free()) tell("BATTLE ENDED   /   "+hint(wi::ui::pause)+" TO KEEP PLAYING");
     }
 }
 Actor* View::focus() {
@@ -187,7 +187,7 @@ void View::reset(int layout) {
         auto next=match.setup;
         next.map=layout+1;
         adopt(Match::begin(next));
-        tell(next.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"NEW MAP   /   SPACE TO START");
+        tell(next.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"NEW MAP   /   "+hint(wi::ui::pause)+" TO START");
         return;
     }
     cam.x=cam.y=0; scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear();
@@ -197,6 +197,7 @@ void View::reset(int layout) {
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
+bool View::incompatible(bool backup) const { return incompatibleSave(slot(folder,backup)); }
 bool View::restore(bool backup) {
     if (!read(slot(folder,backup),world)) return false;
     match.setup={};
@@ -239,19 +240,22 @@ void View::mapAction(int action) {
     Match next;
     if (!readMap(path,next.world)) { tell("MAP MISSING OR INVALID   /   FIELD PRESERVED"); return; }
     adopt(std::move(next));
-    tell("MAP LOADED   /   SPACE TO RUN");
+    tell("MAP LOADED   /   "+hint(wi::ui::pause)+" TO RUN");
 }
 std::vector<Item> View::items() {
     std::vector<Item> list;
     auto add=[&](int k) {
         const auto* err=world.requirement(side,k);
         std::string detail=err?std::string(err):std::to_string(cost(k))+" CR";
+        float progress=-1; bool held=false;
         // The building in the yard shows how far it has come.
         if (const auto* yard=world.get(world.building(side));yard && !tab && yard->queue[0]==k) {
             const int full=duration(k)*100;
-            detail=yard->work>=full?"READY   /   PLACE":!yard->enabled?"ON HOLD":std::to_string(yard->work*100/full)+"%";
+            held=!yard->enabled && yard->work<full;
+            detail=yard->work>=full?"READY   /   PLACE":held?"ON HOLD":std::to_string(yard->work*100/full)+"%";
+            progress=std::min(1.f,float(yard->work)/float(full));
         }
-        list.push_back({k,spec[k].name,detail});
+        list.push_back({k,spec[k].name,detail,progress,held});
     };
     if (!tab) {
         for (int k:{generator,processor,hrc,vts,warehouse,gatling,rocket}) add(k);
@@ -303,14 +307,14 @@ void View::choose(int k) {
         const int yard=world.producer(side,k,world.building(side));
         if (const auto* error=world.order(yard,k)) { tell(error); return; }
         selected={world.building(side)};
-        say("HeadquartersConstruct"); tell("BUILDING   /   X HOLDS, AGAIN CANCELS");
+        say("HeadquartersConstruct"); tell("BUILDING   /   RIGHT CLICK HOLDS, AGAIN CANCELS");
         return;
     }
     if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
     auto* a=focus();
     const int id=world.producer(side,k,a?a->id:0);
     if (const auto* error=world.order(id,k)) tell(error);
-    else { selected={id}; say(k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell("ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
+    else { selected={id}; say(k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell("ORDER QUEUED   /   "+hint(wi::ui::cancel)+" CANCELS THE LAST JOB"); }
 }
 void View::apply(int p) {
     if (!valid(p) || tool<0) return;
@@ -374,7 +378,7 @@ void View::target(int p,bool more) {
     else if (factory(focus()->kind)) tell("RALLY POINT SET");
     else tell(assault?"ATTACK MOVE":"ORDER ACCEPTED");
     if (accepted) if (const auto* lead=focus();lead && portable(lead->kind)) {
-        const bool hostile=b && b->side!=side && b->kind!=replicator;
+        const bool hostile=b && b->side!=side;
         if (b) { struck=b->id; struckUntil=SDL_GetTicks()+160; }
         if (lead->kind==bullpup && lead->action==haul) say("GalaxMinerDeliver");
         else if (lead->kind==bullpup && lead->action==seek) say("GalaxMinerMine");
@@ -394,7 +398,8 @@ void View::command(int which) {
     }
     if (which==7 || which==10) {
         if (!anchor) return;
-        tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":"SLOT MISSING OR INVALID");
+        tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":
+             incompatible(which==10)?"INCOMPATIBLE SAVE VERSION":"SLOT MISSING OR INVALID");
         return;
     }
     if (which==8 && match.setup.fourWay()) return;
@@ -423,19 +428,21 @@ void View::command(int which) {
         } else { assault=true; tell("RIGHT CLICK THE DESTINATION"); }
     }
     if (which==2) {
-        if (portable(a->kind) || !a->ready() || a->kind==wall || a->kind==replicator || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
+        if (portable(a->kind) || !a->ready() || a->kind==wall || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
         else { a->repair=!a->repair; say(structureSound(a->kind,a->repair?"Repair":"AbortRepair")); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
     }
     if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
-    if (which==4) say(a->kind==hq?"HeadquartersAbortConstruction":
-                      a->kind==hrc?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
     if (which==4) {
         const bool holding=a->kind==hq && a->n && a->enabled && a->work<duration(a->queue[0])*100;
-        tell(!world.cancel(a->id)?"QUEUE EMPTY":holding?"ON HOLD   /   X AGAIN CANCELS":"CANCELLED   /   PAID COST REFUNDED");
+        const bool tail=a->n>1;
+        if (!world.cancel(a->id)) { tell("QUEUE EMPTY"); return; }
+        if (!holding) say(a->kind==hq?"HeadquartersAbortConstruction":
+                          a->kind==hrc?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
+        tell(holding?"ON HOLD   /   "+hint(wi::ui::cancel)+" AGAIN CANCELS":
+             tail?"LAST JOB REMOVED":"CANCELLED   /   PAID COST REFUNDED");
         if (tool>=0 && !brush && !world.building(side)) tool=-1;
     }
     if (which==5) {
-        if (a->kind==replicator) { a->enabled=!a->enabled; say(a->enabled?"ReplicatorOn":"ReplicatorOff"); tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
         if (a->kind==dominion) { command(1); return; }
         if (a->kind==bullpup) { command(1); return; }
         const bool hold=a->action!=guarding;
@@ -512,6 +519,7 @@ void View::event(const SDL_Event& e) {
     if (key && e.key.key==SDLK_F5 && !report && !help && !leave && !confirm) {
         if (overflow || !anchor || anchor->world.ticks>=world.ticks) { tell("NO COMPLETE REPLAY"); return; }
         playback=std::make_unique<View>(folder);
+        playback->bindings=bindings;
         playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
         playback->cam=cam; playback->screen=screen;
         playback->art=art; playback->showArt=showArt; playback->biome=biome;
@@ -589,6 +597,11 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             else tell("QUEUE A UNIT FIRST");
         }
         if (code==SDLK_F8) {
+            if (art.badFiles()) {
+                tell("MISSING "+std::to_string(art.missing)+" BAD "+std::to_string(art.rejected+art.hd.broken)+
+                     " FALLBACK "+std::to_string(count-art.types)+" / "+art.firstProblem);
+                return;
+            }
             tell("LOCAL "+std::to_string(art.types)+"   DOCS "+std::to_string(art.documents)+
                  "   FRAMES "+std::to_string(art.frames)+"   HD "+std::to_string(art.hd.pictures)+"   BAD "+std::to_string(art.rejected+art.missing+art.hd.broken)); return;
         }
@@ -634,6 +647,22 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         return;
     }
     const int p=locate(x,y);
+    if (down && e.button.button==SDL_BUTTON_RIGHT && inside(rx,y,panel,144,344,290)) {
+        // As in OpenD2K, right clicking the building in the yard holds it,
+        // and again cancels it and refunds what was paid.
+        const int n=2*(int(y-144)/58)+int(rx-panel)/172;
+        const auto list=items();
+        if (!tab && n<int(list.size())) {
+            auto* yard=world.get(world.building(side));
+            if (!yard || yard->queue[0]!=list[n].k) { tell("NOT IN THE YARD"); return; }
+            const bool holding=yard->enabled && yard->work<duration(yard->queue[0])*100;
+            world.cancel(yard->id); selected={yard->id};
+            if (!holding) say("HeadquartersAbortConstruction");
+            tell(holding?"ON HOLD   /   RIGHT CLICK AGAIN CANCELS":"CANCELLED   /   PAID COST REFUNDED");
+            if (tool>=0 && !brush && !world.building(side)) tool=-1;
+        }
+        return;
+    }
     if (down && e.button.button==SDL_BUTTON_RIGHT) {
         drag=false;
         if (valid(p) && tool<0 && (modifiers&SDL_KMOD_CTRL)) {
@@ -664,7 +693,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (inside(rx,y,1220,540,196,38)) {
             if (tab!=2) { world.reveal(); world.fog=(world.fog+2)%3; return; }
-            page=(page+(rx<1318?2:1))%3; tool=-1; return;
+            page=1-page; tool=-1; return;
         }
         if (inside(rx,y,panel,736,344,144)) {
             command(int(y-736)/36*2+int(rx-panel)/172); return;

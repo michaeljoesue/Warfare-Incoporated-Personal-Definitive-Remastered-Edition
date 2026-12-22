@@ -75,7 +75,7 @@ void Commander::observe(const World& w) {
         return w.visible(side,c.pos) && (!a || a->side==side);
     });
     infantry=infantry*31/32; vehicles=vehicles*31/32;
-    for (const auto& a:w.all) if (a.alive() && a.side!=side && a.kind!=replicator && w.seen(side,a)) {
+    for (const auto& a:w.all) if (a.alive() && a.side!=side && w.seen(side,a)) {
         if (portable(a.kind)) { (a.kind<eagle?infantry:vehicles)+=a.def().price; continue; }
         if (std::none_of(known.begin(),known.end(),[&](auto& c){return c.id==a.id;})) known.push_back({a.pos,a.kind,a.id});
     }
@@ -138,13 +138,41 @@ int Commander::place(const World& w,int kind) const {
 }
 void Commander::build(World& w) {
     auto& s=w.team[side];
-    for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall && a.kind!=replicator)
+    for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall)
         if (!a.repair && a.hp*10<a.def().hp*8 && s.credits>300) a.repair=1;
     auto* yard=w.get(w.first(side,hq));
     if (!yard) return;
+    const bool plant=w.first(side,processor)!=0;
+    const bool lostIncome=!plant || !w.first(side,bullpup);
+    // A side without income cannot wait forever for an unfinished optional
+    // building. Use normal hold, cancellation and sale rules, never free money.
+    const int busy=w.building(side);
+    if (lostIncome && s.credits<10 && !w.finished(side)) {
+        for (auto& a:w.all) if (a.ready() && a.side==side) a.repair=0;
+        if (auto* job=w.get(busy)) {
+            const int kind=job->queue[0];
+            if (kind!=generator && kind!=processor && !(kind==vts && plant)) {
+                if (job->enabled) w.cancel(busy);
+                w.cancel(busy);
+                return;
+            }
+        }
+    }
+    if (lostIncome && !w.finished(side)) {
+        const int need=busy?cost(w.get(busy)->queue[0])-w.get(busy)->paid:
+            !w.first(side,generator)?cost(generator):!plant?cost(processor):
+            w.first(side,vts)?cost(bullpup):cost(vts);
+        if (s.credits<need) {
+            for (int k:{gatling,rocket,warehouse}) if (const int id=w.first(side,k)) {
+                // Selling a store also forfeits its share of the balance.
+                if (k==warehouse && s.credits/std::max(1,w.grid(side).depots)>=cost(k)/2) continue;
+                w.sell(id); break;
+            }
+        }
+    }
     // A finished building goes down at once, or is given back if there is
     // nowhere left to put it.
-    if (const int busy=w.building(side)) {
+    if (busy) {
         if (w.finished(side)) {
             const int p=place(w,w.get(busy)->queue[0]);
             if (!valid(p) || w.place(side,p)) w.cancel(busy);
@@ -159,6 +187,8 @@ void Commander::build(World& w) {
     int want=-1;
     if (!have[generator]) want=generator;
     else if (!have[processor]) want=processor;
+    else if (!have[bullpup] && !have[vts]) want=vts;
+    else if (!have[bullpup]) return; // reserve cash for the replacement truck
     else if (!have[hrc]) want=hrc;
     else if (!have[vts]) want=vts;
     else if (s.credits*10>g.storage*8 && have[warehouse]<2) want=warehouse;
@@ -170,7 +200,7 @@ void Commander::build(World& w) {
     else if (level==2 && have[hrc]<2) want=hrc;
     // Broke, and without a truck or anything to mine: sell what does not
     // earn, and make soldiers of it.
-    if ((!have[bullpup] || dry(w)) && s.credits<300) for (int k:{warehouse,gatling,rocket})
+    if (!lostIncome && dry(w) && s.credits<300) for (int k:{warehouse,gatling,rocket})
         if (const int id=w.first(side,k)) { w.sell(id); break; }
     if (want<0) return;
     if (want!=generator && g.power<g.load-spec[want].watts) want=generator;
@@ -182,7 +212,7 @@ void Commander::build(World& w) {
 }
 int Commander::choose(const World& w,int where) {
     const int men=200+infantry,cars=250+vehicles;
-    auto rate=[](int from,int to){ return hitOn(from,to)*100/std::max(1,interval(from)); };
+    auto rate=[](int from,int to){ return burstHit(from,to)*100/std::max(1,interval(from)); };
     int best=-1,top=0;
     for (int k=where==hrc?int(guard):int(eagle);k<=(where==hrc?int(trooper):int(cyclops));++k) {
         if (w.requirement(side,k)) continue;
@@ -219,6 +249,7 @@ void Commander::train(World& w) {
             continue;
         }
         // Until the base can make vehicles, a few guards are all it affords.
+        if (!plants || !w.first(side,bullpup)) continue;
         if (army>=(poor?4:style.army) || a.n>0 || s.credits<(poor?1200:250)) continue;
         if (const int k=choose(w,a.kind);k>=0 && !w.order(a.id,k)) ++army;
     }
@@ -227,7 +258,7 @@ int Commander::pick(const World& w) {
     const int at=home(w);
     int best=-1,top=-(1<<30);
     for (const auto& c:known) {
-        const int value=c.kind==hq?30:c.kind==processor?24:c.kind==vts?18:c.kind==command?26:tower(c.kind)?-6:10;
+        const int value=c.kind==hq?30:c.kind==processor?24:c.kind==vts?18:tower(c.kind)?-6:10;
         const int n=value*2-(at<0?0:far(c.pos,at))+roll(level==2?24:12);
         if (n>top) { top=n; best=c.pos; }
     }
@@ -304,7 +335,7 @@ void Commander::campaign(World& w) {
         return;
     }
     std::vector<const Actor*> guns,walls;
-    for (const auto& e:w.all) if (e.alive() && e.side!=side && e.kind!=replicator && e.kind!=wall && w.seen(side,e)) {
+    for (const auto& e:w.all) if (e.alive() && e.side!=side && e.kind!=wall && w.seen(side,e)) {
         if ((armed(e) || (tower(e.kind) && e.ready())) && far(e.pos,middle)<=10) theirs+=worth(e);
         (portable(e.kind)?guns:walls).push_back(&e);
     }

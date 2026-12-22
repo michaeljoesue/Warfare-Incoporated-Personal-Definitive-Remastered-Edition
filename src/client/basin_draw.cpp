@@ -46,7 +46,7 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
-    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome));
+    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y}));
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
@@ -205,20 +205,7 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
     if (k==gatling || k==rocket) {
         c.box(x+9,y+7,14,16,ink); c.label(x+12,y+11,k==rocket?"R":"G",gold);
     } else if (k==generator || k==hq) machinery(c,v,a,x,y);
-    if (k==replicator) {
-        c.box(x+26,y+8,108,104,ink);
-        c.box(x+32,y+11,96,95,0x254551);
-        for (int i:{40,104}) {
-            c.box(x+i-8,y+50,32,58,ink);
-            for (int j=0;j<5;++j) c.box(x+i-4,y+56+j*10,24,4,edge);
-        }
-        for (int i=0;i<5;++i) {
-            const float d=float(i*4);
-            outline(c,x+62+d,y+17+d,40-d*2,40-d*2,a.enabled?(i%2?light:blue):edge);
-        }
-        for (int i:{10,136}) for (int j=0;j<5;++j)
-            c.box(x+i,y+19+18*j,13,5,a.enabled?gold:muted);
-    } else if (k==hrc) {
+    if (k==hrc) {
         quarters(c,v,a,x,y);
     } else if (k==vts) {
         c.box(x+15,y+9,66,45,ink);
@@ -236,12 +223,6 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
             c.box(x+i,y+j,23,14,ink); c.box(x+i+2,y+j+2,19,10,0xa8794d);
             c.box(x+i+6,y+j+2,3,10,0xeac388);
         }
-    }
-    if (k==command) { c.box(x+11,y-11,2,22,paper); c.box(x+13,y-10,17,9,color);
-        c.box(x+w/2-22,y+8,44,36,0x283b42);
-        c.box(x+w/2-19,y+11,38,25,0x98a6a0);
-        c.box(x+w/2-17,y+23,34,6,slate);
-        for (int i=-1;i<2;++i) c.box(x+w/2-11+i*9+9,y+24,5,3,light);
     }
 }
 // Ruins and placement previews take the same route, including Dominion deployment.
@@ -277,11 +258,14 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     const float widthPx=a.def().w*32.f;
     const float mid=x+widthPx*.5f;
     v.art.beat=v.subTick;
+    buildFade=portable(a.kind)?1:placement(w,a,v.subTick);
+    c.opacity=buildFade;
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
     if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
     }
     if (!local) fallback(c,v,a,x,y,color);
+    buildFade=1; c.opacity=1;
     if (a.kind==processor && a.ready() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
             const bool leaving=!truck->cargo && truck->service>=dockIn;
@@ -341,29 +325,19 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
             }
         }
     }
-    // The building the yard is making, until it is placed.
-    if (a.kind==hq && a.n) meter(c,x+3,y+heightPx-5,widthPx-6,a.work,duration(a.queue[0])*100,a.enabled?gold:muted);
     const bool barracksArt=a.kind==hrc;
     if (!portable(a.kind) && a.def().w>1 && (!local || chosen) && !barracksArt && (local || (a.kind!=generator && a.kind!=hq))) {
         std::string label=a.def().name;
         if (a.kind==generator) label="GEN";
         if (a.kind==hq) label="YARD";
         if (a.kind==warehouse) label="STORE";
-        if (a.kind==command) label="CMD";
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
     }
     if (showHealth || chosen || a.hp<a.def().hp)
         meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
-    if (a.kind==replicator) {
-        const auto* user=w.get(w.at(offset(a.pos,2,-1)));
-        const bool engaged=user && user->action==duplicate && user->target==a.id;
-        if (v.showArt && v.art.show(c.r,padLight,int(engaged && a.enabled),0,x+80,y-16,false,false,w.ticks))
-            outline(c,x+64,y-32,31,31,engaged?gold:blue);
-        button(c,x+67,y-21,26,16,"IN",ink,blue);
-        for (int j:{1,3}) button(c,x+32*j,y+130,32,16,"OUT",ink,gold);
-    }
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
-    if (a.n) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    // The yard shows no bar. Its building appears when placed.
+    if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=(a.repair || a.n) && w.team[a.side].credits==0;
     if (!a.ready() || a.repair || !w.powered(a) || broke) {
         const int icon=!w.powered(a)?0:broke?1:2;
@@ -402,17 +376,15 @@ void effects(Canvas& c,const View& v,bool ground) {
         }
         if (e.damage>=built) {
             if (ground || !v.world.visible(v.side,e.dest)) continue;
-            // The infantry READY label and pulse would cover the door
-            // and reader during the walk. Keep the original audio cue.
-            if (e.damage==built && e.kind<=raider) continue;
+            // A placed building fades in instead. The yard's finished
+            // building and infantry show no READY box, only the audio cue.
+            if (e.damage==placed || (e.damage==built && (e.kind<=raider || !portable(e.kind)))) continue;
             const auto& d=spec[e.kind];
             const float pulse=float(time-e.start)+v.subTick;
             const float pad=2+pulse*.7f;
             const Color tint=e.damage==salvaged?gold:factionColor[e.side];
-            if (e.damage==copied) {
-                for (int i:{1,3}) outline(c,x+i*32-12-pad,y+128-12-pad,24+pad*2,24+pad*2,gold);
-            } else outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
-            const char* label[]{"READY","CAPTURED","COPIED","DEPLOYED","SOLD","UPGRADED"};
+            outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
+            const char* label[]{"READY","CAPTURED","DEPLOYED","SOLD"};
             c.label(x-12,y-31-pulse,label[e.damage-built],tint);
             continue;
         }
@@ -566,6 +538,12 @@ void control(Canvas& c,View& v,Actor* a) {
         const bool lock=v.tab<2 && w.requirement(v.side,entry.k);
         c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
         c.box(x,y,3,54,active?paper:lock?muted:v.tab>=2?gold:blue);
+        if (entry.progress>=0) {
+            // The building in the yard fills its button from the left.
+            const Color fill=entry.progress>=1?gold:entry.held?muted:blue;
+            c.box(x+3,y,165*entry.progress,54,fill,entry.progress>=1?70:46);
+            c.box(x+3,y+50,165*entry.progress,4,fill);
+        }
         const bool image=v.tab<3 && (v.showArt || Art::temporaryPortrait(entry.k)) &&
             v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,v.side);
         const int scale=entry.title.size()<=(image?7u:9u)?2:1;
@@ -588,7 +566,7 @@ void control(Canvas& c,View& v,Actor* a) {
     for (const auto& b:w.all) if (b.alive() && !portable(b.kind) && w.seen(v.side,b)) {
         const int p=b.pos;
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
-              b.kind==replicator?gold:factionColor[b.side]);
+              factionColor[b.side]);
     }
     for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
         movingMarker(c,v.radarPoint(b),factionColor[b.side],v.screen.density);
@@ -599,11 +577,11 @@ void control(Canvas& c,View& v,Actor* a) {
     else {
         c.label(1223,476,"WHEEL TO ZOOM",paper);
         c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
-        c.label(1223,516,free?"F11   MAP EDITOR":a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
+        c.label(1223,516,free?"F11   MAP EDITOR":a && factory(a->kind)?v.hint(wi::ui::loopKey)+" LOOP "+v.hint(wi::ui::repeatKey)+" AGAIN":"G GUARD   P PATROL",muted);
     }
     if (v.tab==2) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
-        button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
+        button(c,1318,540,96,38,to_string(v.page+1)+"/2 NEXT >",edge,paper);
     } else button(c,1220,540,194,38,std::string("F4   ")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,blue);
     c.box(panel,594,344,131,slate);
     if (a) {
@@ -618,7 +596,6 @@ void control(Canvas& c,View& v,Actor* a) {
             const std::string label=owner->work>=full?"READY TO PLACE":!owner->enabled?"ON HOLD":
                 s.credits<next?"NO FUNDS":job(k);
             c.label(1086,663,label+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
-            meter(c,1086,690,315,owner->work,full,owner->enabled?gold:muted);
         } else if (owner->n) {
             const int k=owner->queue[0];
             std::string label=owner->recruit>=0 && owner->dispatch>doorOpen?"EXIT BLOCKED":
@@ -628,38 +605,34 @@ void control(Canvas& c,View& v,Actor* a) {
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
-            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","COPY","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL","DEPLOYING"};
+            constexpr const char* action[]{"READY","MOVING","TARGET","MINING","RETURN","ADVANCE","HOLD FIRE","GROUND FIRE","GUARD AREA","ESCORT","PATROL","DEPLOYING"};
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
             else if (factory(a->kind) && g.brownout()) state="LOW POWER   HALF SPEED";
             if (a->dispatch) state=a->recruit>=0 && a->dispatch>doorOpen?"EXIT BLOCKED":"DISPATCHING";
             if (a->kind==processor && w.docked(a->id)) {
                 const auto* truck=w.get(w.docked(a->id));
-                state=truck->service<dockIn?"DOCKING":!truck->cargo?"DEPARTING":g.storage<=s.credits?"STORAGE FULL":"UNLOADING";
+                state=truck->service<dockIn?"DOCKING":!truck->cargo?"DEPARTING":g.storage-s.credits<oreValue?"STORAGE FULL":"UNLOADING";
                 state+="   LOAD "+to_string(truck->cargo)+"/100";
             }
-            if (a->action==duplicate) if (const auto* gate=w.get(a->target)) {
-                const int fee=a->def().price/3;
-                state=!gate->enabled?"COPY OFFLINE":s.credits<fee?"COPY NEEDS FUNDS":
-                    w.at(offset(gate->pos,1,4)) || w.at(offset(gate->pos,3,4))?"EXITS BLOCKED":"REPLICATING";
-                state+="  "+to_string(fee)+" CR";
-            }
             if (a->kind==bullpup && a->action==haul && !w.first(a->side,processor)) state="NO PROCESSOR";
-            else if (a->kind==bullpup && a->action==haul && a->service && s.credits>=g.storage) state="STORAGE FULL";
+            else if (a->kind==bullpup && a->action==haul && a->service>=dockIn && a->cargo && g.storage-s.credits<oreValue) state="STORAGE FULL";
             else if (a->ticket) state="QUEUED";
             else if (a->service) state=a->service<dockIn?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
             c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
             const auto& d=a->def();
             std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
-            if (portable(a->kind) || d.range) line="RNG "+to_string(d.range)+"  HIT "+to_string(d.infantry)+"/"+to_string(d.vehicle)+"/"+to_string(d.building)+"  MOVE "+to_string(d.speed);
+            if (portable(a->kind) || d.range) line="RNG "+to_string(d.range)+"  HIT "+to_string(burstHit(a->kind,guard))+"/"+to_string(burstHit(a->kind,eagle))+"/"+to_string(burstHit(a->kind,hq))+"  MOVE "+to_string(d.speed);
             c.label(1086,692,line,muted);
         }
     } else {
         c.label(1087,613,"FIELD CONSOLE",paper,2); c.label(1087,654,"SELECT A UNIT OR STRUCTURE",muted);
         c.label(1087,688,"F1 GUIDE   F7 REPORT",blue);
     }
-    const char* commands[]{"S   STOP",a && a->kind==dominion?"D   DEPLOY":a && a->kind==bullpup?"M   MINE":"F   ADVANCE",
-        "R   REPAIR","SELL","X   CANCEL",a && a->kind==replicator?"H   POWER":"H   FIRE MODE","F6  SAVE","F9  LOAD"};
+    const std::string commands[]{v.hint(wi::ui::hold)+" STOP",
+        a && a->kind==dominion?"D DEPLOY":a && a->kind==bullpup?"M MINE":v.hint(wi::ui::attack)+" ADVANCE",
+        "R REPAIR","SELL",v.hint(wi::ui::cancel)+" CANCEL","H FIRE MODE",
+        v.hint(wi::ui::saveKey)+" SAVE",v.hint(wi::ui::loadKey)+" LOAD"};
     for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
     c.move(0,0);
 }
@@ -681,8 +654,9 @@ void overlay(Canvas& c,const View& v) {
         totals("POWER / DRAIN",g.power,g.load);
         totals("UNITS / STRUCTURES",g.mobiles,g.structures);
         totals("TRAINED / BUILT",s.trained,s.builtCount);
-        totals("COPIED / CAPTURED",s.copies,s.captured);
-        totals("KILLS / LOSSES",s.kills,s.lost);
+        totals("KILLS / TOTAL LOST",s.kills,s.lost);
+        c.label(410,float(yy),"CAPTURED",muted,2);
+        c.label(813,float(yy),to_string(s.captured),paper,2);
         c.label(410,692,"REPORT PAUSED   /   PRESS A KEY TO RETURN",paper);
         return;
     }
@@ -691,20 +665,22 @@ void overlay(Canvas& c,const View& v) {
         c.box(246,149,948,602,ink);
         outline(c,246,149,948,602,blue);
         c.label(286,185,v.match.title()+"   /   FIELD GUIDE",gold,3);
-        const char* lines[]{
-            !v.match.setup.fourWay()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
-            "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
+        const std::string lines[]{
+            v.hint(wi::ui::pause)+" RUN  "+v.hint(wi::ui::rateKey)+" SPEED  . STEP  "+
+                (v.match.setup.fourWay()?"ESC MENU":"F2 TEAM"),
+            "DRAG SELECT   SHIFT ADD   "+v.hint(wi::ui::selectAll)+" ALL   CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
             "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS YARD",
-            "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
+            v.hint(wi::ui::cancel)+" OR RIGHT CLICK JOB   HOLD / CANCEL IN YARD",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
             "SPAWN BYPASSES COST AND NEEDS    TOOLS CHANGE MAP",
-            "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
+            v.hint(wi::ui::replayKey)+" REPLAY  "+v.hint(wi::ui::saveKey)+" SAVE  "+v.hint(wi::ui::loadKey)+
+                " LOAD  SHIFT+"+v.hint(wi::ui::loadKey)+" BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
             "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN",
-            "F12 LIGHT    SHIFT F12 CYCLE LENGTH    F11 MAPS"};
+            v.match.free()?"F12 LIGHT   SHIFT F12 CYCLE LENGTH   F11 MAPS":"F12 LIGHT   SHIFT F12 CYCLE LENGTH"};
         for (int j=0;j<13;++j) c.label(286,242+j*38.f,lines[j],j>=10?blue:paper,2);
     } else {
         c.box(405,339,630,240,ink);
@@ -724,7 +700,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (playback) {
         playback->draw(r,alwaysBars);
         Canvas badge(r,screen.density);
-        button(badge,ox+mapW()/2-200,oy+10,395,36,"REPLAY   F5 STOP   TAB SPEED",ink,gold);
+        button(badge,ox+mapW()/2-200,oy+10,395,36,"REPLAY   "+hint(wi::ui::replayKey)+" STOP   "+hint(wi::ui::rateKey)+" SPEED",ink,gold);
         return;
     }
     if (showArt) art.load(r);
@@ -749,7 +725,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
         if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
-            const int lift=b.exitFrom>=0?10:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?43:b.kind==processor?32:b.kind==replicator?84:
+            const int lift=b.exitFrom>=0?10:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?43:b.kind==processor?32:
                            b.kind==wall || tower(b.kind)?14:30;
             order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
         }
@@ -794,7 +770,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         world.sides()==4?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
-        std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.setup.fourWay()?"LAST BASE STANDING":"F2 TEAM   ESC MENU");
+        std::string(paused?"PAUSED   /   "+hint(wi::ui::pause)+" TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.setup.fourWay()?"LAST BASE STANDING":"F2 TEAM   ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
     if (auto* hover=world.get(hovered);hover && world.seen(side,*hover)) tip=std::string(factionName(world,hover->side))+"   "+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));
@@ -817,8 +793,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (tip.size()>room) tip.resize(room);
     const float foot=screen.h-designH;
     c.label(24,foot+816,tip,tool>=0?gold:paper,2);
-    const auto artLabel=showArt && art.types?to_string(art.types)+"/25 "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
-    c.label(24,foot+863,"F3 "+artLabel+"  F5 REPLAY  F7 REPORT  F8 ART  ESC "+(match.free()?"BACK":"MENU"),muted);
+    const auto artLabel=showArt && art.types?to_string(art.types)+"/"+to_string(count)+" "+(art.sharp && !art.hd.empty()?"HD":"CLASSIC"):"BUILT-IN";
+    c.label(24,foot+863,"F3 "+artLabel+"  "+hint(wi::ui::replayKey)+" REPLAY  F7 REPORT  F8 ART  ESC "+(match.free()?"BACK":"MENU"),muted);
     const char* phases[]{"DAWN","DAY","DUSK","NIGHT"};
     const auto& sun=world.light;
     const int phaseNow=sun.nearest(world.ticks);

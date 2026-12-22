@@ -21,15 +21,17 @@ class Canvas {
     }
 public:
     SDL_Renderer* r;
+    // Everything drawn is this opaque, so a building can fade in.
+    float opacity=1;
     explicit Canvas(SDL_Renderer* renderer,float pixels=1):density(pixels),r(renderer) {}
     // Everything after this is drawn larger or smaller about the corner.
     void magnify(float by) { zoom=by; require(SDL_SetRenderScale(r,by,by)); }
     // Where the origin of everything after this lies.
     void move(float x,float y) { left=x; top=y; }
     float offsetX() const { return left; }
-    void color(Color c) { require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),255)); }
+    void color(Color c) { require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),Uint8(255*opacity))); }
     SDL_FRect box(float x,float y,float w,float h,Color c,Uint8 alpha=255) {
-        require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),alpha));
+        require(SDL_SetRenderDrawColor(r,Uint8(c>>16),Uint8(c>>8),Uint8(c),Uint8(alpha*opacity)));
         SDL_FRect b{snap(x+left),snap(y+top),size(w),size(h)};
         require(SDL_RenderFillRect(r,&b));
         return b;

@@ -7,8 +7,9 @@
 #include <string_view>
 namespace wi::ui {
 int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
+    if (test) std::setvbuf(stdout,nullptr,_IONBF,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.7",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T06.8",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
@@ -18,7 +19,6 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
 #ifdef WI_FRONT_TEST
     if (rendering) {
-        std::setvbuf(stdout,nullptr,_IONBF,0);
         reviewRendering(window.get(),r.get(),accelerated);
         return 0;
     }
@@ -60,7 +60,6 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
         int miner=w.spawn(0,b::bullpup,b::cell(13,5));
         w.team[0].credits=0; w.get(miner)->cargo=100;
         w.direct(miner,b::cell(12,3)); w.direct(id,b::cell(6,10));
-        w.spawn(0,b::replicator,b::cell(18,9));
         mixer.observe(front);
         for (int i=0;i<150;++i) {
             v.step(); mixer.observe(front);
@@ -70,6 +69,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
             mixer.mix(front.prefs,pcm,480);
         }
         const int decoded=mixer.audit();
+        if (art.badFiles()) std::printf("ASSET ERROR %s fallback=%d\n",art.firstProblem.c_str(),b::count-art.types);
         const SDL_FRect preview{0,0,512,512};
         bool ground=true;
         for (auto biome:b::ui::biomes) ground&=v.ground.draw(r.get(),w,preview,biome);
@@ -83,8 +83,9 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
 #else
         (void)review;
 #endif
-        return ground && art.types==b::count && art.documents>=35 && !bad && !art.hd.broken &&
-            art.hd.packsRead>=19 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
+        // Full checks require all packs referenced by the current roster.
+        return ground && art.types==b::count && art.completeSequences() && !bad && !art.hd.broken &&
+            art.hd.packsRead>=16 && hdShown>0 && decoded>=151 && decoded==mixer.library() &&
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }
@@ -115,11 +116,9 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
         if (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MINIMIZED) {
             previous=now; debt=0; SDL_Delay(40); continue;
         }
-        if (speed<=0 || front.rate()!=speed) debt=0;
-        else debt+=std::min<Uint64>(now-previous,250000000)*60*speed;
         const float elapsed=float(now-previous)/1e9f;
+        front.advanceClock(now-previous,speed,debt,[&]{audio.observe(front);});
         previous=now;
-        for (int k=0;k<6 && front.consumeTime(debt);++k) audio.observe(front);
         if (front.page==Page::field && (SDL_GetWindowFlags(window.get())&SDL_WINDOW_FULLSCREEN) &&
             (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MOUSE_FOCUS)) front.field->glide(std::min(.1f,elapsed));
         audio.observe(front);

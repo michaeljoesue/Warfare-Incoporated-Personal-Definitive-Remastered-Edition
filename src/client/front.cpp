@@ -47,7 +47,7 @@ void Front::survey() {
         std::error_code error;
         const auto path=file(i,backup);
         if (!std::filesystem::exists(path,error)) { slots[i]="EMPTY SLOT"; continue; }
-        if (!read(path,m)) { slots[i]="UNREADABLE"; continue; }
+        if (!read(path,m)) { slots[i]=basin::incompatibleSave(path)?"INCOMPATIBLE VERSION":"UNREADABLE"; continue; }
         const int seconds=m.world.ticks*2/25;
         slots[i]=m.title()+"   "+to_string(seconds/60)+(seconds%60<10?":0":":")+to_string(seconds%60);
     }
@@ -57,6 +57,7 @@ bool Front::save(int i) {
     slot=i; return true;
 }
 void Front::enter() {
+    field->bindings=prefs.key;
     field->biome=biome;
     field->fit(screen);
     page=Page::field; focus=0; until=0;
@@ -68,13 +69,13 @@ void Front::leave() {
 }
 bool Front::load(int i,bool old) {
     Match m;
-    if (!read(file(i,old),m)) { tell("NO SAVED GAME THERE"); return false; }
+    if (!read(file(i,old),m)) { tell(basin::incompatibleSave(file(i,old))?"INCOMPATIBLE SAVE VERSION":"NO SAVED GAME THERE"); return false; }
     auto next=std::make_unique<basin::ui::View>(folder);
     if (field) next->art=field->art;
     next->fit(screen); next->adopt(std::move(m)); next->speed=prefs.speed;
     field=std::move(next); slot=i; setup=field->match.setup;
     enter();
-    field->tell("LOADED   /   SPACE TO CONTINUE");
+    field->tell("LOADED   /   "+hot(pause)+" TO CONTINUE");
     return true;
 }
 void Front::start(const Setup& wanted) {
@@ -103,7 +104,7 @@ void Front::start(const Setup& wanted) {
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);
     next->fit(screen); next->reset(1);
-    if (saved && !next->restore(backup)) { tell("NO SANDBOX SAVE"); return; }
+    if (saved && !next->restore(backup)) { tell(next->incompatible(backup)?"INCOMPATIBLE SAVE VERSION":"NO SANDBOX SAVE"); return; }
     next->speed=prefs.speed;
     field=std::move(next);
     enter();
@@ -139,7 +140,13 @@ void Front::choose(int i) {
             if (i==1) visit(Page::saving);
             if (i==2) visit(Page::loading);
             if (i==3) visit(Page::options);
-            if (i==4) { back(); field->help=true; }
+            if (i==4) {
+                back();
+                // The close key is on the replay tape. Record the corresponding
+                // open action too, exactly as when entering via the keyboard.
+                SDL_Event guide{}; guide.type=SDL_EVENT_KEY_DOWN; guide.key.key=SDLK_F1;
+                field->event(guide);
+            }
             if (i==5) visit(Page::restart);
             if (i==6) visit(Page::abandon);
             break;
@@ -193,6 +200,7 @@ void Front::event(const SDL_Event& e) {
         }
     }
     if (page==Page::field) {
+        field->bindings=prefs.key;
         SDL_Event input=e;
         if (e.type==SDL_EVENT_KEY_DOWN) {
             // Display choices don't belong to orders, saves or the replay tape.
@@ -205,9 +213,10 @@ void Front::event(const SDL_Event& e) {
                 }
                 return;
             }
-            for (int i=0;i<bindCount;++i) if (prefs.key[i]==e.key.key) {
-                input.key.key=defaults[i]; break;
-            }
+            const auto it=std::find(prefs.key.begin(),prefs.key.end(),e.key.key);
+            if (it!=prefs.key.end()) input.key.key=defaults[it-prefs.key.begin()];
+            else if (std::find(defaults.begin(),defaults.end(),e.key.key)!=defaults.end())
+                input.key.key=SDLK_UNKNOWN; // unbound defaults cannot fire twice
         }
         field->event(input);
         biome=field->biome;
@@ -221,7 +230,7 @@ void Front::event(const SDL_Event& e) {
         if (wish==View::quickSave && save(slot)) field->tell("SAVED   /   SLOT "+to_string(slot+1));
         else if (wish==View::quickSave) field->tell("SAVE FAILED");
         if ((wish==View::quickLoad || wish==View::quickBackup) && !load(slot,wish==View::quickBackup))
-            field->tell("NO SAVED GAME IN SLOT "+to_string(slot+1));
+            field->tell(note=="INCOMPATIBLE SAVE VERSION"?note:"NO SAVED GAME IN SLOT "+to_string(slot+1));
         return;
     }
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) {
