@@ -73,7 +73,6 @@ bool Front::load(int i,bool old) {
     if (field) next->art=field->art;
     next->fit(screen); next->adopt(std::move(m)); next->speed=prefs.speed;
     field=std::move(next); slot=i; setup=field->match.setup;
-    if (setup.mode==Mode::story) { setup.map=0; setup.mode=Mode::skirmish; setup.funds=5000; }
     enter();
     field->tell("LOADED   /   SPACE TO CONTINUE");
     return true;
@@ -98,8 +97,7 @@ void Front::start(const Setup& wanted) {
     std::error_code error;
     for (int i=0;i<slotCount;++i) if (!std::filesystem::exists(file(i),error)) { slot=i; break; }
     enter();
-    field->tell(s.mode==Mode::story?field->match.story()->brief.front():
-        s.fourWay()?"YOU ARE CYAN   /   DEFEAT ALL THREE RIVALS   /   NO ALLIANCES":
+    field->tell(s.fourWay()?"YOU ARE CYAN   /   DEFEAT ALL THREE RIVALS   /   NO ALLIANCES":
         s.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"DESTROY THE EAST CONSTRUCTION YARD");
 }
 void Front::sandbox(bool saved) {
@@ -128,10 +126,6 @@ void Front::choose(int i) {
             if (i==3) setup.funds=setup.funds==5000?10000:setup.funds==10000?3000:5000;
             if (i==4) setup.fog=3-setup.fog;
             break;
-        case Page::story:
-            if (i<basin::missions) start({Mode::story,i,setup.level,3000,2,1});
-            else setup.level=(setup.level+1)%basin::levels;
-            break;
         case Page::loading:
             if (i<slotCount) load(i,backup);
             else if (i==slotCount) sandbox(true);
@@ -151,10 +145,8 @@ void Front::choose(int i) {
             break;
         case Page::finished: {
             const auto& m=field->match;
-            const bool next=m.story() && m.world.result==1 && m.setup.map+1<basin::missions;
-            auto again=m.setup;
-            if (i==0 && next) { ++again.map; start(again); }
-            else if (i==0 || (i==1 && next)) start(again);
+            const auto again=m.setup;
+            if (i==0) start(again);
             else if (i==1) back();
             else if (i==2) {
                 back();
@@ -165,7 +157,7 @@ void Front::choose(int i) {
         case Page::restart: { const auto again=field->match.setup; start(again); break; }
         case Page::abandon: leave(); break;
         case Page::quit: running=false; break;
-        case Page::custom: case Page::field: break;
+        case Page::story: case Page::custom: case Page::field: break;
         default: settings(i);
     }
 }

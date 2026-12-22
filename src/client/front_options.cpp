@@ -124,20 +124,13 @@ std::vector<std::string> Front::menu() const {
         case Page::skirmish:
             m={"START",std::string("MAP   /   ")+basin::fieldNames[setup.map],std::string(setup.map==basin::fourRivers?"3 COMPUTERS   /   ":"COMPUTER   /   ")+basin::levelNames[setup.level],
                "CREDITS   /   "+to_string(setup.funds),std::string("FOG   /   ")+(setup.fog==2?"CLASSIC":"MODERN")}; break;
-        case Page::story:
-            for (int i=0;i<basin::missions;++i) m.push_back("0"+to_string(i+1)+"   "+basin::mission(i).title);
-            m.push_back(std::string("COMPUTER   /   ")+basin::levelNames[setup.level]); break;
-        case Page::custom: break;
+        case Page::story: case Page::custom: break;
         case Page::loading: case Page::saving:
             for (int i=0;i<slotCount;++i) m.push_back(to_string(i+1)+"   "+slots[i]);
             if (page==Page::loading) { m.push_back("SANDBOX SAVE"); m.push_back(backup?"SHOW CURRENT SAVES":"SHOW PREVIOUS SAVES"); }
             break;
         case Page::paused: return {"RESUME","SAVE GAME","LOAD SAVED GAME","OPTIONS","FIELD GUIDE","RESTART","MAIN MENU"};
-        case Page::finished: {
-            const auto& x=field->match;
-            const bool next=x.story() && x.world.result==1 && x.setup.map+1<basin::missions;
-            return {next?"NEXT MISSION":"PLAY AGAIN",next?"PLAY AGAIN":"LOOK AT THE FIELD","WATCH THE REPLAY","MAIN MENU"};
-        }
+        case Page::finished: return {"PLAY AGAIN","LOOK AT THE FIELD","WATCH THE REPLAY","MAIN MENU"};
         case Page::restart: m={"START OVER"}; break;
         case Page::abandon: m={"LEAVE WITHOUT SAVING"}; break;
         case Page::quit: m={"EXIT GAME"}; break;

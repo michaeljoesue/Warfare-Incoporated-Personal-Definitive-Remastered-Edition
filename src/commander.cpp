@@ -220,11 +220,6 @@ void Commander::train(World& w) {
         if (const int k=choose(w,a.kind);k>=0 && !w.order(a.id,k)) ++army;
     }
 }
-void Commander::attack(World& w,const std::vector<int>& ids,int at) {
-    raid.insert(raid.end(),ids.begin(),ids.end());
-    phase=2; target=at; since=w.ticks;
-    for (int id:ids) advance(w,id,at);
-}
 int Commander::pick(const World& w) {
     const int at=home(w);
     int best=-1,top=-(1<<30);

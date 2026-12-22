@@ -43,7 +43,7 @@ function Read-GameHash([string]$path) {
     try { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
     finally { $stream.Dispose() }
 }
-$files = 'wi_front.exe','SDL3.dll','SDL-LICENSE.txt','missions.txt','sandbox.txt','skirmish.txt','TwinFords.map','FourRivers.map'
+$files = 'wi_front.exe','SDL3.dll','SDL-LICENSE.txt','sandbox.txt','skirmish.txt','TwinFords.map','FourRivers.map'
 foreach ($file in $files) {
     if (![IO.File]::Exists((Join-Path $source $file))) { throw "Missing game file $file" }
 }

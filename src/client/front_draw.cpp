@@ -135,13 +135,10 @@ void drawMenu(Canvas& c,const Front& f) {
             }
             info(std::string(basin::fieldNames[f.setup.map])+"   /   64 X 64",about[f.setup.map],
                 f.setup.map==3?"SPAWN A YARD FOR EACH SIDE. F2 SWAPS.":"DESTROY THE EAST YARD TO WIN.","SPAWN AND TOOLS WORK HERE TOO"); break;
-        case Page::story: {
-            const auto& s=basin::mission(std::min(f.focus,basin::missions-1));
-            info(s.title,s.brief[0],s.brief[1],s.brief[2]); break;
-        }
-        case Page::custom: info("CUSTOM MISSIONS","NOTHING TO PLAY HERE YET.","IMPORTING MISSIONS COMES NEXT.","ESC BACK"); break;
+        case Page::story: info("STORY MISSIONS","NOTHING TO PLAY HERE YET.","MISSIONS WILL BE ADDED LATER.","ESC BACK"); break;
+        case Page::custom: info("CUSTOM MISSIONS","NOTHING TO PLAY HERE YET.","IMPORTING MISSIONS COMES LATER.","ESC BACK"); break;
         case Page::loading: case Page::saving:
-            info(f.backup?"PREVIOUS COPIES":"SAVES   /   SKIRMISH AND STORY","EACH SLOT KEEPS ONE OLDER COPY.",
+            info(f.backup?"PREVIOUS COPIES":"SAVES   /   SKIRMISH","EACH SLOT KEEPS ONE OLDER COPY.",
                 f.page==Page::saving?"SAVING REPLACES WHAT IS THERE.":"A LOADED GAME STARTS PAUSED.","IN THE FIELD   F6 SAVE   F9 LOAD"); break;
         case Page::paused: case Page::restart: case Page::abandon:
             info(m->title(),std::string("COMPUTER   ")+basin::levelNames[m->setup.level],"GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
@@ -171,7 +168,7 @@ void drawMenu(Canvas& c,const Front& f) {
             info("AUDIO MIXER","CLICK TO CHANGE IN 25% STEPS.","MASTER CONTROLS ALL CHANNELS.","0% MUTES THE CHANNEL."); break;
         default:
             if (f.page==Page::play && f.focus==3) info("SANDBOX","PRACTICE WITHOUT A COMPUTER FOE.","YOU COMMAND BOTH SIDES.","F2 SWAPS SIDES");
-            else info("COPPER CROSSING","BUILD, MINE AND FIGHT.","SKIRMISH, STORY AND FREE PLAY.","F1 FIELD GUIDE");
+            else info("COPPER CROSSING","BUILD, MINE AND FIGHT.","SKIRMISH AND FREE PLAY.","F1 FIELD GUIDE");
     }
     c.move(0,0);
 }
