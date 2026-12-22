@@ -25,5 +25,5 @@ foreach ($image in $images) {
         throw "$($image.Name) differs from the build"
     }
 }
-if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 7) { throw 'Unexpected game payload' }
+if (@(Get-ChildItem -LiteralPath game -Force).Count -ne 9) { throw 'Unexpected game payload' }
 Write-Host 'Game staged and replayed'

@@ -130,7 +130,7 @@ void drawMenu(Canvas& c,const Front& f) {
             info(f.backup?"PREVIOUS COPIES":"SAVES   /   SKIRMISH","EACH SLOT KEEPS ONE OLDER COPY.",
                 f.page==Page::saving?"SAVING REPLACES WHAT IS THERE.":"A LOADED GAME STARTS PAUSED.","IN FIELD   "+f.hot(saveKey)+" SAVE   "+f.hot(loadKey)+" LOAD"); break;
         case Page::paused: case Page::restart: case Page::abandon:
-            info(m->title(),std::string("OPPONENTS   /   ")+to_string(m->world.sides()-1)+" CPU","GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
+            info(m->title(),std::string("COMPUTERS   /   ")+to_string(m->world.sides()-1)+" CPU","GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
         case Page::finished: {
             const auto& w=m->world;
             if (!m->setup.legacy || m->setup.fourWay()) {

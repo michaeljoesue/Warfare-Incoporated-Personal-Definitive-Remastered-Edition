@@ -2725,7 +2725,8 @@ static void stabilityCheck(const std::filesystem::path& root) {
     check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.incompatible(false),"old versions identified");
     check(f.save(0) && std::filesystem::exists(path/"match-1.sav.previous"),"old save archived");
     for (int fps:{30,60,120}) for (int speed:{1,2,4,8}) {
-        v.reset(2); v.paused=false; v.speed=speed;
+        v.adopt(Match::begin(f.setup,Front::installedMaps()));
+        v.paused=false; v.speed=speed;
         Uint64 previous=0,debt=0;
         for (int frame=1;frame<=fps*2;++frame) {
             const Uint64 now=Uint64(frame)*1000000000/fps;

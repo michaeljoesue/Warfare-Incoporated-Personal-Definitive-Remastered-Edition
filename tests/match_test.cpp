@@ -174,7 +174,8 @@ void honest() {
     // out of its sight changes nothing.
     for (int level=0;level<levels;++level) {
         auto a=Match::begin({Mode::skirmish,0,level,5000,2,7}),b=a;
-        check(b.world.spawn(0,cyclops,cell(2,2)) && !b.world.seen(1,*b.world.get(b.world.at(cell(2,2)))),"hidden gun");
+        const int hidden=cell(10,3);
+        check(b.world.spawn(0,cyclops,hidden) && !b.world.seen(1,*b.world.get(b.world.at(hidden))),"hidden gun");
         for (int i=0;i<1500;++i) {
             a.step(); b.step();
             check(a.cpu==b.cpu && a.world.team[1]==b.world.team[1],"the computer knew");
@@ -210,8 +211,9 @@ void lobby() {
                   w.visible(0,w.starts[2]),"shared team sight and AI levels");
             const int tank=w.spawn(0,broadsword,offset(w.starts[2],-1,1));
             check(tank && w.direct(tank,w.starts[2]),"allied yard protected");
+            check(w.spawn(2,guard,offset(w.starts[2],-2,1)) && !w.acquire(*w.get(tank),w.get(tank)->pos,4,true),"no allied auto fire");
             w.erase(w.first(0,hq)); m.step();
-            check(!w.result && w.active(2),"team survives first elimination");
+            check(!w.result && w.active(2) && m.rivals[1]==Commander{},"team survives first elimination");
             w.erase(w.first(1,hq)); m.step();
             check(w.result==1,"allied victory");
         }
@@ -319,6 +321,11 @@ void oldSaves() {
     auto old=encode(m);
     check(old.starts_with("MATCH-5 "),"current save");
     for (const char* tag:{"MATCH-1","MATCH-2","MATCH-3"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
+    auto legacy=blank(1,2);
+    legacy.setup.legacy=true;
+    legacy.world.banner={0,1,2,3}; legacy.world.starts.fill(-1);
+    Match restored;
+    check(decode(encode(legacy),restored) && restored==legacy,"MATCH-4 still loads");
     std::cout<<"OLD SAVES refused\n";
 }
 void files() {

@@ -43,10 +43,11 @@ const char* Setup::problem() const {
     if (mode!=Mode::skirmish || map<0 || map>=(legacy?5:fields) || level<0 || level>=levels ||
         growth<0 || growth>2 || seed<1 || fog<1 || fog>2 || funds<0 || funds>1000000) return "INVALID SETUP";
     int people=0,colors=0,positions=0;
-    for (int i=0;i<capacity();++i) {
+    for (int i=0;i<maxSides;++i) {
         const auto& p=seats[i];
-        if (p.role<human || p.role>closed || p.spawn<0 || p.spawn>=capacity() ||
+        if (p.role<human || p.role>closed || p.spawn<0 || p.spawn>=(i<capacity()?capacity():maxSides) ||
             p.color<0 || p.color>=8 || p.team<0 || p.team>4 || p.skill< -1 || p.skill>=levels) return "INVALID SLOT";
+        if (i>=capacity()) continue;
         people+=p.role==human;
         if (p.role==closed) continue;
         if ((colors&(1<<p.color)) || (positions&(1<<p.spawn))) return "DUPLICATE COLOR OR START";
@@ -99,7 +100,8 @@ void Match::survey() {
         for (int p=0;p<tiles;++p) {
             const bool known=setup.fourWay()?sq(2*(col(p)-x)-3)+sq(2*(row(p)-y)-3)<=sq(30):
                                              sq(col(p)-x-1)+sq(row(p)-y)<=sq(15);
-            if (known) world.sight[p]|=1<<side;
+            if (known) for (int i=0;i<world.sides();++i)
+                if (world.allied(side,i)) world.sight[p]|=1<<i;
         }
     }
     world.reveal();
@@ -114,7 +116,7 @@ void Match::step() {
     if (free() || world.result) return;
     if (world.active(1)) cpu.think(world);
     if (setup.fourWay()) {
-        for (auto& ai:rivals) if (world.active(ai.side)) ai.think(world);
+        for (int side=2;side<world.sides();++side) if (world.active(side)) rivals[side-2].think(world);
         for (int i=1;i<world.sides();++i) if ((world.eliminated^previous)&(1<<i))
             news.push_back(std::string(sideName(world,i))+" ELIMINATED");
     }
@@ -150,7 +152,7 @@ template<class M,class F> void numbers(M& m,F visit) {
         }
     }
     commanderNumbers(m.cpu,visit);
-    if (m.setup.fourWay()) for (auto& ai:m.rivals) commanderNumbers(ai,visit);
+    for (int i=2;i<m.setup.players();++i) commanderNumbers(m.rivals[i-2],visit);
 }
 bool sane(const Match& m) {
     const auto& s=m.setup;
