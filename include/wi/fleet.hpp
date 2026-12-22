@@ -1,6 +1,7 @@
 #pragma once
 #include "wi/atlas.hpp"
 #include <array>
+#include <span>
 #include <utility>
 
 namespace wi::atlas {
@@ -82,7 +83,7 @@ class Fleet {
     int yielding=-1;
     int gate=-1,firstInLine=-1;
     bool relief(int car) const;
-    bool needsSingleFile(int group);
+    bool needsSingleFile(int group,std::span<const int> fixed);
     std::vector<int> escape;
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }
@@ -136,7 +137,10 @@ public:
     // Doorsteps. Nobody in a group is given a place to stop there.
     void keepClear(int x,int y) { if (ground.open(x,y)) doors[y*w+x]=1; }
     enum class Queues { original, priority, flow };
-    void dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy=Queues::flow);
+    // The permanent terrain mask excludes buildings and other temporary
+    // closures. It affects queue priority only, never collision checks.
+    void dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy=Queues::flow,
+                  std::span<const int> fixed={});
     bool parked(int i) const;
     // The driver was given a new leg in this dispatch.
     bool renewed(int i) const { return fresh.at(i)!=0; }

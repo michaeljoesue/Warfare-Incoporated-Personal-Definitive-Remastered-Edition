@@ -153,7 +153,7 @@ void World::route(const std::vector<atlas::Request>& intents,Rules rules) {
     }
     using Policy=atlas::Fleet::Queues;
     fleet.dispatch(batch,retreat,rules<Rules::queues?Policy::original:
-                                  rules<Rules::flow?Policy::priority:Policy::flow);
+                                  rules<Rules::flow?Policy::priority:Policy::flow,rock);
     escape=retreat.member<0?atlas::Pullout{}:
         atlas::Pullout{units[retreat.member]->id,std::move(retreat.path)};
     following+=fleet.follows;

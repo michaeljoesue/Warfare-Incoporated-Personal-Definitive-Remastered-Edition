@@ -112,7 +112,8 @@ void Fleet::leave(int i,int k) {
     peer[i]=-1;
 }
 
-void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy) {
+void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy,std::span<const int> fixed) {
+    if (!fixed.empty() && fixed.size()!=std::size_t(w*h)) throw std::invalid_argument("Atlas terrain mask");
     queues=policy;
     if (batch.size()!=cars.size() || !live.empty())
         throw std::logic_error("Atlas dispatch requires a fresh roster");
@@ -174,7 +175,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues p
     }
     if (queues==Queues::flow) for (int g=0;g<int(orders.size());++g) {
         auto& o=orders[g];
-        if (o.crowd && o.longestWait>=2*overdue) o.singleFile=needsSingleFile(g);
+        if (o.crowd && o.longestWait>=2*overdue) o.singleFile=needsSingleFile(g,fixed);
     }
     if (pullout.member>=0 && pullout.member<int(cars.size()) &&
         live[pullout.member].goal>=0) {
@@ -622,7 +623,7 @@ bool Fleet::pushable(int j,int g) const {
 // includes a one-cell neck. In that case keep the original Atlas claim
 // order: repeated turns at the gate cost both directions a full stop.
 // Test fixed terrain, not other drivers, and only for delayed formations.
-bool Fleet::needsSingleFile(int group) {
+bool Fleet::needsSingleFile(int group,std::span<const int> fixed) {
     const auto& o=orders[group];
     // In a mixed convoy faster drivers repeatedly catch and overtake slower
     // ones. Only those columns need a stable file. At uniform speed keep
@@ -633,29 +634,36 @@ bool Fleet::needsSingleFile(int group) {
         mixed=true; break;
     }
     if (!mixed) return false;
+    // Ignore temporary obstructions. A narrow factory entrance or a dead
+    // end must not suspend relief for an entire formation. Cardinal flood
+    // suffices for connectivity because Atlas forbids cutting corners.
+    auto open=[&](int x,int y) {
+        if (x<0 || y<0 || x>=w || y>=h) return false;
+        return fixed.empty()?ground.open(x,y):fixed[y*w+x]==0;
+    };
+    if (!open(o.goal%w,o.goal/w)) return false;
     std::vector<unsigned char> seen(w*h);
     queue.clear();
     queue.push_back(o.goal);
     seen[o.goal]=1;
+    bool neck=false;
     for (std::size_t n=0;n<queue.size();++n) {
         const int k=queue[n],x=k%w,y=k/w;
-        if ((!ground.open(x-1,y) && !ground.open(x+1,y)) ||
-            (!ground.open(x,y-1) && !ground.open(x,y+1))) continue;
-        adjacent(ground,k,[&](int v) {
+        const bool pass[]{open(x+1,y),open(x,y+1),open(x-1,y),open(x,y-1)};
+        if (pass[0]==pass[2] && pass[1]==pass[3] && pass[0]!=pass[1]) {
+            if (k==o.goal) return false;
+            neck=true;
+            continue;
+        }
+        for (int d=0;d<4;++d) if (pass[d]) {
+            const int v=k+dx[d]+w*dy[d];
             if (!seen[v]) { seen[v]=1; queue.push_back(v); }
-        });
+        }
     }
-    // A narrow base entrance alone is not a two-way crossing. Keep normal
-    // relief unless a friendly column actually needs the reverse passage.
-    bool waitingOutside=false,oncoming=false;
-    for (int i=0;i<int(cars.size());++i) {
-        const int g=cars[i].group;
-        if (g==group) {
-            if (!seen[seats[i]] && !o.bay[seats[i]] && cars[i].wait>=2*overdue) waitingOutside=true;
-        } else if (orders[g].crowd && live[i].team==live[lead[group]].team &&
-                   seen[seats[i]] && !seen[orders[g].goal]) oncoming=true;
-    }
-    return waitingOutside && oncoming;
+    if (!neck) return false;
+    for (int i=0;i<int(cars.size());++i) if (cars[i].group==group && !seen[seats[i]] &&
+        !o.bay[seats[i]] && cars[i].wait>=2*overdue) return true;
+    return false;
 }
 
 bool Fleet::relief(int i) const {
