@@ -282,7 +282,10 @@ void Fleet::wave(Order& o) {
         const auto& a=cars[i];
         const bool own=&orders[a.group]==&o;
         if (own) for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
-        if (a.moving()) continue;
+        if (a.moving()) {
+            if (jam && !own) toll[id(a.end)]=std::max<unsigned char>(toll[id(a.end)],3);
+            continue;
+        }
         if (jam && a.wait>=patience) toll[seats[i]]=9;
         else if (!own) toll[seats[i]]=orders[a.group].goal<0?9:3;
     }
@@ -681,6 +684,34 @@ bool Fleet::push(int i) {
     return reserve(i,next) || moved;
 }
 
+// If the through lane is still busy after giving way, let a stuck driver
+// leave the mouth through a free neighbour, even when the shortest route
+// initially goes the other way. Prefer room to turn and rejoin the column.
+bool Fleet::sidestep(int i) {
+    const int here=seats[i];
+    const auto& o=orders[cars[i].group];
+    if (live[i].visitor || live[i].reach || o.bay[here]) return false;
+    bool traffic=false;
+    std::vector<std::tuple<int,int,int>> options;
+    adjacent(field,here,[&](int v) {
+        const int j=owner[v];
+        if (taken[v] || (j>=0 && cars[j].moving())) traffic=true;
+        if (taken[v] || j>=0 || doors[v] || claim[v]>=0) return;
+        int room=0;
+        adjacent(field,v,[&](int k) {
+            if (k!=here && !taken[k] && owner[k]<0) ++room;
+        });
+        if (room) options.emplace_back(-room,o.distance[v],v);
+    });
+    if (!traffic) return false;
+    std::sort(options.begin(),options.end());
+    for (const auto& option:options) if (reserve(i,std::get<2>(option))) {
+        ++yields;
+        return true;
+    }
+    return false;
+}
+
 void Fleet::plan() {
     std::fill(taken.begin(),taken.end(),0);
     for (const auto& a:cars) if (a.moving()) taken[id(a.end)]=1;
@@ -736,6 +767,8 @@ void Fleet::plan() {
     }
     for (int i:priority)
         if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
+    for (int i:priority) if (!cars[i].moving() && i!=yielding && cars[i].wait>=starved+hold &&
+        !stranded(i) && sidestep(i)) any=true;
     if (!pulling && !escaping && yielding>=0 && any) {
         // Once the oncoming column has cleared the recess a remote convoy
         // should not force the yielding driver to wait.

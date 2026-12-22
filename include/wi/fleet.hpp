@@ -120,6 +120,7 @@ class Fleet {
     bool pushable(int car,int group) const;
     void claimLanes();
     bool push(int car);
+    bool sidestep(int car);
     void plan();
 public:
     int follows=0,yields=0;
