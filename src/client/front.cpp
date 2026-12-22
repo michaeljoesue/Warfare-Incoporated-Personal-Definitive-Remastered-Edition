@@ -11,6 +11,10 @@ void Front::tell(std::string s) { note=std::move(s); until=SDL_GetTicks()+2100; 
 void Front::visit(Page dest) {
     stack.emplace_back(page,focus);
     page=dest; focus=0; until=0;
+    if (dest==Page::replays) {
+        library=basin::ui::listReplays(folder);
+        libraryPage=0;
+    }
     if (dest==Page::skirmish) {
         if (setup.legacy) setup={Mode::skirmish};
         previewMap(setup.map);
@@ -57,7 +61,7 @@ void Front::survey() {
     }
 }
 bool Front::save(int i) {
-    if (!field || field->match.free() || !write(file(i),field->match)) { tell("SAVE FAILED"); return false; }
+    if (!field || field->fromFile || field->playback || field->match.free() || !write(file(i),field->match)) { tell("SAVE FAILED"); return false; }
     slot=i; return true;
 }
 void Front::enter() {
@@ -109,13 +113,29 @@ void Front::sandbox(bool saved) {
     field=std::move(next);
     enter();
 }
+void Front::playArchive(int index) {
+    auto next=std::make_unique<basin::ui::View>(folder);
+    next->bindings=prefs.key;
+    next->fit(screen);
+    if (!next->loadReplay(library[index].file) || !next->beginReplay()) {
+        tell("REPLAY DAMAGED OR INCOMPATIBLE"); return;
+    }
+    field=std::move(next);
+    page=Page::field;
+}
 void Front::choose(int i) {
     const auto rows=menu();
     if (i<0 || i>=int(rows.size())) return;
     focus=i;
     if (rows[i]=="BACK") { back(); return; }
     switch (page) {
-        case Page::home: visit(i==0?Page::play:i==1?Page::loading:i==2?Page::options:Page::quit); break;
+        case Page::home: visit(i==0?Page::play:i==1?Page::loading:i==2?Page::options:i==3?Page::replays:Page::quit); break;
+        case Page::replays:
+            if (rows[i]=="NEXT PAGE" || rows[i]=="PREVIOUS PAGE") {
+                libraryPage+=rows[i]=="NEXT PAGE"?1:-1;
+                focus=0;
+            } else playArchive(libraryPage*perPage+i);
+            break;
         case Page::play:
             if (i==3) sandbox(false);
             else visit(i==0?Page::skirmish:i==1?Page::story:Page::custom);
@@ -150,8 +170,8 @@ void Front::choose(int i) {
             if (i==0) start(again);
             else if (i==1) back();
             else if (i==2) {
-                back();
-                SDL_Event e{}; e.type=SDL_EVENT_KEY_DOWN; e.key.key=SDLK_F5; field->event(e);
+                if (field->beginReplay()) back();
+                else tell("NO COMPLETE REPLAY");
             } else leave();
             break;
         }
@@ -178,15 +198,27 @@ bool Front::consumeTime(Uint64& debt) {
 void Front::tick(int pulses) {
     if (!field || page!=Page::field) return;
     field->tick(pulses);
-    if (field->wish!=basin::ui::View::none) handleFieldRequest();
+    if (field->wish!=basin::ui::View::none || (field->fromFile && !field->playback)) handleFieldRequest();
 }
 void Front::handleFieldRequest() {
     using View=basin::ui::View;
     const auto wish=std::exchange(field->wish,View::none);
+    if (field->fromFile) {
+        if (!field->playback) {
+            tell(field->message);
+            field.reset();
+            page=Page::replays;
+        }
+        return;
+    }
     if (wish==View::leaveField) { leave(); visit(Page::play); focus=3; return; }
     if (wish==View::openMenu) {
         field->paused=true;
         visit(field->world.result?Page::finished:Page::paused);
+        if (page==Page::finished && !field->autoSaved && field->hasReplay()) {
+            field->autoSaved=field->saveReplay();
+            tell(field->autoSaved?"REPLAY SAVED   /   MAIN MENU > REPLAYS":"REPLAY SAVE FAILED");
+        }
     }
     if (wish==View::quickSave && save(slot)) field->tell("SAVED   /   SLOT "+to_string(slot+1));
     else if (wish==View::quickSave) field->tell("SAVE FAILED");
@@ -225,7 +257,7 @@ void Front::event(const SDL_Event& e) {
                 input.key.key=SDLK_UNKNOWN; // unbound defaults cannot fire twice
         }
         field->event(input);
-        biome=field->biome;
+        if (!field->fromFile) biome=field->biome;
         handleFieldRequest();
         return;
     }

@@ -205,7 +205,7 @@ bool View::restore(bool backup) {
 void View::recordFromHere() {
     // A load starts a new timeline. Do not reuse the previous alert cooldown.
     alerts={}; voices.clear();
-    tape.clear(); overflow=replayOk=false;
+    tape.clear(); checkpoints.clear(); overflow=replayOk=autoSaved=false;
     anchor=std::make_unique<Match>(match);
     initialSelection=selected; initialSide=side;
 }
@@ -425,7 +425,8 @@ void View::target(int p,bool more) {
 bool View::canCommand(Command which,const Actor* a) const {
     if (reviewing()) return false;
     if (which==swapSide) return match.free();
-    if (which==saveOrder || which==loadOrder || which==loadBackup || which==guide) return true;
+    if (which==saveOrder || which==loadOrder || which==loadBackup) return !spectator;
+    if (which==guide) return true;
     if (!a) return false;
     const bool structure=selected.size()==1 && !portable(a->kind) && a->kind!=wall;
     switch (which) {
@@ -519,26 +520,10 @@ void View::tick(int pulses) {
     phase+=pulses;
     if (phase>=24) { phase-=24; if (playback) replayTick(); else step(); }
 }
-void View::replayTick() {
-    auto& copy=*playback;
-    while (cursor<tape.size() && tape[cursor].time==copy.world.ticks) {
-        const auto& cmd=tape[cursor++];
-        copy.subTick=cmd.subTick;
-        // Clicks mean what they meant on the screen they were made on.
-        const auto camera=copy.cam; const auto seat=copy.screen;
-        copy.cam=cmd.cam; copy.screen=cmd.screen;
-        copy.process(cmd.event,cmd.modifiers);
-        copy.cam=camera; copy.screen=seat;
-    }
-    copy.paused=false; copy.speed=speed; copy.until=0;
-    if (copy.world.ticks<world.ticks) { copy.step(); return; }
-    replayOk=copy.match==match && cursor==tape.size();
-    playback.reset(); paused=true; phase=0;
-    tell(replayOk?"REPLAY VERIFIED   /   RETURNED TO LIVE GAME":"REPLAY MISMATCH   /   LIVE GAME PRESERVED");
-}
 void View::event(const SDL_Event& e) {
     const bool key=e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat;
-    if (e.type==SDL_EVENT_DROP_FILE && !playback && match.free() && !leave && !confirm && !report && !help && e.drop.data) {
+    if (playback) { replayInput(e); return; }
+    if (e.type==SDL_EVENT_DROP_FILE && match.free() && !leave && !confirm && !report && !help && e.drop.data) {
         const std::string name(e.drop.data);
         auto file=std::filesystem::path(std::u8string(name.begin(),name.end()));
         if (file.extension()!=".map") { tell("DROP A .MAP FILE"); return; }
@@ -546,7 +531,7 @@ void View::event(const SDL_Event& e) {
         confirm=openMap;
         return;
     }
-    if ((confirm==openMap || confirm==saveMap) && !playback) {
+    if (confirm==openMap || confirm==saveMap) {
         // File operations never enter the replay. Loading starts a fresh tape.
         if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; return; }
         const bool left=e.type==SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button==SDL_BUTTON_LEFT;
@@ -567,35 +552,28 @@ void View::event(const SDL_Event& e) {
     if (!help && !report && !leave && !confirm && (terrainButton || (key && e.key.key==SDLK_F10))) {
         if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
         biome=nextBiome(biome);
-        if (playback) playback->biome=biome;
         tell(std::string("TERRAIN   /   ")+terrainName(biome));
         return;
     }
-    if (playback) {
-        if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST || (key && (e.key.key==SDLK_ESCAPE || e.key.key==SDLK_F5))) {
-            playback.reset(); paused=true; phase=0; tell("REPLAY STOPPED");
-        } else if (key && e.key.key==SDLK_TAB) speed=speed==8?1:speed*2;
-        else playback->look(e);
-        return;
-    }
-    if (key && e.key.key==SDLK_F5 && !report && !help && !leave && !confirm) {
-        if (overflow || !anchor || anchor->world.ticks>=world.ticks) { tell("NO COMPLETE REPLAY"); return; }
-        playback=std::make_unique<View>(folder);
-        playback->bindings=bindings;
-        playback->match=*anchor; playback->side=initialSide; playback->preset=preset;
-        playback->cam=cam; playback->screen=screen;
-        playback->art=art; playback->showArt=showArt; playback->biome=biome;
-        playback->ground=ground;
-        playback->selected=initialSelection;
-        cursor=0; phase=0; paused=true; replayOk=false; return;
+    if (!report && !help && !leave && !confirm) {
+        const bool button=mouse && !reviewing() && !drag && !grabbing && !scrolling &&
+            e.button.button==SDL_BUTTON_LEFT && inside(e.button.x,e.button.y-screen.h+designH,24,850,340,36);
+        if ((key && e.key.key==SDLK_F5) || button) {
+            if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
+            if (!hasReplay()) tell(overflow?"REPLAY RECORDING LIMIT":"PLAY A LITTLE LONGER FIRST");
+            else if (button?e.button.x>=182:bool(e.key.mod&SDL_KMOD_SHIFT))
+                tell(saveReplay()?"REPLAY SAVED   /   MAIN MENU > REPLAYS":"REPLAY SAVE FAILED");
+            else beginReplay();
+            return;
+        }
     }
     const auto modifiers=SDL_GetModState();
     if (!report && !help && !leave && !confirm && look(e)) return;
     const bool record=key || e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
     if (record && !reviewing() && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
-        if (tape.size()<65536) tape.push_back({world.ticks,e,modifiers,subTick,cam,screen});
-        else overflow=true;
+        if (tape.size()<replayLimit) tape.push_back({world.ticks,e,modifiers,subTick,cam,screen});
+        else if (!overflow) { overflow=true; tell("REPLAY RECORDING LIMIT"); }
     }
     process(e,modifiers);
 }
@@ -614,7 +592,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (help) { if (key || down) help=false; return; }
         if (code==SDLK_ESCAPE || (left && inside(mid,level,747,488,202,52))) { leave=false; confirm=0; return; }
         if (code==SDLK_RETURN || (left && inside(mid,level,490,488,202,52))) {
-            if (leave) wish=leaveField; else reset(confirm-1);
+            if (leave) wish=leaveField; else if (!spectator) reset(confirm-1);
         }
         return;
     }

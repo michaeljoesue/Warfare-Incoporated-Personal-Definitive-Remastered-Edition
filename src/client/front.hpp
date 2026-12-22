@@ -11,7 +11,7 @@ namespace wi::ui {
 using basin::Match,basin::Mode,basin::Setup;
 constexpr float mx=84,my=301,mw=554,mh=55,pitch=65;
 enum class Page { home,play,skirmish,story,custom,loading,saving,options,video,sound,keys,moreKeys,
-    quit,paused,finished,restart,abandon,field };
+    quit,paused,finished,restart,abandon,field,replays };
 inline constexpr int slotCount=4;
 inline constexpr char duelObjective[]="ELIMINATE ALL ENEMY YARDS AND DOMINIONS";
 inline constexpr const char* bindNames[]{"BUILD SAME AGAIN","LOOP PRODUCTION","ATTACK MOVE","STOP","CANCEL JOB",
@@ -58,6 +58,10 @@ struct Front {
     // For tests. Battles otherwise draw their own number.
     int fixedSeed=0;
     bool backup=false;
+    static constexpr int perPage=5;
+    int libraryPage=0;
+    std::vector<basin::ui::ReplayEntry> library;
+    void playArchive(int index);
     std::array<std::string,slotCount> slots{};
     int rebind=-1;
     Uint64 until=0;
@@ -95,6 +99,9 @@ struct Front {
     void handleFieldRequest();
     bool consumeTime(Uint64& debt);
     template<class Observe> void advanceClock(Uint64 elapsed,int speed,Uint64& debt,Observe observe) {
+        if (page==Page::field && field->seekGoal>=0) {
+            field->pumpSeek(); debt=0; return;
+        }
         if (speed<=0 || rate()!=speed) { debt=0; return; }
         // Limit recovery after a stall without limiting normal high-speed
         // play to a fixed number of simulation steps per displayed frame.

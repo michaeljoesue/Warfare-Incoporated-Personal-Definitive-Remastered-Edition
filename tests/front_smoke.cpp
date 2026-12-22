@@ -1438,6 +1438,97 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     }
     std::printf("BARRACKS T40 guard=480 dispatch=63 queued=63 stall=ok reader=ok cancel=ok trained=3\n");
 }
+static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
+    namespace b=wi::basin;
+    const auto folder=root/"replay-check";
+    std::filesystem::create_directories(folder);
+    auto show=[&](Front& f,const char* file) {
+        if (pictures) frame(f,r,(root/file).string().c_str());
+        else f.draw(r);
+    };
+    auto seek=[](Front& f) {
+        Uint64 debt=0;
+        for (int n=0;n<2000 && f.field->seekGoal>=0;++n) f.advanceClock(16000000,f.rate(),debt,[]{});
+        check(f.field->seekGoal<0,"seek completed");
+    };
+    Front f(folder);
+    choose(f,3); check(f.page==Page::replays && f.menu().size()==1,"empty replay library");
+    key(f,SDLK_ESCAPE); f.sandbox(false);
+    auto& v=*f.field;
+    check(!v.saveReplay() && !v.beginReplay(),"no empty recording");
+    key(f,SDLK_A); key(f,SDLK_1,SDL_KMOD_CTRL);
+    click(f,450,315,true);
+    key(f,SDLK_F12,SDL_KMOD_SHIFT);
+    for (int i=0;i<400;++i) v.step();
+    key(f,SDLK_F2); key(f,SDLK_F4);
+    click(f,1370,103); click(f,1120,279);
+    for (int i=0;i<100;++i) v.step();
+    const auto original=v.match;
+    const auto orders=v.tape.size();
+    const auto n=v.world.ticks;
+    key(f,SDLK_F5,SDL_KMOD_SHIFT);
+    check(!v.playback && b::ui::listReplays(folder).size()==1,"manual sandbox archive");
+    v.speed=4;
+    key(f,SDLK_F5); key(f,SDLK_SPACE);
+    check(v.playback && v.replayPaused && !f.rate(),"pause replay");
+    key(f,SDLK_PERIOD); check(v.playback->world.ticks==1,"single replay tick");
+    key(f,SDLK_TAB); check(v.replaySpeed==2 && v.speed==4,"independent replay speed");
+    key(f,SDLK_RIGHT,SDL_KMOD_SHIFT); seek(f);
+    check(v.playback->world.ticks==126,"ten second jump");
+    click(f,720,821); seek(f);
+    check(v.playback->world.ticks==250,"timeline midpoint");
+    const auto halfway=v.playback->match;
+    key(f,SDLK_F2); key(f,SDLK_F4);
+    key(f,SDLK_F6); key(f,SDLK_F9); click(f,400,330,true); click(f,1290,782);
+    show(f,"replay-player.png");
+    check(v.playback->match==halfway && v.fullVision && v.watching()==1 &&
+        !std::filesystem::exists(folder/"basin-v6.sav"),"spectator controls cannot issue orders or save");
+    v.jumpTo(n-2); seek(f);
+    const auto nearEnd=v.playback->match;
+    check(!v.checkpoints.empty(),"cached seek");
+    v.jumpTo(390); seek(f); v.jumpTo(n-2); seek(f);
+    check(v.playback->match==nearEnd,"seek across recorded commands");
+    key(f,SDLK_0); seek(f); check(v.playback->world.ticks==0,"seek back to start");
+    click(f,720,821); seek(f);
+    check(v.playback->match==halfway,"rewind matches forward run");
+    click(f,89,868);
+    for (int i=0;i<1800 && v.playback;++i) f.tick();
+    check(!v.playback && v.replayOk && v.paused && v.speed==4 && v.match==original && v.tape.size()==orders,
+          "verified after seeks, live game unchanged");
+
+    Front g(folder);
+    choose(g,3); check(g.library.size()==1,"reopen library");
+    choose(g,0); check(g.field && g.field->playback && g.field->fromFile,"open archived sandbox");
+    SDL_Event lost{}; lost.type=SDL_EVENT_WINDOW_FOCUS_LOST; g.event(lost);
+    check(g.field->playback && !g.rate(),"focus loss pauses without quitting");
+    key(g,SDLK_SPACE);
+    for (int i=0;i<3000 && g.field;++i) g.tick();
+    check(!g.field && g.page==Page::replays && g.note=="REPLAY VERIFIED","archive completion to library");
+    choose(g,0); key(g,SDLK_ESCAPE);
+    check(g.page==Page::replays && !g.field,"stop archive");
+    const auto file=g.library[0].file;
+    { std::ofstream bad(file,std::ios::app|std::ios::binary); bad<<"broken"; }
+    choose(g,0); check(!g.field && g.page==Page::replays && g.note=="REPLAY DAMAGED OR INCOMPATIBLE","refuse damage");
+    key(g,SDLK_ESCAPE);
+    g.fixedSeed=21;
+    auto settings=g.setup; settings.map=1; g.start(settings);
+    key(g,SDLK_F4);
+    for (int i=0;i<170;++i) g.field->step();
+    check(g.save(1) && g.load(1,false),"loaded replay origin");
+    key(g,SDLK_F12); click(g,1110,161);
+    for (int i=0;i<260;++i) g.field->step();
+    click(g,223,865);
+    check(b::ui::listReplays(folder).size()==2,"manual match recording button");
+    Front h(folder);
+    choose(h,3);
+    show(h,"replay-library.png");
+    choose(h,0);
+    check(h.field && h.field->playback && h.field->anchor->world.ticks==170 && h.field->world.sides()==4,"four player archive");
+    show(h,"replay-glacier.png");
+    for (int i=0;i<1500 && h.field;++i) h.tick();
+    check(!h.field && h.page==Page::replays && h.note=="REPLAY VERIFIED","loaded match verified with AI");
+    std::printf("REPLAY library=ok seek=ok steps=ok observer=ok damage=refused sandbox=ok loaded4=ok\n");
+}
 static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
     namespace b=wi::basin;
     using V=b::ui::View;
@@ -1518,6 +1609,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     healthBarCheck(r,root);
     fourPlayerCheck(r,root,true);
     fieldCommandCheck(r,root,true);
+    replayChecks(r,root,true);
     Front f(root);
     choose(f,0); choose(f,3);
     auto& v=*f.field;
@@ -2681,12 +2773,15 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     v->speed=8;
     for (int i=0;i<400000 && f.page==Page::field;++i) f.tick();
     check(f.page==Page::finished && v->world.result==2,"defeat");
+    check(v->autoSaved && !b::ui::listReplays(root).empty(),"auto save at skirmish end");
+    const auto fileCount=b::ui::listReplays(root).size();
     frame(f,r,"front-defeat.png");
     const auto end=v->match;
     choose(f,1); check(v->reviewing(),"view finished battlefield");
     f.draw(r);
     click(f,1135,40);
     check(f.page==Page::finished && v->match==end,"back to results button");
+    check(fileCount==b::ui::listReplays(root).size(),"field review never duplicates recording");
     choose(f,2);
     check(f.page==Page::field && v->playback,"replay from the report");
     for (int i=0;i<400000 && v->playback;++i) f.tick();
@@ -2883,6 +2978,7 @@ void smoke(SDL_Renderer* r) {
     check(std::filesystem::create_directory(root),"isolated data");
     stabilityCheck(root);
     fieldCommandCheck(r,root,false);
+    replayChecks(r,root,false);
     { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-9 1 0 1 1 0\n"; }
     Front f(root);
     check(f.prefs==Prefs{},"unknown settings ignored");
