@@ -196,7 +196,8 @@ struct View {
     // Original sound names waiting for the mixer, and the last place that
     // was attacked. Neither belongs to the simulation.
     mutable std::vector<std::string> voices;
-    int trouble=-1,troubleTick=-100000;
+    struct Alert { int cell=-1,tick=0; };
+    std::array<Alert,maxSides> alerts{};
     // The object an order was just aimed at lights up for a moment.
     int struck=0; Uint64 struckUntil=0;
     void say(std::string name) { if (voices.size()<8) voices.push_back(std::move(name)); }

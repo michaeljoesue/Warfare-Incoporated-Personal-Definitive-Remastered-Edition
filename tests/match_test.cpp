@@ -62,7 +62,7 @@ void replaceProcessor() {
         // Below cost, selling a tower is the only extra income available.
         const bool sale=balance<cost(processor);
         if (sale) check(w.spawn(1,gatling,cell(45,46))!=0,"sale reserve");
-        w.reveal(); w.settle();
+        m.survey(); w.settle();
         m.cpu.think(w);
         const int funds=balance+(sale?cost(gatling)/2:0);
         const auto* yard=w.get(w.building(1));
@@ -79,6 +79,22 @@ void replaceProcessor() {
         check(w.first(1,processor) && w.first(1,bullpup) && w.team[1].delivered>0,"resume deliveries");
     }
     std::cout<<"REBUILD balances=5 with+without VTS sale=ok restore=ok deposit=ok\n";
+}
+void duelObjective() {
+    World w;
+    const int yard=w.spawn(1,hq,cell(10,8)),reserve=w.spawn(1,dominion,cell(40,40));
+    const int raiderId=w.spawn(0,raider,cell(9,8));
+    check(w.spawn(0,hq,cell(3,2)) && yard && reserve && raiderId,"duel bases");
+    w.step();
+    check(!w.direct(raiderId,cell(10,8)),"send takeover specialist");
+    for (int i=0;i<90 && w.get(raiderId);++i) w.step();
+    check(w.get(yard) && w.get(yard)->side==0 && !w.first(1,hq) && !w.result,"reserve survives last yard capture");
+    check(w.deploy(reserve),"unfold reserve yard");
+    w.step();
+    check(!w.result && w.first(1,hq)==reserve,"deployed base still counts");
+    w.erase(reserve); w.step();
+    check(w.result==1,"duel ends when both kinds of base are gone");
+    std::cout<<"DUEL capture=ok dominion=ok deploy=ok last_base=ok\n";
 }
 void historicalTraffic() {
     int wait=0;
@@ -293,6 +309,6 @@ void workshop() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { recovery(); replaceProcessor(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { recovery(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

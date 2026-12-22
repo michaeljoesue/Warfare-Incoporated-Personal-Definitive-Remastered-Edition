@@ -2569,6 +2569,8 @@ static void finishAndAlertCheck(const std::filesystem::path& path) {
         Front f(path);
         f.start(f.setup);
         auto& v=*f.field;
+        check(v.message==duelObjective && v.message.find("YARDS")!=std::string::npos &&
+              v.message.find("DOMINIONS")!=std::string::npos,"both victory conditions shown");
         v.showArt=false;
         if (result!=1) yardHit(v.world,0,true);
         if (result!=2) yardHit(v.world,1,true);
