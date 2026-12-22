@@ -259,7 +259,7 @@ void barracksAudit() {
         const auto& team=w.team[0];
         World copy;
         std::cout<<"BARPROBE "<<name<<" t="<<w.ticks<<" out="<<team.trained<<" spent="<<team.spent
-                 <<" credits="<<team.credits<<" safe="<<w.safe()<<" save="<<(decode(encode(w),copy) && w==copy);
+                 <<" credits="<<team.credits<<" safe="<<w.safe()<<" worldSave="<<(w.bases?-1:int(decode(encode(w),copy) && w==copy));
         if (a) {
             std::cout<<" queue="<<a->n<<" work="<<a->work<<" paid="<<a->paid<<" pending="<<a->recruit
                      <<" door="<<a->dispatch<<" bays=";
@@ -272,7 +272,7 @@ void barracksAudit() {
     };
     auto batch=[&](World& w,const char* label,int n,int rally=-1,bool mix=false) {
         int id=w.first(0,hrc);
-        w.team[0].credits=25000;
+        if (!w.bases) w.team[0].credits=25000;
         if (valid(rally)) check(!w.direct(id,rally),"audit rally");
         for (int i=0;i<n;++i) check(!w.order(id,mix?i%3:guard),"audit queue");
         int firstBlock=-1;
@@ -297,7 +297,36 @@ void barracksAudit() {
             check(valid(site) && !w.place(0,site),"audit place");
             std::cout<<"BARPROBE map="<<map<<" building="<<k<<" x="<<col(site)<<" y="<<row(site)<<"\n";
         }
+        auto trial=[&](const Match& live,const char* phase) {
+            Match copy,ref=live;
+            const bool exact=decode(encode(live),copy) && copy==live;
+            bool continued=exact;
+            for (int i=0;continued && i<30;++i) {
+                ref.step(); copy.step(); continued=ref==copy;
+            }
+            std::cout<<"BARPROBE save map="<<map<<" phase="<<phase<<" exact="<<exact<<" continued="<<continued<<"\n";
+        };
+        Match active=m,away=m;
+        const int id=w.first(0,hrc);
+        const int site=w.get(id)->pos;
+        for (int i=0;i<12;++i) check(!active.world.order(id,guard),"live queue");
+        for (int t=1;t<=2900;++t) {
+            active.step();
+            if (t==199 || t==200 || t==207 || t==212 || t==226)
+                trial(active,t==199?"training":t==200?"opening":t==207?"spawn":t==212?"walking":"closing");
+        }
+        state(active.world,"with-ai");
+        trial(active,"with-ai");
         batch(w,mapFiles[map],12);
+        trial(m,"blocked");
+        int target=-1;
+        for (int r=8;r<17 && target<0;++r) for (int x=-3;x<=3 && target<0;++x) {
+            int q=offset(site,1+x,r);
+            if (away.world.fits(guard,q) && !away.world.ore[q]) target=q;
+        }
+        check(valid(target),"map rally");
+        batch(away.world,"map-rally",12,target);
+        trial(away,"rally");
     }
     for (int mode=0;mode<8;++mode) {
         auto w=base(mode==4?60:10);
@@ -317,6 +346,25 @@ void barracksAudit() {
             for (const auto& a:w.all) if (a.alive() && a.kind==guard) w.direct(a.id,cell(25,25));
             run(w,1200); state(w,"moved");
         }
+    }
+    for (int k:{guard,trooper,raider}) {
+        auto w=base();
+        check(!w.order(1,k),"audit sale");
+        run(w,203); check(w.sell(1),"selling before dispatch");
+        state(w,spec[k].name);
+    }
+    {
+        auto w=base();
+        for (int i=0;i<3;++i) w.order(1,guard);
+        run(w,100);
+        const int start=w.team[0].credits;
+        const int h=w.hold(0,guard);
+        run(w,100);
+        const int tail=w.hold(0,guard),after=w.team[0].credits;
+        std::cout<<"BARPROBE tail paused="<<h<<" removed="<<tail<<" creditsDelta="<<after-start
+                 <<" heldWork="<<w.get(1)->work<<" remain="<<w.get(1)->n<<"\n";
+        check(w.resume(0,guard),"resume");
+        run(w,400); state(w,"resumed");
     }
     for (int t:{199,200,206,207,270}) {
         auto w=base();
