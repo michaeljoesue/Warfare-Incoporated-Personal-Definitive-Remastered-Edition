@@ -283,7 +283,7 @@ void Fleet::wave(Order& o) {
         const bool own=&orders[a.group]==&o;
         if (own) for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
         if (a.moving()) continue;
-        if (jam && a.wait>=patience) toll[seats[i]]=9;
+        if (jam) toll[seats[i]]=9;
         else if (!own) toll[seats[i]]=orders[a.group].goal<0?9:3;
     }
     if (o.crowd) {
@@ -355,6 +355,16 @@ bool Fleet::reserve(int i,int k,Point to) {
     if (a.moving() || a.start==to || taken[k] || separation(a.start,to)>square(32*a.range()) ||
         !ground.clear(a.start,to,a.radius())) return false;
     if (claim[k]>=0 && claim[k]!=a.group && senior(claim[k],a.group)) return false;
+    // A leg can cross a one-tile opening without ever ending there. Leave
+    // an actual gap for the oldest blocked unit, while allowing traffic
+    // that is already in the opening to finish clearing it.
+    if (gate>=0 && i!=firstInLine) {
+        const Point at=pos(gate);
+        if (separation(a.start,at)>square(32)) {
+            Body stop{at,at,cars[firstInLine].kind,0};
+            if (!safePair(Body{a.start,to,a.kind,0},stop)) return false;
+        }
+    }
     // Two parked owners never share a cell, however small they are.
     if (owner[k]>=0 && owner[k]!=i && !cars[owner[k]].moving()) return false;
     // Every leg ends in a full stop and is normally replaced before its
@@ -602,15 +612,17 @@ bool Fleet::pushable(int j,int g) const {
 }
 
 void Fleet::claimLanes() {
-    // Do not let a continuous stream of new arrivals rebook the mouth
-    // of a pass before the oldest column has a chance to enter it.
     for (int i:priority) if (pressed[i]>0 || cars[i].wait>=starved) {
         const int g=cars[i].group;
         const auto& o=orders[g];
         int k=seats[i];
         if (o.goal<0 || o.distance[k]==inf) continue;
-        const int ahead=pressed[i]>0?lane:1;
-        for (int n=0;n<ahead && o.step[k]!=k;++n) {
+        if (gate<0 && cars[i].wait>=starved && o.step[k]!=k) {
+            firstInLine=i;
+            gate=o.step[k];
+        }
+        if (!pressed[i]) continue;
+        for (int n=0;n<lane && o.step[k]!=k;++n) {
             k=o.step[k];
             if (claim[k]<0 || senior(g,claim[k])) claim[k]=g;
         }
@@ -629,7 +641,7 @@ bool Fleet::push(int i) {
     // friendly column. Keep normal precedence for opposing columns. A
     // stationary shooter, worker or unit under a hold order is not a vacancy.
     auto canYield=[&](int c) {
-        return a.wait>=starved && cars[c].wait>=overdue && !cars[c].moving() &&
+        return a.wait>=starved && !cars[c].moving() &&
                live[c].team==live[i].team && live[c].goal>=0 && !live[c].visitor &&
                !live[c].reach && c!=yielding;
     };
@@ -699,6 +711,13 @@ void Fleet::plan() {
     // A continued pullout must not cost a free driver elsewhere a tick at
     // the boundary between two reservations.
     if (escaping) any=passing();
+    if (firstInLine>=0 && firstInLine!=yielding) {
+        const int i=firstInLine;
+        const int kept=claim[gate];
+        claim[gate]=-1;
+        if (reserve(i,gate) || push(i)) any=true;
+        claim[gate]=kept;
+    }
     // Do not wait for the whole map to stall before freeing the front row.
     // Slide disjoint chains in parallel. A shared interior car or claimed
     // vacancy belongs to the first chain.

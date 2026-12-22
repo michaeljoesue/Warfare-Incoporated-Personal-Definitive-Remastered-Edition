@@ -79,6 +79,7 @@ class Fleet {
     std::vector<int> owner,queue,priority;
     std::vector<unsigned char> taken,doors;
     int yielding=-1;
+    int gate=-1,firstInLine=-1;
     std::vector<int> escape;
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }
@@ -113,7 +114,7 @@ class Fleet {
     bool passing(bool stalledTrucks=false);
     // Priority inheritance. A blocked driver of a senior order hands its
     // claim down the chain of cars in front, back to the nearest vacancy.
-    static constexpr int lane=8,patience=7,hold=40,overdue=60,starved=2*overdue;
+    static constexpr int lane=8,patience=7,hold=40,overdue=60,starved=3*overdue;
     std::vector<int> lead,claim,pressed;
     bool senior(int group,int other) const;
     bool pushable(int car,int group) const;
