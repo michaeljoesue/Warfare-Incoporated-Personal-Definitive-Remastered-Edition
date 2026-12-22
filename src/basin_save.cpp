@@ -14,9 +14,9 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,bool doors,F visit) {
+template<class W,class F> void fields(W& w,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
-    for (auto& b:w.team) visit(b.credits,b.tech,b.delivered,b.spent);
+    for (auto& b:w.team) visit(b.credits,b.delivered,b.spent);
     for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
     visit(w.fog,w.bases,w.result);
     if (w.sides()>2) visit(w.eliminated);
@@ -42,11 +42,11 @@ template<class W,class F> void fields(W& w,bool doors,F visit) {
         visit(a.id);
         if (!a.id) continue;
         visit(a.side,a.kind,a.pos,a.hp,a.action,a.goal,a.target,a.cargo,a.timer,a.home,
-              a.next,a.motion.elapsed,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,a.site,
-              a.builder,a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
+              a.next,a.motion.elapsed,a.dir,a.delay,a.aim,a.flash,a.work,a.paid,a.n,
+              a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
         visit(a.motion.duration,a.motion.entry,a.motion.exit);
         visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
-        if (doors) visit(a.dispatch,a.recruit,a.exitFrom);
+        visit(a.dispatch,a.recruit,a.exitFrom);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
         visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
@@ -82,7 +82,7 @@ bool sane(const World& w) {
     }
     if (w.ticks<0 || w.ticks>10000000 || w.serial<1 || w.serial>10000000 || w.regrowth<0 || w.regrowth>2) return false;
     for (const auto& b:w.team)
-        if (b.credits<0 || b.credits>100000000 || b.tech<0 || b.tech>3 || b.delivered<0 || b.spent<0 ||
+        if (b.credits<0 || b.credits>100000000 || b.delivered<0 || b.spent<0 ||
             b.delivered>500000000 || b.spent>500000000) return false;
     for (int p=0;p<tiles;++p) {
         if (w.ore[p]<0 || w.ore[p]>w.vein[p] || w.vein[p]>50 || w.ore[p]%10 || w.vein[p]%10 ||
@@ -100,7 +100,7 @@ bool sane(const World& w) {
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
         if (a.dispatch<0 || a.dispatch>doorCycle || a.recruit< -1 || a.recruit>raider ||
-            (a.dispatch && (a.kind!=hrc || a.builder)) ||
+            (a.dispatch && a.kind!=hrc) ||
             (a.recruit>=0 ? !a.dispatch || a.dispatch>doorOpen+1 : a.dispatch && a.dispatch<=doorOpen) ||
             (a.exitFrom!=-1 && (!valid(a.exitFrom) || a.kind>raider || a.next>=0 ||
               a.born<0 || w.ticks-a.born>=walkOut ||
@@ -118,7 +118,7 @@ bool sane(const World& w) {
             a.credit<0 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
             ((a.ticket || a.service) && (a.kind!=bullpup || a.action!=haul)) ||
             a.service<0 || a.service>dockIn+dockOut || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
-            a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
+            a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator && (a.kind!=hq || !a.n)) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         if (a.press<0 || a.press>40 || a.turret<0 || a.turret>15 || a.lock<0 || a.lock>=w.serial ||
             a.alarm<0 || a.alarm>w.ticks || (a.action==settling && a.kind!=dominion)) return false;
@@ -129,7 +129,7 @@ bool sane(const World& w) {
         if (std::abs(a.slip.x)>512 || std::abs(a.slip.y)>512) return false;
         if (a.within<0 || a.within>16 || (a.next<0 && (a.bound!=-1 || a.within))) return false;
         for (int p:{a.bound,a.next,a.goal,a.rally,a.aim,a.post,a.patch,a.avoid}) if (p!=-1 && !valid(p)) return false;
-        for (int id:{a.builder,a.home,a.site,a.target}) if (id<0 || id>=w.serial) return false;
+        for (int id:{a.home,a.target}) if (id<0 || id>=w.serial) return false;
         if ((a.action==travel || a.action==sweep) && !valid(a.goal)) return false;
         if (!portable(a.kind) && (a.next!=-1 || (a.action!=idle && a.action!=attack && a.action!=guarding && a.action!=barrage))) return false;
         if ((a.action==seek || a.action==haul) && a.kind!=bullpup) return false;
@@ -155,64 +155,52 @@ bool sane(const World& w) {
         for (int k:{a.repeat,a.last}) if (k!=-1 &&
             !((a.kind==hrc && k>=guard && k<=raider) || (a.kind==vts && k>=eagle && k<=dominion))) return false;
         if (a.n) {
-            if (a.builder || (a.n>1 && !factory(a.kind))) return false;
+            if (a.n>1 && !factory(a.kind)) return false;
             for (int i=0;i<a.n;++i) {
                 const int k=a.queue[i];
-                if (k<0 || k>count+1) return false;
+                if (k<0 || k>=count) return false;
                 if (!((a.kind==hq && constructible(k)) || (a.kind==hrc && k<=raider) ||
-                    (a.kind==vts && k>=eagle && k<=dominion) || (a.kind==lab && k>=count))) return false;
+                    (a.kind==vts && k>=eagle && k<=dominion))) return false;
             }
-            const int k=a.queue[0];
-            if (a.work<0 || a.work>duration(k) || a.paid!=(k>=count?std::min(cost(k),a.work*3):cost(k)*a.work/duration(k))) return false;
-            if ((a.kind==hq)!=(a.site>0)) return false;
-        } else if (a.work || a.paid || a.site) return false;
+            const int k=a.queue[0],full=a.kind==hq?duration(k)*100:duration(k);
+            if (a.work<0 || a.work>full || a.paid!=int(std::int64_t(cost(k))*a.work/full)) return false;
+        } else if (a.work || a.paid) return false;
     }
-    for (const auto& a:w.all) if (a.id) {
-        if (a.builder) {
-            const auto* b=w.get(a.builder);
-            if (!b || b->site!=a.id || b->side!=a.side) return false;
-        }
-        if (a.site) {
-            const auto* b=w.get(a.site);
-            if (!b || b->builder!=a.id || a.queue[0]!=b->kind) return false;
-        }
+    // One building under way per side.
+    for (int side=0;side<w.sides();++side) {
+        int yards=0;
+        for (const auto& a:w.all) yards+=int(a.id && a.side==side && a.kind==hq && a.n);
+        if (yards>1) return false;
     }
     return w.safe();
 }
 }
+// One layout for every world. Older saves held research, the Surveillance
+// Center and the two agents, and are no longer read.
 std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    const bool doors=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a){
-        return a.alive() && (a.dispatch || a.exitFrom>=0);
-    });
-    fields(w,doors,[&](auto... x){ ((out<<x<<' '),...); });
-    const bool lighting=doors || w.sides()>2 || w.light!=Daylight{};
-    if (lighting) out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
+    out<<w.sides()<<' ';
+    fields(w,[&](auto... x){ ((out<<x<<' '),...); });
+    out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    const char* version=doors?(w.sides()==4?"BASIN-11 ":"BASIN-10 "):
-        w.sides()==4?"BASIN-9 ":lighting?"BASIN-8 ":w.land.empty()?"BASIN-6 ":"BASIN-7 ";
-    return version+std::to_string(digest(data))+"\n"+data;
+    return "BASIN-12 "+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
-    const auto hash=std::to_string(digest(data));
-    bool hasLand=bytes.substr(0,pos)=="BASIN-7 "+hash;
-    const bool newFour=bytes.substr(0,pos)=="BASIN-11 "+hash;
-    const bool doors=newFour || bytes.substr(0,pos)=="BASIN-10 "+hash;
-    const bool four=newFour || bytes.substr(0,pos)=="BASIN-9 "+hash;
-    const bool lighting=doors || four || bytes.substr(0,pos)=="BASIN-8 "+hash;
-    if (!lighting && !hasLand && bytes.substr(0,pos)!="BASIN-6 "+hash) return false;
+    if (bytes.substr(0,pos)!="BASIN-12 "+std::to_string(digest(data))) return false;
     World w;
-    if (four) w.team.resize(4);
     std::istringstream in(data);
     in.imbue(std::locale::classic());
-    fields(w,doors,[&](auto&... x){ ((in>>x),...); });
-    if (lighting && (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) ||
-                     !w.light.validAt(w.ticks))) return false;
+    int sides=0;
+    if (!(in>>sides) || (sides!=2 && sides!=4)) return false;
+    w.team.resize(std::size_t(sides));
+    fields(w,[&](auto&... x){ ((in>>x),...); });
+    bool hasLand=false;
+    if (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) || !w.light.validAt(w.ticks)) return false;
     if (hasLand) {
         if (!(in>>w.land) || w.land.size()!=tiles || w.land.find_first_not_of(".+~=")!=std::string::npos) return false;
         for (int p=0;p<tiles;++p) {

@@ -66,7 +66,7 @@ void Mixer::field(const basin::ui::View& display) {
         if (hear(p,pan,gain) && (!local || !play(name,2,pan,gain)) && gain==1) cue(2,hz,ms,pan);
     };
     auto announce=[&](const char* name,float hz,int ms) { if (!local || !play(name,4)) cue(4,hz,ms); };
-    constexpr const char* fire[]{"MachineGunInfantryFire","RocketInfantryFire","","AndyFire","AndyFire",
+    constexpr const char* fire[]{"MachineGunInfantryFire","RocketInfantryFire","",
         "MachineGunVehicleFire","LightTankFire","RocketVehicleFire","MediumTankFire","ArtilleryFire"};
     for (const auto& e:w.effects) {
         const bool round=e.damage==shot || e.damage==forced;
@@ -85,7 +85,7 @@ void Mixer::field(const basin::ui::View& display) {
                 const std::string cry="InfantryDestroyed"+std::to_string(roll%5);
                 const std::string gone=portable(e.kind)?"":basin::ui::structureSound(e.kind,"Destroyed");
                 if (portable(e.kind) || !gone.empty())
-                    noise(e.kind==scout?"AndyDestroyed":e.kind==marksman?"FoxDestroyed":e.kind<eagle?cry.c_str():
+                    noise(e.kind<eagle?cry.c_str():
                           portable(e.kind)?"VehicleDestroyed":gone.c_str(),e.dest,53,245);
             } else if (e.damage==wounded) {
                 if (const auto cue=basin::ui::structureSound(e.kind,"Damaged");!cue.empty()) noise(cue.c_str(),e.origin,61,180);
@@ -113,10 +113,6 @@ void Mixer::field(const basin::ui::View& display) {
         stalled=stalled || (a.side==side && a.cargo && a.service==dockIn && w.team[side].credits>=w.grid(side).storage);
     }
     const auto& s=w.team[side];
-    if (basinSide==side) {
-        if (s.tech&~basinTech&1) announce("GameNewRecruitOptions",620,200);
-        if (s.tech&~basinTech&2) announce("GameNewVehicleOptions",650,200);
-    }
     unsigned open=0;
     for (int k=hrc;k<count;++k) if (constructible(k) && !w.requirement(side,k)) open|=1u<<k;
     if (basinSide==side && options && (open&~options)) announce("GameNewStructureOptions",680,160);
@@ -138,7 +134,7 @@ void Mixer::observe(const Front& f) {
     for (const auto& name:display.voices)
         if (!display.showArt || !play(name,3)) { if (name!="Nothing") cue(3,430,70); }
     display.voices.clear();
-    basinTech=world.team[display.side].tech; basinSide=display.side;
+    basinSide=display.side;
     basinTick=world.ticks; basinResult=world.result;
     basinIncome=world.team[display.side].delivered;
 }

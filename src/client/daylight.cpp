@@ -228,8 +228,8 @@ struct Lighting::Buffer {
                     glow(x,y-12,53,workLight,f*.36f);
                     glow(x,y+25,39,amber,f*.41f);
                 }
-            } else if (a.kind==replicator || a.kind==radar) {
-                glow(x,y-6,a.kind==radar?54.f:87.f,ice,f*.56f);
+            } else if (a.kind==replicator) {
+                glow(x,y-6,87.f,ice,f*.56f);
             } else {
                 glow(x,y+22,62,amber,f*.47f);
                 for (float s:{-1.f,1.f}) glow(x+s*a.def().w*10,y+16,19,lamp,f*.73f);

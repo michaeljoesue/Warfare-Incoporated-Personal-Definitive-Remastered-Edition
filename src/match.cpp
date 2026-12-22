@@ -117,19 +117,12 @@ template<class C,class F> void commanderNumbers(C& c,F visit) {
     for (auto& v:c.raid) visit(v);
     for (auto& v:c.known) { visit(v.pos); visit(v.kind); visit(v.id); }
 }
-// MATCH-1 saves also carried 20 numbers for story missions. A skirmish
-// never set them, so they are read back as zeros and dropped.
-constexpr int missionNumbers=20;
-template<class M,class F> void numbers(M& m,F visit,bool legacy=false) {
+template<class M,class F> void numbers(M& m,F visit) {
     int mode=int(m.setup.mode);
     visit(mode); visit(m.setup.map); visit(m.setup.level); visit(m.setup.funds); visit(m.setup.fog); visit(m.setup.seed);
     if constexpr (!std::is_const_v<M>) m.setup.mode=Mode(mode);
     commanderNumbers(m.cpu,visit);
     if (m.setup.fourWay()) for (auto& ai:m.rivals) commanderNumbers(ai,visit);
-    if (legacy) for (int i=0;i<missionNumbers;++i) {
-        int unused=0; visit(unused);
-        if (unused) throw std::runtime_error("mission save");
-    }
 }
 bool sane(const Match& m) {
     const auto& s=m.setup;
@@ -146,30 +139,29 @@ bool sane(const Match& m) {
     }
     return true;
 }
-std::string encodeAs(const Match& m,bool legacy) {
+}
+// Saves from before the R&D Center, the Surveillance Center and the agents
+// were removed are no longer read.
+std::string encode(const Match& m) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
-    numbers(m,[&](auto v){ out<<v<<' '; },legacy);
+    numbers(m,[&](auto v){ out<<v<<' '; });
     const auto body=out.str()+"\n"+encode(m.world);
-    return std::string(legacy?"MATCH-1 ":"MATCH-2 ")+std::to_string(digest(body))+"\n"+body;
+    return "MATCH-3 "+std::to_string(digest(body))+"\n"+body;
 }
-}
-std::string encode(const Match& m) { return encodeAs(m,false); }
 bool decode(const std::string& bytes,Match& out) {
     try {
         const auto a=bytes.find('\n'),b=a==std::string::npos?a:bytes.find('\n',a+1);
         if (b==std::string::npos || a>32) return false;
-        const std::string sum=" "+std::to_string(digest(bytes.substr(a+1)));
-        const bool legacy=bytes.substr(0,a)=="MATCH-1"+sum;
-        if (!legacy && bytes.substr(0,a)!="MATCH-2"+sum) return false;
+        if (bytes.substr(0,a)!="MATCH-3 "+std::to_string(digest(bytes.substr(a+1)))) return false;
         Match m;
         std::istringstream in(bytes.substr(a+1,b-a-1));
         in.imbue(std::locale::classic());
         int mode=-1;
         if (!(in>>mode) || mode<0 || mode>int(Mode::skirmish)) return false;
         in.seekg(0);
-        numbers(m,[&](auto& v){ if (!(in>>v)) throw std::runtime_error("match numbers"); },legacy);
-        if (!decode(bytes.substr(b+1),m.world) || !sane(m) || encodeAs(m,legacy)!=bytes) return false;
+        numbers(m,[&](auto& v){ if (!(in>>v)) throw std::runtime_error("match numbers"); });
+        if (!decode(bytes.substr(b+1),m.world) || !sane(m) || encode(m)!=bytes) return false;
         out=std::move(m); return true;
     } catch (const std::exception&) { return false; }
 }

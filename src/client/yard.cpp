@@ -24,11 +24,13 @@ YardClock::YardClock(double age,double progress) {
 YardClock YardClock::at(const World& w,const Actor& a,float subTick) {
     double progress=0;
     bool stalled=false;
-    if (a.site && a.n) {
-        const int kind=a.queue[0];
-        const int next=cost(kind)*(a.work+1)/duration(kind)-a.paid;
-        stalled=w.team[a.side].credits<next;
-        progress=a.work+(stalled?0.:double(subTick));
+    // The crane works while the yard makes a building, and rests once it
+    // is ready to place.
+    if (a.n && a.work<duration(a.queue[0])*100) {
+        const int kind=a.queue[0],full=duration(kind)*100,step=w.constructionPace(a.side);
+        const int next=int(std::int64_t(cost(kind))*std::min(full,a.work+step)/full)-a.paid;
+        stalled=!a.enabled || !step || w.team[a.side].credits<next;
+        progress=(a.work+(stalled?0.:double(subTick)*step))/100.;
     }
     YardClock clock(double(w.ticks-a.born)+subTick,progress);
     clock.stalled=stalled;

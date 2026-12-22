@@ -90,7 +90,7 @@ int Commander::place(const World& w,int kind) const {
     for (const auto& a:w.all) if (a.alive() && !portable(a.kind)) {
         const int under=a.def().h+int(factory(a.kind) || a.kind==processor)+int(factory(a.kind) || a.kind==processor);
         for (int y=0;y<under;++y) for (int x=0;x<a.def().w;++x) if (const int p=offset(a.pos,x,y);valid(p)) map[p]=1;
-        if (a.side==side && a.ready() && !tower(a.kind)) base.push_back(&a);
+        if (a.side==side && a.ready()) base.push_back(&a);
     }
     int anchor=at;
     const int to=guess(w);
@@ -109,7 +109,7 @@ int Commander::place(const World& w,int kind) const {
         const int slide=(count%2?1:-1)*((count+1)/2)*3;
         if (const int p=std::abs(col(to)-col(at))>std::abs(row(to)-row(at))?offset(anchor,0,slide):offset(anchor,slide,0);valid(p)) anchor=p;
     } else if (factory(kind)) anchor=front(w);
-    const int wide=spec[kind].w,high=spec[kind].h+int(factory(kind) || kind==processor),reach=buildReach(kind);
+    const int wide=spec[kind].w,high=spec[kind].h+int(factory(kind) || kind==processor),reach=buildReach;
     std::vector<std::pair<int,int>> list;
     for (int p=0;p<tiles;++p) if (far(p,at)<24) {
         const int x=col(p),y=row(p);
@@ -141,7 +141,16 @@ void Commander::build(World& w) {
     for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall && a.kind!=replicator)
         if (!a.repair && a.hp*10<a.def().hp*8 && s.credits>300) a.repair=1;
     auto* yard=w.get(w.first(side,hq));
-    if (!yard || yard->n) return;
+    if (!yard) return;
+    // A finished building goes down at once, or is given back if there is
+    // nowhere left to put it.
+    if (const int busy=w.building(side)) {
+        if (w.finished(side)) {
+            const int p=place(w,w.get(busy)->queue[0]);
+            if (!valid(p) || w.place(side,p)) w.cancel(busy);
+        }
+        return;
+    }
     std::array<int,count> have{};
     for (const auto& a:w.all) if (a.alive() && a.side==side) ++have[std::size_t(a.kind)];
     const auto g=w.grid(side);
@@ -153,9 +162,7 @@ void Commander::build(World& w) {
     else if (!have[hrc]) want=hrc;
     else if (!have[vts]) want=vts;
     else if (s.credits*10>g.storage*8 && have[warehouse]<2) want=warehouse;
-    else if (!have[radar]) want=radar;
     else if (towers<std::min(style.towers,1+waves)) want=towers%2?rocket:gatling;
-    else if (level && !have[lab]) want=lab;
     else if (level && have[processor]<2) want=processor;
     else if (towers<style.towers) want=towers%2?rocket:gatling;
     else if (level==2 && have[vts]<2) want=vts;
@@ -163,7 +170,7 @@ void Commander::build(World& w) {
     else if (level==2 && have[hrc]<2) want=hrc;
     // Broke, and without a truck or anything to mine: sell what does not
     // earn, and make soldiers of it.
-    if ((!have[bullpup] || dry(w)) && s.credits<300) for (int k:{lab,radar,warehouse,gatling,rocket})
+    if ((!have[bullpup] || dry(w)) && s.credits<300) for (int k:{warehouse,gatling,rocket})
         if (const int id=w.first(side,k)) { w.sell(id); break; }
     if (want<0) return;
     if (want!=generator && g.power<g.load-spec[want].watts) want=generator;
@@ -171,7 +178,7 @@ void Commander::build(World& w) {
     const bool vital=!have[vts] || want==generator;
     if (s.credits<(vital?spec[want].price/2:spec[want].price+400)) return;
     if (w.requirement(side,want)) return;
-    if (const int p=place(w,want);valid(p)) w.order(yard->id,want,p);
+    if (valid(place(w,want))) w.order(yard->id,want);
 }
 int Commander::choose(const World& w,int where) {
     const int men=200+infantry,cars=250+vehicles;
@@ -204,10 +211,6 @@ void Commander::train(World& w) {
     const int rally=front(w);
     const bool poor=(!w.first(side,vts) || !plants) && !dry(w);
     for (auto& a:w.all) if (a.ready() && a.side==side) {
-        if (a.kind==lab && !a.n && factories>1 && level) {
-            for (int k:{count+1,int(count)}) if (!w.requirement(side,k) && s.credits>cost(k)+500) { w.order(a.id,k); break; }
-            continue;
-        }
         if (!factory(a.kind)) continue;
         if (valid(rally) && a.rally!=rally) w.direct(a.id,rally);
         if (a.n>1) continue;
