@@ -338,7 +338,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
-    const bool broke=(a.repair || a.n) && w.team[a.side].credits==0;
+    const bool broke=a.recruit<0 && (a.repair || a.n) && w.team[a.side].credits==0;
     if (!a.ready() || a.repair || !w.powered(a) || broke) {
         const int icon=!w.powered(a)?0:broke?1:2;
         if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,mid,y+13,false)) {
@@ -590,6 +590,7 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(1086,607,who,paper,2);
         c.label(1086,637,"HP "+to_string(a->hp)+"/"+to_string(a->def().hp)+"  ID "+to_string(a->id)+
                 (a->repair?"  REPAIRING":""),factionColor[v.world.banner[a->side]]);
+        if (w.blockedRally(*a,a->rally)) c.label(1290,637,"RALLY BLOCKED",red);
         const Actor* owner=a;
         if (owner->n && owner->kind==hq) {
             const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);
@@ -597,12 +598,21 @@ void control(Canvas& c,View& v,Actor* a) {
             const std::string label=owner->work>=full?"READY TO PLACE":!owner->enabled?"ON HOLD":
                 s.credits<next?"NO FUNDS":job(k);
             c.label(1086,663,label+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
+        } else if (owner->recruit>=0) {
+            // Never attach the next order's balance to the soldier at the door.
+            c.label(1086,661,job(owner->recruit)+" PAID   /   "+
+                    (owner->exitBlocked()?"EXIT BLOCKED":"DISPATCHING"),owner->exitBlocked()?red:gold);
+            if (owner->n) {
+                const int k=owner->queue[0];
+                const char* state=!owner->enabled?"HELD ":!owner->canPayTraining(s.credits)?"NO FUNDS ":"";
+                c.label(1086,685,"NEXT "+job(k)+" "+state+to_string(owner->paid)+"/"+to_string(cost(k))+
+                        (owner->repeat>=0?" REP Q":" Q")+to_string(owner->n),paper);
+                meter(c,1086,707,315,owner->work,duration(k),gold);
+            }
         } else if (owner->n) {
             const int k=owner->queue[0];
-            std::string label=owner->recruit>=0 && owner->dispatch>doorOpen?"EXIT BLOCKED":
-                !w.powered(*owner)?"OFFLINE":!owner->enabled?"ON HOLD":owner->work==duration(k)?"EXIT BLOCKED":
-                owner->kind==hrc && !s.credits?"NO FUNDS":
-                s.credits<(owner->work+1)*cost(k)/duration(k)-owner->paid?"NO FUNDS":job(k);
+            std::string label=!w.powered(*owner)?"OFFLINE":!owner->enabled?"ON HOLD":owner->work==duration(k)?"EXIT BLOCKED":
+                !owner->canPayTraining(s.credits)?"NO FUNDS":job(k);
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
@@ -610,7 +620,7 @@ void control(Canvas& c,View& v,Actor* a) {
             std::string state=action[a->action];
             if (!w.powered(*a)) state="OFFLINE";
             else if (factory(a->kind) && g.brownout()) state="LOW POWER   HALF SPEED";
-            if (a->dispatch) state=a->recruit>=0 && a->dispatch>doorOpen?"EXIT BLOCKED":"DISPATCHING";
+            if (a->dispatch) state="DISPATCHING";
             if (a->kind==processor && w.docked(a->id)) {
                 const auto* truck=w.get(w.docked(a->id));
                 state=truck->service<dockIn?"DOCKING":!truck->cargo?"DEPARTING":g.storage-s.credits<oreValue?"STORAGE FULL":"UNLOADING";
