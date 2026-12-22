@@ -113,17 +113,18 @@ void duelObjective() {
 }
 // Use the shipped maps with no fresh AI orders. The destinations below
 // stay live throughout the crossing. Clearing wait counters cannot pass it.
-void checkColumn(World& w,const char* label) {
+void checkColumn(Match& m,const char* label) {
+    auto& w=m.world;
     std::vector<std::pair<int,int>> orders;
     for (const auto& a:w.all) if (a.alive() && portable(a.kind)) orders.emplace_back(a.id,a.goal);
     int longest=0;
-    World saved;
+    Match saved;
     for (int i=0;i<2000;++i) {
         w.step();
-        if (w.ticks==150) check(decode(encode(w),saved) && saved==w,"save in queued column");
+        if (w.ticks==150) check(decode(encode(m),saved) && saved==m,"save in queued column");
         if (w.ticks>150 && w.ticks<=210) {
-            saved.step();
-            check(saved==w,"deterministic passage after load");
+            saved.world.step();
+            check(saved==m,"deterministic passage after load");
         }
         bool done=true;
         for (const auto& [id,goal]:orders) {
@@ -151,7 +152,7 @@ void mapTraffic() {
         const int b=w.spawn(0,mix[5-n%6],cell(14+n%6,28+n/6));
         check(a && b && !w.direct(a,cell(18,34)) && !w.direct(b,cell(12,10)),"pass orders");
     }
-    checkColumn(w,"GLACIER columns");
+    checkColumn(m,"GLACIER columns");
 
     // West base after mining the seam beside the ridge. The rocket vehicle
     // at (9,20) needs to leave the pocket through another formation.
@@ -167,7 +168,7 @@ void mapTraffic() {
     }
     const int rocketVehicle=w.spawn(0,hydra,cell(9,20));
     check(rocketVehicle && !w.direct(rocketVehicle,cell(15,28)),"escape the corner");
-    checkColumn(w,"DELTA corner");
+    checkColumn(m,"DELTA corner");
 }
 void historicalTraffic() {
     // Delta 2 and Glacier 1 previously stalled for 1150 and 698 ticks.
