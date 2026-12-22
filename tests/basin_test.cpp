@@ -851,6 +851,8 @@ void columns() {
         }
         if (left()) std::cerr<<"LOCKED n="<<n<<" gap="<<gap<<" shift="<<shift<<" left="<<left()<<"\n";
         check(!left(),"columns locked");
+        if (w.ticks>1700)
+            std::cout<<"COLUMNS n="<<n<<" gap="<<gap<<" shift="<<shift<<" ticks="<<w.ticks<<std::endl;
         worst=std::max(worst,w.ticks);
     }
     std::cout<<"JAM layouts=35 units=72 arrived=all slowest="<<worst<<"\n";

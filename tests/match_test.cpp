@@ -27,8 +27,8 @@ Match two(int index,int level,int fog,int seed) {
     return Match::begin(s);
 }
 // Both sides played by the computer. Nobody may be left standing in a queue.
-int duel(int map,int a,int b,int seed,int& longest) {
-    auto m=two(map,b,2,seed);
+int duel(int map,int a,int b,int seed,int& longest,bool four=false) {
+    auto m=four?Match::begin({Mode::skirmish,map,b,5000,2,seed}):two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
     int blocked=-1,atTick=0;
     while (!m.world.result && m.world.ticks<75000) {
@@ -45,8 +45,8 @@ int duel(int map,int a,int b,int seed,int& longest) {
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
-    if (longest>=500) std::cerr<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
-                               <<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
+    if (longest>=200 || four) std::cout<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
+                               <<" players="<<(four?4:2)<<" duration="<<m.world.ticks<<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
     return m.world.result;
 }
 void recovery() {
@@ -185,6 +185,18 @@ void historicalTraffic() {
         check(result==1 || result==2,"historical duel did not finish");
         check(wait<500,"base or pass queue regression");
     }
+}
+void passEndurance() {
+    int peak=0;
+    for (bool four:{false,true}) for (int seed=1;seed<=8;++seed) {
+        if (!four && (seed==1 || seed==7)) continue; // covered by historicalTraffic
+        int wait=0;
+        const int result=duel(1,2,2,seed,wait,four);
+        std::cout<<"PASS players="<<(four?4:2)<<" seed="<<seed<<" result="<<result<<" max_wait_ticks="<<wait<<std::endl;
+        check(result>0,"Glacier endurance battle did not finish");
+        peak=std::max(peak,wait);
+    }
+    check(peak<500,"Glacier endurance queue regression");
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
@@ -471,6 +483,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); fairStart(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); fairStart(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); passEndurance(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }
