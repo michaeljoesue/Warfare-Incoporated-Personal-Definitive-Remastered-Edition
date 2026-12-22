@@ -65,9 +65,9 @@ bool timedPair(const Body& a,const Body& b,int radius) {
             else if (clock.exit) end=std::min(end,stop-2*clock.exit);
         }
         auto [xx,yy]=relative(end);
-        const double dx=xx-x,dy=yy-y,len=dx*dx+dy*dy;
-        const double f=len?std::clamp(-(dx*x+dy*y)/len,0.,1.):0.;
-        const double u=x+dx*f,v=y+dy*f;
+        const double ex=xx-x,ey=yy-y,len=ex*ex+ey*ey;
+        const double f=len?std::clamp(-(ex*x+ey*y)/len,0.,1.):0.;
+        const double u=x+ex*f,v=y+ey*f;
         if (u*u+v*v+1e-8<radius*radius) return false;
         x=xx; y=yy; t=end;
     }
@@ -293,10 +293,10 @@ void Fleet::wave(Order& o) {
             const int k=id(a.end);
             if (&orders[a.group]==&o && !o.bay[k] && depth[k]<0) { depth[k]=0; queue.push_back(k); }
         }
-        int places=strength[&o-orders.data()],deepest=0;
-        for (std::size_t i=0;i<queue.size() && places;++i) {
+        int vacancies=strength[&o-orders.data()],deepest=0;
+        for (std::size_t i=0;i<queue.size() && vacancies;++i) {
             const int k=queue[i];
-            if (o.bay[k]) { --places; deepest=depth[k]; }
+            if (o.bay[k]) { --vacancies; deepest=depth[k]; }
             for (int set=links[k];set;set&=set-1) {
                 const int v=k+near[std::countr_zero(unsigned(set))];
                 if (depth[v]<0) { depth[v]=depth[k]+1; queue.push_back(v); }
@@ -506,7 +506,7 @@ bool Fleet::shift(int g,int car) {
     }
     if (car<0) return false;
     int k=seats[car];
-    std::vector<int> chain;
+    std::vector<int> path;
     // A place may be left again only to let somebody in who has been standing
     // outside for long. Then any gap on the way to a free place will do.
     const bool late=independent && cars[car].wait>=overdue && !o.bay[seats[car]];
@@ -515,11 +515,11 @@ bool Fleet::shift(int g,int car) {
         if (independent && (taken[k] || owner[k]<0 || cars[owner[k]].moving() ||
             (cars[owner[k]].group!=g && !pushable(owner[k],g)))) return false;
         if (!late && !deeper(o,k,o.step[k])) return false;
-        chain.push_back(k); k=o.step[k];
+        path.push_back(k); k=o.step[k];
     }
     if (independent && (taken[k] || owner[k]>=0)) return false;
     bool moved=false;
-    for (auto it=chain.rbegin();it!=chain.rend();++it) {
+    for (auto it=path.rbegin();it!=path.rend();++it) {
         int j=owner[*it];
         // An idle ally standing among them moves along with the rest.
         if (j>=0 && (cars[j].group==g || (independent && pushable(j,g))) && reserve(j,o.step[*it])) {
@@ -537,7 +537,7 @@ bool Fleet::passing(bool stalledTrucks) {
         escape.clear();
     }
     yielding=-1;
-    std::vector<unsigned char> lane(w*h);
+    std::vector<unsigned char> marked(w*h);
     std::vector<int> back(w*h);
     for (int i:priority) {
         const auto& a=cars[i];
@@ -546,9 +546,9 @@ bool Fleet::passing(bool stalledTrucks) {
         int k=seats[i];
         if (o.distance[k]==inf || o.bay[k]) continue;
         int blocker=-1;
-        std::fill(lane.begin(),lane.end(),0);
+        std::fill(marked.begin(),marked.end(),0);
         for (;;) {
-            lane[k]=1;
+            marked[k]=1;
             int j=owner[k];
             if (j>=0 && !cars[j].moving() && cars[j].group!=a.group && blocker<0 && orders[cars[j].group].goal>=0 &&
                 (!stalledTrucks || (cars[j].kind==Kind::miner && live[i].team==live[j].team))) blocker=j;
@@ -561,7 +561,7 @@ bool Fleet::passing(bool stalledTrucks) {
         queue.clear(); queue.push_back(start); back[start]=start;
         for (std::size_t j=0;j<queue.size();++j) {
             int v=queue[j];
-            if (!lane[v]) {
+            if (!marked[v]) {
                 for (;v!=start;v=back[v]) escape.push_back(v);
                 yielding=blocker;
                 if (reserve(blocker,escape.back())) { escape.pop_back(); ++yields; return true; }
@@ -620,7 +620,7 @@ bool Fleet::push(int i) {
     static constexpr int reach=600;
     std::vector<int> from(w*h,-1),open{next};
     from[next]=next; from[start]=start;
-    int hole=-1,spare=-1;
+    int hole=-1,backup=-1;
     for (std::size_t n=0;n<open.size() && n<reach && hole<0;++n)
         adjacent(field,open[n],[&](int v) {
             if (hole>=0 || from[v]>=0) return;
@@ -629,11 +629,11 @@ bool Fleet::push(int i) {
                 if (taken[v]) return;
                 from[v]=open[n];
                 if (!doors[v] && (claim[v]<0 || !senior(claim[v],cars[j].group))) hole=v;
-                else if (spare<0) spare=v;
+                else if (backup<0) backup=v;
             } else if (pushable(c,g)) { from[v]=open[n]; open.push_back(v); }
         });
     // Back along the lane only where there is no lay-by to turn into.
-    if (hole<0) hole=spare;
+    if (hole<0) hole=backup;
     if (hole<0) return false;
     bool moved=false;
     for (int v=hole;v!=next;v=from[v]) {

@@ -730,7 +730,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
                            b.kind==wall || tower(b.kind)?14:30;
             order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
         }
-    std::stable_sort(order.begin(),order.end(),[](auto& l,auto& r){return l.first<r.first;});
+    std::stable_sort(order.begin(),order.end(),[](auto& one,auto& other){return one.first<other.first;});
     std::array<bool,limit> painted{};
     for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
     // Ruins and living buildings have authored night materials. Smoke,
