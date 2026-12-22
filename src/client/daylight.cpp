@@ -163,6 +163,9 @@ struct Lighting::Buffer {
                     for (const auto& point:v.art.barracks.lamps(state,clock,!v.art.shortage[a.side])) {
                         const auto c=point.color;
                         halo(v,x+point.x,y+point.y,point.radius,{float(c.r),float(c.g),float(c.b)},lamps);
+                        // Only the low bench lamp reaches the walkway. The
+                        // tower windows scatter light around their own frames.
+                        if (point.byBench) glow(x+point.x-3,y+point.y+5,14,amber,f*.14f);
                     }
                     // Aim the two low lamps down the ramps, like the Generator
                     // foot lamps. Only the near shutter opens. Its blue interior

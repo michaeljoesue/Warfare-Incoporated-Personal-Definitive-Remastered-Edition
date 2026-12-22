@@ -1011,7 +1011,7 @@ static void haloCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
         v.lighting.paint(r,v,sky);
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&region),SDL_DestroySurface);
         check(im && im->w==region.w && im->h==region.h,"quarters halo readback");
-        int energy=0,nearRamp=0,farRamp=0;
+        int energy=0,nearRamp=0,farRamp=0,bench=0,tower=0;
         for (int y=0;y<region.h;++y) for (int x=0;x<region.w;++x) {
             Uint8 red{},green{},blue{},alpha{};
             check(SDL_ReadSurfacePixel(im.get(),x,y,&red,&green,&blue,&alpha),"quarters halo pixel");
@@ -1021,10 +1021,14 @@ static void haloCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
             // Sample past the ramp edges, clear of the door lenses and readers.
             if (std::abs(u-12)<=2 && std::abs(v0-44)<=2) nearRamp+=red-blue;
             if (std::abs(u-42)<=2 && std::abs(v0-21)<=2) farRamp+=red-blue;
+            if (std::abs(u+44)<=1 && std::abs(v0-16)<=1) bench+=red-blue;
+            if (std::abs(u+5)<=1 && std::abs(v0+18)<=1) tower+=red;
         }
-        if (!outage && !w.fog && phase==3.)
+        if (!outage && !w.fog && phase==3.) {
             check(nearRamp>20 && farRamp>20,"missing warm light beyond Barracks ramps");
-        else check(!nearRamp && !farRamp,"Barracks ramps still lit");
+            check(bench>20 && tower>45,"missing Barracks bench or tower halo");
+            std::printf("BARRACKS reach bench=%d tower=%d ramps=%d,%d\n",bench,tower,nearRamp,farRamp);
+        } else check(!nearRamp && !farRamp && !bench && !tower,"Barracks mains still lit");
         return energy;
     };
     const auto lit=optical(false),battery=optical(true);
@@ -1136,6 +1140,24 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         check(v.art.barracks.ready(),"missing Barracks T40");
         const auto& barracks=v.art.barracks;
         for (int state:{0,1}) {
+            auto fixedLamps=[&](int frame) {
+                std::array<int,4> levels{};
+                for (const auto& l:barracks.lamps(state,{frame},true)) {
+                    if (l.byBench) {
+                        check(std::hypot(l.x+37,l.y-8)<2 && l.radius>=13 && l.color.r>l.color.b,
+                              "bench light lost in window glow");
+                        levels[0]+=l.color.r;
+                    } else if (l.x>-14 && l.x<4 && l.y<-6 && l.y>-14) {
+                        check(l.radius>=14 && l.radius<=17,"tower glow reach");
+                        levels[l.x< -8?1:l.x<0?2:3]+=l.color.r;
+                    }
+                }
+                return levels;
+            };
+            const auto steady=fixedLamps(-1);
+            check(steady[0]>25 && steady[1] && steady[2] && steady[3],"missing bench or tower pane");
+            for (int frame:{0,18,Clock::last+22,Clock::queued+22,Clock::queued+62})
+                check(fixedLamps(frame)==steady,"training altered fixed Barracks lamps");
             auto windows=[&](int frame) {
                 int light=0;
                 for (const auto& l:barracks.lamps(state,{frame},true))
