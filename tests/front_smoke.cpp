@@ -3076,6 +3076,9 @@ static void syntheticYardCheck(SDL_Renderer* r,const std::filesystem::path& root
             for (const auto& rec:records) out.write(reinterpret_cast<const char*>(rec.data()),std::streamsize(rec.size()));
         }
     }
+    // The packs keep their files open until destroyed. Windows refuses to
+    // delete open files, so they live in this block only.
+    {
     wi::basin::ui::YardArt partial,whole;
     partial.load(dir); whole.load(dir);
     check(partial.ready() && whole.ready(),"synthetic yard pack");
@@ -3111,6 +3114,7 @@ static void syntheticYardCheck(SDL_Renderer* r,const std::filesystem::path& root
     }
     check(SDL_SetRenderScale(r,1,1),"synthetic yard reset");
     std::printf("SYNTHETIC YARD frames=%d identical=ok partial=%.1fms whole=%.1fms\n",frames,timed[0]/frames,timed[1]/frames);
+    }
     fs::remove_all(dir);
 }
 
