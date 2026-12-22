@@ -13,8 +13,8 @@
 
 namespace wi::basin::ui {
 YardClock::YardClock(double age,double progress) {
-    // 12.5 ticks/s. Each fan has 30 poses per revolution. The independent
-    // 360-pose work loop takes 150 paid ticks at 30 Hz. Idle is pose zero.
+    // Raw CY02 atlas sampler for material inspection. Live playback uses
+    // at() below, with independent age and production clocks.
     const GeneratorClock shared(age);
     blink=shared.blink;
     cool=shared.cool;
@@ -22,18 +22,18 @@ YardClock::YardClock(double age,double progress) {
     work=int(std::fmod(std::max(0.,progress),150.)*30/12.5+1e-6)%360;
 }
 YardClock YardClock::at(const World& w,const Actor& a,float subTick) {
-    double progress=0;
-    bool stalled=false;
-    // The crane works while the yard makes a building, and rests once it
-    // is ready to place.
-    if (a.n && a.work<duration(a.queue[0])*100) {
+    YardClock clock(double(w.ticks-a.born)+subTick);
+    const auto frames=[](double ticks) { return int(ticks*30/12.5+1e-6); };
+    if (a.yard.ready>=0) {
+        clock.work=a.yard.returning(frames(w.ticks-a.yard.ready+double(subTick)));
+        clock.lift=clock.work>=150 && clock.work<270;
+    } else if (a.n && a.work<duration(a.queue[0])*100) {
         const int kind=a.queue[0],full=duration(kind)*100,step=w.constructionPace(a.side);
         const int next=int(std::int64_t(cost(kind))*std::min(full,a.work+step)/full)-a.paid;
-        stalled=!a.enabled || !step || w.team[a.side].credits<next;
-        progress=(a.work+(stalled?0.:double(subTick)*step))/100.;
+        clock.stalled=!a.enabled || !step || w.team[a.side].credits<next;
+        const double paid=(a.work+(clock.stalled?0.:double(subTick)*step))/100.;
+        clock.work=YardCycle::working(frames(paid-a.yard.delay));
     }
-    YardClock clock(double(w.ticks-a.born)+subTick,progress);
-    clock.stalled=stalled;
     return clock;
 }
 namespace {
@@ -176,7 +176,7 @@ struct Bank {
         for (int y=y0;y<y1;++y) {
             const int start=y*size+x0;
             touch(7*count+start,x1-x0);
-            if (clock.stalled) {
+            if (clock.suppressArc()) {
                 touch(4*start,4*(x1-x0));
                 touch(4*count+3*start,3*(x1-x0));
             }
@@ -187,7 +187,7 @@ struct Bank {
                 const int i=y*size+x;
                 const auto& dry=clean[(y-top)*width+x-left];
                 auto& mask=scratch[7*count+i];
-                if (!clock.stalled) {
+                if (!clock.suppressArc()) {
                     // White-hot metal has no faction dye. In the fringe only
                     // retain paint that was already present before the flash.
                     const float metal=std::clamp((d2-49.f)/72.f,0.f,1.f);
@@ -211,7 +211,7 @@ struct Bank {
 };
 struct Key {
     int state,side,night,work,fan,level;
-    bool power,stalled;
+    bool power,suppressArc;
     float pulse,cold;
     bool operator==(const Key&) const=default;
 };
@@ -258,7 +258,7 @@ struct Frame {
                     // Welding and its negative correction are authored into
                     // the work pose. Keep both independent of the gate pulse.
                     const float main=key.power?(1-cover)*mix(4*N+j,lamp):0;
-                    const float arc=key.stalled?0.f:mix(11*N+j,n)-mix(14*N+j,n);
+                    const float arc=key.suppressArc?0.f:mix(11*N+j,n)-mix(14*N+j,n);
                     const float door=key.cold>0?key.cold*mix(17*N+j,n):0;
                     return channel(v+response*reflectedLight+main+key.pulse*night[8*N+j]+arc+door+halo*tint);
                 };
@@ -390,7 +390,7 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
     if (state==2) clock={};
     const int level=material::tier(r,extent,256);
     const Key key{state,side,material::channel(darkness*255),clock.work,clock.fan,level,
-                  powered && state!=2,clock.stalled,state==2?0.f:beacon(clock,darkness),entrance(clock,state,powered)};
+                  powered && state!=2,clock.suppressArc(),state==2?0.f:beacon(clock,darkness),entrance(clock,state,powered)};
     const SDL_FRect dst{x+64-half,y+64-half,extent,extent};
     try {
         auto* t=pack->get(r,key,clock);
@@ -403,7 +403,7 @@ bool YardArt::draw(SDL_Renderer* r,float x,float y,int side,int state,YardClock 
 const std::array<YardLamp,7>& YardArt::lamps() const { return pack->fixed; }
 YardLights YardArt::lights(YardClock clock) const {
     auto result=pack->tracks.at(clock.work);
-    if (clock.stalled) result.arc=0;
+    if (clock.suppressArc()) result.arc=0;
     return result;
 }
 float YardArt::beacon(YardClock clock,float darkness) const {

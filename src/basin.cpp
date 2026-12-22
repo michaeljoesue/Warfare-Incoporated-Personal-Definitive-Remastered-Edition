@@ -27,7 +27,40 @@ void finish(Actor& a) {
     for (int i=1;i<a.n;++i) a.queue[i-1]=a.queue[i];
     if (a.n) a.queue[--a.n]=0;
     a.paid=a.work=0;
+    a.yard.delay=0;
 }
+}
+int YardCycle::returning(int frame) const {
+    if (pose<0) return 0;
+    // Early completion finishes positioning, without entering a weld pass.
+    if (pose<150) {
+        if (pose+frame<150) return pose+frame;
+        frame-=150-pose;
+    } else if (pose>=154 && pose<=260) {
+        // T48 dryExitByOffset. Retrace the first pass or continue out of
+        // the second. Move quickly off the seam, then lift one pose/frame.
+        int p=pose;
+        if (p<210) {
+            while (p>180) {
+                if (!frame) return p;
+                --frame;
+                p-=p>=183?3:2;
+            }
+            const int lift=std::min(27,pose-153);
+            if (frame<lift) return p-frame;
+            frame-=lift;
+        } else {
+            while (p<238) {
+                if (!frame) return p;
+                --frame;
+                p+=p<=235?3:2;
+            }
+            const int end=pose<238 && pose%3==2?260:261;
+            if (p+frame<=end) return p+frame;
+            frame-=end-p+1;
+        }
+    }
+    return frame<90?270+frame:0;
 }
 void Actor::clearOrders() {
     action=idle; target=0; goal=post=patch=-1; timer=wait=stops=service=ticket=0;
@@ -247,7 +280,7 @@ void World::retire(Actor& a,bool take,int owner) {
         b.home=b.service=b.ticket=0;
     }
     if (take) {
-        a.dispatch=0; a.recruit=-1;
+        a.dispatch=0; a.recruit=-1; a.yard={};
         a.side=owner; a.repair=a.n=a.paid=a.work=a.freeMiner=0; a.enabled=1;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
         ++team[owner].captured; ++team[prev].lost; ++team[owner].kills; signal(a,taken);
@@ -334,6 +367,12 @@ void World::produce(Actor& a) {
         }
         if (++a.dispatch>doorCycle) a.dispatch=0;
     }
+    // The crane returns even after placement, without consuming funds or
+    // blocking another order. Start its next pickup only when it is free.
+    if (a.yard.ready>=0 && !a.yard.returning((ticks-a.yard.ready)*12/5)) {
+        a.yard={};
+        if (a.n && a.work<duration(a.queue[0])*100) a.yard.delay=a.work/100;
+    }
     if (!a.n || !powered(a) || !a.enabled) return;
     const int k=a.queue[0],time=duration(k);
     if (a.kind==hq) {
@@ -347,7 +386,10 @@ void World::produce(Actor& a) {
         if (s.credits<payment-a.paid) return;
         book(a.side,payment-a.paid,false);
         a.paid=payment; a.work=next;
-        if (a.work==full) signal(a,built);
+        if (a.work==full) {
+            a.yard={0,YardCycle::working((time-a.yard.delay)*12/5),ticks};
+            signal(a,built);
+        }
         return;
     }
     // Factories run at half rate in a brownout.

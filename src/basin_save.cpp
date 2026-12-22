@@ -46,7 +46,10 @@ template<class W,class F> void fields(W& w,F visit) {
               a.rally,a.repair,a.freeMiner,a.wait,a.stops,a.enabled);
         visit(a.motion.duration,a.motion.entry,a.motion.exit);
         visit(a.credit,a.oldDir,a.ticket,a.service,a.receipt,a.repeat,a.born,a.last);
-        visit(a.dispatch,a.recruit,a.exitFrom);
+        // Producer-specific slots. Legacy yards stored 0 -1 -1 here,
+        // which is also the default cycle for an idle or working yard.
+        if (a.kind==hq) visit(a.yard.delay,a.yard.pose,a.yard.ready);
+        else visit(a.dispatch,a.recruit,a.exitFrom);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
         visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
@@ -99,6 +102,14 @@ bool sane(const World& w) {
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
+        if (a.kind==hq) {
+            const auto& cycle=a.yard;
+            if (cycle.delay<0 || cycle.delay>100 || cycle.delay>a.work/100 ||
+                cycle.pose< -1 || cycle.pose>=270 || cycle.ready< -1 ||
+                (cycle.ready<0)!=(cycle.pose<0)) return false;
+            if (cycle.ready>=0 && (cycle.delay || cycle.ready<a.born || cycle.ready>w.ticks ||
+                w.ticks-cycle.ready>100 || !cycle.returning((w.ticks-cycle.ready)*12/5))) return false;
+        }
         if (a.dispatch<0 || a.dispatch>doorCycle || a.recruit< -1 || a.recruit>raider ||
             (a.dispatch && a.kind!=hrc) ||
             (a.recruit>=0 ? !a.dispatch || a.dispatch>doorOpen+1 : a.dispatch && a.dispatch<=doorOpen) ||

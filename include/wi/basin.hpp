@@ -98,6 +98,15 @@ struct Effect {
 // Dispatch is 63 samples at 30 Hz. A recruit enters the field during
 // samples 15..42, crossing the threshold before the shutters close.
 constexpr int doorOpen=7,doorCycle=27,walkOut=10;
+// T48 uses the same 360 CY02 poses at 30 Hz, but loops only the weld.
+struct YardCycle {
+    int delay=0;           // paid ticks of the next job during the previous return
+    int pose=-1,ready=-1;  // work pose and world tick at completion
+    static int working(int frame) { return frame<150?frame:150+(frame-150)%120; }
+    // Return the next dry/finish pose, or zero once parked.
+    int returning(int frame) const;
+    bool operator==(const YardCycle&) const=default;
+};
 struct Actor {
     int id=0,side=0,kind=0,pos=0,hp=0;
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
@@ -109,6 +118,7 @@ struct Actor {
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int dispatch=0,recruit=-1,exitFrom=-1;
+    YardCycle yard;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     // pos is always the cell under the hull and next the one it will stop
     // in. The leg between them runs from one map pixel to another, 32 to a
