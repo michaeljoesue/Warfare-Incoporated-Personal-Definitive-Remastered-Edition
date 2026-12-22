@@ -27,6 +27,20 @@ void frame(Front& f,SDL_Renderer* r,const char* name) {
 }
 }
 // Exercise the same three landscapes in the asset-free cloud build.
+// Each building answers with its own name from the original sound list, and
+// stays silent where the original is.
+static void structureSoundTest() {
+    using namespace wi::basin; using wi::basin::ui::structureSound;
+    check(structureSound(hq,"Select")=="HeadquartersSelect" && structureSound(hrc,"Damaged")=="HumanResourceCenterDamaged" &&
+          structureSound(processor,"Repair")=="GalaxiteProcessorRepair" && structureSound(generator,"AbortRepair")=="ReactorAbortRepair" &&
+          structureSound(radar,"Destroyed")=="RadarDestroyed" && structureSound(lab,"Select")=="ResearchCenterSelect" &&
+          structureSound(command,"Damaged")=="ResearchCenterDamaged" && structureSound(vts,"Repair")=="VehicleTransportStationRepair" &&
+          structureSound(warehouse,"Destroyed")=="GalaxiteWarehouseDestroyed" && structureSound(gatling,"Select")=="MachineGunTowerSelect" &&
+          structureSound(rocket,"Damaged")=="RocketTowerDamaged","building sound names");
+    check(structureSound(wall,"Destroyed")=="MachineGunTowerDestroyed" && structureSound(wall,"Select").empty() &&
+          structureSound(wall,"Damaged").empty() && structureSound(replicator,"Destroyed").empty() &&
+          structureSound(replicator,"Select").empty() && structureSound(eagle,"Select").empty(),"silent building sounds");
+}
 static void terrainTest(SDL_Renderer* r) {
     namespace b=wi::basin;
     b::World field;
@@ -2582,6 +2596,7 @@ void smoke(SDL_Renderer* r) {
     check(!f.running,"quit");
     std::filesystem::remove(root/"front.ini");
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
+    structureSoundTest();
     terrainTest(r);
     healthBarCheck(r,root);
     fourPlayerCheck(r,root,false);

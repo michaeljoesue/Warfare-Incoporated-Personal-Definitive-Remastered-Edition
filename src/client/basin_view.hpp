@@ -20,6 +20,17 @@ inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
 inline constexpr Uint32 factionColor[]{0x63e4c6,0xff8172,0xffcf48,0xc88bff};
+// A building's own recording for Select, Damaged, Destroyed, Repair or
+// AbortRepair, named as in the original sound list. Empty means the original
+// is silent: walls when selected or damaged, the replicator throughout.
+inline std::string structureSound(int k,std::string_view cue) {
+    const char* owner=k==hq?"Headquarters":k==hrc?"HumanResourceCenter":k==processor?"GalaxiteProcessor":
+        k==generator?"Reactor":k==radar?"Radar":k==lab || k==command?"ResearchCenter":
+        k==vts?"VehicleTransportStation":k==warehouse?"GalaxiteWarehouse":
+        k==gatling || k==wall?"MachineGunTower":k==rocket?"RocketTower":nullptr;
+    if (!owner || (k==wall && (cue=="Select" || cue=="Damaged"))) return {};
+    return std::string(owner)+std::string(cue);
+}
 enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,badge,padLight,symbol,tracer };
 struct Art {
     struct Layer {
