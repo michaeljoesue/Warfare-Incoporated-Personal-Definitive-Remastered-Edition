@@ -398,6 +398,20 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         w=later;
         std::printf("SLOTS backup=ok damaged=refused missing=refused\n");
     }
+    {
+        // TRAIN works like BUILD: a fill bar, right click holds, then cancels one.
+        auto rightItem=[&](int n){ click(f,1135.f+172*(n%2),158.f+58*(n/2),true); };
+        panelTab(1); const int bar=w.first(0,b::hrc);
+        w.team[0].credits=5000; item(0); item(0); check(w.get(bar)->n>=2 && v.items()[0].detail.find("   X")!=std::string::npos,"queued count");
+        key(f,SDLK_SPACE); for (int i=0;i<30;++i) f.tick(); key(f,SDLK_SPACE);
+        check(v.items()[0].progress>0,"train list progress");
+        const int queued=w.get(bar)->n;
+        rightItem(0); check(!w.get(bar)->enabled && v.items()[0].held,"right click holds training");
+        rightItem(0); check(w.get(bar)->n==queued-1,"right click cancels one");
+        item(0); check(w.get(bar)->enabled && w.get(bar)->n==queued-1,"left click resumes");
+        rightItem(1); check(v.message=="NOT IN PRODUCTION","nothing to hold");
+        w=later; panelTab(0);
+    }
     key(f,SDLK_F4); check(w.fog==2 && !w.visible(0,b::cell(58,51)),"original fog");
     key(f,SDLK_F4); check(w.fog==1 && !w.visible(0,b::cell(58,51)),"modern fog");
     key(f,SDLK_F4); check(!w.fog,"reveal switch");

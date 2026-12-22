@@ -180,8 +180,31 @@ bool World::cancel(int id) {
     if (a->n>1) { a->queue[--a->n]=0; return true; }
     book(a->side,a->paid,true);
     finish(*a);
-    if (a->kind==hq) a->enabled=1;
+    a->enabled=1;
     return true;
+}
+int World::hold(int side,int k) {
+    if (k<0 || k>=count || !factory(source(k))) return 0;
+    auto making=[&](const Actor& b) { return b.ready() && b.side==side && factory(b.kind) && b.n; };
+    bool held=false;
+    for (auto& b:all) if (making(b) && b.queue[0]==k && b.enabled) { b.enabled=0; held=true; }
+    if (held) return 1;
+    // The unpaid tail goes first, so the job on hold is cancelled last.
+    for (auto& b:all) if (making(b)) for (int i=b.n-1;i>0;--i) if (b.queue[i]==k) {
+        for (int j=i+1;j<b.n;++j) b.queue[j-1]=b.queue[j];
+        b.queue[--b.n]=0; b.repeat=-1; return 2;
+    }
+    for (auto& b:all) if (making(b) && b.queue[0]==k) {
+        book(side,b.paid,true); finish(b); b.enabled=1; b.repeat=-1; return 2;
+    }
+    return 0;
+}
+bool World::resume(int side,int k) {
+    bool resumed=false;
+    for (auto& b:all) if (b.ready() && b.side==side && factory(b.kind) && b.n && b.queue[0]==k && !b.enabled) {
+        b.enabled=1; resumed=true;
+    }
+    return resumed;
 }
 int World::building(int side) const {
     for (const auto& a:all) if (a.ready() && a.side==side && a.kind==hq && a.n) return a.id;
@@ -311,7 +334,7 @@ void World::produce(Actor& a) {
         }
         if (++a.dispatch>doorCycle) a.dispatch=0;
     }
-    if (!a.n || !powered(a)) return;
+    if (!a.n || !powered(a) || !a.enabled) return;
     const int k=a.queue[0],time=duration(k);
     if (a.kind==hq) {
         // Built in the yard, paid as it goes and placed when complete.

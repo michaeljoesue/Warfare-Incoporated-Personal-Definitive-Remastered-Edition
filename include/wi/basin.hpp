@@ -103,8 +103,8 @@ struct Actor {
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
     atlas::Timing motion{};
     int next=-1,dir=2,delay=0,aim=-1,flash=0;
-    // A yard's work runs to its building's duration times 100, and enabled
-    // is 0 while that building is on hold.
+    // A yard's work runs to its building's duration times 100. enabled is 0
+    // while a yard's building or a factory's current job is on hold.
     int work=0,paid=0,n=0,rally=-1,repair=0,freeMiner=0;
     int wait=0,stops=0,enabled=1;
     int last=-1;
@@ -261,6 +261,12 @@ struct World {
     const char* order(int id,int kind,int pos=-1);
     const char* direct(int id,int dest,bool append=false,bool attackMove=false);
     bool cancel(int id);
+    // OpenD2K's right click on a unit: the first holds every factory of the
+    // side making it, later ones take one off the queues, the unpaid tail
+    // first. 0 when none is queued, 1 when held, 2 when one is removed.
+    int hold(int side,int kind);
+    // Takes a held unit off hold. False when none of that kind is held.
+    bool resume(int side,int kind);
     bool sell(int id);
     bool deploy(int id,int at=-1);
     // Drive to a chosen site and unfold there. at is the HQ's north-west tile.

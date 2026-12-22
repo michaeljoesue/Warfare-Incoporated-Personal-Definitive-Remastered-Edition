@@ -602,6 +602,32 @@ void assignedMine() {
     check(w.ore[cell(14,6)]<50 && w.ore[cell(3,6)]==50 && w.safe(),"return to assigned patch");
     std::cout<<"PLAY assigned_mine=ok unload=ok return=ok\n";
 }
+// OpenD2K's right click on a unit: hold, then cancel one at a time, the
+// unpaid tail first and the paid job last with a refund.
+void unitHold() {
+    World w;
+    w.spawn(0,generator,cell(1,2));
+    const int vts1=w.spawn(0,vts,cell(6,6));
+    w.team[0].credits=5000;
+    check(!w.order(vts1,eagle) && !w.order(vts1,hydra) && !w.order(vts1,eagle),"queue");
+    run(w,10);
+    const int paid=w.get(vts1)->paid,work=w.get(vts1)->work;
+    check(paid>0 && w.hold(0,eagle)==1 && !w.get(vts1)->enabled,"hold");
+    run(w,30);
+    check(w.get(vts1)->work==work && w.get(vts1)->paid==paid,"held job waits");
+    std::string bytes=encode(w); World back;
+    check(decode(bytes,back) && back==w,"held save");
+    check(w.resume(0,eagle) && w.get(vts1)->enabled && !w.resume(0,eagle),"resume");
+    run(w,1); check(w.get(vts1)->work==work+1,"runs again");
+    check(w.hold(0,eagle)==1,"hold again");
+    const int before=w.team[0].credits;
+    check(w.hold(0,eagle)==2 && w.get(vts1)->n==2 && w.get(vts1)->queue[1]==hydra && w.team[0].credits==before,"tail first");
+    const int owed=w.get(vts1)->paid;
+    check(w.hold(0,eagle)==2 && w.get(vts1)->n==1 && w.get(vts1)->queue[0]==hydra && w.get(vts1)->enabled &&
+          w.team[0].credits==before+owed && !w.get(vts1)->paid,"paid job refunded");
+    check(!w.hold(0,eagle) && !w.hold(0,generator),"nothing to hold");
+    std::cout<<"PLAY unit_hold=ok tail_first=ok refund="<<owed<<"\n";
+}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -746,7 +772,7 @@ int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
         CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
-        CASE(commandChain),CASE(assignedMine),CASE(cruise),
+        CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
 #undef CASE
