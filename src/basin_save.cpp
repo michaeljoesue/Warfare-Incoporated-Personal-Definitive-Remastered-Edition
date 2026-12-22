@@ -17,7 +17,7 @@ std::uint32_t digest(const std::string& s) {
 template<class W,class F> void fields(W& w,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.delivered,b.spent);
-    for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies);
+    for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured);
     visit(w.fog,w.bases,w.result);
     if (w.sides()>2) visit(w.eliminated);
     int effects=int(w.effects.size());
@@ -89,13 +89,13 @@ bool sane(const World& w) {
             (w.rock[p]!=0 && w.rock[p]!=1) || (w.rock[p] && w.vein[p])) return false;
     }
     for (const auto& b:w.team)
-        for (int n:{b.trained,b.builtCount,b.kills,b.lost,b.captured,b.copies})
+        for (int n:{b.trained,b.builtCount,b.kills,b.lost,b.captured})
             if (n<0 || n>10000000) return false;
     for (const auto& e:w.effects)
         if (e.kind<0 || e.kind>=count || e.side<0 || e.side>=w.sides() || !valid(e.origin) ||
             !valid(e.dest) || e.start<0 || e.start>w.ticks+8 || e.due<e.start || e.due>e.start+32 ||
             e.end<=w.ticks || e.end>e.due+corpse || e.from<0 || e.from>=w.serial || e.target<0 || e.target>=w.serial ||
-            (e.damage<destroyed || e.damage>wounded)) return false;
+            (e.damage<destroyed || e.damage>placed)) return false;
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
@@ -118,7 +118,7 @@ bool sane(const World& w) {
             a.credit<0 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
             ((a.ticket || a.service) && (a.kind!=bullpup || a.action!=haul)) ||
             a.service<0 || a.service>dockIn+dockOut || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
-            a.enabled<0 || a.enabled>1 || (!a.enabled && a.kind!=replicator && (a.kind!=hq || !a.n)) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
+            a.enabled<0 || a.enabled>1 || (!a.enabled && (a.kind!=hq || !a.n)) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         if (a.press<0 || a.press>40 || a.turret<0 || a.turret>15 || a.lock<0 || a.lock>=w.serial ||
             a.alarm<0 || a.alarm>w.ticks || (a.action==settling && a.kind!=dominion)) return false;
@@ -142,9 +142,9 @@ bool sane(const World& w) {
         for (int i=0;i<a.stops;++i) {
             const int mode=a.orders[i],id=a.refs[i];
             if (!valid(a.route[i]) || id<0 || id>=w.serial ||
-                ((mode==attack || mode==duplicate)!=(id!=0)) ||
+                ((mode==attack)!=(id!=0)) ||
                 !(mode==travel || mode==sweep || (mode==attack && a.def().range) ||
-                  mode==duplicate || (mode==seek && a.kind==bullpup))) return false;
+                  (mode==seek && a.kind==bullpup))) return false;
         }
         for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
             // Two units under way may brush past each other in one cell.
@@ -176,7 +176,8 @@ bool sane(const World& w) {
 }
 }
 // One layout for every world. Older saves held research, the Surveillance
-// Center and the two agents, and are no longer read.
+// Center, the two agents, the Command Center and the Replicator, and are no
+// longer read.
 std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
@@ -185,13 +186,13 @@ std::string encode(const World& w) {
     out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return "BASIN-12 "+std::to_string(digest(data))+"\n"+data;
+    return "BASIN-13 "+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
-    if (bytes.substr(0,pos)!="BASIN-12 "+std::to_string(digest(data))) return false;
+    if (bytes.substr(0,pos)!="BASIN-13 "+std::to_string(digest(data))) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
@@ -211,6 +212,14 @@ bool decode(const std::string& bytes,World& out) {
     if (!in || !sane(w) || encode(w)!=bytes) return false;
     out=w; return true;
 }
+bool incompatibleSave(const std::filesystem::path& file) {
+    std::ifstream in(file,std::ios::binary);
+    char header[17]{};
+    if (!in.getline(header,sizeof(header),' ')) return false;
+    const std::string version(header);
+    return (version.starts_with("BASIN-") && version!="BASIN-13") ||
+           (version.starts_with("MATCH-") && version!="MATCH-4");
+}
 bool read(const std::filesystem::path& file,World& w) {
     try {
         const auto n=std::filesystem::file_size(file);
@@ -229,6 +238,11 @@ bool write(const std::filesystem::path& file,const World& w) {
         out<<encode(w); out.close();
         World test;
         if (!out || !read(tmp,test) || test!=w) return false;
+        // Keep the old ruleset's saves separate from the rolling backup.
+        for (auto path:{file,old}) if (incompatibleSave(path)) {
+            auto archive=path; archive+=".previous";
+            if (!fs::exists(archive)) fs::copy_file(path,archive);
+        }
         if (fs::exists(file) && read(file,test)) fs::copy_file(file,old,fs::copy_options::overwrite_existing);
         fs::rename(tmp,file);
         return true;

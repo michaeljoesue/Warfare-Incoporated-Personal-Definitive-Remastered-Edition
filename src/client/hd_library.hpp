@@ -53,6 +53,10 @@ public:
     void load(const std::filesystem::path& dir,const Resolver& code);
     void clear() { *this={}; }
     bool empty() const { return strips.empty(); }
+    bool hasPack(const std::string& name) const {
+        const auto it=packs.find(name);
+        return it!=packs.end() && !it->second.empty();
+    }
     bool has(int code) const { return strips.contains(code); }
     int length(int code) const;
     // frame is the classic frame with the part already elapsed, out of count.

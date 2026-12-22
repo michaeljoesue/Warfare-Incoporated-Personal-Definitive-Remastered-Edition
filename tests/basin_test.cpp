@@ -56,16 +56,6 @@ void stability() {
         resume(w,140); run(w,900);
         check(w.team[0].delivered==1000 && !truck->cargo && w.safe(),"stranded load");
     }
-    {
-        World w;
-        auto* gate=w.get(w.spawn(0,replicator,cell(10,6)));
-        const int owner=w.spawn(0,dominion,cell(13,10)),opponent=w.spawn(1,dominion,cell(11,10));
-        check(gate && owner && opponent,"gate layout");
-        gate->enabled=0; run(w,30);
-        check(w.at(cell(13,10))==owner && w.at(cell(11,10))==opponent,"offline push");
-        gate->enabled=1; run(w,100);
-        check(w.at(cell(11,10))==opponent && !w.at(cell(13,10)),"hostile push");
-    }
     for (bool advance:{false,true}) {
         World w; w.fog=1;
         const int car=w.spawn(0,eagle,cell(8,10)),dest=cell(20,10);
@@ -83,7 +73,7 @@ void stability() {
         const int car=w.spawn(0,k,cell(8,10)),victim=w.spawn(1,dominion,cell(10,10));
         check(car && victim && burst(w,car,victim)==burstHit(k,dominion),"displayed burst");
     }
-    std::cout<<"STABILITY capacity=8 cases balanced routes=divided+retarget replicator=owned fog=blind bursts=exact\n";
+    std::cout<<"STABILITY capacity=8 cases balanced routes=divided+retarget fog=blind bursts=exact\n";
 }
 void solarClock() {
     Daylight d{Daylight::day,12,17};
@@ -93,7 +83,7 @@ void solarClock() {
     d.changePeriod(2267,24);
     check(d.validAt(2267) && d.position(2267)==2 && d.position(6767)==3,"keep light changing speed");
     auto w=World::start(1);
-    check(w.light.minutes==12 && encode(w).starts_with("BASIN-12 "),"new outpost lighting");
+    check(w.light.minutes==12 && encode(w).starts_with("BASIN-13 "),"new outpost lighting");
     auto other=w; other.light={Daylight::night,0};
     run(w,160); run(other,160); other.light=w.light;
     check(w==other,"lights changed simulation");
@@ -112,14 +102,14 @@ void solarClock() {
 }
 void waterways() {
     World w;
-    check(encode(w).starts_with("BASIN-12 "),"world encoding");
+    check(encode(w).starts_with("BASIN-13 "),"world encoding");
     for (int y=0;y<height;++y) for (int x=24;x<=28;++x)
         check(w.landscape(cell(x,y),'~'),"river");
     for (int x=24;x<=28;++x) for (int y=16;y<=18;++y)
         check(w.landscape(cell(x,y),'='),"bridge deck");
     check(!w.landscape(cell(1,1),'=') && !w.fits(generator,cell(25,16)) &&
           w.fits(bullpup,cell(25,16)) && !w.fits(guard,cell(25,15)),"bridge and river rules");
-    check(encode(w).starts_with("BASIN-12 ") && encode(w).find(w.land)!=std::string::npos,"custom world encoding");
+    check(encode(w).starts_with("BASIN-13 ") && encode(w).find(w.land)!=std::string::npos,"custom world encoding");
     for (int kind:{guard,broadsword,bullpup}) {
         auto test=w;
         const int id=test.spawn(0,kind,cell(19,17)),goal=cell(34,17);
@@ -147,7 +137,7 @@ void building() {
     const int mobile=edge.spawn(0,dominion,cell(63,63));
     check(!edge.canSettle(mobile,cell(61,60)) && !edge.canSettle(mobile,cell(60,61)) &&
           edge.deploy(mobile) && edge.get(mobile)->pos==cell(60,60) && edge.at(cell(63,63))==mobile,"yard at edge");
-    check(w.requirement(0,processor) && w.requirement(0,wall) && w.requirement(0,command),"locks");
+    check(w.requirement(0,processor) && w.requirement(0,wall) && w.requirement(0,gatling),"locks");
     // OpenD2K: the yard builds first, then the building is placed.
     check(w.order(id,processor),"needs a generator");
     check(!w.order(id,generator) && w.building(0)==id && w.order(id,warehouse),"one at a time");
@@ -316,19 +306,7 @@ void combat() {
     w.paint(cell(7,3),-1); check(!w.deploy(truck),"overlap");
     w.get(truck)->hp=80; w.paint(cell(7,3),0);
     check(w.deploy(truck) && w.first(0,hq)==truck && w.get(truck)->hp==200,"deploy");
-    int gun=w.spawn(0,eagle,cell(11,4));
-    check(!w.spawn(0,replicator,cell(17,7)),"portal overlap");
-    int portal=w.spawn(0,replicator,cell(10,7));
-    check(!w.direct(gun,cell(12,7)) && portal,"replicate");
-    w.get(portal)->enabled=0;
-    run(w,150); check(w.get(gun)->pos==cell(12,6) && w.team[0].credits==7500,"disabled");
-    w.get(portal)->enabled=1;
-    int stopper=w.spawn(0,guard,cell(11,11));
-    w.step(); check(!w.at(cell(13,11)) && w.team[0].credits==7500,"jammed");
-    w.erase(stopper);
-    w.step(); check(w.at(cell(11,11))==gun && w.at(cell(13,11)) && w.team[0].credits==7400,"copy");
-    resume(w,10);
-    std::cout<<"BASIN roster=25 weapons=ok deploy=ok copy=ok capture=ok\n";
+    std::cout<<"BASIN roster=19 weapons=ok deploy=ok capture=ok\n";
 }
 void exceptions() {
     World w;
@@ -345,8 +323,6 @@ void exceptions() {
     check(!w.direct(foe,cell(9,6)),"raid processor");
     w.step(); check(!w.get(foe) && w.get(plant)->side==1 && w.get(truck)->side==1 &&
         w.team[1].credits==10000 && w.team[0].credits==0,"capture funds and dock");
-    int cmd=w.spawn(0,command,cell(19,7));
-    check(cmd && !w.sell(cmd),"command sale");
     int convoy=w.spawn(0,broadsword,cell(2,12));
     check(!w.direct(convoy,cell(8,12)) && !w.direct(convoy,cell(8,17),true),"waypoints");
     for (int y=10;y<16;++y) w.paint(cell(5,y),-1);
@@ -626,24 +602,6 @@ void assignedMine() {
     check(w.ore[cell(14,6)]<50 && w.ore[cell(3,6)]==50 && w.safe(),"return to assigned patch");
     std::cout<<"PLAY assigned_mine=ok unload=ok return=ok\n";
 }
-void replicatorLane() {
-    World w;
-    const int gate=w.spawn(0,replicator,cell(12,10));
-    const int car=w.spawn(0,eagle,cell(14,7)),out=w.spawn(0,guard,cell(13,14));
-    check(gate && car && out && !w.direct(car,cell(14,9)) && w.get(car)->action==duplicate,"entry pad");
-    w.team[0].credits=99;
-    run(w,60);
-    // The gate keeps its bays clear whether or not anyone can pay.
-    check(w.get(car)->pos==cell(14,9) && !w.at(cell(13,14)) && w.get(out)->action==idle &&
-          !w.team[0].copies,"insufficient replication fee");
-    w.team[0].credits=100;
-    w.step();
-    check(w.team[0].copies==1 && w.safe(),"copy once funded");
-    resume(w,100); run(w,130);
-    check(w.team[0].copies==1 && w.team[0].credits==0 && w.grid(0).mobiles==3 &&
-          !w.at(cell(13,14)) && !w.at(cell(15,14)) && w.safe(),"replicator evacuation");
-    std::cout<<"PLAY entry=ok clearance=ok copies=1 charged=100\n";
-}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -788,7 +746,7 @@ int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
         CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
-        CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
+        CASE(commandChain),CASE(assignedMine),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
 #undef CASE

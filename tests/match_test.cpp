@@ -216,8 +216,8 @@ void oldSaves() {
     auto m=Match::begin({Mode::skirmish,1,1,5000,2,1});
     for (int i=0;i<300;++i) m.step();
     auto old=encode(m);
-    check(old.starts_with("MATCH-3 "),"current save");
-    for (const char* tag:{"MATCH-1","MATCH-2"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
+    check(old.starts_with("MATCH-4 "),"current save");
+    for (const char* tag:{"MATCH-1","MATCH-2","MATCH-3"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
     std::cout<<"OLD SAVES refused\n";
 }
 void files() {

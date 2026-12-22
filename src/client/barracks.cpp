@@ -358,9 +358,9 @@ bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,Barrac
             // the translucent light pool baked into the powered endpoint.
             auto& cut=v.mask;
             if (!cut) cut=material::silhouette(r,v.day.base.off,pack->canvas>>level);
-            masks->push_back({cut,dst});
+            masks->push_back({cut,dst,buildFade});
         }
-        SDL_SetTextureAlphaMod(t,ghost?136:flash?160:255);
+        SDL_SetTextureAlphaMod(t,Uint8((ghost?136:flash?160:255)*buildFade));
         SDL_SetTextureBlendMode(t,flash?SDL_BLENDMODE_ADD:SDL_BLENDMODE_BLEND);
         return SDL_RenderTexture(r,t,nullptr,&dst);
     } catch (const std::exception&) { return false; }

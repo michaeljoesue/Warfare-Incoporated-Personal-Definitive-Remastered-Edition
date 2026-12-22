@@ -140,20 +140,20 @@ bool sane(const Match& m) {
     return true;
 }
 }
-// Saves from before the R&D Center, the Surveillance Center and the agents
-// were removed are no longer read.
+// Saves from before the removals (agents, R&D, Surveillance, Command
+// Center, Replicator) are no longer read.
 std::string encode(const Match& m) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     numbers(m,[&](auto v){ out<<v<<' '; });
     const auto body=out.str()+"\n"+encode(m.world);
-    return "MATCH-3 "+std::to_string(digest(body))+"\n"+body;
+    return "MATCH-4 "+std::to_string(digest(body))+"\n"+body;
 }
 bool decode(const std::string& bytes,Match& out) {
     try {
         const auto a=bytes.find('\n'),b=a==std::string::npos?a:bytes.find('\n',a+1);
         if (b==std::string::npos || a>32) return false;
-        if (bytes.substr(0,a)!="MATCH-3 "+std::to_string(digest(bytes.substr(a+1)))) return false;
+        if (bytes.substr(0,a)!="MATCH-4 "+std::to_string(digest(bytes.substr(a+1)))) return false;
         Match m;
         std::istringstream in(bytes.substr(a+1,b-a-1));
         in.imbue(std::locale::classic());
@@ -182,6 +182,11 @@ bool write(const std::filesystem::path& file,const Match& m) {
         { std::ofstream out(tmp,std::ios::binary|std::ios::trunc); out<<encode(m); out.close(); if (!out) return false; }
         Match test;
         if (!read(tmp,test) || test!=m) return false;
+        // Keep the old ruleset's saves separate from the rolling backup.
+        for (auto path:{file,old}) if (basin::incompatibleSave(path)) {
+            auto archive=path; archive+=".previous";
+            if (!fs::exists(archive)) fs::copy_file(path,archive);
+        }
         if (fs::exists(file) && read(file,test)) fs::copy_file(file,old,fs::copy_options::overwrite_existing);
         fs::rename(tmp,file);
         return true;

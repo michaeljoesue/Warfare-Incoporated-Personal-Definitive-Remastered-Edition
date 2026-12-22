@@ -9,7 +9,7 @@
 | 自定义任务 | PLAY → CUSTOM MISSIONS | 只有入口，还不能导入任务 |
 | 自由沙盒 | PLAY → SANDBOX | 同时指挥两个阵营。[操作](docs/sandbox.txt) · [规则与参数](docs/sandbox.md) |
 
-所有模式用同一套规则、21 种单位和建筑、迷雾、素材和[车队调度](docs/modern.md)。遭遇战地图在 [match.cpp](src/match.cpp)，电脑对手在 [commander.cpp](src/commander.cpp)。
+所有模式用同一套规则、19 种单位和建筑、迷雾、素材和[车队调度](docs/modern.md)。遭遇战地图在 [match.cpp](src/match.cpp)，电脑对手在 [commander.cpp](src/commander.cpp)。
 
 [开发日志](docs/devlog.md)记录哪些已交付、未完成和待测试。[规则对照](docs/rules.md)比较 HostileTakeover、OpenD2K Modern、C&C Remastered 和 OpenRA 的 61 条规则。
 

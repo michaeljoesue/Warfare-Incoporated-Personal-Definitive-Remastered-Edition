@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace wi::basin::ui {
+// The opacity every building picture is drawn with. Below 1 while a placed
+// building fades in, and its night cutout is left out meanwhile.
+inline float buildFade=1;
 struct View;
 struct Atmosphere {
     float red=255,green=255,blue=255;
@@ -42,6 +45,7 @@ struct GeneratorLamp {
 struct NightMask {
     std::shared_ptr<SDL_Texture> texture;
     SDL_FRect bounds;
+    float opacity=1;
 };
 class GeneratorArt {
     struct Pack;

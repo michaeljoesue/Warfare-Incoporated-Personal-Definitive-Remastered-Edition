@@ -75,7 +75,7 @@ void Commander::observe(const World& w) {
         return w.visible(side,c.pos) && (!a || a->side==side);
     });
     infantry=infantry*31/32; vehicles=vehicles*31/32;
-    for (const auto& a:w.all) if (a.alive() && a.side!=side && a.kind!=replicator && w.seen(side,a)) {
+    for (const auto& a:w.all) if (a.alive() && a.side!=side && w.seen(side,a)) {
         if (portable(a.kind)) { (a.kind<eagle?infantry:vehicles)+=a.def().price; continue; }
         if (std::none_of(known.begin(),known.end(),[&](auto& c){return c.id==a.id;})) known.push_back({a.pos,a.kind,a.id});
     }
@@ -138,7 +138,7 @@ int Commander::place(const World& w,int kind) const {
 }
 void Commander::build(World& w) {
     auto& s=w.team[side];
-    for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall && a.kind!=replicator)
+    for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall)
         if (!a.repair && a.hp*10<a.def().hp*8 && s.credits>300) a.repair=1;
     auto* yard=w.get(w.first(side,hq));
     if (!yard) return;
@@ -258,7 +258,7 @@ int Commander::pick(const World& w) {
     const int at=home(w);
     int best=-1,top=-(1<<30);
     for (const auto& c:known) {
-        const int value=c.kind==hq?30:c.kind==processor?24:c.kind==vts?18:c.kind==command?26:tower(c.kind)?-6:10;
+        const int value=c.kind==hq?30:c.kind==processor?24:c.kind==vts?18:tower(c.kind)?-6:10;
         const int n=value*2-(at<0?0:far(c.pos,at))+roll(level==2?24:12);
         if (n>top) { top=n; best=c.pos; }
     }
@@ -335,7 +335,7 @@ void Commander::campaign(World& w) {
         return;
     }
     std::vector<const Actor*> guns,walls;
-    for (const auto& e:w.all) if (e.alive() && e.side!=side && e.kind!=replicator && e.kind!=wall && w.seen(side,e)) {
+    for (const auto& e:w.all) if (e.alive() && e.side!=side && e.kind!=wall && w.seen(side,e)) {
         if ((armed(e) || (tower(e.kind) && e.ready())) && far(e.pos,middle)<=10) theirs+=worth(e);
         (portable(e.kind)?guns:walls).push_back(&e);
     }

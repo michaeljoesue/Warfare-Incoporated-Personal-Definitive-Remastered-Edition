@@ -90,7 +90,6 @@ void Mixer::field(const basin::ui::View& display) {
             } else if (e.damage==wounded) {
                 if (const auto cue=basin::ui::structureSound(e.kind,"Damaged");!cue.empty()) noise(cue.c_str(),e.origin,61,180);
             }
-            else if (e.damage==copied) noise("ReplicatorBuild",e.origin,464,140);
             else if (e.side==side) {
                 if (e.damage==built) announce(!portable(e.kind)?"HeadquartersStructureReady":e.kind<eagle?
                     "HumanResourceCenterUnitReady":"VehicleTransportStationVehicleReady",496,140);
@@ -110,7 +109,7 @@ void Mixer::field(const basin::ui::View& display) {
     for (const auto& a:w.all) if (a.alive() && a.kind==bullpup && a.action==haul && a.service) {
         if (a.service==3) noise("GalaxiteProcessorDoorOpening",a.pos,220,60);
         if (!a.cargo && a.service==dockIn+12) noise("GalaxiteProcessorDoorClosing",a.pos,200,60);
-        stalled=stalled || (a.side==side && a.cargo && a.service==dockIn && w.team[side].credits>=w.grid(side).storage);
+        stalled=stalled || (a.side==side && a.cargo && a.service==dockIn && w.grid(side).storage-w.team[side].credits<oreValue);
     }
     const auto& s=w.team[side];
     unsigned open=0;
@@ -120,7 +119,11 @@ void Mixer::field(const basin::ui::View& display) {
     if (w.grid(side).brownout() && w.ticks-powerNotice>=375) { powerNotice=w.ticks; announce("ReactorPowerTooLow",150,260); }
     if (stalled && w.ticks-storeNotice>=375) { storeNotice=w.ticks; announce("GalaxiteWarehouseTooFull",180,260); }
     if (basinSide==side && s.delivered/500>basinIncome/500) announce("GameCreditsIncreasing",565,90);
-    if (w.result && !basinResult) announce(w.result==side+1?"GameWinLevel":"GameLoseLevel",w.result==side+1?780.f:170.f,600);
+    if (w.result && !basinResult) {
+        const int player=display.match.free()?side:0;
+        if (w.result==3) cue(4,440,300);
+        else announce(w.result==player+1?"GameWinLevel":"GameLoseLevel",w.result==player+1?780.f:170.f,600);
+    }
 }
 void Mixer::observe(const Front& f) {
     if (!f.field) { basinTick=-1; return; }

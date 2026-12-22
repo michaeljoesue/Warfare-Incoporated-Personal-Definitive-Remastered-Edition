@@ -28,7 +28,7 @@ constexpr int metric(int dx,int dy) {
 }
 constexpr int span(int a,int b) { return metric(col(a)-col(b),row(a)-row(b)); }
 enum Kind { guard,trooper,raider,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
-    hrc,processor,generator,hq,vts,warehouse,wall,command,replicator,gatling,rocket,count };
+    hrc,processor,generator,hq,vts,warehouse,wall,gatling,rocket,count };
 struct Spec {
     const char *name,*image;
     int price,hp,speed,w,h,watts,duration,range,period,infantry,vehicle,building;
@@ -52,8 +52,6 @@ inline constexpr std::array<Spec,count> spec{{
     {"VTS","VehicleTransportStation",1250,300,0,3,2,-10,187,0,0,0,0,0},
     {"WAREHOUSE","Warehouse",750,200,0,2,2,-7,187,0,0,0,0,0},
     {"WALL","Wall00",100,300,0,1,1,0,12,0,0,0,0,0},
-    {"COMMAND POST","CommandCenter",750,250,0,2,2,0,187,0,0,0,0,0},
-    {"REPLICATOR","Replicator",1000,300,0,5,4,0,187,0,0,0,0,0},
     {"GATLING","MachineGunTower",750,150,0,1,1,-10,125,3,17,16,5,6},
     {"ROCKET TOWER","RocketTower",850,150,0,1,1,-10,125,3,19,6,18,6},
 }};
@@ -87,8 +85,11 @@ constexpr int dockIn=25,dockOut=25;
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return spec[k].price; }
 constexpr int duration(int k) { return spec[k].duration; }
-enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol,settling };
-enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,wounded };
+enum Activity { idle,travel,attack,seek,haul,sweep,guarding,barrage,defend,escort,patrol,settling };
+// placed marks a building put down from the yard. It fades in over buildUp
+// updates, standing in for OpenD2K's build-up animation.
+enum Event { destroyed,shot,forced,built,taken,expanded,salvaged,wounded,placed };
+constexpr int buildUp=25;
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
     int from=0;
@@ -166,7 +167,7 @@ struct Scar {
 constexpr int scarMax=300,corpse=125,wreck=100;
 struct Faction {
     int credits=5000,delivered=0,spent=0;
-    int trained=0,builtCount=0,kills=0,lost=0,captured=0,copies=0;
+    int trained=0,builtCount=0,kills=0,lost=0,captured=0;
     bool operator==(const Faction&) const=default;
 };
 struct Grid { int power=0,load=0,storage=0,depots=0,mobiles=0,structures=0;
@@ -295,6 +296,7 @@ std::string encode(const World& w);
 bool decode(const std::string& bytes,World& out);
 bool write(const std::filesystem::path& file,const World& w);
 bool read(const std::filesystem::path& file,World& w);
+bool incompatibleSave(const std::filesystem::path& file);
 bool readMap(const std::filesystem::path& file,World& w);
 bool writeMap(const std::filesystem::path& file,const World& w);
 }

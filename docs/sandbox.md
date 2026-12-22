@@ -28,7 +28,7 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 - G 点地面后守卫该区域，点友军后跟随护卫，按 P 指定往返巡逻终点。随行距离为两格，警戒半径五格，脱离八格后返回。护卫对象死亡或易主会解除命令。S 停止后原地警戒，H 切换停火。Ctrl 右键持续射击指定格，可造成友伤，友伤不增加击杀数。
 - 在移动、攻击移动或攻击期间 Shift 右键追加最多十六项后续命令。队列保存目的地、命令类型及敌方对象编号，攻击目标丢失后执行下一项。复制与采矿是作业命令。指定矿区后优先返回该区域，M 恢复自动采矿。
 - 复制器可直接点击建筑或上方入口。入口等待期间不扣款。己方空闲单位可经 Atlas 让出出口。不能强制推动其他阵营或中断已有命令。复制后尝试分流，矿车无法复制货物。
-- F7 暂停并查看本方收支、仓容、电力、训练、施工、复制、占领及战损。训练只统计工厂交付，附送矿车和免费放置单独处理。击杀统计含建筑。出售、占领与擦除不计为战斗损失。
+- F7 暂停并查看本方收支、仓容、电力、训练、施工、占领及战损。训练只统计工厂交付，附送矿车和免费放置单独处理。击杀统计含建筑。出售、占领与擦除不计为战斗损失。
 
 ## 原版规则移植
 
@@ -70,21 +70,18 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | Processor | Construction Yard | 发电机 | 1500 | 350 | 3×2 | -10 | 0 | — |
 | Generator | Construction Yard | — | 750 | 200 | 2×2 | 40 | 0 | — |
 | Construction Yard | SPAWN 或 Dominion 展开 | — | 750 | 500 | 4×4 | 0 | 0 | — |
-| S.C. | Construction Yard | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
 | V.T.S. | Construction Yard | 发电机 | 1250 | 300 | 3×2 | -10 | 0 | — |
 | Warehouse | Construction Yard | 发电机及处理厂 | 750 | 200 | 2×2 | -7 | 0 | — |
 | Wall | SPAWN | — | 100 | 300 | 1×1 | 0 | 0 | — |
-| Command Ctr. | SPAWN | — | 750 | 250 | 2×2 | 0 | 0 | — |
-| Replicator | SPAWN | — | 1000 | 300 | 5×4 | 0 | 0 | — |
 | Gatling | Construction Yard | 发电机 | 750 | 150 | 1×1 | -10 | 3 | 16/5/6 |
 | Rocket Twr | Construction Yard | 发电机 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
 
 ## 验收路线
 
 1. 在 TOOLS 选 YARD START，建发电机和处理厂。第一次从总部建完处理厂，检查免费矿车。如果出口堵塞，腾空后才能交付。新矿车自动找矿。也可右键矿脉或处理厂。100 单位装满，按每 2 单位 20 资金入账。处理厂和仓库分别贡献 3,000、5,000 库容。仓满时暂停卸货，扩容或消费后继续。满车通常值 1,000，按整单位卸货，剩余空间不足 10 资金时保留车内余矿。参见[采矿](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp)、[处理厂](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Processor.cpp)和[常量](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/ht.h)。
-2. 用 OUTPOSTS 开局，在 BUILD 点 VTS。建造厂开始建造并逐步扣款，面板显示进度。按 X 暂停，再按 X 退还已付款项。完成后再点一次 VTS，在己方建筑三格内左键放下。建造期间不能再开第二座建筑。
+2. 用 OUTPOSTS 开局，在 BUILD 点 VTS。建造厂开始建造并逐步扣款，BUILD 列表的按钮从左往右填满显示进度，地图上不显示进度条。右键点该按钮暂停，再右键退还已付款项，选中建造厂按 X 效果相同。完成后再点一次 VTS，在己方建筑三格内左键放下，建筑约 2 秒内渐变显现，不再出现 READY 框。建造期间不能再开第二座建筑。
 3. 切换 EAST 在空地放置目标。WEST 分别用不同火力攻击步兵、载具与建筑。墙只接受明确攻击。试着移除发电机，确认炮塔断电后停火。炮塔有电就自动开火，不再需要监控中心。Raider 近身接管后消耗自身，墙和防御塔不可接管。处理厂被接管时结转储蓄份额及正在交货的一台矿车。
-4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。再试对复制器下令、堵塞一个出口、断开复制器开关、清空资金和重新付款。费用按单价的三分之一取整。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)和[复制器](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Replicator.cpp)。
+4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)。
 5. 生产中途 F6，继续运行再次 F6。按 Shift+F9 返回上次备份，F9 读取最新现场。模型存储地形、矿量、时钟、资金、建造进度、队列、移动进度、攻击目标与计时。读档后暂停。选区、编组、界面倍率和面板属于临时控制状态，单独处理。
 
 ## 本机画面与验证边界
