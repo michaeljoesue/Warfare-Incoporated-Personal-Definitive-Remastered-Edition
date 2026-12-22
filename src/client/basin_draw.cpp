@@ -507,7 +507,7 @@ void control(Canvas& c,View& v,Actor* a) {
     const bool brief=title.size()<8;
     c.label(83,brief?19.f:21.f,title,paper,brief?3:1);
     c.label(84,brief?52.f:39.f,free?"SANDBOX   /   NO AI":"SKIRMISH",muted);
-    if (!free) c.label(84,55,std::string(sideName(w,0))+(w.alliance[0]?"  TEAM "+to_string(w.alliance[0]):"  SOLO"),gold);
+    if (!free) c.label(84,55,std::string(sideName(w,v.side))+(w.alliance[v.side]?"  TEAM "+to_string(w.alliance[v.side]):"  SOLO"),gold);
     auto stat=[&](float x,const char* label,std::string value,Color tint) {
         c.label(x,17,label,muted); c.label(x,39,value,tint,2);
     };
@@ -517,13 +517,13 @@ void control(Canvas& c,View& v,Actor* a) {
     stat(842,"GAME TIME",timeText(w.ticks),paper);
     // From here on in panel coordinates.
     c.move(v.shift(),0);
-    const bool review=v.reviewing();
-    if (review) button(c,panel,20,192,48,"ESC RESULTS",gold,ink,2);
-    else {
+    const bool review=v.spectator || v.reviewing();
+    if (review && !v.spectator) button(c,panel,20,192,48,"ESC RESULTS",gold,ink,2);
+    else if (!review) {
         button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
         button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
     }
-    if (!free) {
+    if (!free && !v.spectator) {
         c.box(1272,20,144,48,edge);
         for (int i=0;i<w.sides();++i) {
             const bool out=!w.active(i) || (w.sides()==2 && w.result && w.result!=i+1);
@@ -531,7 +531,7 @@ void control(Canvas& c,View& v,Actor* a) {
             c.box(1282+34*i,28,22,6,color);
             c.label(1282+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
         }
-    } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
+    } else if (!v.spectator) button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
     if (!review) for (int j=0;j<fieldTabCount;++j)
         button(c,float(panel+fieldTabWidth*j),oy,fieldTabWidth-3,42,fieldTabs[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
@@ -556,13 +556,13 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(left,y+34,entry.detail,active?ink:lock?muted:gold);
         ++n;
     }
-    if (review) {
+    if (review && !v.spectator) {
         c.label(panel+12,105,"FIELD REVIEW",paper,2);
         button(c,panel,144,344,52,"F7 REPORT",edge,blue,2);
         c.label(panel+14,230,"BATTLE ENDED",gold,2);
         c.label(panel+14,274,"USE THE MINIMAP TO LOOK AROUND",paper);
         c.label(panel+14,306,v.hint(wi::ui::replayKey)+" REPLAY",paper);
-    } else if (v.tab==0) {
+    } else if (!review && v.tab==0) {
         c.label(1256,391,"BUILD, THEN PLACE",muted);
         c.label(1256,411,"3 TILES   TOWER 4",gold);
     }
@@ -701,7 +701,7 @@ void overlay(Canvas& c,const View& v) {
             "SELECT A FACTORY THEN RIGHT CLICK FOR RALLY",
             v.hint(wi::ui::replayKey)+" REPLAY  "+v.hint(wi::ui::saveKey)+" SAVE  "+v.hint(wi::ui::loadKey)+
                 " LOAD  SHIFT+"+v.hint(wi::ui::loadKey)+" BACKUP",
-            "MIDDLE DRAG TO PAN   WHEEL ZOOM   HOME BASE",
+            "SHIFT+"+v.hint(wi::ui::replayKey)+" SAVE REPLAY    MIDDLE PAN    WHEEL ZOOM",
             "F7 REPORT   F10 TERRAIN   F12 LIGHT   SHIFT F12 CYCLE",
             free?"SPAWN FREE UNITS   TOOLS EDIT   F11 MAP FILES":"DESTROY ENEMY YARDS AND DOMINIONS TO WIN",
             free?"ESC LEAVE   SANDBOX HAS ITS OWN SAVE":"TEAMS SHARE VISION   ESC FOR SAVE SLOTS"};
@@ -721,17 +721,79 @@ void overlay(Canvas& c,const View& v) {
     }
 }
 }
+void View::replayOverlay(SDL_Renderer* r) const {
+    Canvas c(r,screen.density);
+    const auto& v=*playback;
+    const auto& w=v.world;
+    const int sideId=watching();
+    const auto color=factionColor[w.banner[sideId]];
+    const int start=anchor->world.ticks,span=world.ticks-start,now=w.ticks-start;
+    const bool seek=seekGoal>=0;
+    const float f=screen.h-designH,track=screen.w-48;
+    c.move(shift(),0);
+    c.box(panel,20,344,48,edge);
+    c.label(panel+14,36,"REPLAY",gold,2);
+    button(c,1264,20,152,48,"ESC   EXIT",gold,ink);
+    c.label(panel,104,"OBSERVER",paper,2);
+    c.label(panel+198,110,fromFile?"FROM LIBRARY":"INSTANT REPLAY",muted);
+    button(c,panel,144,344,48,std::string("F2    VIEW    /    ")+sideName(w,sideId),color,ink);
+    button(c,panel,202,344,48,fullVision?"F4    FULL VISION":"F4    RECORDED FOG",edge,paper);
+    button(c,panel,260,344,48,std::string("F10   TERRAIN /    ")+terrainName(v.biome),edge,paper);
+    c.label(panel+14,336,"DRAG TIMELINE TO SEEK",gold);
+    c.label(panel+14,362,"SHIFT + ARROWS    JUMP 10 SEC",paper);
+    c.label(panel+14,388,"0   RESTART      HOME   BASE",paper);
+    c.label(panel+14,414,"WHEEL ZOOM    MIDDLE DRAG PAN",muted);
+    c.label(1223,490,"MINIMAP",paper);
+    c.label(1223,513,"CLICK OR DRAG",muted);
+    c.box(panel,596,344,screen.h-698,slate);
+    c.label(panel+16,613,"FIELD REPORT",paper,2);
+    const auto& stats=w.team[sideId];
+    const auto grid=w.grid(sideId);
+    auto row=[&](int index,const char* label,int value) {
+        const float y=654.f+index*27;
+        c.label(panel+16,y,label,muted); c.label(panel+201,y,to_string(value),paper);
+    };
+    row(0,"UNITS TRAINED",stats.trained);
+    row(1,"STRUCTURES",grid.structures);
+    row(2,"KILLS",stats.kills);
+    row(3,"LOSSES",stats.lost);
+    row(4,"CREDITS DELIVERED",stats.delivered);
+    c.move(0,f);
+    c.box(24,819,track,6,edge);
+    c.box(24,819,track*now/span,6,blue);
+    const float knob=24+track*(seek?seekGoal-start:now)/span;
+    c.box(knob-4,812,8,20,seek?gold:paper);
+    button(c,24,850,140,36,hint(wi::ui::pause)+(replayPaused?"  PLAY":"  PAUSE"),blue,ink);
+    button(c,172,850,88,36,hint(wi::ui::rateKey)+" "+to_string(replaySpeed)+"X",edge,paper);
+    button(c,268,850,96,36,".   STEP",edge,paper);
+    button(c,372,850,100,36,"0  START",edge,paper);
+    button(c,480,850,88,36,"-10S",edge,paper);
+    button(c,576,850,88,36,"+10S",edge,paper);
+    c.label(697,862,seek?"SEEKING":replayPaused?"PAUSED":"PLAYING",seek?gold:blue,2);
+    const auto at=timeText(seek?seekGoal-start:now);
+    const auto clock=at+"  /  "+timeText(span);
+    c.label(screen.w-24-float(clock.size())*16.f,862,clock,paper,2);
+}
 void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (playback) {
-        playback->draw(r,alwaysBars);
-        Canvas badge(r,screen.density);
-        button(badge,ox+mapW()/2-200,oy+10,395,36,"REPLAY   "+hint(wi::ui::replayKey)+" STOP   "+hint(wi::ui::rateKey)+" SPEED",ink,gold);
+        // Fog and faction are render overrides only. Restore both even
+        // if SDL aborts a frame. Never reveal cells to the AI.
+        {
+            struct Restore {
+                View& view; int side,fog;
+                ~Restore(){ view.side=side; view.world.fog=fog; }
+            } restore{*playback,playback->side,playback->world.fog};
+            playback->side=watching();
+            if (fullVision) playback->world.fog=0;
+            playback->draw(r,alwaysBars);
+        }
+        replayOverlay(r);
         return;
     }
     if (showArt) art.load(r);
     Canvas c(r,screen.density);
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
-    auto* a=focus();
+    auto* a=spectator?nullptr:focus();
     clampView();
     art.hd.frame();
     const auto skyNow=sky(world.light.position(world.ticks,subTick));
@@ -768,13 +830,13 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const auto& actor=*order[i].second;
         indicators(c,*this,actor,painted[i],alwaysBars || hovered==actor.id);
     }
-    if (drag) {
+    if (drag && !spectator) {
         const auto at=toMap(x,y),b=base();
         outline(c,b.x+startX,b.y+startY,at.x-b.x-startX,at.y-b.y-startY,blue);
     }
     const int p=locate(x,y);
     const auto& v=*this;
-    if (valid(p)) {
+    if (!spectator && valid(p)) {
         if (tool>=0 && tool<count) {
             const auto& d=spec[tool];
             const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
@@ -794,6 +856,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     control(c,*this,a);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         !match.free()?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
+    if (spectator) return;
     if (reviewing()) {
         c.label(24,screen.h-80,"FIELD REVIEW   /   ESC RETURNS TO RESULTS",paper,2);
         overlay(c,*this);
@@ -826,6 +889,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const char* phases[]{"DAWN","DAY","DUSK","NIGHT"};
     const auto& sun=world.light;
     const int phaseNow=sun.nearest(world.ticks);
+    button(c,24,foot+850,154,36,hint(wi::ui::replayKey)+"   REPLAY",slate,hasReplay()?blue:muted);
+    button(c,182,foot+850,182,36,"SAVE REPLAY",slate,hasReplay()?paper:muted);
     button(c,476,foot+850,126,36,std::string("F12   ")+phases[phaseNow],slate,phaseNow==3?light:gold);
     button(c,608,foot+850,82,36,sun.minutes?to_string(sun.minutes)+" MIN":"FIXED",slate,sun.minutes?blue:paper);
     if (sun.minutes) c.box(476,foot+884,214*float(sun.position(world.ticks,subTick))/4,2,blue);

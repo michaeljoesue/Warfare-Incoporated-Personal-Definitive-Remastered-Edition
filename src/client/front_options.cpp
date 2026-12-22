@@ -133,7 +133,15 @@ void Front::bind(SDL_Keycode code) {
 std::vector<std::string> Front::menu() const {
     std::vector<std::string> m;
     switch (page) {
-        case Page::home: return {"PLAY","LOAD SAVED GAME","OPTIONS","EXIT"};
+        case Page::home: return {"PLAY","LOAD SAVED GAME","OPTIONS","REPLAYS","EXIT"};
+        case Page::replays: {
+            const int start=libraryPage*perPage;
+            for (int i=start;i<std::min(start+perPage,int(library.size()));++i)
+                m.push_back(library[i].date.substr(13,5)+"  "+library[i].title);
+            if (libraryPage) m.push_back("PREVIOUS PAGE");
+            if (start+perPage<int(library.size())) m.push_back("NEXT PAGE");
+            break;
+        }
         case Page::field: return {};
         case Page::play: m={"SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","SANDBOX   /   FREE PLAY"}; break;
         case Page::skirmish: {

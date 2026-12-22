@@ -29,7 +29,7 @@ if(WI_BUILD_CLIENT)
   find_package(SDL3 3.4.22 EXACT CONFIG REQUIRED)
   add_executable(wi_front WIN32 src/client/front_main.cpp src/client/front.cpp src/client/front_draw.cpp
     src/client/lobby.cpp src/client/front_options.cpp src/client/front_audio.cpp src/client/sound_bank.cpp
-    src/client/basin_input.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp
+    src/client/basin_input.cpp src/client/replay.cpp src/client/replay_file.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp
     src/client/terrain.cpp src/client/generator.cpp src/client/yard.cpp src/client/barracks.cpp src/client/daylight.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
   add_custom_command(TARGET wi_front POST_BUILD

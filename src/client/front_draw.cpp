@@ -100,7 +100,7 @@ void drawMenu(Canvas& c,const Front& f) {
     c.label(80,183,"CROSSING",amber,8);
     const char* title[]{"MAIN MENU","PLAY","SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","LOAD SAVED GAME","SAVE GAME",
         "OPTIONS","DISPLAY","AUDIO MIXER","KEY BINDINGS  1 / 2","KEY BINDINGS  2 / 2","QUIT TO DESKTOP?",
-        "PAUSED","AFTER ACTION","START OVER?","LEAVE THIS BATTLE?",""};
+        "PAUSED","AFTER ACTION","START OVER?","LEAVE THIS BATTLE?","","REPLAYS"};
     c.label(mx,264,title[int(f.page)],aqua,2);
     const auto rows=f.menu();
     for (int i=0;i<int(rows.size());++i) {
@@ -124,6 +124,17 @@ void drawMenu(Canvas& c,const Front& f) {
     const auto* m=f.field?&f.field->match:nullptr;
     auto clock=[](int t) { t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60); };
     switch (f.page) {
+        case Page::replays: {
+            const int index=f.libraryPage*Front::perPage+f.focus;
+            if (f.library.empty())
+                info("NO REPLAYS YET","FINISH A SKIRMISH OR USE SAVE REPLAY.",
+                     "SHIFT+"+f.hot(replayKey)+" SAVES A BATTLE IN PROGRESS.","ESC BACK");
+            else if (index<int(f.library.size()) && f.focus<Front::perPage) {
+                const auto& item=f.library[index];
+                info(item.date,item.detail,item.start,"ENTER TO WATCH    ESC BACK");
+            } else info("REPLAYS",to_string(f.library.size())+" RECORDINGS","NEWEST FIRST","ESC BACK");
+            break;
+        }
         case Page::story: info("STORY MISSIONS","NOTHING TO PLAY HERE YET.","MISSIONS WILL BE ADDED LATER.","ESC BACK"); break;
         case Page::custom: info("CUSTOM MISSIONS","NOTHING TO PLAY HERE YET.","IMPORTING MISSIONS COMES LATER.","ESC BACK"); break;
         case Page::loading: case Page::saving:

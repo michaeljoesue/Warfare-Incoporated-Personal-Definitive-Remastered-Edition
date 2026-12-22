@@ -131,6 +131,7 @@ void Mixer::observe(const Front& f) {
     const auto& display=view.playback?*view.playback:view;
     const auto& world=display.world;
     if (display.showArt && display.art.audio!=bank.root()) bank.open(display.art.audio,display.art.cues);
+    if (view.seekGoal>=0) { basinTick=-1; return; }
     if (basinTick>world.ticks) powerNotice=storeNotice=-100000;
     if (basinTick>=0 && basinTick<world.ticks) field(display);
     // Crews answer one at a time.

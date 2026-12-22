@@ -119,6 +119,11 @@ struct Item { int k; std::string title,detail; float progress=-1; bool held=fals
 // many layout units one map pixel takes.
 struct Camera { float x=0,y=0,zoom=1; };
 struct Screen { float w=designW,h=designH,density=1; };
+struct ReplayEntry {
+    std::filesystem::path file;
+    std::string title,date,detail,start;
+};
+std::vector<ReplayEntry> listReplays(const std::filesystem::path& folder);
 struct View {
     std::array<SDL_Keycode,wi::ui::bindCount> bindings=wi::ui::defaults;
     std::string hint(wi::ui::Binding action) const { return wi::ui::keyName(bindings[action]); }
@@ -184,7 +189,25 @@ struct View {
     int initialSide=0;
     bool replayOk=false,overflow=false;
     void recordFromHere();
+    static constexpr std::size_t replayLimit=262144;
+    // The owner keeps the live game or an archive's reference endpoint.
+    // Only the child executes recorded commands. Its anchor is always null.
+    bool spectator=false,fromFile=false,replayPaused=false,fullVision=false,scrubbing=false;
+    int replaySpeed=1,viewSide=-1,seekGoal=-1,livePhase=0;
+    bool autoSaved=false;
+    std::vector<std::unique_ptr<View>> checkpoints;
+    bool beginReplay();
+    void endReplay(bool complete);
     void replayTick();
+    void replayInput(const SDL_Event& e);
+    void jumpTo(int tick);
+    void pumpSeek();
+    void replayOverlay(SDL_Renderer* r) const;
+    bool saveReplay() const;
+    bool loadReplay(const std::filesystem::path& path);
+    int watching() const { return viewSide<0?playback->side:viewSide; }
+    bool hasReplay() const { return !overflow && anchor && world.ticks>anchor->world.ticks; }
+    static void copyPosition(const View& src,View& dest);
     void process(const SDL_Event& e,SDL_Keymod modifiers);
     // What the menus around it have to do next.
     enum Wish { none,leaveField,openMenu,quickSave,quickLoad,quickBackup };
@@ -228,6 +251,6 @@ struct View {
     void event(const SDL_Event& e);
     void tick(int pulses=5);
     void draw(SDL_Renderer* r,bool alwaysBars=true);
-    int rate() const { return playback?speed:reviewing() || paused || report || help || leave || confirm?0:speed; }
+    int rate() const { return playback?(replayPaused || seekGoal>=0 || scrubbing?0:replaySpeed):reviewing() || paused || report || help || leave || confirm?0:speed; }
 };
 }
