@@ -122,7 +122,10 @@ class Fleet {
     bool senior(int group,int other) const;
     bool pushable(int car,int group) const;
     void claimLanes();
-    bool push(int car);
+    // Allow time for the normal gate claim and a full pullout before
+    // asking a stationary friendly queue to open a lateral vacancy.
+    static constexpr int trapped=2*starved;
+    bool push(int car,int alternate=-1);
     bool sidestep(int car);
     void plan();
 public:

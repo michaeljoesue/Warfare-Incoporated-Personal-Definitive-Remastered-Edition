@@ -1683,17 +1683,18 @@ static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,
     std::printf("CONTROLS eligibility=ok FMD=separate mixed=ok repair=ok tabs=4\n");
 }
 // Local art review only. Alternate paired runs of the same work poses.
-// The reference keeps partial updates but also decodes the night planes.
-static void yardDayReview(SDL_Renderer* r,wi::basin::ui::YardArt& art) {
+// The reference retains the previous blend path and reflection bounds.
+static void yardWorkReview(SDL_Renderer* r,wi::basin::ui::YardArt& art) {
     using Clock=std::chrono::steady_clock;
-    for (float zoom:{1.f,2.f}) {
+    for (float zoom:{1.f,2.f}) for (float darkness:{0.f,1.f}) {
+        const int trials=darkness>0?2:4;
         check(SDL_SetRenderScale(r,zoom,zoom),"yard scale");
         double ms[2]{};
         std::vector<Uint8> reference;
         int compared=0;
-        for (int trial=0;trial<4;++trial) for (int pass=0;pass<2;++pass) {
+        for (int trial=0;trial<trials;++trial) for (int pass=0;pass<2;++pass) {
             const int fast=pass^(trial%2);
-            art.referenceDaylight(!fast);
+            art.referenceUpdates(!fast);
             for (int frame=-3;frame<36;++frame) {
                 check(SDL_SetRenderDrawColor(r,90,120,70,255) && SDL_RenderClear(r),"yard background");
                 const auto start=Clock::now();
@@ -1701,7 +1702,7 @@ static void yardDayReview(SDL_Renderer* r,wi::basin::ui::YardArt& art) {
                     const double t=(160+trial*39+frame+i*13)*12.5/30;
                     wi::basin::ui::YardClock clock(t,t);
                     clock.stalled=frame==19;
-                    check(art.draw(r,10.f+158*i,10.f,wi::basin::paintBase+i,0,clock,0,true),"yard work");
+                    check(art.draw(r,10.f+158*i,10.f,wi::basin::paintBase+i,0,clock,darkness,true),"yard work");
                 }
                 check(SDL_FlushRenderer(r),"yard flush");
                 if (frame<0) continue;
@@ -1719,15 +1720,16 @@ static void yardDayReview(SDL_Renderer* r,wi::basin::ui::YardArt& art) {
                     if (!frame) reference.resize(std::size_t(bytes)*6);
                     std::copy_n(data,bytes,reference.data()+offset);
                 } else {
-                    check(std::equal(data,data+bytes,reference.data()+offset),"daylight work pixels differ");
+                    check(std::equal(data,data+bytes,reference.data()+offset),"yard work pixels differ");
                     ++compared;
                 }
             }
         }
-        std::printf("YARD DAY zoom=%.0f count=4 frames=144 reference=%.3fms fast=%.3fms identical=%d\n",
-                    zoom,ms[0]/144,ms[1]/144,compared);
+        const int frames=trials*36;
+        std::printf("YARD WORK zoom=%.0f dark=%.0f count=4 frames=%d reference=%.3fms fast=%.3fms identical=%d\n",
+                    zoom,darkness,frames,ms[0]/frames,ms[1]/frames,compared);
     }
-    art.referenceDaylight(false);
+    art.referenceUpdates(false);
     check(SDL_SetRenderScale(r,1,1),"reset yard scale");
 }
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
@@ -1751,7 +1753,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     v.art.load(r);
     v.art.sharp=v.showArt=true;
     check(v.art.reactor.ready() && v.art.yard.ready(),"missing R21 or T24 art");
-    yardDayReview(r,v.art.yard);
+    yardWorkReview(r,v.art.yard);
     barracksReview(f,r,root,true);
     v.reset(2);
     smokeBoundary(r,v,root);
@@ -3209,7 +3211,7 @@ static void syntheticYardCheck(SDL_Renderer* r,const std::filesystem::path& root
     };
     double timed[2]{};
     int frames=0;
-    for (float zoom:{1.f,2.f}) for (float dark:{0.f,1.f}) for (int f=0;f<48;++f) {
+    for (float zoom:{1.f,2.f}) for (float dark:{0.f,.5f,1.f}) for (int f=0;f<48;++f) {
         std::vector<Uint8> shots[2];
         for (int pass=0;pass<2;++pass) {
             auto& art=pass?whole:partial;

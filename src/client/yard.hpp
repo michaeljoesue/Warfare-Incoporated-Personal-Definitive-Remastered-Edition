@@ -34,7 +34,7 @@ public:
     // Tests only: recompose whole frames instead of the changed area.
     void recomposeAll(bool);
 #ifdef WI_FRONT_TEST
-    void referenceDaylight(bool);
+    void referenceUpdates(bool);
 #endif
     float entrance(YardClock,int state,bool powered) const;
     bool draw(SDL_Renderer*,float x,float y,int side,int state,YardClock,

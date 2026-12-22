@@ -374,7 +374,7 @@ struct YardArt::Pack {
         return cutouts.front().alpha;
     }
     // Off for the comparison test: recompose every pixel of every frame.
-    bool partial=true,fastDay=true;
+    bool partial=true,optimized=true;
     SDL_Texture* get(SDL_Renderer* r,Key key,YardClock clock) {
         const auto found=std::find_if(cache.begin(),cache.end(),[&](const Frame& f){return f.key==key;});
         if (found!=cache.end()) {
@@ -403,7 +403,7 @@ struct YardArt::Pack {
             const auto& day=state[0].sample(clock,sizePx,tracks);
             // At full daylight all blend weights are zero. The beacon uses
             // unquantized darkness, so check its actual amplitude as well.
-            const bool dayOnly=fastDay && partial && !key.night && key.pulse==0;
+            const bool dayOnly=optimized && partial && !key.night && key.pulse==0;
             const auto& night=dayOnly?day:state[1].sample(clock,sizePx,tracks);
             const auto& gateDay=state[0].gateGlow(sizePx);
             const auto& gateNight=dayOnly?gateDay:state[1].gateGlow(sizePx);
@@ -412,6 +412,13 @@ struct YardArt::Pack {
             Box area{0,0,sizePx,sizePx};
             if (reuse) {
                 area=pose|f.pose;
+                // spread() transposes between passes: the support is eight
+                // blocks on each axis, plus one for the changed block and
+                // one for bilinear interpolation. Neither the beacon nor
+                // the door is an input to the reflected power field.
+                const int block=sizePx/64;
+                const bool reflect=key.power && key.night>0;
+                if (reflect && optimized) area=area.grown(block*10,sizePx);
                 if (before.pulse!=key.pulse) {
                     if (!state[1].beaconBox) state[1].beaconBox=state[1].lit(8,sizePx);
                     area=area|*state[1].beaconBox|pose|f.pose;
@@ -429,10 +436,7 @@ struct YardArt::Pack {
                     }
                     area=area|*door;
                 }
-                // Reflected light spreads two passes of eight blocks, plus
-                // the bilinear sample and the block holding the change.
-                const int block=sizePx/64;
-                if (key.power && key.night>0) area=area.grown(block*18,sizePx);
+                if (reflect && !optimized) area=area.grown(block*18,sizePx);
             }
             f.pose=pose;
             if (!area.empty()) {
@@ -493,8 +497,8 @@ void YardArt::load(const fs::path& dir) {
     } catch (const std::exception& e) { SDL_Log("Yard load failed: %s",e.what()); }
 }
 #ifdef WI_FRONT_TEST
-void YardArt::referenceDaylight(bool reference) {
-    if (pack) { pack->fastDay=!reference; pack->cache.clear(); }
+void YardArt::referenceUpdates(bool reference) {
+    if (pack) { pack->optimized=!reference; pack->cache.clear(); }
 }
 #endif
 void YardArt::recomposeAll(bool all) { if (pack) pack->partial=!all; }

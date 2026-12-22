@@ -831,7 +831,7 @@ void saves() {
 // Two columns ordered through the same opening from opposite sides. Before
 // claims were passed down a queue, 39 of these 90 layouts locked for good.
 void columns() {
-    int worst=0;
+    int worst=0,peak=0;
     for (int n:{12,24,36}) for (int gap:{1,2,3,4,6}) for (int shift:{0,2,5}) {
         if (n==36 && shift) continue;
         World w;
@@ -844,18 +844,22 @@ void columns() {
         }
         auto left=[&] { return std::count_if(w.all.begin(),w.all.end(),[](auto& a){
             return a.alive() && (a.action!=idle || (a.id%2==1)!=(col(a.pos)>32)); }); };
+        int wait=0;
         while (left() && w.ticks<4000) {
             w.step();
+            for (const auto& a:w.all) wait=std::max(wait,a.wait);
             if (w.ticks%8==0) check(w.safe(),"column clearance");
             if (w.ticks==300 && n==24 && gap==2) resume(w,60);
         }
         if (left()) std::cerr<<"LOCKED n="<<n<<" gap="<<gap<<" shift="<<shift<<" left="<<left()<<"\n";
         check(!left(),"columns locked");
         if (w.ticks>1700)
-            std::cout<<"COLUMNS n="<<n<<" gap="<<gap<<" shift="<<shift<<" ticks="<<w.ticks<<std::endl;
+            std::cout<<"COLUMNS n="<<n<<" gap="<<gap<<" shift="<<shift<<" ticks="<<w.ticks<<" max_wait="<<wait<<std::endl;
+        peak=std::max(peak,wait);
         worst=std::max(worst,w.ticks);
     }
-    std::cout<<"JAM layouts=35 units=72 arrived=all slowest="<<worst<<"\n";
+    std::cout<<"JAM layouts=35 units=72 arrived=all slowest="<<worst<<" max_wait="<<peak<<"\n";
+    check(worst<=2586,"mixed convoy throughput regression");
 }
 // A column spreads out before a gate, then fills its formation from the far
 // side. It used to file round one corner and park in its own doorway.
