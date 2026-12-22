@@ -23,7 +23,7 @@ BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
     const auto cash=w.team[a.side].credits;
     const bool canPay=cash>0 && cash>=cost(k)*(a.work+1)/duration(k)-a.paid;
     double progress=a.work;
-    if (w.powered(a) && canPay) {
+    if (w.powered(a) && canPay && a.enabled) {
         progress+=w.grid(a.side).brownout()?((w.ticks&1)+double(fraction))*.5:fraction;
     }
     return {int(progress*2.4+1e-6)%productionFrames};

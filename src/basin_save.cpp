@@ -118,7 +118,7 @@ bool sane(const World& w) {
             a.credit<0 || a.oldDir<0 || a.oldDir>7 || a.ticket<0 || a.ticket>=w.nextTicket ||
             ((a.ticket || a.service) && (a.kind!=bullpup || a.action!=haul)) ||
             a.service<0 || a.service>dockIn+dockOut || a.receipt<0 || a.repeat< -1 || a.repeat>=hrc || a.born<0 || a.born>w.ticks ||
-            a.enabled<0 || a.enabled>1 || (!a.enabled && (a.kind!=hq || !a.n)) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
+            a.enabled<0 || a.enabled>1 || (!a.enabled && ((a.kind!=hq && !factory(a.kind)) || !a.n)) || a.repair<0 || a.repair>1 || a.freeMiner<0 || a.freeMiner>1 ||
             (a.freeMiner && a.kind!=processor) || (a.cargo && a.kind!=bullpup)) return false;
         if (a.press<0 || a.press>40 || a.turret<0 || a.turret>15 || a.lock<0 || a.lock>=w.serial ||
             a.alarm<0 || a.alarm>w.ticks || (a.action==settling && a.kind!=dominion)) return false;

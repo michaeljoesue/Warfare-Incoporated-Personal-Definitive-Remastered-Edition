@@ -255,6 +255,19 @@ std::vector<Item> View::items() {
             detail=yard->work>=full?"READY   /   PLACE":held?"ON HOLD":std::to_string(yard->work*100/full)+"%";
             progress=std::min(1.f,float(yard->work)/float(full));
         }
+        // A unit shows its most advanced job and how many are queued.
+        if (tab==1) {
+            int queued=0; bool head=false,running=false;
+            for (const auto& b:world.all) if (b.ready() && b.side==side && factory(b.kind)) {
+                for (int i=0;i<b.n;++i) queued+=b.queue[i]==k;
+                if (!b.n || b.queue[0]!=k) continue;
+                head=true; running|=b.enabled!=0;
+                progress=std::max(progress,std::min(1.f,float(b.work)/float(duration(k))));
+            }
+            held=head && !running;
+            if (queued) detail=std::string(held?"ON HOLD":head?std::to_string(int(progress*100))+"%":"QUEUED")+
+                               (queued>1?"   X"+std::to_string(queued):"");
+        }
         list.push_back({k,spec[k].name,detail,progress,held});
     };
     if (!tab) {
@@ -311,10 +324,11 @@ void View::choose(int k) {
         return;
     }
     if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
+    if (world.resume(side,k)) { tell("RESUMED   /   RIGHT CLICK HOLDS"); return; }
     auto* a=focus();
     const int id=world.producer(side,k,a?a->id:0);
     if (const auto* error=world.order(id,k)) tell(error);
-    else { selected={id}; say(k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell("ORDER QUEUED   /   "+hint(wi::ui::cancel)+" CANCELS THE LAST JOB"); }
+    else { selected={id}; say(k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell("ORDER QUEUED   /   RIGHT CLICK HOLDS, AGAIN CANCELS ONE"); }
 }
 void View::apply(int p) {
     if (!valid(p) || tool<0) return;
@@ -652,6 +666,13 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         // and again cancels it and refunds what was paid.
         const int n=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();
+        if (tab==1 && n<int(list.size())) {
+            const int k=list[n].k,result=world.hold(side,k);
+            if (!result) { tell("NOT IN PRODUCTION"); return; }
+            say(k<eagle?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
+            tell(result==1?"ON HOLD   /   RIGHT CLICK AGAIN CANCELS ONE":"ONE CANCELLED   /   PAID COST REFUNDED");
+            return;
+        }
         if (!tab && n<int(list.size())) {
             auto* yard=world.get(world.building(side));
             if (!yard || yard->queue[0]!=list[n].k) { tell("NOT IN THE YARD"); return; }

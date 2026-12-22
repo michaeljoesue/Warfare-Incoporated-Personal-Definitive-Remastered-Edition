@@ -539,7 +539,7 @@ void control(Canvas& c,View& v,Actor* a) {
         c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
         c.box(x,y,3,54,active?paper:lock?muted:v.tab>=2?gold:blue);
         if (entry.progress>=0) {
-            // The building in the yard fills its button from the left.
+            // The job in hand fills its button from the left.
             const Color fill=entry.progress>=1?gold:entry.held?muted:blue;
             c.box(x+3,y,165*entry.progress,54,fill,entry.progress>=1?70:46);
             c.box(x+3,y+50,165*entry.progress,4,fill);
@@ -599,7 +599,7 @@ void control(Canvas& c,View& v,Actor* a) {
         } else if (owner->n) {
             const int k=owner->queue[0];
             std::string label=owner->recruit>=0 && owner->dispatch>doorOpen?"EXIT BLOCKED":
-                !w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
+                !w.powered(*owner)?"OFFLINE":!owner->enabled?"ON HOLD":owner->work==duration(k)?"EXIT BLOCKED":
                 owner->kind==hrc && !s.credits?"NO FUNDS":
                 s.credits<(owner->work+1)*cost(k)/duration(k)-owner->paid?"NO FUNDS":job(k);
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
@@ -673,7 +673,7 @@ void overlay(Canvas& c,const View& v) {
             "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS YARD",
-            v.hint(wi::ui::cancel)+" OR RIGHT CLICK JOB   HOLD / CANCEL IN YARD",
+            v.hint(wi::ui::cancel)+" OR RIGHT CLICK JOB   HOLD, THEN CANCEL",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
             "SPAWN BYPASSES COST AND NEEDS    TOOLS CHANGE MAP",
             v.hint(wi::ui::replayKey)+" REPLAY  "+v.hint(wi::ui::saveKey)+" SAVE  "+v.hint(wi::ui::loadKey)+
