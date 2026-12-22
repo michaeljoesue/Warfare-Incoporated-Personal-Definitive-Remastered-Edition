@@ -8,7 +8,7 @@
 
 namespace wi::basin::ui {
 // The opacity every building picture is drawn with. Below 1 while a placed
-// building fades in, and its night cutout is left out meanwhile.
+// building fades in. Its night cutout uses the same opacity.
 inline float buildFade=1;
 struct View;
 struct Atmosphere {

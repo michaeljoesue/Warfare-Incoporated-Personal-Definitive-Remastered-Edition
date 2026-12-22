@@ -7,6 +7,7 @@
 #include <string_view>
 namespace wi::ui {
 int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
+    if (test) std::setvbuf(stdout,nullptr,_IONBF,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("WI  /  Copper Crossing    T06.8",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
@@ -18,7 +19,6 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
 #ifdef WI_FRONT_TEST
     if (rendering) {
-        std::setvbuf(stdout,nullptr,_IONBF,0);
         reviewRendering(window.get(),r.get(),accelerated);
         return 0;
     }

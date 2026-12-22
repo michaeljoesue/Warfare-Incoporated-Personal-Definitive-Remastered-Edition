@@ -1477,6 +1477,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         return out;
     };
     const SDL_Rect radar{1081,448,128,128},field{25,93,980,690};
+    if (library) std::printf("LIGHTING review=outposts\n");
     const auto map=pixels(radar),day=pixels(field);
     key(f,SDLK_F12); click(f,522,867);
     const auto nightFrame=pixels(field);
@@ -1688,6 +1689,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     // on both sides of its base, all inside the 74px destination.
     int maxGroundDelta=0,rawDifferences=0;
     for (int state:{0,1,2,3}) for (float night:{0.f,1.f}) {
+        std::printf("GROUND generator state=%d night=%.0f\n",state,night);
         const int below=state==1?73:state==2?71:69;
         const int rows=74-below;
         const auto bottom=sample(state,night,1,0,{0,below,74,rows});
@@ -1715,6 +1717,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     std::printf("GROUND shadows=off normal+damaged+ruin+site day+night=clear max_rgb_delta=%d raw_differences=%d\n",
                 maxGroundDelta,rawDifferences);
     for (int state:{0,1}) {
+        std::printf("ROTOR generator state=%d\n",state);
         int feet=0,indicators=0;
         for (const auto& point:reactor.lamps(state)) {
             if (!state && point.tint==b::ui::GeneratorLamp::ice && point.y>10) {
