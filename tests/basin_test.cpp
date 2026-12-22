@@ -130,6 +130,25 @@ void waterways() {
     std::cout<<"WATER river=blocked bridge=guard+tank+miner save=continued\n";
 }
 void building() {
+    // Hash every length-prefixed exit path against T48's private map.
+    std::uint32_t signature=2166136261u;
+    const auto append=[&](int n) { signature=(signature^std::uint32_t(n))*16777619u; };
+    for (int pose=150;pose<270;++pose) {
+        const YardCycle cycle{0,pose,0};
+        int lifts=0;
+        while (lifts<=37 && cycle.returning(lifts)<270) ++lifts;
+        check(lifts<=37,"unbounded crane withdrawal");
+        append(lifts);
+        for (int i=0;i<lifts;++i) append(cycle.returning(i));
+        for (int i=0;i<90;++i) check(cycle.returning(lifts+i)==270+i,"single finish");
+        check(!cycle.returning(lifts+90),"crane parked");
+    }
+    check(signature==4257235508u,"T48 withdrawal paths");
+    const YardCycle early{0,28,12};
+    check(early.returning(121)==149 && early.returning(122)==270 && !early.returning(212),"no premature weld");
+    for (int i=0;i<12000;++i)
+        check(YardCycle::working(i)==(i<150?i:150+(i-150)%120),"weld repeat");
+    std::cout<<"YARD T48 exits=120 finish=once early=skip-weld\n";
     auto w=World::start();
     const int id=w.first(0,hq);
     check(spec[hq].w==4 && spec[hq].h==4 && w.at(cell(6,12))==id && !w.at(cell(7,12)),"yard footprint");
@@ -150,10 +169,18 @@ void building() {
     check(w.cancel(id) && w.cancel(id) && w.team[0].credits==5000 && !w.building(0),"refund");
     check(!w.order(id,generator),"generator again");
     run(w,125); check(w.finished(0) && w.team[0].credits==4250 && !w.grid(0).power,"finished in the yard");
+    check(w.get(id)->yard.pose==180 && w.get(id)->yard.ready==w.ticks,"generator withdrawal");
+    resume(w,52);
     check(w.place(0,cell(4,3)) && w.place(0,cell(3,9)) && w.finished(0),"placement rules");
     check(!w.place(0,cell(1,6)) && w.grid(0).power==40 && !w.building(0),"placed");
     check(!w.order(id,processor),"processor");
-    run(w,187); check(!w.place(0,cell(4,6)),"place processor");
+    run(w,25);
+    check(w.get(id)->yard.pose==180 && w.get(id)->work==2500,"return does not block production");
+    resume(w,35);
+    run(w,25);
+    check(w.get(id)->yard.ready==-1 && w.get(id)->yard.delay==48,"next pickup after return");
+    resume(w,5);
+    run(w,137); check(!w.place(0,cell(4,6)),"place processor");
     check(w.grid(0).storage==3000 && w.first(0,bullpup),"processor gift");
     check(!w.order(id,warehouse),"storage");
     run(w,187); check(!w.place(0,cell(1,12)),"place warehouse");

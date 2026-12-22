@@ -57,6 +57,32 @@ function importRuntime(key,source) {
           pkg.cells.length===2 && pkg.cells.every(v=>v===cells) && pkg.span===span &&
           pkg.angle===52 && pkg.projection==='orthographic' && pkg.fps===30 && pkg.bakedGroundShadow===false &&
           Object.entries(actions).every(([track,n])=>pkg.actions[track]===n),'Incompatible '+building+' package');
+    if(key==='yard' && (pkg.packageRevision==='T48' || pkg.animationMap)) {
+        // The native player implements this exact CY02 timeline. Never execute
+        // the release's inspector or silently ignore a changed animation map.
+        const name='Runtime/YardCycle.json';
+        check(pkg.animationMap===name && pkg.playbackRate===30,'Missing yard cycle');
+        const map=JSON.parse(checked(source,root,name).toString('utf8'));
+        check(map.format===format && map.building===building && map.fps===30 &&
+              map.frameBase===0 && map.rangeEnd==='inclusive' &&
+              map.dryExitByOffset.length===120,'Incompatible yard cycle');
+        for(const [clip,track,first,last,loop] of [
+            ['Idle','Idle',0,29,true],['Start','Work',0,149,false],
+            ['Weld','Work',150,269,true],['Finish','Work',270,359,false]
+        ]) for(const c of [pkg.clips[clip],map.clips[clip]]) {
+            check(c.track===track && c.first===first && c.last===last && c.loop===loop &&
+                  c.length===last-first+1,'Incompatible yard clip '+clip);
+        }
+        // Same length-prefixed frame sequence as the native regression test.
+        let signature=2166136261;
+        for(const path of map.dryExitByOffset) {
+            check(Array.isArray(path) && path.length<=37 &&
+                  path.every(f=>Number.isInteger(f) && f>=150 && f<270),'Invalid dry exit');
+            for(const value of [path.length,...path]) signature=Math.imul(signature^value,16777619)>>>0;
+        }
+        check(signature===4257235508,'Unsupported yard withdrawal paths');
+        console.log('CY02: Start / Weld / Finish, 120 withdrawal paths verified');
+    }
     const rows=inventory(checked(source,root,'Runtime/SHA256SUMS-'+key+'.txt'));
     const required=files(key,sizes);
     check(rows.size===required.length,'Unexpected runtime inventory');
