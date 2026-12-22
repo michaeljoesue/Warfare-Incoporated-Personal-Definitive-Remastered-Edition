@@ -14,6 +14,7 @@ struct BarracksClock {
 struct BarracksLamp {
     float x,y,radius;
     SDL_Color color;
+    bool byBench=false;
 };
 class BarracksArt {
     struct Pack;

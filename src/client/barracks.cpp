@@ -142,7 +142,7 @@ struct Endpoint {
 };
 // Use the smallest authored tier for the same physical lenses at every zoom.
 // Only compare matching poses, so moving shutters and the blue livery cannot
-// act as light sources. The translucent apron already has its own light pool.
+// act as light sources. Never feed the translucent apron back into the lamps.
 constexpr int lightSize=192;
 Pixel emission(const Surface& s,int i) {
     const auto off=s.off[i],on=s.on[i];
@@ -150,34 +150,74 @@ Pixel emission(const Surface& s,int i) {
     auto gain=[](int delta){return Uint8(std::max(0,delta));};
     return {gain(on.r-off.r),gain(on.g-off.g),gain(on.b-off.b),off.a};
 }
+struct LensSamples {
+    float weight=0,u=0,v=0;
+    Radiance tint{};
+    void add(int x,int y,Pixel p,float threshold) {
+        const float peak=std::max({p.r,p.g,p.b});
+        const float value=peak-threshold;
+        if (value<=0) return;
+        weight+=value;
+        u+=(x+.5f)*value; v+=(y+.5f)*value;
+        tint=tint+Radiance{float(p.r),float(p.g),float(p.b)}*(value/peak);
+    }
+    BarracksLamp lamp(float radius,float brightness,bool byBench=false) const {
+        auto offset=[&](float sum){return (sum/weight/lightSize-.5f)*spanPx;};
+        const auto color=tint*(brightness/weight);
+        return {offset(u),offset(v),radius,
+                {channel(color.r),channel(color.g),channel(color.b),255},byBench};
+    }
+};
 struct LightFrame {
     int state,frame;
     bool powered;
-    Reflections<lightSize,3> local;
+    // A 48-cell field over the 111 px sprite gives the same reflection
+    // reach as the Yard's 64 cells over 144 px, independent of zoom.
+    Reflections<lightSize,4> local;
     std::vector<BarracksLamp> lamps;
 
-    void collect(const Surface& surface,bool battery) {
+    void collect(const Surface& surface,const Surface& idle,bool battery) {
+        // In the 192 px night sheet the bench light straddles two dorm
+        // windows. Isolate its warm texels before grouping the moving light.
+        // The three tower faces also cross block seams. Use the idle emission
+        // from the matching damage state for these fixed fixtures only.
+        LensSamples bench;
+        std::array<LensSamples,3> tower{};
         // Collapse each small group of emitting texels to its weighted centre.
         // The battery plane is much dimmer and contains only the card readers.
         constexpr int block=16;
         for (int y=0;y<lightSize;y+=block) for (int x=0;x<lightSize;x+=block) {
-            float weight=0,u=0,v=0;
-            Radiance tint{};
+            LensSamples group;
             for (int j=y;j<y+block;++j) for (int i=x;i<x+block;++i) {
-                const auto p=emission(surface,j*lightSize+i);
-                const float peak=std::max({p.r,p.g,p.b});
-                const float value=peak-(battery?0.f:75.f);
-                if (value<=0) continue;
-                weight+=value;
-                u+=(i+.5f)*value; v+=(j+.5f)*value;
-                tint=tint+Radiance{float(p.r),float(p.g),float(p.b)}*(value/peak);
+                const int at=j*lightSize+i;
+                if (!battery && i>=70 && i<104 && j>=71 && j<84) {
+                    tower[i<82?0:i<95?1:2].add(i,j,emission(idle,at),75.f);
+                    continue;
+                }
+                if (!battery && i>=24 && i<40 && j>=104 && j<118) {
+                    const auto warm=emission(idle,at);
+                    if (warm.r>55 && warm.r>warm.b) {
+                        bench.add(i,j,warm,55.f);
+                        continue;
+                    }
+                }
+                group.add(i,j,emission(surface,at),battery?0.f:75.f);
             }
+            const float weight=group.weight;
             if (weight<(battery?12.f:60.f)) continue;
             const float gain=weight/(weight+(battery?320.f:1350.f));
-            const auto color=tint*((battery?85.f:72.f)*gain/weight);
-            auto offset=[&](float sum){return (sum/weight/lightSize-.5f)*spanPx;};
-            lamps.push_back({offset(u),offset(v),battery?7.f:6.f+8.f*gain,
-                             {channel(color.r),channel(color.g),channel(color.b),255}});
+            // A warm fixture can spread across its frame like the Yard's
+            // entrance. Keep neighbouring window segments more local and
+            // interpolate as the blue light inside replaces the door light.
+            const float warm=std::clamp(3.f*(group.tint.r-group.tint.b)/weight,0.f,1.f);
+            const float radius=battery?7.f:std::min(14.f,8.f+6.f*gain+2.5f*warm);
+            lamps.push_back(group.lamp(radius,(battery?85.f:72.f)*gain));
+        }
+        if (bench.weight>=60.f)
+            lamps.push_back(bench.lamp(14.f,82.f*bench.weight/(bench.weight+1050.f),true));
+        for (const auto& pane:tower) if (pane.weight>=60.f) {
+            const float gain=pane.weight/(pane.weight+1350.f);
+            lamps.push_back(pane.lamp(14.5f+2.5f*gain,72.f*gain));
         }
     }
 };
@@ -220,10 +260,10 @@ struct BarracksArt::Pack {
         if (powered) {
             sky.sample(source,frame,true);
             light.local.build([&](int i){return emission(source,i);});
-            light.collect(source,false);
+            light.collect(source,sky.base,false);
         }
         sky.sample(source,frame,false);
-        light.collect(source,true);
+        light.collect(source,sky.base,true);
         return light;
     }
     SDL_Texture* get(SDL_Renderer* r,const Key& k) {
@@ -253,7 +293,9 @@ struct BarracksArt::Pack {
             for (int i=0;i<n*n;++i) {
                 auto& p=result[i];
                 if (p.a!=255 || night.off[i].a!=255) continue;
-                const auto incident=light.local.sample(i,n);
+                // Offset dilution in the wider filter only on opaque material.
+                // The authored lamp cores and translucent floor stay separate.
+                const auto incident=light.local.sample(i,n)*1.45f;
                 if (incident.level()<.1f) continue;
                 const auto response=illuminate(darkness,lamps,emission(night,i),incident);
                 // Preserve the authored window and door colours. Illuminate
