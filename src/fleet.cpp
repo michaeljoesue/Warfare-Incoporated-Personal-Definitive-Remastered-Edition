@@ -147,6 +147,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     for (int i=0;i<int(cars.size());++i) {
         const int g=cars[i].group;
         ++strength[g]; lead[g]=std::min(lead[g],i);
+        if (!cars[i].moving()) orders[g].longestWait=std::max(orders[g].longestWait,cars[i].wait);
         pressed[i]=live[i].goal>=0?std::max(0,live[i].press-1):0;
     }
     // A stopped leader reserves its cell but the centre of its formation
@@ -272,11 +273,21 @@ void Fleet::wave(Order& o) {
     }
     const int near[]{1,w,-1,-w,1+w,w-1,-1-w,1-w};
     toll.assign(w*h,1); awaited.assign(w*h,0);
+    // A short queue can be followed normally. Once it stalls, charge for
+    // entering occupied tiles even inside the same formation. An alternative
+    // lane can then descend around the jam instead of feeding its tail.
+    const bool jam=o.longestWait>=2*overdue;
     int seeking=0;
     for (int i=0;i<int(cars.size());++i) {
         const auto& a=cars[i];
-        if (&orders[a.group]!=&o) { if (!a.moving()) toll[seats[i]]=orders[a.group].goal<0?9:3; }
-        else for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
+        const bool own=&orders[a.group]==&o;
+        if (own) for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
+        if (a.moving()) {
+            if (jam && !own) toll[id(a.end)]=std::max<unsigned char>(toll[id(a.end)],3);
+            continue;
+        }
+        if (jam && a.wait>=patience) toll[seats[i]]=9;
+        else if (!own) toll[seats[i]]=orders[a.group].goal<0?9:3;
     }
     if (o.crowd) {
         std::int64_t sx=0,sy=0; int outside=0;
@@ -347,6 +358,15 @@ bool Fleet::reserve(int i,int k,Point to) {
     if (a.moving() || a.start==to || taken[k] || separation(a.start,to)>square(32*a.range()) ||
         !ground.clear(a.start,to,a.radius())) return false;
     if (claim[k]>=0 && claim[k]!=a.group && senior(claim[k],a.group)) return false;
+    // A leg can cross a one-tile opening without ever ending there. Leave
+    // an actual gap for the oldest blocked unit, while allowing traffic
+    // that is already in the opening to finish clearing it.
+    if (gate>=0 && i!=firstInLine) {
+        const Point at=pos(gate);
+        const Body stop{at,at,cars[firstInLine].kind,0};
+        if (separation(a.start,at)>=square(a.radius()+stop.radius()+1) &&
+            !safePair(Body{a.start,to,a.kind,0},stop)) return false;
+    }
     // Two parked owners never share a cell, however small they are.
     if (owner[k]>=0 && owner[k]!=i && !cars[owner[k]].moving()) return false;
     // Every leg ends in a full stop and is normally replaced before its
@@ -578,6 +598,9 @@ bool Fleet::passing(bool stalledTrucks) {
 
 bool Fleet::senior(int g,int other) const {
     const bool a=orders[g].goal>=0,b=orders[other].goal>=0;
+    // Keep the winning direction stable until opposing columns have
+    // crossed. Changing it every time the oldest vehicle advances
+    // reverses the flow repeatedly at a single-tile gate.
     return a!=b?a:lead[g]<lead[other];
 }
 
@@ -591,10 +614,16 @@ bool Fleet::pushable(int j,int g) const {
 }
 
 void Fleet::claimLanes() {
-    for (int i:priority) if (pressed[i]>0) {
+    for (int i:priority) if (pressed[i]>0 || cars[i].wait>=starved) {
         const int g=cars[i].group;
         const auto& o=orders[g];
         int k=seats[i];
+        if (o.goal<0 || o.distance[k]==inf) continue;
+        if (gate<0 && cars[i].wait>=starved && o.step[k]!=k) {
+            firstInLine=i;
+            gate=o.step[k];
+        }
+        if (!pressed[i]) continue;
         for (int n=0;n<lane && o.step[k]!=k;++n) {
             k=o.step[k];
             if (claim[k]<0 || senior(g,claim[k])) claim[k]=g;
@@ -610,12 +639,20 @@ bool Fleet::push(int i) {
     if (o.distance[start]==inf || o.step[start]==start) return false;
     const int next=o.step[start],j=owner[next];
     if (j<0 || cars[j].moving()) return false;
-    if (cars[j].group==g) {
+    // If the front cannot move, pass a nearby vacancy back through the
+    // friendly column. Keep normal precedence for opposing columns. A
+    // stationary shooter, worker or unit under a hold order is not a vacancy.
+    auto canYield=[&](int c) {
+        return a.wait>=starved && cars[c].wait>=patience && !cars[c].moving() &&
+               live[c].team==live[i].team && live[c].goal>=0 && !live[c].visitor &&
+               !live[c].reach && c!=yielding;
+    };
+    if (cars[j].group==g && !canYield(j)) {
         // Followers inherit the claim, so the column goes through together.
         pressed[i]=std::max(pressed[i],pressed[j]-1);
         return false;
     }
-    if (!pushable(j,g)) return false;
+    if (!pushable(j,g) && !canYield(j)) return false;
     pressed[i]=hold;
     static constexpr int reach=600;
     std::vector<int> from(w*h,-1),open{next};
@@ -630,7 +667,7 @@ bool Fleet::push(int i) {
                 from[v]=open[n];
                 if (!doors[v] && (claim[v]<0 || !senior(claim[v],cars[j].group))) hole=v;
                 else if (backup<0) backup=v;
-            } else if (pushable(c,g)) { from[v]=open[n]; open.push_back(v); }
+            } else if (pushable(c,g) || canYield(c)) { from[v]=open[n]; open.push_back(v); }
         });
     // Back along the lane only where there is no lay-by to turn into.
     if (hole<0) hole=backup;
@@ -645,6 +682,34 @@ bool Fleet::push(int i) {
         ++yields; moved=true;
     }
     return reserve(i,next) || moved;
+}
+
+// If the through lane is still busy after giving way, let a stuck driver
+// leave the mouth through a free neighbour, even when the shortest route
+// initially goes the other way. Prefer room to turn and rejoin the column.
+bool Fleet::sidestep(int i) {
+    const int here=seats[i];
+    const auto& o=orders[cars[i].group];
+    if (live[i].visitor || live[i].reach || o.bay[here]) return false;
+    bool traffic=false;
+    std::vector<std::tuple<int,int,int>> options;
+    adjacent(field,here,[&](int v) {
+        const int j=owner[v];
+        if (taken[v] || (j>=0 && cars[j].moving())) traffic=true;
+        if (taken[v] || j>=0 || doors[v] || claim[v]>=0) return;
+        int room=0;
+        adjacent(field,v,[&](int k) {
+            if (k!=here && !taken[k] && owner[k]<0) ++room;
+        });
+        if (room) options.emplace_back(-room,o.distance[v],v);
+    });
+    if (!traffic) return false;
+    std::sort(options.begin(),options.end());
+    for (const auto& option:options) if (reserve(i,std::get<2>(option))) {
+        ++yields;
+        return true;
+    }
+    return false;
 }
 
 void Fleet::plan() {
@@ -665,7 +730,8 @@ void Fleet::plan() {
     }
     const auto key=[&](int i) {
         const auto& a=cars[i];
-        return std::tuple{pressed[i]>0?lead[a.group]:inf,orders[a.group].goal<0?0:orders[a.group].distance[seats[i]],-a.wait,i};
+        const int rank=a.wait>=starved?-a.wait:(pressed[i]>0?lead[a.group]:inf);
+        return std::tuple{rank,orders[a.group].goal<0?0:orders[a.group].distance[seats[i]],-a.wait,i};
     };
     std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
     claimLanes();
@@ -675,6 +741,14 @@ void Fleet::plan() {
     // A continued pullout must not cost a free driver elsewhere a tick at
     // the boundary between two reservations.
     if (escaping) any=passing();
+    if (firstInLine>=0 && firstInLine!=yielding) {
+        const int i=firstInLine;
+        const int kept=claim[gate];
+        claim[gate]=-1;
+        if (reserve(i,gate) || push(i)) any=true;
+        claim[gate]=kept;
+        if (cars[i].moving()) gate=-1; // the actual reservation now protects the route
+    }
     // Do not wait for the whole map to stall before freeing the front row.
     // Slide disjoint chains in parallel. A shared interior car or claimed
     // vacancy belongs to the first chain.
@@ -693,6 +767,8 @@ void Fleet::plan() {
     }
     for (int i:priority)
         if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
+    for (int i:priority) if (!cars[i].moving() && i!=yielding && cars[i].wait>=starved+hold &&
+        !stranded(i) && sidestep(i)) any=true;
     if (!pulling && !escaping && yielding>=0 && any) {
         // Once the oncoming column has cleared the recess a remote convoy
         // should not force the yielding driver to wait.

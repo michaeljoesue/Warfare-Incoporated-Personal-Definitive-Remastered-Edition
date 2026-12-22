@@ -30,18 +30,23 @@ Match two(int index,int level,int fog,int seed) {
 int duel(int map,int a,int b,int seed,int& longest) {
     auto m=two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
+    int blocked=-1,atTick=0;
     while (!m.world.result && m.world.ticks<75000) {
         m.step();
         if (m.world.result) break;
         w.think(m.world);
-        if (m.world.ticks%50) continue;
-        for (const auto& x:m.world.all) if (x.alive() && portable(x.kind)) longest=std::max(longest,x.wait);
+        // A column can start again just before a sampling boundary.
+        for (const auto& x:m.world.all) if (x.alive() && portable(x.kind) && x.wait>longest) {
+            longest=x.wait; blocked=x.pos; atTick=m.world.ticks;
+        }
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
             Match copy;
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
+    if (longest>=500) std::cerr<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
+                               <<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
     return m.world.result;
 }
 void recovery() {
@@ -111,23 +116,92 @@ void duelObjective() {
     check(w.result==1,"duel ends when both kinds of base are gone");
     std::cout<<"DUEL capture=ok dominion=ok deploy=ok last_base=ok\n";
 }
+// Use the shipped maps with no fresh AI orders. The destinations below
+// stay live throughout the crossing. Clearing wait counters cannot pass it.
+void checkColumn(Match& m,const char* label) {
+    auto& w=m.world;
+    std::vector<std::pair<int,int>> orders;
+    for (const auto& a:w.all) if (a.alive() && portable(a.kind)) orders.emplace_back(a.id,a.goal);
+    int longest=0;
+    Match saved;
+    for (int i=0;i<2000;++i) {
+        w.step();
+        if (w.ticks==150) check(decode(encode(m),saved) && saved==m,"save in queued column");
+        if (w.ticks>150 && w.ticks<=210) {
+            saved.world.step();
+            check(saved==m,"deterministic passage after load");
+        }
+        bool done=true;
+        for (const auto& [id,goal]:orders) {
+            const auto* a=w.get(id);
+            check(a && (a->action==idle || a->goal==goal),"column lost order");
+            longest=std::max(longest,a->wait);
+            if (a->action!=idle || a->next>=0) done=false;
+        }
+        if (w.ticks%8==0 || done) check(w.safe(),"column clearance");
+        if (done) break;
+    }
+    std::cout<<label<<" units="<<orders.size()<<" ticks="<<w.ticks<<" wait="<<longest<<std::endl;
+    for (const auto& [id,goal]:orders) {
+        const auto* a=w.get(id);
+        check(a->action==idle && a->next<0 && span(a->pos,goal)<=4,"column did not reach its destination");
+    }
+}
+void mapTraffic() {
+    // At the north-west pass both columns funnel through (16,21).
+    auto m=two(1,2,2,1);
+    auto& w=m.world;
+    constexpr int mix[]{guard,hydra,broadsword,liberator,cyclops,eagle};
+    for (int n=0;n<18;++n) {
+        const int a=w.spawn(0,mix[n%6],cell(10+n%6,15+n/6));
+        const int b=w.spawn(0,mix[5-n%6],cell(14+n%6,28+n/6));
+        check(a && b && !w.direct(a,cell(18,34)) && !w.direct(b,cell(12,10)),"pass orders");
+    }
+    checkColumn(m,"GLACIER columns");
+
+    // West base after mining the seam beside the ridge. The rocket vehicle
+    // at (9,20) needs to leave the pocket through another formation.
+    m=two(0,2,2,2);
+    for (int y=18;y<=24;++y) for (int x=2;x<=10;++x) w.ore[cell(x,y)]=0;
+    check(w.spawn(0,vts,cell(5,18)) && w.spawn(0,generator,cell(3,22)) &&
+          w.spawn(0,vts,cell(3,25)) && w.spawn(0,vts,cell(7,25)),"ridge buildings");
+    for (int p:{cell(8,18),cell(9,18),cell(10,18),cell(8,19),cell(9,19),cell(10,19),
+                cell(11,19),cell(8,20),cell(10,20),cell(11,20),cell(6,21),cell(6,22),
+                cell(6,23),cell(8,23),cell(6,24),cell(7,24)}) {
+        const int id=w.spawn(0,broadsword,p);
+        check(id && !w.direct(id,cell(15,31)),"ridge orders");
+    }
+    const int rocketVehicle=w.spawn(0,hydra,cell(9,20));
+    check(rocketVehicle && !w.direct(rocketVehicle,cell(15,28)),"escape the corner");
+    checkColumn(m,"DELTA corner");
+}
 void historicalTraffic() {
-    int wait=0;
-    const int result=duel(1,2,2,7,wait);
-    std::cout<<"GLACIER PASS hard/hard seed=7 result="<<result<<" max_wait_ticks="<<wait<<"\n";
-    check((result==1 || result==2) && wait<1500,"GLACIER PASS seed 7 queue regression");
+    // Delta 2 and Glacier 1 previously stalled for 1150 and 698 ticks.
+    // Also retain the older Glacier 7 regression.
+    for (auto [map,seed]:{std::pair{0,2},std::pair{1,1},std::pair{1,7}}) {
+        int wait=0;
+        const int result=duel(map,2,2,seed,wait);
+        std::cout<<fieldNames[map]<<" hard/hard seed="<<seed<<" result="<<result<<" max_wait_ticks="<<wait<<std::endl;
+        check(result==1 || result==2,"historical duel did not finish");
+        check(wait<500,"base or pass queue regression");
+    }
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
     for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map)
         for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b) {
-            const int won=duel(map,a,b,seed,longest);
+            int wait=0;
+            const int won=duel(map,a,b,seed,wait);
+            longest=std::max(longest,wait);
+            if (wait>=250 || (map==1 && a==2 && b==1 && seed==2))
+                std::cout<<fieldNames[map]<<" "<<levelNames[a]<<"/"<<levelNames[b]<<" seed="<<seed<<" max_wait_ticks="<<wait<<std::endl;
             check(won==1 || won==2,"every battle ends");
             higher+=int(won==(a>b?1:2)); ++battles;
         }
     std::cout<<"LADDER battles="<<battles<<" higher="<<higher<<" longest wait="<<longest*2/25<<"s\n";
     check(higher*4>=battles*3,"a higher level is stronger");
-    check(longest<1500,"somebody waited too long");
+    // Hard vs normal on Glacier (seed 2) reached 732 ticks.
+    check(longest<500,"somebody waited too long");
 }
 void traffic() {
     // A tank asleep in the loading bay is moved on and the truck gets in.
@@ -387,6 +461,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }
