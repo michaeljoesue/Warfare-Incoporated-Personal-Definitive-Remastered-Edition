@@ -76,6 +76,10 @@ static void terrainTest(SDL_Renderer* r) {
         check(field==before && plain && surface.color(biome,q)!=plain,"terrain touched field");
         check(field.landscape(p,'#') && probe(biome)!=base && surface.color(biome,p)!=plain,"cliff edit");
         check(field.landscape(p,'+') && probe(biome)!=base && surface.color(biome,p)!=plain,"road edit");
+        const int bend=b::offset(p,-1,-1);
+        const auto disconnected=probe(biome);
+        check(field.landscape(bend,'+') && probe(biome)!=disconnected,"join diagonal road across corner");
+        check(field.landscape(bend,'.') && probe(biome)==disconnected,"remove diagonal road");
         check(field.landscape(p,'.') && probe(biome)==base,"restore terrain");
         check(field.landscape(q,'=') && probe(biome) && surface.color(biome,q)==0xe1be78,"bridge deck");
         check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");

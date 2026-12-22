@@ -106,18 +106,46 @@ struct Contour {
         return (top*(1-y)+bottom*y-.5f)*edge;
     }
 };
-Color road(Color c,const Palette& p,Neighbours near,float x,float y,int noiseValue) {
+// A diagonal stroke crosses four tiles. Its two shoulders fall in the
+// adjoining ground cells. Never cut across an existing right-angle bend.
+struct DiagonalRoad {
+    struct Corner { int x,y; };
+    Corner corners[4]{};
+    int count=0;
+    DiagonalRoad(const World& world,int index,char surface,const Neighbours& near) {
+        if (surface!='+' && surface!='.') return;
+        for (int dy:{-1,1}) for (int dx:{-1,1}) {
+            const char a=dx<0?near.w:near.e,b=dy<0?near.n:near.s;
+            if (surface=='+'?(paved(a) || paved(b)):(a!='+' || b!='+')) continue;
+            const char far=world.surface(offset(index,dx,dy));
+            if (surface=='+'?far=='+':!paved(far)) corners[count++]={dx,dy};
+        }
+    }
+    float nearest(float x,float y,bool center,float dist) const {
+        for (int i=0;i<count;++i) {
+            const float u=corners[i].x*x,v=corners[i].y*y;
+            if (center && u+v<0) continue;
+            const float lateral=center?std::abs(u-v):edge-u-v;
+            dist=std::min(dist,lateral*.70710678f);
+        }
+        return dist;
+    }
+};
+Color road(Color c,const Palette& p,const Neighbours& near,const DiagonalRoad& diagonal,
+           bool center,float x,float y,int noiseValue) {
     const bool l=paved(near.w),r=paved(near.e),u=paved(near.n),d=paved(near.s);
     // A circular turn joins perpendicular arms. Straight runs and forks
     // use the distance to the nearest connected half-axis.
     float dist;
-    if ((l!=r) && (u!=d))
+    if (!center) dist=edge;
+    else if ((l!=r) && (u!=d))
         dist=std::abs(std::hypot(x+(l?16:-16),y+(u?16:-16))-16);
     else {
         dist=std::hypot(x,y);
         if (x<0?l:r) dist=std::min(dist,std::abs(y));
         if (y<0?u:d) dist=std::min(dist,std::abs(x));
     }
+    dist=diagonal.nearest(x,y,center,dist);
     const int rim=int((13-dist)*54)+noiseValue*2;
     const int rut=int(115-std::abs(dist-5)*70);
     auto dirt=blend(p.road,p.track,std::max(rut,dist>9?70:0));
@@ -174,6 +202,7 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
     const char surface=world.surface(index);
     const Neighbours near(world,index);
     const Contour water(world,index,true),stone(world,index,false);
+    const DiagonalRoad diagonal(world,index,surface,near);
     const bool horizontal=surface=='=' && world.horizontalBridge(index);
     for (int j=0;j<edge;++j) for (int i=0;i<edge;++i) {
         const int a=col(index)*edge+i,t=row(index)*edge+j;
@@ -182,7 +211,7 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
         const int grit=int(seed(a,t)%25)-12;
         if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit);
         if (stone.any) c=cliff(c,p,stone,x,y,a,t,grit);
-        if (surface=='+') c=road(c,p,near,x,y,grit);
+        if (surface=='+' || diagonal.count) c=road(c,p,near,diagonal,surface=='+',x,y,grit);
         if (surface=='=') c=bridge(c,a,t,near,horizontal,grit);
         out[j*stride+i]=c;
     }
