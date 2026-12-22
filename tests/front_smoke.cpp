@@ -1405,6 +1405,25 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     shot("cancel-tail");
     advance(17);
     check(sample()==-1 && w.team[0].trained==3 && !a.n,"paid recruit completes");
+    if (!pictures) {
+        v.reset(2); v.tab=1;
+        const int bar=w.spawn(0,b::hrc,b::cell(10,10));
+        check(bar && w.spawn(0,b::generator,b::cell(20,20)),"audit UI");
+        for (int x=10;x<=12;++x) check(w.spawn(0,b::guard,b::cell(x,13))!=0,"audit UI blockers");
+        v.selected={bar}; v.choose(b::guard);
+        for (int n:{199,200,207,280}) {
+            while (w.ticks<n) w.step();
+            const auto menu=v.items();
+            const auto& actor=*w.get(bar);
+            std::printf("BARUI t=%d train=%s pending=%d door=%d clock=%d out=%d\n",
+                        n,menu[0].detail.c_str(),actor.recruit,actor.dispatch,
+                        b::ui::BarracksClock::at(w,actor,0).frame,w.team[0].trained);
+        }
+        v.choose(b::trooper); w.step();
+        const auto menu=v.items();
+        std::printf("BARUI next guard=%s trooper=%s pending=%d\n",
+                    menu[0].detail.c_str(),menu[1].detail.c_str(),w.get(bar)->recruit);
+    }
     std::printf("BARRACKS T40 guard=480 dispatch=63 queued=63 stall=ok reader=ok cancel=ok trained=3\n");
 }
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
