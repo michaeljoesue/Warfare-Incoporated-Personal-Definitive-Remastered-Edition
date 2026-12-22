@@ -370,7 +370,11 @@ void workshop() {
 void heldProduction() {
     auto m=Match::begin({Mode::skirmish,0,1,5000,2,3});
     auto& w=m.world;
-    for (int i=0;i<3000;++i) m.step();
+    auto busy=[&]{
+        for (const auto& a:w.all) if (a.ready() && a.side==1 && factory(a.kind) && a.n) return true;
+        return false;
+    };
+    for (int i=0;i<12000 && !(busy() && w.building(1));++i) m.step();
     int held=0;
     for (auto& a:w.all) if (a.ready() && a.side==1 && factory(a.kind) && a.n && w.hold(1,a.queue[0])==1) ++held;
     if (const int yard=w.building(1)) { w.cancel(yard); ++held; }

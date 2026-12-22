@@ -38,12 +38,13 @@ void advance(World& w,int id,int to) {
 }
 constexpr Style styles[levels]{{38,14,3750,2400,1,1,4},{20,28,2600,1500,2,3,6},{10,48,1900,800,3,5,8}};
 // The army it keeps. Money in the bank and a long war both raise it, by up
-// to half, so a quiet side does not sit on its savings and two matched sides
-// cannot hold each other off for ever.
+// to one more raiding group, so a quiet side does not sit on its savings and
+// two matched sides cannot hold each other off for ever. More than that
+// only crowds its own exits.
 int armyCap(const Style& style,const World& w,int side) {
     const int rich=std::max(0,w.team[side].credits-2500)/750;
     const int late=std::max(0,w.ticks-18750)/3750;
-    return style.army+std::min(style.army/2,rich+late);
+    return style.army+std::min(style.group,rich+late);
 }
 }
 int Commander::roll(int n) {
@@ -76,16 +77,13 @@ int Commander::front(const World& w) const {
     const int at=home(w),to=w.sides()>2?cell(31,31):guess(w);
     if (at<0 || to<0) return -1;
     const double n=std::max(1.,std::hypot(col(to)-col(at),row(to)-row(at)));
-    // The roomiest of the usual distances, the first of equals.
-    int best=at,most=-1;
     for (int d:{9,8,10,7,11,6}) {
         const int p=cell(std::clamp(int(std::lround(col(at)+(col(to)-col(at))*d/n)),1,width-2),
                          std::clamp(int(std::lround(row(at)+(row(to)-row(at))*d/n)),1,height-2));
         const auto* b=w.get(w.at(p));
-        if (w.rock[p] || (b && !portable(b->kind))) continue;
-        if (const int r=room(w,p);r>most) { most=r; best=p; }
+        if (!w.rock[p] && (!b || portable(b->kind))) return p;
     }
-    return best;
+    return at;
 }
 // No field worth a trip that it knows of.
 bool Commander::dry(const World& w) const {
@@ -323,12 +321,18 @@ void Commander::campaign(World& w) {
     if (raid.empty()) {
         if (!builds || w.ticks<nextRaid || w.ticks<style.first) return;
         std::vector<int> ready;
-        for (const auto& a:w.all) if (armed(a) && a.side==side && a.id!=scout && a.action==idle) ready.push_back(a.id);
+        // New units wait at the factories' rally point. A stream of them to
+        // one place keeps the ones already there marked as travelling, so
+        // those near it count as ready too.
+        const int rally=front(w);
+        for (const auto& a:w.all) if (armed(a) && a.side==side && a.id!=scout && (a.action==idle ||
+            (a.action==travel && a.goal==rally && a.next<0 && valid(rally) && far(a.pos,rally)<=4))) ready.push_back(a.id);
         // With the ground mined out, or nobody new for long, it goes as it is.
         const int need=(w.team[side].credits<300 && dry(w)) || w.ticks>std::max(nextRaid,style.first)+3000?2:std::min(style.group+waves*(1+level),armyCap(style,w,side)/2);
         if (int(ready.size())<need) return;
-        // Every fourth stays at home, the rest go.
-        for (std::size_t i=0;i<ready.size();++i) if (i%4!=3) raid.push_back(ready[i]);
+        // Every fourth stays at home, the rest go. After four failed attacks
+        // everybody goes: an equal enemy is not beaten by holding back.
+        for (std::size_t i=0;i<ready.size();++i) if (i%4!=3 || broken>=4) raid.push_back(ready[i]);
         target=pick(w); phase=1; since=w.ticks; ++waves;
         // Gather two thirds of the way, along the shortest walk there.
         const int from=home(w);
@@ -371,7 +375,9 @@ void Commander::campaign(World& w) {
         if ((armed(e) || (tower(e.kind) && e.ready())) && far(e.pos,middle)<=10) theirs+=worth(e);
         (portable(e.kind)?guns:walls).push_back(&e);
     }
-    if (builds && level && theirs>mine*3 && w.ticks-since>100) {
+    // Each failed attack makes the next one more stubborn, so two equal
+    // sides cannot keep turning each other back for ever.
+    if (builds && level && theirs>mine*(3+broken) && w.ticks-since>100) {
         const int post=front(w);
         for (int id:raid) w.direct(id,valid(post)?post:home(w));
         raid.clear(); phase=0; ++broken; nextRaid=w.ticks+style.rest;
