@@ -1,5 +1,26 @@
 # 开发日志
 
+## 2026-12-22 · T06.7 三座建筑的 T47 素材、原速动画与兵营夜间照明
+
+[PR #52](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/52) 将发电厂风扇和建造厂施工动画恢复到素材原速，并调整兵营的局部照明。离线试玩包 `WI-T47-f7c43cbc79.zip` 对应游戏提交 [`f7c43cbc79`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/f7c43cbc79f1c034e38c95bfa7c7ea4a3738e015)。后续补记只更新本日志。
+
+### 素材与动画
+
+- 在本机导入 ACME 的 T47 素材，按清单核对了 245 个建筑文件。发电厂和建造厂各有 18 个文件更新，兵营的 20 个文件与上一版一致。个人素材、试玩包和实机截图均未提交到公开仓库。
+- **Generator（2×2）** 在 1× 游戏速度下，风扇从每分钟 60 转恢复为 30 转。60 帧按每秒 30 帧播放，每两秒一圈。高清和内置画面使用同一时钟，断电后风扇继续转。入口冷灯和夜间警示灯的闪烁节奏不变。
+- **Construction Yard（4×4）** 在 1× 游戏速度下，360 帧施工动画从每 6 秒一轮恢复为每 12 秒一轮。排风扇独立计时，每秒一圈。建造耗时和扣款不变。两段焊接均保留原色，断电施工时仍可见。缺钱时机械臂停帧，焊光熄灭，复工后从原进度继续。
+
+### 兵营照明
+
+- **Barracks（3×3）** 采用与建造厂相近的墙面反光范围。两侧门灯的暖光延伸到坡道，左门开启时该侧暖光减弱，室内冷光露出。训练时宿舍窗照亮附近墙面，缺钱时门卡脉动停帧。
+- 木椅侧灯和三面塔窗各自按完好或受损素材定位，亮度不随训练和出兵变化。木椅侧灯照亮椅面和脚边走道，塔窗光晕沿窗框衰减。断电时只保留门卡灯及其光晕。
+
+### 回归结果
+
+- [试玩版本云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/50980152860)通过 Windows 构建与窗口测试、规则与存档测试、Atlas 与 OpenD2K Modern 车队对照。离线包解压后核对了 2,685 个素材文件，25 类单位和建筑全部加载成功。
+- 软件渲染检查了发电厂风扇的 240 个画面样本及 1×、2×、4×、8× 变速。建造兵营时逐帧核对建造厂的 360 帧工作循环，12 秒后顺利回到首帧。四个阵营均通过昼夜、断电、停工与复工的焊光检查。采矿卸货、小地图移动、存读档与回放回归通过。
+- Direct3D 11 对比了兵营待机、训练、出兵、缺钱、受损、断电和白天七组画面。最后一次木椅与塔窗调整前后，白天及断电截图逐像素一致，门卡和两侧坡道的采样亮度不变。建筑后方与战争迷雾遮挡区域未检测到漏光。
+
 ## 2026-12-22 · T06.7 三座建筑的 52° 精灵、施工动画与局部光晕
 
 [PR #51](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/51) 接入发电厂、建造厂和兵营的 52° 精灵。离线试玩包 `WI-Lighting-cc417d37a4.zip` 对应游戏提交 [`cc417d37a4`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/cc417d37a46fb9027f44c73733aa1ce4ba92efee)。后续补记只更新本日志。个人素材、试玩包和实机截图留在本机。
