@@ -1438,6 +1438,73 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     }
     std::printf("BARRACKS T40 guard=480 dispatch=63 queued=63 stall=ok reader=ok cancel=ok trained=3\n");
 }
+static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
+    namespace b=wi::basin;
+    using V=b::ui::View;
+    Front f(root);
+    f.sandbox(false);
+    auto& v=*f.field;
+    v.reset(2);
+    auto& w=v.world;
+    auto place=[&](int k,int x,int y) {
+        int id=w.spawn(0,k,b::cell(x,y));
+        check(id>0,"command fixture");
+        return id;
+    };
+    const int gen=place(b::generator,7,4),soldier=place(b::guard,10,9),miner=place(b::bullpup,13,9);
+    const int mobile=place(b::dominion,16,9),special=place(b::raider,19,9),tower=place(b::gatling,12,4);
+    auto show=[&](const char* label) {
+        v.until=0;
+        if (pictures) frame(f,r,(root/(std::string("controls-")+label+".png")).string().c_str());
+        else f.draw(r);
+    };
+    auto allowed=[&](V::Command which){return v.canCommand(which,v.focus());};
+    check(!allowed(V::stopOrder) && !allowed(V::sellOrder) && allowed(V::saveOrder),"nothing selected");
+    for (int i=0;i<4;++i) {
+        click(f,1100.f+86*i,103);
+        check(v.tab==i && !v.items().empty(),"tab geometry");
+    }
+    click(f,1090,103);
+    v.selected={miner};
+    show("miner");
+    check(v.primary(v.focus())==V::mineOrder && !allowed(V::fireMode) && !allowed(V::advanceOrder),"miner actions");
+    key(f,SDLK_F); key(f,SDLK_D); key(f,SDLK_H); click(f,1300,822);
+    check(w.get(miner)->action==b::idle && v.tool<0 && !v.assault,"inactive commands stay inactive");
+    key(f,SDLK_M); check(w.get(miner)->action==b::seek,"M mines");
+    key(f,SDLK_S); click(f,1300,748); check(w.get(miner)->action==b::seek,"mine button");
+    v.selected={mobile};
+    key(f,SDLK_H); key(f,SDLK_F); key(f,SDLK_M);
+    check(v.tool<0 && !v.assault && !allowed(V::fireMode),"no implicit deploy");
+    key(f,SDLK_D); check(v.tool==b::ui::unfold,"D deploy");
+    key(f,SDLK_ESCAPE); click(f,1300,748); check(v.tool==b::ui::unfold,"deploy button");
+    key(f,SDLK_ESCAPE);
+    v.selected={special};
+    check(!allowed(V::fireMode) && !allowed(V::advanceOrder),"raider has no gun");
+    v.selected={soldier};
+    show("guard");
+    check(!allowed(V::sellOrder) && !allowed(V::repairOrder) && allowed(V::advanceOrder),"guard actions");
+    key(f,SDLK_M); key(f,SDLK_D); click(f,1300,782); click(f,1120,782);
+    check(w.get(soldier) && !v.assault && v.tool<0,"no mining, deploy or sale for guard");
+    key(f,SDLK_H); check(w.get(soldier)->action==b::guarding,"hold fire");
+    click(f,1300,822); check(w.get(soldier)->action==b::idle,"fire toggle");
+    v.selected={miner,mobile,special,soldier};
+    key(f,SDLK_F); check(v.assault,"mixed advance");
+    click(f,400,310);
+    check(w.get(soldier)->action==b::sweep && w.get(miner)->action==b::seek &&
+          w.get(mobile)->action==b::idle && w.get(special)->action==b::idle,"only fighters advance");
+    v.selected={tower};
+    check(allowed(V::fireMode) && !allowed(V::advanceOrder),"tower actions");
+    v.selected={gen};
+    check(!allowed(V::repairOrder) && allowed(V::sellOrder),"intact structure");
+    w.get(gen)->hp-=10;
+    show("repair");
+    click(f,1120,782); check(w.get(gen)->repair,"repair button");
+    key(f,SDLK_R); check(!w.get(gen)->repair,"repair shortcut");
+    v.selected={gen,tower}; click(f,1300,782);
+    check(w.get(gen) && w.get(tower),"no sale of mixed selection");
+    key(f,SDLK_F1); show("help"); key(f,SDLK_ESCAPE);
+    std::printf("CONTROLS eligibility=ok FMD=separate mixed=ok repair=ok tabs=4\n");
+}
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -1450,6 +1517,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     std::printf("RENDER driver=%s vsync=%d directory=%s\n",name,vsync,root.string().c_str());
     healthBarCheck(r,root);
     fourPlayerCheck(r,root,true);
+    fieldCommandCheck(r,root,true);
     Front f(root);
     choose(f,0); choose(f,3);
     auto& v=*f.field;
@@ -2615,6 +2683,10 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     check(f.page==Page::finished && v->world.result==2,"defeat");
     frame(f,r,"front-defeat.png");
     const auto end=v->match;
+    choose(f,1); check(v->reviewing(),"view finished battlefield");
+    f.draw(r);
+    click(f,1135,40);
+    check(f.page==Page::finished && v->match==end,"back to results button");
     choose(f,2);
     check(f.page==Page::field && v->playback,"replay from the report");
     for (int i=0;i<400000 && v->playback;++i) f.tick();
@@ -2703,8 +2775,17 @@ static void finishAndAlertCheck(const std::filesystem::path& path) {
         if (f.page==Page::finished) {
             f.choose(1);
             check(f.page==Page::field && v.paused,"leave a single report");
-            key(f,SDLK_PERIOD);
-            check(f.page==Page::field,"concluded match does not reopen the report");
+            const auto end=v.match;
+            const auto tapeSize=v.tape.size();
+            key(f,SDLK_PERIOD); key(f,SDLK_SPACE); key(f,SDLK_F4); key(f,SDLK_F12);
+            key(f,SDLK_F6); key(f,SDLK_F9);
+            click(f,1135,158); click(f,1300,782); click(f,400,310,true);
+            f.tick(12);
+            check(f.page==Page::field && !f.rate() && v.match==end && v.tape.size()==tapeSize &&
+                  !std::filesystem::exists(path/"match-1.sav"),"read-only review");
+            key(f,SDLK_F7); check(v.report,"review statistics");
+            key(f,SDLK_ESCAPE); key(f,SDLK_ESCAPE);
+            check(f.page==Page::finished,"review returns to results");
         }
     }
     std::printf("FINISH single+1x+8x outcomes=3 report=%s audio=ok\n",reports?"ok":"FAILED");
@@ -2801,6 +2882,7 @@ void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     stabilityCheck(root);
+    fieldCommandCheck(r,root,false);
     { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-9 1 0 1 1 0\n"; }
     Front f(root);
     check(f.prefs==Prefs{},"unknown settings ignored");
