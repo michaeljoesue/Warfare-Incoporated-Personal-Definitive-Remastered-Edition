@@ -195,7 +195,18 @@ void View::reset(int layout) {
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
-bool View::incompatible(bool backup) const { return incompatibleSave(slot(folder,backup)); }
+// Only classify a failed read. A missing slot, an unreadable file and
+// a rejected save version need different recovery actions.
+std::string saveReadError(const std::filesystem::path& path,const char* missing) {
+    std::error_code error;
+    const auto status=std::filesystem::status(path,error);
+    if (status.type()==std::filesystem::file_type::not_found) return missing;
+    if (error || !std::filesystem::is_regular_file(status)) return "CANNOT READ SAVE FILE";
+    return incompatibleSave(path)?"INCOMPATIBLE SAVE VERSION":"SAVE FILE DAMAGED";
+}
+std::string View::sandboxReadError(bool backup) const {
+    return saveReadError(slot(folder,backup),"NO SANDBOX SAVE");
+}
 bool View::restore(bool backup) {
     if (!read(slot(folder,backup),world)) return false;
     match.setup={};
@@ -468,7 +479,7 @@ void View::command(Command which) {
     if (which==loadOrder || which==loadBackup) {
         if (!anchor) return;
         tell(restore(which==loadBackup)?"SANDBOX RESTORED   /   PAUSED":
-             incompatible(which==loadBackup)?"INCOMPATIBLE SAVE VERSION":"SLOT MISSING OR INVALID");
+             sandboxReadError(which==loadBackup));
         return;
     }
     clearTool();

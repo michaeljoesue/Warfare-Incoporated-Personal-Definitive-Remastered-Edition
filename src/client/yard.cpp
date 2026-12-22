@@ -116,7 +116,7 @@ struct Bank {
             if (base[plane*count+stride*i+k]) { box=box|Box{i%size,i/size,i%size+1,i/size+1}; break; }
         return box;
     }
-    std::optional<Box> beaconBox,doorBox;
+    std::optional<Box> beaconBox,doorBox,dayDoorBox;
     void open(const fs::path& path,int size) {
         count=size*size;
         const int bytes=21*count;
@@ -270,7 +270,7 @@ struct Frame {
     // physical reflection radius constant with a 64 by 64 light field.
     template<int sizePx,int block>
     void shade(const Bytes& day,const Bytes& night,Reflections<sizePx,block>& reflected,
-               const std::vector<float>& gateDay,const std::vector<float>& gateNight,Box area) {
+               const std::vector<float>& gateDay,const std::vector<float>& gateNight,Box area,bool dayOnly) {
         constexpr int N=sizePx*sizePx;
         pixels.resize(N);
         const float n=key.night/255.f,lamp=lampLevel(n);
@@ -280,14 +280,21 @@ struct Frame {
             return Pixel{night[p],night[p+1],night[p+2],night[4*i+3]};
         };
         if (litSurface) reflected.build(incident);
-        auto shadePixel=[&](int i) {
+        auto shadePixel=[&]<bool sunlight>(int i) {
             const int a=4*i,b=3*i;
             if (!day[a+3]) { pixels[i]={}; return; }
-            auto mix=[&](int j,float f) { return day[j]+(night[j]-day[j])*f; };
-            const auto light=litSurface?illuminate(n,lamp,incident(i),reflected.sample(i)):SurfaceLight{n,{}};
+            auto mix=[&](int j,float f) {
+                if constexpr (sunlight) return float(day[j]);
+                return day[j]+(night[j]-day[j])*f;
+            };
+            const auto light=!sunlight && litSurface?illuminate(n,lamp,incident(i),reflected.sample(i)):SurfaceLight{n,{}};
             const auto& [shade,bounce]=light;
-            Pixel p{channel(mix(a,shade)),channel(mix(a+1,shade)),channel(mix(a+2,shade)),day[a+3]};
-            p=paint(p,channel(mix(7*N+i,shade)),key.side);
+            auto color=[&](int j) {
+                if constexpr (sunlight) return day[j];
+                return channel(mix(j,shade));
+            };
+            Pixel p{color(a),color(a+1),color(a+2),day[a+3]};
+            if (const auto mask=color(7*N+i)) p=paint(p,mask,key.side);
             if (key.state!=2) {
                 const float response=reflectance(p);
                 float halo=0,cover=0;
@@ -298,7 +305,8 @@ struct Frame {
                     if (p.a==255) {
                         constexpr int stride=sizePx/256;
                         const int at=(i/sizePx/stride)*256+(i%sizePx)/stride;
-                        halo=key.cold*entranceGain(lamp)*response*(gateDay[at]+(gateNight[at]-gateDay[at])*n);
+                        const float glow=sunlight?gateDay[at]:gateDay[at]+(gateNight[at]-gateDay[at])*n;
+                        halo=key.cold*entranceGain(lamp)*response*glow;
                     }
                 }
                 auto lit=[&](int j,Uint8 v,float reflectedLight,float tint) {
@@ -307,6 +315,7 @@ struct Frame {
                     const float main=key.power?(1-cover)*mix(4*N+j,lamp):0;
                     const float arc=key.suppressArc?0.f:mix(11*N+j,n)-mix(14*N+j,n);
                     const float door=key.cold>0?key.cold*mix(17*N+j,n):0;
+                    if constexpr (sunlight) return channel(v+main+arc+door+halo*tint);
                     return channel(v+response*reflectedLight+main+key.pulse*night[8*N+j]+arc+door+halo*tint);
                 };
                 p.r=lit(b,p.r,bounce.r,entranceTint.r);
@@ -314,6 +323,13 @@ struct Frame {
                 p.b=lit(b+2,p.b,bounce.b,entranceTint.b);
             }
             pixels[i]=p;
+        };
+        auto row=[&](int y) {
+            if (dayOnly) {
+                for (int x=area.x0;x<area.x1;++x) shadePixel.template operator()<true>(y*sizePx+x);
+            } else {
+                for (int x=area.x0;x<area.x1;++x) shadePixel.template operator()<false>(y*sizePx+x);
+            }
         };
 #ifdef _MSC_VER
         // The MSVC parallel algorithms use the Windows thread pool. Workers
@@ -327,13 +343,12 @@ struct Frame {
             }();
             const int rows=area.y1-area.y0;
             std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int band) {
-                for (int y=area.y0+band*rows/64;y<area.y0+(band+1)*rows/64;++y)
-                    for (int x=area.x0;x<area.x1;++x) shadePixel(y*sizePx+x);
+                for (int y=area.y0+band*rows/64;y<area.y0+(band+1)*rows/64;++y) row(y);
             });
             return;
         }
 #endif
-        for (int y=area.y0;y<area.y1;++y) for (int x=area.x0;x<area.x1;++x) shadePixel(y*sizePx+x);
+        for (int y=area.y0;y<area.y1;++y) row(y);
     }
 };
 }
@@ -359,7 +374,7 @@ struct YardArt::Pack {
         return cutouts.front().alpha;
     }
     // Off for the comparison test: recompose every pixel of every frame.
-    bool partial=true;
+    bool partial=true,fastDay=true;
     SDL_Texture* get(SDL_Renderer* r,Key key,YardClock clock) {
         const auto found=std::find_if(cache.begin(),cache.end(),[&](const Frame& f){return f.key==key;});
         if (found!=cache.end()) {
@@ -386,10 +401,14 @@ struct YardArt::Pack {
         auto& state=bank[key.level][key.state];
         try {
             const auto& day=state[0].sample(clock,sizePx,tracks);
-            const auto& night=state[1].sample(clock,sizePx,tracks);
+            // At full daylight all blend weights are zero. The beacon uses
+            // unquantized darkness, so check its actual amplitude as well.
+            const bool dayOnly=fastDay && partial && !key.night && key.pulse==0;
+            const auto& night=dayOnly?day:state[1].sample(clock,sizePx,tracks);
             const auto& gateDay=state[0].gateGlow(sizePx);
-            const auto& gateNight=state[1].gateGlow(sizePx);
-            const Box pose=state[0].deviation(sizePx)|state[1].deviation(sizePx);
+            const auto& gateNight=dayOnly?gateDay:state[1].gateGlow(sizePx);
+            Box pose=state[0].deviation(sizePx);
+            if (!dayOnly) pose=pose|state[1].deviation(sizePx);
             Box area{0,0,sizePx,sizePx};
             if (reuse) {
                 area=pose|f.pose;
@@ -398,15 +417,17 @@ struct YardArt::Pack {
                     area=area|*state[1].beaconBox|pose|f.pose;
                 }
                 if (before.cold!=key.cold) {
-                    if (!state[0].doorBox) {
+                    auto& door=dayOnly?state[0].dayDoorBox:state[0].doorBox;
+                    if (!door) {
                         // The gate glow is sampled at 256 across every tier.
                         Box glow;
                         const int stride=sizePx/256;
                         for (int i=0;i<256*256;++i) if (gateDay[i]>0 || gateNight[i]>0)
                             glow=glow|Box{(i%256)*stride,(i/256)*stride,(i%256+1)*stride,(i/256+1)*stride};
-                        state[0].doorBox=state[0].lit(17,sizePx)|state[0].lit(20,sizePx)|state[1].lit(17,sizePx)|state[1].lit(20,sizePx)|glow;
+                        door=state[0].lit(17,sizePx)|state[0].lit(20,sizePx)|glow;
+                        if (!dayOnly) door=*door|state[1].lit(17,sizePx)|state[1].lit(20,sizePx);
                     }
-                    area=area|*state[0].doorBox;
+                    area=area|*door;
                 }
                 // Reflected light spreads two passes of eight blocks, plus
                 // the bilinear sample and the block holding the change.
@@ -415,9 +436,9 @@ struct YardArt::Pack {
             }
             f.pose=pose;
             if (!area.empty()) {
-                if (key.level==0) f.shade(day,night,large,gateDay,gateNight,area);
-                else if (key.level==1) f.shade(day,night,medium,gateDay,gateNight,area);
-                else f.shade(day,night,small,gateDay,gateNight,area);
+                if (key.level==0) f.shade(day,night,large,gateDay,gateNight,area,dayOnly);
+                else if (key.level==1) f.shade(day,night,medium,gateDay,gateNight,area,dayOnly);
+                else f.shade(day,night,small,gateDay,gateNight,area,dayOnly);
             }
             if (!f.sprite) f.sprite=material::texture(r,f.pixels,sizePx);
             else if (!area.empty()) {
@@ -471,6 +492,11 @@ void YardArt::load(const fs::path& dir) {
         pack=std::move(next);
     } catch (const std::exception& e) { SDL_Log("Yard load failed: %s",e.what()); }
 }
+#ifdef WI_FRONT_TEST
+void YardArt::referenceDaylight(bool reference) {
+    if (pack) { pack->fastDay=!reference; pack->cache.clear(); }
+}
+#endif
 void YardArt::recomposeAll(bool all) { if (pack) pack->partial=!all; }
 float YardArt::entrance(YardClock clock,int state,bool powered) const {
     return pack && powered && (state==0 || state==1)?pack->cold.at(clock.cool):0.f;

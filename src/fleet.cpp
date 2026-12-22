@@ -112,7 +112,8 @@ void Fleet::leave(int i,int k) {
     peer[i]=-1;
 }
 
-void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
+void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy) {
+    queues=policy;
     if (batch.size()!=cars.size() || !live.empty())
         throw std::logic_error("Atlas dispatch requires a fresh roster");
     using Key=std::tuple<int,int,int,int,int,bool>;
@@ -170,6 +171,16 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
             if (square(i-std::clamp(i,x,x+bw-1))+square(j-std::clamp(j,y,y+bh-1))<=r*r+r)
                 o.bay[j*w+i]=1;
         }
+    }
+    // The back of a long convoy can wait while the front is still crossing.
+    // Preserve lane precedence while a member outside the destination is
+    // advancing. Re-evaluate on every dispatch without resetting wait times.
+    if (queues==Queues::flow) for (int i=0;i<int(cars.size());++i) {
+        const auto& a=cars[i];
+        auto& o=orders[a.group];
+        if (!o.crowd || !a.moving() || o.bay[seats[i]] || live[i].turned) continue;
+        const Point goal=pos(o.goal);
+        if (separation(a.end,goal)<separation(a.start,goal)) o.flowing=true;
     }
     if (pullout.member>=0 && pullout.member<int(cars.size()) &&
         live[pullout.member].goal>=0) {
@@ -276,7 +287,7 @@ void Fleet::wave(Order& o) {
     // A short queue can be followed normally. Once it stalls, charge for
     // entering occupied tiles even inside the same formation. An alternative
     // lane can then descend around the jam instead of feeding its tail.
-    const bool jam=o.longestWait>=2*overdue;
+    const bool jam=queues!=Queues::original && !o.flowing && o.longestWait>=2*overdue;
     int seeking=0;
     for (int i=0;i<int(cars.size());++i) {
         const auto& a=cars[i];
@@ -613,13 +624,17 @@ bool Fleet::pushable(int j,int g) const {
     return senior(g,a.group) || orders[a.group].bay[seats[j]];
 }
 
+bool Fleet::relief(int i) const {
+    return queues!=Queues::original && cars[i].wait>=starved && !orders[cars[i].group].flowing;
+}
+
 void Fleet::claimLanes() {
-    for (int i:priority) if (pressed[i]>0 || cars[i].wait>=starved) {
+    for (int i:priority) if (pressed[i]>0 || relief(i)) {
         const int g=cars[i].group;
         const auto& o=orders[g];
         int k=seats[i];
         if (o.goal<0 || o.distance[k]==inf) continue;
-        if (gate<0 && cars[i].wait>=starved && o.step[k]!=k) {
+        if (gate<0 && relief(i) && o.step[k]!=k) {
             firstInLine=i;
             gate=o.step[k];
         }
@@ -643,7 +658,7 @@ bool Fleet::push(int i) {
     // friendly column. Keep normal precedence for opposing columns. A
     // stationary shooter, worker or unit under a hold order is not a vacancy.
     auto canYield=[&](int c) {
-        return a.wait>=starved && cars[c].wait>=patience && !cars[c].moving() &&
+        return relief(i) && cars[c].wait>=patience && !cars[c].moving() &&
                live[c].team==live[i].team && live[c].goal>=0 && !live[c].visitor &&
                !live[c].reach && c!=yielding;
     };
@@ -730,7 +745,7 @@ void Fleet::plan() {
     }
     const auto key=[&](int i) {
         const auto& a=cars[i];
-        const int rank=a.wait>=starved?-a.wait:(pressed[i]>0?lead[a.group]:inf);
+        const int rank=relief(i)?-a.wait:(pressed[i]>0?lead[a.group]:inf);
         return std::tuple{rank,orders[a.group].goal<0?0:orders[a.group].distance[seats[i]],-a.wait,i};
     };
     std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
@@ -767,7 +782,7 @@ void Fleet::plan() {
     }
     for (int i:priority)
         if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
-    for (int i:priority) if (!cars[i].moving() && i!=yielding && cars[i].wait>=starved+hold &&
+    for (int i:priority) if (!cars[i].moving() && i!=yielding && relief(i) && cars[i].wait>=starved+hold &&
         !stranded(i) && sidestep(i)) any=true;
     if (!pulling && !escaping && yielding>=0 && any) {
         // Once the oncoming column has cleared the recess a remote convoy

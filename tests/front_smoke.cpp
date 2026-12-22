@@ -402,10 +402,13 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         const auto current=root/"basin-v6.sav";
         std::ofstream(current)<<"broken";
         key(f,SDLK_F9);
-        check(w==later && v.message=="SLOT MISSING OR INVALID","damaged save refused");
+        check(w==later && v.message=="SAVE FILE DAMAGED","damaged save refused");
         key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved,"backup outlives a damaged save");
         std::filesystem::remove(current);
-        key(f,SDLK_F9); check(w==saved && v.message=="SLOT MISSING OR INVALID","missing save refused");
+        key(f,SDLK_F9); check(w==saved && v.message=="NO SANDBOX SAVE","missing save refused");
+        std::ofstream(root/"basin-v6.sav.bak")<<"broken";
+        key(f,SDLK_F9,SDL_KMOD_SHIFT);
+        check(w==saved && v.message=="SAVE FILE DAMAGED","sandbox damaged backup refused");
         w=later;
         std::printf("SLOTS backup=ok damaged=refused missing=refused\n");
     }
@@ -1628,6 +1631,54 @@ static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,
     key(f,SDLK_F1); show("help"); key(f,SDLK_ESCAPE);
     std::printf("CONTROLS eligibility=ok FMD=separate mixed=ok repair=ok tabs=4\n");
 }
+// Local art review only. Alternate paired runs of the same work poses.
+// The reference keeps partial updates but also decodes the night planes.
+static void yardDayReview(SDL_Renderer* r,wi::basin::ui::YardArt& art) {
+    using Clock=std::chrono::steady_clock;
+    for (float zoom:{1.f,2.f}) {
+        check(SDL_SetRenderScale(r,zoom,zoom),"yard scale");
+        double ms[2]{};
+        std::vector<Uint8> reference;
+        int compared=0;
+        for (int trial=0;trial<4;++trial) for (int pass=0;pass<2;++pass) {
+            const int fast=pass^(trial%2);
+            art.referenceDaylight(!fast);
+            for (int frame=-3;frame<36;++frame) {
+                check(SDL_SetRenderDrawColor(r,90,120,70,255) && SDL_RenderClear(r),"yard background");
+                const auto start=Clock::now();
+                for (int i=0;i<4;++i) {
+                    const double t=(160+trial*39+frame+i*13)*12.5/30;
+                    wi::basin::ui::YardClock clock(t,t);
+                    clock.stalled=frame==19;
+                    check(art.draw(r,10.f+158*i,10.f,wi::basin::paintBase+i,0,clock,0,true),"yard work");
+                }
+                check(SDL_FlushRenderer(r),"yard flush");
+                if (frame<0) continue;
+                ms[fast]+=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+                if (frame%6) continue;
+                using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+                Surface s(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+                check(bool(s),"yard readback");
+                Surface c(SDL_ConvertSurface(s.get(),SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+                check(bool(c),"yard conversion");
+                const auto* data=static_cast<Uint8*>(c->pixels);
+                const auto bytes=c->h*c->pitch;
+                const auto offset=std::size_t(frame/6)*bytes;
+                if (!pass) {
+                    if (!frame) reference.resize(std::size_t(bytes)*6);
+                    std::copy_n(data,bytes,reference.data()+offset);
+                } else {
+                    check(std::equal(data,data+bytes,reference.data()+offset),"daylight work pixels differ");
+                    ++compared;
+                }
+            }
+        }
+        std::printf("YARD DAY zoom=%.0f count=4 frames=144 reference=%.3fms fast=%.3fms identical=%d\n",
+                    zoom,ms[0]/144,ms[1]/144,compared);
+    }
+    art.referenceDaylight(false);
+    check(SDL_SetRenderScale(r,1,1),"reset yard scale");
+}
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -1649,6 +1700,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     v.art.load(r);
     v.art.sharp=v.showArt=true;
     check(v.art.reactor.ready() && v.art.yard.ready(),"missing R21 or T24 art");
+    yardDayReview(r,v.art.yard);
     barracksReview(f,r,root,true);
     v.reset(2);
     smokeBoundary(r,v,root);
@@ -2985,9 +3037,23 @@ static void stabilityCheck(const std::filesystem::path& root) {
     f.bind(SDLK_Q); key(f,SDLK_SPACE);
     check(v.paused && f.rebind==-1,"old binding cleared");
     key(f,SDLK_Q); check(!v.paused,"new pause binding");
-    { std::ofstream old(path/"match-1.sav"); old<<"MATCH-3 0\n"; }
+    const auto originalMatch=v.match;
+    for (bool backup:{false,true}) {
+        const auto slotPath=path/(backup?"match-1.sav.bak":"match-1.sav");
+        const auto mod=backup?SDL_KMOD_SHIFT:SDL_KMOD_NONE;
+        key(f,SDLK_F9,mod);
+        check(v.message=="NO SAVED GAME IN SLOT 1","empty quick slot");
+        std::ofstream(slotPath)<<"MATCH-5 0\nbroken";
+        key(f,SDLK_F9,mod);
+        check(v.message=="SAVE FILE DAMAGED" && f.field.get()==&v && v.match==originalMatch,"damaged quick slot preserved");
+        std::ofstream(slotPath)<<"MATCH-3 0\n";
+        key(f,SDLK_F9,mod);
+        check(v.message=="INCOMPATIBLE SAVE VERSION" && v.match==originalMatch,"old quick slot preserved");
+        if (backup) std::filesystem::remove(slotPath);
+    }
+    std::printf("QUICKLOAD current+backup=missing/damaged/version preserved=ok\n");
     { std::ofstream old(path/"basin-v6.sav"); old<<"BASIN-12 0\n"; }
-    check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.incompatible(false),"old versions identified");
+    check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.sandboxReadError(false)=="INCOMPATIBLE SAVE VERSION","old versions identified");
     check(f.save(0) && std::filesystem::exists(path/"match-1.sav.previous"),"old save archived");
     for (int fps:{30,60,120}) for (int speed:{1,2,4,8}) {
         v.adopt(Match::begin(f.setup,Front::installedMaps()));
@@ -3174,6 +3240,9 @@ void smoke(SDL_Renderer* r) {
         std::filesystem::remove(root/"match-1.sav");
     }
     choose(f,slotCount); check(f.note=="NO SANDBOX SAVE" && !f.field,"no sandbox to load");
+    std::ofstream(root/"basin-v6.sav")<<"broken";
+    choose(f,slotCount); check(f.note=="SAVE FILE DAMAGED" && !f.field,"damaged sandbox menu slot");
+    std::filesystem::remove(root/"basin-v6.sav");
     key(f,SDLK_ESCAPE);
     {
         // Settings from before the old modes were rebuilt keep their meaning.

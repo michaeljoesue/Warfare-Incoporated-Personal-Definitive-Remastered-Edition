@@ -119,6 +119,7 @@ struct Item { int k; std::string title,detail; float progress=-1; bool held=fals
 // many layout units one map pixel takes.
 struct Camera { float x=0,y=0,zoom=1; };
 struct Screen { float w=designW,h=designH,density=1; };
+std::string saveReadError(const std::filesystem::path&,const char* missing);
 struct ReplayEntry {
     std::filesystem::path file;
     std::string title,date,detail,start;
@@ -237,7 +238,7 @@ struct View {
     void reset(int layout);
     void begin(const Setup& setup) { adopt(Match::begin(setup)); }
     void adopt(Match next);
-    bool incompatible(bool backup) const;
+    std::string sandboxReadError(bool backup) const;
     bool restore(bool backup);
     void tell(std::string msg);
     enum Command { stopOrder,advanceOrder,repairOrder,sellOrder,cancelOrder,fireMode,

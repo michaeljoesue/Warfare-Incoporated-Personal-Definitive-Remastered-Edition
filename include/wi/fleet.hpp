@@ -64,6 +64,7 @@ class Fleet {
         int goal=-1;
         // Rebuilt from this dispatch's stationary members, never saved separately.
         int longestWait=0;
+        bool flowing=false;
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
         // A crowd fills its formation from the far side, so nobody parks in
@@ -80,6 +81,7 @@ class Fleet {
     std::vector<unsigned char> taken,doors;
     int yielding=-1;
     int gate=-1,firstInLine=-1;
+    bool relief(int car) const;
     std::vector<int> escape;
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }
@@ -129,11 +131,14 @@ public:
     void enlist(Point at,Kind type);
     // Doorsteps. Nobody in a group is given a place to stop there.
     void keepClear(int x,int y) { if (ground.open(x,y)) doors[y*w+x]=1; }
-    void dispatch(const std::vector<Request>& batch,Pullout& pullout);
+    enum class Queues { original, priority, flow };
+    void dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy=Queues::flow);
     bool parked(int i) const;
     // The driver was given a new leg in this dispatch.
     bool renewed(int i) const { return fresh.at(i)!=0; }
     int pressure(int i) const { return pressed.at(i); }
     const std::vector<Body>& units() const { return cars; }
+private:
+    Queues queues=Queues::flow;
 };
 }
