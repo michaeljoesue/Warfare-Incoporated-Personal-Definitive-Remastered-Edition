@@ -1,4 +1,4 @@
-#include "wi/basin.hpp"
+#include "wi/match.hpp"
 #include <iostream>
 #include <algorithm>
 #include <cmath>
@@ -245,6 +245,174 @@ void barracksDoor() {
     check(!a.dispatch && !a.n && w.team[0].trained==2 && w.safe(),"back to idle");
     std::cout<<"BARRACKS footprint=3x3 queue=ok cancel=ok stall=ok low_power=ok blocked=ok save=ok rally=ok\n";
 }
+void barracksAudit() {
+    auto base=[](int y=10) {
+        World w;
+        check(w.spawn(0,hrc,cell(10,y)) && w.spawn(0,generator,cell(20,20)),"audit layout");
+        return w;
+    };
+    auto block=[](World& w) {
+        for (int x=10;x<=12;++x) check(w.spawn(0,guard,cell(x,13))!=0,"audit blockers");
+    };
+    auto state=[](World& w,const char* name) {
+        const auto* a=w.get(w.first(0,hrc));
+        const auto& team=w.team[0];
+        World copy;
+        std::cout<<"BARPROBE "<<name<<" t="<<w.ticks<<" out="<<team.trained<<" spent="<<team.spent
+                 <<" credits="<<team.credits<<" safe="<<w.safe()<<" worldSave="<<(w.bases?-1:int(decode(encode(w),copy) && w==copy));
+        if (a) {
+            std::cout<<" queue="<<a->n<<" work="<<a->work<<" paid="<<a->paid<<" pending="<<a->recruit
+                     <<" door="<<a->dispatch<<" bays=";
+            for (int x=0;x<3;++x) std::cout<<(w.at(offset(a->pos,x,3))?'X':'.');
+            std::cout<<" moving="<<std::count_if(w.all.begin(),w.all.end(),[](const Actor& u) {
+                return u.alive() && portable(u.kind) && (u.action!=idle || u.next>=0);
+            });
+        }
+        std::cout<<"\n";
+    };
+    auto batch=[&](World& w,const char* label,int n,int rally=-1,bool mix=false) {
+        int id=w.first(0,hrc);
+        if (!w.bases) w.team[0].credits=25000;
+        if (valid(rally)) check(!w.direct(id,rally),"audit rally");
+        for (int i=0;i<n;++i) check(!w.order(id,mix?i%3:guard),"audit queue");
+        int firstBlock=-1;
+        for (int t=0;t<n*200+500;++t) {
+            w.step();
+            const auto& a=*w.get(id);
+            if (a.recruit>=0 && a.dispatch>doorOpen && firstBlock<0) firstBlock=w.ticks;
+        }
+        std::cout<<"BARPROBE "<<label<<" firstBlock="<<firstBlock<<" rally="<<w.get(id)->rally<<" requested="<<n<<"\n";
+        state(w,label);
+    };
+    for (int map=0;map<fields;++map) {
+        auto m=Match::begin({Mode::skirmish,map,1,5000,2,1});
+        auto& w=m.world;
+        const int yard=w.first(0,hq),p=w.get(yard)->pos;
+        for (int k:{generator,hrc}) {
+            check(!w.order(yard,k),"audit build");
+            run(w,duration(k));
+            int site=-1;
+            for (int r=1;r<=8 && site<0;++r) for (int j=0;j<tiles && site<0;++j)
+                if (span(p,j)==r && w.near(0,j,k) && w.fits(k,j)) site=j;
+            check(valid(site) && !w.place(0,site),"audit place");
+            std::cout<<"BARPROBE map="<<map<<" building="<<k<<" x="<<col(site)<<" y="<<row(site)<<"\n";
+        }
+        auto trial=[&](const Match& live,const char* phase) {
+            Match copy,ref=live;
+            const bool exact=decode(encode(live),copy) && copy==live;
+            bool continued=exact;
+            for (int i=0;continued && i<30;++i) {
+                ref.step(); copy.step(); continued=ref==copy;
+            }
+            std::cout<<"BARPROBE save map="<<map<<" phase="<<phase<<" exact="<<exact<<" continued="<<continued<<"\n";
+        };
+        Match active=m,away=m;
+        const int id=w.first(0,hrc);
+        const int site=w.get(id)->pos;
+        for (int i=0;i<12;++i) check(!active.world.order(id,guard),"live queue");
+        for (int t=1;t<=2900;++t) {
+            active.step();
+            if (t==199 || t==200 || t==207 || t==212 || t==226)
+                trial(active,t==199?"training":t==200?"opening":t==207?"spawn":t==212?"walking":"closing");
+        }
+        state(active.world,"with-ai");
+        trial(active,"with-ai");
+        batch(w,mapFiles[map],12);
+        trial(m,"blocked");
+        int target=-1;
+        for (int r=8;r<17 && target<0;++r) for (int x=-3;x<=3 && target<0;++x) {
+            int q=offset(site,1+x,r);
+            if (away.world.fits(guard,q) && !away.world.ore[q]) target=q;
+        }
+        check(valid(target),"map rally");
+        batch(away.world,"map-rally",12,target);
+        trial(away,"rally");
+    }
+    for (int mode=0;mode<8;++mode) {
+        auto w=base(mode==4?60:10);
+        if (mode==2) check(w.spawn(0,hq,cell(24,24))!=0,"rally building");
+        if (mode==3) for (int x=8;x<=14;++x) check(w.paint(cell(x,14),50),"audit ore");
+        const char* names[]{"flat","far","building","ore","edge","near","mixed","later-building"};
+        if (mode==7) {
+            check(!w.direct(1,cell(25,25)) && w.spawn(0,hq,cell(24,24)),"post rally");
+        }
+        batch(w,names[mode],mode==6?50:12,mode==1 || mode==2 || mode==6?cell(25,25):mode==5?cell(11,13):-1,mode==6);
+        if (mode==0) {
+            std::cout<<"BARPROBE flat-idle";
+            for (const auto& a:w.all) if (a.alive() && a.kind==guard) std::cout<<" "<<col(a.pos)<<","<<row(a.pos);
+            std::cout<<"\n";
+            check(!w.direct(1,cell(25,25)),"change rally");
+            run(w,400); state(w,"changed");
+            for (const auto& a:w.all) if (a.alive() && a.kind==guard) w.direct(a.id,cell(25,25));
+            run(w,1200); state(w,"moved");
+        }
+    }
+    for (int k:{guard,trooper,raider}) {
+        auto w=base();
+        check(!w.order(1,k),"audit sale");
+        run(w,203); check(w.sell(1),"selling before dispatch");
+        state(w,spec[k].name);
+    }
+    {
+        auto w=base();
+        for (int i=0;i<3;++i) w.order(1,guard);
+        run(w,100);
+        const int start=w.team[0].credits;
+        const int h=w.hold(0,guard);
+        run(w,100);
+        const int tail=w.hold(0,guard),after=w.team[0].credits;
+        std::cout<<"BARPROBE tail paused="<<h<<" removed="<<tail<<" creditsDelta="<<after-start
+                 <<" heldWork="<<w.get(1)->work<<" remain="<<w.get(1)->n<<"\n";
+        check(w.resume(0,guard),"resume");
+        run(w,400); state(w,"resumed");
+    }
+    for (int t:{199,200,206,207,270}) {
+        auto w=base();
+        if (t==270) block(w);
+        check(!w.order(1,guard) && !w.order(1,trooper),"audit sell");
+        run(w,t);
+        check(w.sell(1),"sell");
+        state(w,"sold");
+    }
+    {
+        auto w=base(); block(w);
+        check(!w.order(1,guard) && !w.order(1,trooper),"pending");
+        run(w,260); state(w,"before-cancel");
+        const int paid=w.hold(0,guard),hold=w.hold(0,trooper),cancel=w.hold(0,trooper);
+        std::cout<<"BARPROBE click pending="<<paid<<" hold="<<hold<<" cancel="<<cancel<<"\n";
+        state(w,"cancelled");
+        w.erase(w.at(cell(10,13))); w.step(); state(w,"unblocked");
+        run(w,250); state(w,"after-unblock");
+    }
+    {
+        auto w=base(); block(w);
+        check(!w.order(1,guard),"blocked");
+        run(w,260);
+        const int raiderId=w.spawn(1,raider,cell(9,10));
+        check(raiderId && !w.direct(raiderId,cell(10,10)),"takeover");
+        w.step();
+        std::cout<<"BARPROBE capture side="<<w.get(1)->side<<" pending="<<w.get(1)->recruit<<" queue="<<w.get(1)->n<<"\n";
+        state(w,"captured");
+    }
+    {
+        auto w=base();
+        w.order(1,guard); w.get(1)->repeat=guard;
+        run(w,3000); state(w,"loop");
+    }
+    {
+        auto w=base(); check(w.spawn(0,hrc,cell(17,10))==3,"second barracks");
+        block(w);
+        w.order(1,guard); run(w,240);
+        std::cout<<"BARPROBE producer="<<w.producer(0,guard)<<" blocked=1 free=3\n";
+        w.order(w.producer(0,guard),guard); run(w,300); state(w,"automatic");
+    }
+    {
+        auto w=base(); w.order(1,raider); w.team[0].credits=549;
+        run(w,400); state(w,"short-one");
+        w.team[0].credits+=1; w.erase(2); run(w,40); state(w,"restored");
+    }
+}
+
 void industry() {
     World w;
     w.team[0].credits=50000;
@@ -798,7 +966,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(barracksAudit),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
