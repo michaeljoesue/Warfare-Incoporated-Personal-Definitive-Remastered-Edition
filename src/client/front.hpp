@@ -13,6 +13,7 @@ constexpr float mx=84,my=301,mw=554,mh=55,pitch=65;
 enum class Page { home,play,skirmish,story,custom,loading,saving,options,video,sound,keys,moreKeys,
     quit,paused,finished,restart,abandon,field };
 inline constexpr int slotCount=4;
+inline constexpr char duelObjective[]="ELIMINATE ALL ENEMY YARDS AND DOMINIONS";
 inline constexpr const char* bindNames[]{"BUILD SAME AGAIN","LOOP PRODUCTION","ATTACK MOVE","STOP","CANCEL JOB",
     "SELECT ALL","PAUSE","SPEED","REPLAY","SAVE","LOAD","TOGGLE HEALTH BARS"};
 inline constexpr int sizes[][2]{{960,600},{1152,720},{1280,800},{1440,900},{1600,1000},{1920,1080},
@@ -83,6 +84,7 @@ struct Front {
     void bind(SDL_Keycode code);
     void event(const SDL_Event& event);
     void tick(int pulses=5);
+    void handleFieldRequest();
     bool consumeTime(Uint64& debt);
     template<class Observe> void advanceClock(Uint64 elapsed,int speed,Uint64& debt,Observe observe) {
         if (speed<=0 || rate()!=speed) { debt=0; return; }

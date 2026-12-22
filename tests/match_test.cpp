@@ -46,6 +46,56 @@ void recovery() {
     check(w.first(1,processor) && w.first(1,bullpup) && w.team[1].lost>0 && w.safe(),"economy not restarted");
     std::cout<<"ECONOMY stalled=refunded rebuilt=processor+truck\n";
 }
+// Destroy the sole processor while a warehouse still holds half the money.
+// The first replacement has to pay for itself, even with a VTS already up.
+void replaceProcessor() {
+    for (bool vehicles:{true,false}) for (int balance:{1500,1499,1600,1899,1900}) {
+        auto m=Match::begin({Mode::skirmish,3,0,5000,2,1});
+        auto& w=m.world;
+        const int plant=w.spawn(1,processor,cell(47,43));
+        check(plant && w.spawn(0,hq,cell(3,3)) && w.spawn(1,hq,cell(48,48)) &&
+              w.spawn(1,generator,cell(43,48)) && w.spawn(1,warehouse,cell(54,49)) &&
+              (!vehicles || w.spawn(1,vts,cell(48,54))),"replacement base");
+        for (int x=48;x<=52;++x) check(w.paint(cell(x,40),50),"local seam");
+        w.team[1].credits=2*balance;
+        check(w.erase(plant) && w.team[1].credits==balance,"processor loss splits the balance");
+        // Below cost, selling a tower is the only extra income available.
+        const bool sale=balance<cost(processor);
+        if (sale) check(w.spawn(1,gatling,cell(45,46))!=0,"sale reserve");
+        m.survey(); w.settle();
+        m.cpu.think(w);
+        const int funds=balance+(sale?cost(gatling)/2:0);
+        const auto* yard=w.get(w.building(1));
+        std::cout<<"REBUILD vts="<<vehicles<<" cash="<<balance<<" start="<<bool(yard)<<std::endl;
+        check(yard && yard->queue[0]==processor && w.team[1].credits==funds,"start replacement with available cash");
+        Match resumed;
+        for (int i=1;i<=2000 && !w.team[1].delivered;++i) {
+            m.step();
+            if (i==90) check(decode(encode(m),resumed) && resumed==m,"save during reconstruction");
+            if (i>90) { resumed.step(); check(resumed==m,"resume through first deposit"); }
+            const auto& s=w.team[1];
+            check(s.credits>=0 && s.credits+s.spent==funds+s.delivered,"no recovery subsidy");
+        }
+        check(w.first(1,processor) && w.first(1,bullpup) && w.team[1].delivered>0,"resume deliveries");
+    }
+    std::cout<<"REBUILD balances=5 with+without VTS sale=ok restore=ok deposit=ok\n";
+}
+void duelObjective() {
+    World w;
+    const int yard=w.spawn(1,hq,cell(10,8)),reserve=w.spawn(1,dominion,cell(40,40));
+    const int raiderId=w.spawn(0,raider,cell(9,8));
+    check(w.spawn(0,hq,cell(3,2)) && yard && reserve && raiderId,"duel bases");
+    w.step();
+    check(!w.direct(raiderId,cell(10,8)),"send takeover specialist");
+    for (int i=0;i<90 && w.get(raiderId);++i) w.step();
+    check(w.get(yard) && w.get(yard)->side==0 && !w.first(1,hq) && !w.result,"reserve survives last yard capture");
+    check(w.deploy(reserve),"unfold reserve yard");
+    w.step();
+    check(!w.result && w.first(1,hq)==reserve,"deployed base still counts");
+    w.erase(reserve); w.step();
+    check(w.result==1,"duel ends when both kinds of base are gone");
+    std::cout<<"DUEL capture=ok dominion=ok deploy=ok last_base=ok\n";
+}
 void historicalTraffic() {
     int wait=0;
     const int result=duel(1,2,2,7,wait);
@@ -259,6 +309,6 @@ void workshop() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { recovery(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { recovery(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

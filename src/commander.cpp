@@ -204,9 +204,11 @@ void Commander::build(World& w) {
         if (const int id=w.first(side,k)) { w.sell(id); break; }
     if (want<0) return;
     if (want!=generator && g.power<g.load-spec[want].watts) want=generator;
-    // The first five are worth waiting for. The rest must not starve the army.
+    // An operating VTS normally calls for a military reserve. Without a
+    // processor, however, there is no way to earn that extra money.
     const bool vital=!have[vts] || want==generator;
-    if (s.credits<(vital?spec[want].price/2:spec[want].price+400)) return;
+    const int reserve=want==processor && !plant?0:400;
+    if (s.credits<(vital?cost(want)/2:cost(want)+reserve)) return;
     if (w.requirement(side,want)) return;
     if (valid(place(w,want))) w.order(yard->id,want);
 }

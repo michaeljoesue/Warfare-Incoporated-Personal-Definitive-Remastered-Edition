@@ -99,7 +99,7 @@ void Front::start(const Setup& wanted) {
     for (int i=0;i<slotCount;++i) if (!std::filesystem::exists(file(i),error)) { slot=i; break; }
     enter();
     field->tell(s.fourWay()?"YOU ARE CYAN   /   DEFEAT ALL THREE RIVALS   /   NO ALLIANCES":
-        s.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"DESTROY THE EAST CONSTRUCTION YARD");
+        s.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":duelObjective);
 }
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);
@@ -183,9 +183,21 @@ bool Front::consumeTime(Uint64& debt) {
 }
 void Front::tick(int pulses) {
     if (!field || page!=Page::field) return;
-    const bool live=!field->playback && !field->world.result;
     field->tick(pulses);
-    if (live && field->world.result && !field->match.free()) visit(Page::finished);
+    if (field->wish!=basin::ui::View::none) handleFieldRequest();
+}
+void Front::handleFieldRequest() {
+    using View=basin::ui::View;
+    const auto wish=std::exchange(field->wish,View::none);
+    if (wish==View::leaveField) { leave(); visit(Page::play); focus=3; return; }
+    if (wish==View::openMenu) {
+        field->paused=true;
+        visit(field->world.result?Page::finished:Page::paused);
+    }
+    if (wish==View::quickSave && save(slot)) field->tell("SAVED   /   SLOT "+to_string(slot+1));
+    else if (wish==View::quickSave) field->tell("SAVE FAILED");
+    if ((wish==View::quickLoad || wish==View::quickBackup) && !load(slot,wish==View::quickBackup))
+        field->tell(note=="INCOMPATIBLE SAVE VERSION"?note:"NO SAVED GAME IN SLOT "+to_string(slot+1));
 }
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
@@ -220,17 +232,7 @@ void Front::event(const SDL_Event& e) {
         }
         field->event(input);
         biome=field->biome;
-        using View=basin::ui::View;
-        const auto wish=std::exchange(field->wish,View::none);
-        if (wish==View::leaveField) { leave(); visit(Page::play); focus=3; }
-        if (wish==View::openMenu) {
-            field->paused=true;
-            visit(field->world.result?Page::finished:Page::paused);
-        }
-        if (wish==View::quickSave && save(slot)) field->tell("SAVED   /   SLOT "+to_string(slot+1));
-        else if (wish==View::quickSave) field->tell("SAVE FAILED");
-        if ((wish==View::quickLoad || wish==View::quickBackup) && !load(slot,wish==View::quickBackup))
-            field->tell(note=="INCOMPATIBLE SAVE VERSION"?note:"NO SAVED GAME IN SLOT "+to_string(slot+1));
+        handleFieldRequest();
         return;
     }
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) {

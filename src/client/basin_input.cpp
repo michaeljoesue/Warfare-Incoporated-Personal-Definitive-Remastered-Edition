@@ -115,7 +115,7 @@ bool View::look(const SDL_Event& e) {
                 case SDLK_DOWN: cam.y+=96/z; break;
                 case SDLK_HOME: home(); break;
                 case SDLK_END: if (focus()) center(focus()->pos); break;
-                case SDLK_J: center(trouble); break;
+                case SDLK_J: center(alerts[side].cell); break;
                 case SDLK_PAGEUP: zoomAt(-1,-1,1); break;
                 case SDLK_PAGEDOWN: zoomAt(-1,-1,-1); break;
                 case SDLK_BACKSPACE: zoomAt(-1,-1,std::log(1/cam.zoom)/std::log(1.15f)); break;
@@ -150,8 +150,9 @@ void View::watch() {
         const auto* hit=world.get(world.at(e.dest));
         if (!hit || hit->side!=side) continue;
         // One warning per incident. A quiet spell starts a new one.
-        const bool fresh=world.ticks-troubleTick>375 || trouble<0 || span(trouble,e.dest)>12;
-        trouble=e.dest; troubleTick=world.ticks;
+        auto& alert=alerts[side];
+        const bool fresh=alert.cell<0 || world.ticks-alert.tick>375 || span(alert.cell,e.dest)>12;
+        alert={e.dest,world.ticks};
         if (!fresh) continue;
         if (hit->kind==bullpup) { say("GalaxMinerUnderAttack"); tell("BULLPUP UNDER ATTACK   /   J TO LOOK"); }
         else if (!portable(hit->kind)) { say("GameBaseUnderAttack"); tell("BASE UNDER ATTACK   /   J TO LOOK"); }
@@ -165,7 +166,9 @@ void View::step() {
     watch();
     for (const auto& line:match.news) { tell(line); until+=3000; }
     if (!prior && world.result) {
-        paused=true; if (match.free()) tell("BATTLE ENDED   /   "+hint(wi::ui::pause)+" TO KEEP PLAYING");
+        paused=true;
+        if (match.free()) tell("BATTLE ENDED   /   "+hint(wi::ui::pause)+" TO KEEP PLAYING");
+        else if (anchor) wish=openMenu; // A replay never opens a live results page.
     }
 }
 Actor* View::focus() {
@@ -175,7 +178,7 @@ Actor* View::focus() {
 void View::tell(std::string msg) { message=std::move(msg); until=SDL_GetTicks()+2500; }
 void View::adopt(Match next) {
     match=std::move(next);
-    scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear(); wish=none;
+    scrolling=grabbing=false; wish=none;
     groups={}; selected.clear(); side=tab=page=phase=confirm=0;
     clearTool(); report=help=leave=false; paused=true; showArt=true;
     if (int id=world.first(side,hq)) selected.push_back(id);
@@ -190,7 +193,7 @@ void View::reset(int layout) {
         tell(next.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"NEW MAP   /   "+hint(wi::ui::pause)+" TO START");
         return;
     }
-    cam.x=cam.y=0; scrolling=grabbing=false; trouble=-1; troubleTick=-100000; voices.clear();
+    cam.x=cam.y=0; scrolling=grabbing=false;
     preset=layout; match={}; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
     clearTool(); report=help=leave=false; paused=true;
@@ -207,6 +210,8 @@ bool View::restore(bool backup) {
     return true;
 }
 void View::recordFromHere() {
+    // A load starts a new timeline. Do not reuse the previous alert cooldown.
+    alerts={}; voices.clear();
     tape.clear(); overflow=replayOk=false;
     anchor=std::make_unique<Match>(match);
     initialSelection=selected; initialSide=side;
@@ -418,7 +423,7 @@ void View::command(int which) {
     }
     if (which==8 && match.setup.fourWay()) return;
     clearTool();
-    if (which==8) { side=(side+1)%world.sides(); selected.clear(); home(); until=0; return; }
+    if (which==8) { side=(side+1)%world.sides(); selected.clear(); voices.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
     if (!a) { tell("SELECT A UNIT OR STRUCTURE"); return; }
     if (which==0) {
