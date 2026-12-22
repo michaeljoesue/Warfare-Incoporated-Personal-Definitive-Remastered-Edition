@@ -645,9 +645,17 @@ bool Fleet::needsSingleFile(int group) {
             if (!seen[v]) { seen[v]=1; queue.push_back(v); }
         });
     }
-    for (int i=0;i<int(cars.size());++i) if (cars[i].group==group && !seen[seats[i]] &&
-        !o.bay[seats[i]] && cars[i].wait>=2*overdue) return true;
-    return false;
+    // A narrow base entrance alone is not a two-way crossing. Keep normal
+    // relief unless a friendly column actually needs the reverse passage.
+    bool waitingOutside=false,oncoming=false;
+    for (int i=0;i<int(cars.size());++i) {
+        const int g=cars[i].group;
+        if (g==group) {
+            if (!seen[seats[i]] && !o.bay[seats[i]] && cars[i].wait>=2*overdue) waitingOutside=true;
+        } else if (orders[g].crowd && live[i].team==live[lead[group]].team &&
+                   seen[seats[i]] && !seen[orders[g].goal]) oncoming=true;
+    }
+    return waitingOutside && oncoming;
 }
 
 bool Fleet::relief(int i) const {

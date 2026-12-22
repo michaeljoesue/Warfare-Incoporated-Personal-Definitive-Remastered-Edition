@@ -230,19 +230,28 @@ void passEndurance() {
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
-    for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map)
+    for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map) {
+        std::array<std::future<Traffic>,levels*levels> games;
+        for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b)
+            games[a*levels+b]=std::async(std::launch::async,[map,a,b,seed] {
+                Traffic t;
+                t.result=duel(map,a,b,seed,t.wait,false,&t);
+                return t;
+            });
         for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b) {
-            int wait=0;
-            const int won=duel(map,a,b,seed,wait);
-            longest=std::max(longest,wait);
-            if (wait>=250 || (map==1 && a==2 && b==1 && seed==2))
-                std::cout<<fieldNames[map]<<" "<<levelNames[a]<<"/"<<levelNames[b]<<" seed="<<seed<<" max_wait_ticks="<<wait<<std::endl;
-            check(won==1 || won==2,"every battle ends");
-            higher+=int(won==(a>b?1:2)); ++battles;
+            const auto t=games[a*levels+b].get();
+            longest=std::max(longest,t.wait);
+            if (t.wait>=250 || (map==1 && a==2 && b==1 && seed==2))
+                std::cout<<fieldNames[map]<<" "<<levelNames[a]<<"/"<<levelNames[b]<<" seed="<<seed
+                         <<" max_wait_ticks="<<t.wait<<" tick="<<t.when<<" at="<<col(t.at)<<","<<row(t.at)<<std::endl;
+            check(t.result==1 || t.result==2,"every battle ends");
+            higher+=int(t.result==(a>b?1:2)); ++battles;
         }
+    }
     std::cout<<"LADDER battles="<<battles<<" higher="<<higher<<" longest wait="<<longest*2/25<<"s\n";
     check(higher*4>=battles*3,"a higher level is stronger");
     // Hard vs normal on Glacier (seed 2) reached 732 ticks.
+    passEndurance();
     check(longest<500,"somebody waited too long");
 }
 void traffic() {
@@ -513,6 +522,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); fairStart(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); passEndurance(); } }
+    try { lobby(); recovery(); heldProduction(); fairStart(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }
