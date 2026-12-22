@@ -995,36 +995,44 @@ static void haloCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
     }
     v.art.shortage[0]=false;
     check(SDL_SetRenderScale(r,1,1),"lens scale restore");
-    // Only the authored lenses contribute to this pass on black. Check both
-    // time-of-day shading and foreground visibility without a terrain texture.
+    // Isolate the lenses and both ramp pools from the authored floor on black.
     v.reset(2); v.cam={0,0,1};
     auto& w=v.world;
     const int site=b::cell(4,3);
     check(w.spawn(0,b::hrc,site)!=0,"quarters fixture");
     w.fog=0;
     const SDL_Rect region{int(v.px(site))-8,int(v.py(site))-8,112,112};
-    auto optical=[&](bool outage) {
+    auto optical=[&](bool outage,double phase=3.) {
         v.art.shortage[0]=outage;
         v.art.nightMasks.clear();
         check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r),"quarters lens clear");
-        auto sky=b::ui::sky(3);
+        auto sky=b::ui::sky(phase);
         sky.hazeR=sky.hazeG=sky.hazeB=0;
         v.lighting.paint(r,v,sky);
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&region),SDL_DestroySurface);
         check(im && im->w==region.w && im->h==region.h,"quarters halo readback");
-        int energy=0;
+        int energy=0,nearRamp=0,farRamp=0;
         for (int y=0;y<region.h;++y) for (int x=0;x<region.w;++x) {
             Uint8 red{},green{},blue{},alpha{};
             check(SDL_ReadSurfacePixel(im.get(),x,y,&red,&green,&blue,&alpha),"quarters halo pixel");
             energy+=red+green+blue;
+            const int u=x-region.w/2,v0=y-region.h/2;
+            if (v0< -32) check(!red && !green && !blue,"barracks glow reached rear ground");
+            // Sample past the ramp edges, clear of the door lenses and readers.
+            if (std::abs(u-12)<=2 && std::abs(v0-44)<=2) nearRamp+=red-blue;
+            if (std::abs(u-42)<=2 && std::abs(v0-21)<=2) farRamp+=red-blue;
         }
+        if (!outage && !w.fog && phase==3.)
+            check(nearRamp>20 && farRamp>20,"missing warm light beyond Barracks ramps");
+        else check(!nearRamp && !farRamp,"Barracks ramps still lit");
         return energy;
     };
     const auto lit=optical(false),battery=optical(true);
+    check(!optical(false,1.) && !optical(true,1.),"daytime Barracks halo");
     w.fog=1; std::fill(w.sight.begin(),w.sight.end(),0);
     check(lit>battery && battery>0 && !optical(false) && !optical(true),"barracks halo power or fog");
     v.art.shortage[0]=false;
-    std::printf("BARRACKS halo powered=%d battery=%d fog=clear\n",lit,battery);
+    std::printf("BARRACKS halo powered=%d battery=%d ramps=2 day=off rear=clear fog=clear\n",lit,battery);
 }
 static void healthBarCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     namespace b=wi::basin;

@@ -142,7 +142,7 @@ struct Endpoint {
 };
 // Use the smallest authored tier for the same physical lenses at every zoom.
 // Only compare matching poses, so moving shutters and the blue livery cannot
-// act as light sources. The translucent apron already has its own light pool.
+// act as light sources. Never feed the translucent apron back into the lamps.
 constexpr int lightSize=192;
 Pixel emission(const Surface& s,int i) {
     const auto off=s.off[i],on=s.on[i];
@@ -153,7 +153,9 @@ Pixel emission(const Surface& s,int i) {
 struct LightFrame {
     int state,frame;
     bool powered;
-    Reflections<lightSize,3> local;
+    // A 48-cell field over the 111 px sprite gives the same reflection
+    // reach as the Yard's 64 cells over 144 px, independent of zoom.
+    Reflections<lightSize,4> local;
     std::vector<BarracksLamp> lamps;
 
     void collect(const Surface& surface,bool battery) {
@@ -176,7 +178,12 @@ struct LightFrame {
             const float gain=weight/(weight+(battery?320.f:1350.f));
             const auto color=tint*((battery?85.f:72.f)*gain/weight);
             auto offset=[&](float sum){return (sum/weight/lightSize-.5f)*spanPx;};
-            lamps.push_back({offset(u),offset(v),battery?7.f:6.f+8.f*gain,
+            // A warm fixture can spread across its frame like the Yard's
+            // entrance. Keep neighbouring window segments more local and
+            // interpolate as the blue light inside replaces the door light.
+            const float warm=std::clamp(3.f*(tint.r-tint.b)/weight,0.f,1.f);
+            const float radius=battery?7.f:std::min(14.f,8.f+6.f*gain+2.5f*warm);
+            lamps.push_back({offset(u),offset(v),radius,
                              {channel(color.r),channel(color.g),channel(color.b),255}});
         }
     }
@@ -253,7 +260,9 @@ struct BarracksArt::Pack {
             for (int i=0;i<n*n;++i) {
                 auto& p=result[i];
                 if (p.a!=255 || night.off[i].a!=255) continue;
-                const auto incident=light.local.sample(i,n);
+                // Offset dilution in the wider filter only on opaque material.
+                // The authored lamp cores and translucent floor stay separate.
+                const auto incident=light.local.sample(i,n)*1.45f;
                 if (incident.level()<.1f) continue;
                 const auto response=illuminate(darkness,lamps,emission(night,i),incident);
                 // Preserve the authored window and door colours. Illuminate

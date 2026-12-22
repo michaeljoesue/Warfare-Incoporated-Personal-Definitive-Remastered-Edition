@@ -160,15 +160,21 @@ struct Lighting::Buffer {
                     // The battery readers survive an outage. The frame itself
                     // supplies their phase, including stalls and door handoff.
                     const int state=int(2*a.hp<a.def().hp);
-                    for (const auto& lens:v.art.barracks.lamps(state,clock,!v.art.shortage[a.side])) {
-                        const auto c=lens.color;
-                        halo(v,x+lens.x,y+lens.y,lens.radius,{float(c.r),float(c.g),float(c.b)},lamps);
+                    for (const auto& point:v.art.barracks.lamps(state,clock,!v.art.shortage[a.side])) {
+                        const auto c=point.color;
+                        halo(v,x+point.x,y+point.y,point.radius,{float(c.r),float(c.g),float(c.b)},lamps);
                     }
+                    // Aim the two low lamps down the ramps, like the Generator
+                    // foot lamps. Only the near shutter opens. Its blue interior
+                    // takes over as the warm light on the shutter lifts away.
+                    glow(x+7,y+38,17,workLight,f*(.19f-.10f*clock.opening()));
+                    glow(x+37,y+15,17,workLight,f*.19f);
                 } else {
                     halo(v,x-13,y+25,7,ice,lamps*clock.reader()*.24f);
-                    halo(v,x+2,y+9,12,amber,f*.22f);
+                    halo(v,x+2,y+9,14,amber,f*.22f);
+                    glow(x+2,y+36,17,workLight,f*(.19f-.10f*clock.opening()));
                     if (clock.frame>=0) for (int i=0;i<4;++i)
-                        halo(v,x-31,y-32+i*18,10,ice,f*.19f);
+                        halo(v,x-31,y-32+i*18,12,ice,f*.19f);
                 }
             } else if (a.kind==hq && !yard) {
                 const auto clock=YardClock::at(world,a,v.subTick);
