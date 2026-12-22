@@ -188,29 +188,14 @@ void unattended() {
         std::cout<<"IDLE "<<m.title()<<" "<<levelNames[level]<<" "<<m.world.ticks*2/25<<"s\n";
     }
 }
-// Saves from before the missions were taken out still load, except a story.
-std::uint32_t fnv(const std::string& s) {
-    std::uint32_t v=2166136261u;
-    for (unsigned char c:s) v=(v^c)*16777619u;
-    return v;
-}
-std::string legacy(const std::string& now,const char* mode=nullptr,int last=0) {
-    const auto a=now.find('\n'),b=now.find('\n',a+1);
-    auto numbers=now.substr(a+1,b-a-1);
-    if (mode) numbers=mode+numbers.substr(numbers.find(' '));
-    for (int i=0;i<19;++i) numbers+="0 ";
-    numbers+=std::to_string(last)+" ";
-    const auto body=numbers+now.substr(b);
-    return "MATCH-1 "+std::to_string(fnv(body))+"\n"+body;
-}
+// Older saves are refused, not misread.
 void oldSaves() {
     auto m=Match::begin({Mode::skirmish,1,1,5000,2,1});
-    for (int i=0;i<3000;++i) m.step();
-    Match copy;
-    check(encode(m).starts_with("MATCH-2 ") && decode(legacy(encode(m)),copy) && copy==m,"MATCH-1 skirmish save");
-    check(!decode(legacy(encode(m),"2"),copy),"MATCH-1 story save refused");
-    check(!decode(legacy(encode(m),nullptr,7),copy),"MATCH-1 mission numbers must be empty");
-    std::cout<<"OLD SAVES skirmish=loaded story=refused\n";
+    for (int i=0;i<300;++i) m.step();
+    auto old=encode(m);
+    check(old.starts_with("MATCH-3 "),"current save");
+    for (const char* tag:{"MATCH-1","MATCH-2"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
+    std::cout<<"OLD SAVES refused\n";
 }
 void files() {
     auto m=Match::begin({Mode::skirmish,1,2,10000,1,5});

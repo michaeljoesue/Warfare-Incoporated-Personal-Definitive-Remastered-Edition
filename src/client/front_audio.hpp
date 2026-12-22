@@ -22,7 +22,7 @@ class Mixer {
     unsigned options=0;
     SDL_AudioStream* stream=nullptr;
     Uint64 phase=0;
-    int basinTick=-1,basinIncome=0,basinResult=0,basinTech=0,basinSide=0;
+    int basinTick=-1,basinIncome=0,basinResult=0,basinSide=0;
 public:
     static constexpr int sampleRate=24000;
     Mixer()=default;

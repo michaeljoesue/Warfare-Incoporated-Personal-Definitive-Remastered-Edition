@@ -27,8 +27,8 @@ constexpr int metric(int dx,int dy) {
     return dx>9 || dy>9?(dx>dy?dx:dy):rows[dx][dy];
 }
 constexpr int span(int a,int b) { return metric(col(a)-col(b),row(a)-row(b)); }
-enum Kind { guard,trooper,raider,scout,marksman,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
-    hrc,processor,generator,hq,radar,lab,vts,warehouse,wall,command,replicator,gatling,rocket,count };
+enum Kind { guard,trooper,raider,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
+    hrc,processor,generator,hq,vts,warehouse,wall,command,replicator,gatling,rocket,count };
 struct Spec {
     const char *name,*image;
     int price,hp,speed,w,h,watts,duration,range,period,infantry,vehicle,building;
@@ -38,8 +38,6 @@ inline constexpr std::array<Spec,count> spec{{
     {"GUARD","ShortRangeInfantry",150,39,18,1,1,0,200,2,10,9,3,3},
     {"TROOPER","LongRangeInfantry",300,50,11,1,1,0,200,3,20,6,17,6},
     {"RAIDER","TakeoverSpecialist",550,50,10,1,1,0,200,1,13,0,0,0},
-    {"SCOUT","",550,100,22,1,1,0,200,4,29,56,24,8},
-    {"MARKSMAN","",550,80,18,1,1,0,200,4,29,56,24,8},
     {"EAGLE","MachineGunVehicle",300,75,24,1,1,0,200,3,13,8,4,4},
     {"BROADSWORD","LightTank",450,125,16,1,1,0,200,3,19,6,9,15},
     {"HYDRA","RocketVehicle",450,100,14,1,1,0,200,3,16,5,20,8},
@@ -51,8 +49,6 @@ inline constexpr std::array<Spec,count> spec{{
     {"PROCESSOR","Processor",1500,350,0,3,2,-10,187,0,0,0,0,0},
     {"GENERATOR","Generator",750,200,0,2,2,40,125,0,0,0,0,0},
     {"CONSTRUCTION YARD","ConstructionYard",750,500,0,4,4,0,187,0,0,0,0,0},
-    {"SURVEILLANCE","Radar",750,250,0,2,2,-15,187,0,0,0,0,0},
-    {"R&D","ResearchCenter",750,250,0,2,2,-15,187,0,0,0,0,0},
     {"VTS","VehicleTransportStation",1250,300,0,3,2,-10,187,0,0,0,0,0},
     {"WAREHOUSE","Warehouse",750,200,0,2,2,-7,187,0,0,0,0,0},
     {"WALL","Wall00",100,300,0,1,1,0,12,0,0,0,0,0},
@@ -68,7 +64,7 @@ constexpr bool turreted(int k) { return (k>=eagle && k<=liberator) || k==gatling
 constexpr bool tower(int k) { return k==gatling || k==rocket; }
 // Firing interval in hundredths of a second, for comparing damage rates.
 constexpr int interval(int k) {
-    constexpr int table[]{75,160,100,230,230,100,150,125,100,300};
+    constexpr int table[]{75,160,100,100,150,125,100,300};
     return k<=cyclops?table[k]:k==gatling?133:k==rocket?150:0;
 }
 constexpr int hitOn(int from,int to) {
@@ -81,13 +77,15 @@ constexpr int cadence(int k) { return k==eagle?3:2; }
 constexpr int velocity(int k) {
     return k==trooper || k==hydra || k==rocket?85:k==broadsword || k==liberator || k==cyclops?128:256;
 }
+// As in the original: a new building within three tiles of the base, a
+// tower within four. Towers never extend the base.
 constexpr int buildReach(int k) { return tower(k)?4:3; }
 constexpr int dockIn=25,dockOut=25;
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
-constexpr int cost(int k) { return k==count?750:k==count+1?1000:spec[k].price; }
-constexpr int duration(int k) { return k>=count?(cost(k)+2)/3:spec[k].duration; }
+constexpr int cost(int k) { return spec[k].price; }
+constexpr int duration(int k) { return spec[k].duration; }
 enum Activity { idle,travel,attack,seek,haul,duplicate,sweep,guarding,barrage,defend,escort,patrol,settling };
-enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,upgraded,wounded };
+enum Event { destroyed,shot,forced,built,taken,copied,expanded,salvaged,wounded };
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
     int from=0;
@@ -101,7 +99,9 @@ struct Actor {
     int action=idle,goal=-1,target=0,cargo=0,timer=0,home=0;
     atlas::Timing motion{};
     int next=-1,dir=2,delay=0,aim=-1,flash=0;
-    int work=0,paid=0,n=0,site=0,builder=0,rally=-1,repair=0,freeMiner=0;
+    // A yard's work runs to its building's duration times 100, and enabled
+    // is 0 while that building is on hold.
+    int work=0,paid=0,n=0,rally=-1,repair=0,freeMiner=0;
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int dispatch=0,recruit=-1,exitFrom=-1;
@@ -146,7 +146,7 @@ struct Actor {
     void onward();
     std::array<int,queueMax> queue{};
     bool alive() const { return id>0 && hp>0; }
-    bool ready() const { return alive() && builder==0; }
+    bool ready() const { return alive(); }
     const Spec& def() const { return spec[kind]; }
     bool covers(int p) const;
     int range(int p) const;
@@ -162,7 +162,7 @@ struct Scar {
 };
 constexpr int scarMax=300,corpse=125,wreck=100;
 struct Faction {
-    int credits=5000,tech=0,delivered=0,spent=0;
+    int credits=5000,delivered=0,spent=0;
     int trained=0,builtCount=0,kills=0,lost=0,captured=0,copies=0;
     bool operator==(const Faction&) const=default;
 };
@@ -243,9 +243,14 @@ struct World {
     int first(int side,int kind) const;
     int producer(int team,int kind,int preferred=0) const;
     Grid grid(int side) const;
-    int research(int side) const;
     bool powered(const Actor& a) const;
     const char* requirement(int side,int kind) const;
+    // Buildings come out of the yard finished and are then placed. One is
+    // under way per side at a time. building() is the yard making it.
+    int constructionPace(int side) const;
+    int building(int side) const;
+    bool finished(int side) const;
+    const char* place(int side,int pos);
     bool fits(int kind,int pos,int ignore=0) const;
     bool near(int side,int pos,int kind) const;
     int spawn(int side,int kind,int pos);

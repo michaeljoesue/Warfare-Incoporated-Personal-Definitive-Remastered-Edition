@@ -138,7 +138,8 @@ void View::home() {
 }
 // The crews' original voices, by unit.
 void View::respond(const Actor& a,const char* what) {
-    constexpr const char* crew[]{"Male03","Major02","Major01","Andy","Andy","Male01","Major02","Major01","Male06","Major01","Major01","Male01"};
+    constexpr const char* crew[]{"Male03","Major02","Major01","Male01","Major02","Major01","Male06","Major01","Major01","Male01"};
+    static_assert(std::size(crew)==hrc);
     if (portable(a.kind)) say(std::string(crew[a.kind])+what);
     else if (std::string_view(what)=="Select") {
         if (auto cue=structureSound(a.kind,"Select");!cue.empty()) say(std::move(cue));
@@ -244,16 +245,19 @@ std::vector<Item> View::items() {
     std::vector<Item> list;
     auto add=[&](int k) {
         const auto* err=world.requirement(side,k);
-        const std::string name=k<count?spec[k].name:k==count?"ADVANCED BARRACKS":"ADVANCED VTS";
-        list.push_back({k,name,err?std::string(err):std::to_string(cost(k))+" CR"});
+        std::string detail=err?std::string(err):std::to_string(cost(k))+" CR";
+        // The building in the yard shows how far it has come.
+        if (const auto* yard=world.get(world.building(side));yard && !tab && yard->queue[0]==k) {
+            const int full=duration(k)*100;
+            detail=yard->work>=full?"READY   /   PLACE":!yard->enabled?"ON HOLD":std::to_string(yard->work*100/full)+"%";
+        }
+        list.push_back({k,spec[k].name,detail});
     };
     if (!tab) {
-        for (int k:{generator,processor,hrc,vts,radar,lab,warehouse,gatling,rocket}) add(k);
+        for (int k:{generator,processor,hrc,vts,warehouse,gatling,rocket}) add(k);
     } else if (tab==1) {
         for (int k:{guard,trooper,raider,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion}) add(k);
     } else if (tab==2) {
-        add(count); add(count+1);
-    } else if (tab==3) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
             list.push_back({k,k==hq?"YARD":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
     } else if (page && match.free()) {
@@ -278,8 +282,8 @@ void View::clearTool() {
 }
 void View::choose(int k) {
     clearTool();
-    if (tab==3 || (k>=addOre && k<=damage) || (k>=waterBrush && k<=roadBrush)) { brush=true; tool=k; return; }
-    if (tab==4) {
+    if (tab==2 || (k>=addOre && k<=damage) || (k>=waterBrush && k<=roadBrush)) { brush=true; tool=k; return; }
+    if (tab==3) {
         auto& b=world.team[side];
         if (k==grant) b.credits=std::min(b.credits+5000,50000000);
         if (k==clearMoney) b.credits=0;
@@ -289,15 +293,24 @@ void View::choose(int k) {
         if (anchor && (k==openMap || k==saveMap)) { droppedMap.clear(); confirm=k; }
         return;
     }
+    if (!tab) {
+        // A finished building is placed. Otherwise the yard starts it, or
+        // resumes it from hold.
+        if (const int busy=world.building(side)) {
+            const auto* yard=world.get(busy);
+            if (world.finished(side) && yard->queue[0]==k) { tool=k; selected={busy}; tell("CLICK WHERE IT GOES   /   RIGHT CLICK KEEPS IT"); return; }
+        }
+        const int yard=world.producer(side,k,world.building(side));
+        if (const auto* error=world.order(yard,k)) { tell(error); return; }
+        selected={world.building(side)};
+        say("HeadquartersConstruct"); tell("BUILDING   /   X HOLDS, AGAIN CANCELS");
+        return;
+    }
     if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
     auto* a=focus();
     const int id=world.producer(side,k,a?a->id:0);
-    if (!tab) {
-        if (!id || world.get(id)->n) { tell("YARD BUSY   /   SELECT A FREE CONSTRUCTION YARD"); return; }
-        tool=k; selected={id}; return;
-    }
     if (const auto* error=world.order(id,k)) tell(error);
-    else { selected={id}; say(k>=count?"Nothing":k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell(k>=count?"RESEARCH STARTED":"ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
+    else { selected={id}; say(k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell("ORDER QUEUED   /   X CANCELS THE LAST JOB"); }
 }
 void View::apply(int p) {
     if (!valid(p) || tool<0) return;
@@ -308,9 +321,8 @@ void View::apply(int p) {
         respond(*a,"Move"); tool=-1; tell("DEPLOYING THERE"); return;
     }
     if (!brush) {
-        auto* a=focus();
-        if (const auto* error=world.order(a?a->id:0,tool,p)) { tell(error); return; }
-        say("HeadquartersConstruct"); tool=-1; tell("SITE RESERVED   /   SPACE RUNS THE CLOCK"); return;
+        if (const auto* error=world.place(side,p)) { tell(error); return; }
+        selected={world.at(p)}; tool=-1; tell("BUILDING PLACED"); return;
     }
     if (tool<count) {
         const int id=world.spawn(side,tool,p);
@@ -336,7 +348,7 @@ void View::apply(int p) {
         if (!world.landscape(p,tool==waterBrush?'~':tool==bridgeBrush?'=':'+'))
             tell(tool==bridgeBrush?"PLACE ON FREE WATER":"CLEAR UNITS AND ORE FIRST");
     }
-    else if (tool==eraseTile && (!world.land.empty() || (tab==4 && page && match.free()))) {
+    else if (tool==eraseTile && (!world.land.empty() || (tab==3 && page && match.free()))) {
         if (!world.landscape(p,'.')) tell("TILE RESERVED");
     }
     else if (!world.paint(p,tool==addOre?50:tool==addRock?-1:0)) tell("TILE RESERVED");
@@ -415,9 +427,13 @@ void View::command(int which) {
         else { a->repair=!a->repair; say(structureSound(a->kind,a->repair?"Repair":"AbortRepair")); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
     }
     if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
-    if (which==4) say(a->kind==hq || a->builder?"HeadquartersAbortConstruction":
+    if (which==4) say(a->kind==hq?"HeadquartersAbortConstruction":
                       a->kind==hrc?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
-    if (which==4) tell(world.cancel(a->builder?a->builder:a->id)?"CANCELLED   /   PAID COST REFUNDED":"QUEUE EMPTY");
+    if (which==4) {
+        const bool holding=a->kind==hq && a->n && a->enabled && a->work<duration(a->queue[0])*100;
+        tell(!world.cancel(a->id)?"QUEUE EMPTY":holding?"ON HOLD   /   X AGAIN CANCELS":"CANCELLED   /   PAID COST REFUNDED");
+        if (tool>=0 && !brush && !world.building(side)) tool=-1;
+    }
     if (which==5) {
         if (a->kind==replicator) { a->enabled=!a->enabled; say(a->enabled?"ReplicatorOn":"ReplicatorOff"); tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }
         if (a->kind==dominion) { command(1); return; }
@@ -582,7 +598,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             directive=code==SDLK_G?defend:patrol;
             tell(directive==patrol?"PATROL   /   CLICK OTHER END":"GUARD   /   CLICK GROUND OR AN ALLY");
         }
-        if (code==SDLK_F11 && match.free()) { clearTool(); tab=4; page=1; until=0; return; }
+        if (code==SDLK_F11 && match.free()) { clearTool(); tab=3; page=1; until=0; return; }
         if (code==SDLK_F1) command(9);
         if (code==SDLK_F2) command(8);
         if (code==SDLK_F3) {
@@ -634,7 +650,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (inside(x,y,24,18,40,50)) { if (match.free()) leave=true; else wish=openMenu; return; }
         if (inside(x,foot,884,850,164,36)) { command(9); return; }
         if (inside(rx,y,panel,oy,345,42)) {
-            const int n=int(rx-panel)/69;
+            const int n=std::min(3,int(rx-panel)/86);
             tab=n; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
         }
         if (inside(rx,y,panel,144,344,290)) {
@@ -643,11 +659,11 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             if (n<int(list.size())) choose(list[n].k);
             return;
         }
-        if (match.free() && tab==4 && inside(rx,y,1220,477,194,50)) {
+        if (match.free() && tab==3 && inside(rx,y,1220,477,194,50)) {
             clearTool(); page=1-page; until=0; return;
         }
         if (inside(rx,y,1220,540,196,38)) {
-            if (tab!=3) { world.reveal(); world.fog=(world.fog+2)%3; return; }
+            if (tab!=2) { world.reveal(); world.fog=(world.fog+2)%3; return; }
             page=(page+(rx<1318?2:1))%3; tool=-1; return;
         }
         if (inside(rx,y,panel,736,344,144)) {

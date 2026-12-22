@@ -16,7 +16,6 @@ bool capturable(const Actor& a) {
 }
 int reserved(int k) { return spec[k].h+int(factory(k)||k==processor); }
 int source(int k) {
-    if (k>=count) return lab;
     if (k<=raider) return hrc;
     if (k>=eagle && k<=dominion) return vts;
     return constructible(k)?hq:-1;
@@ -27,7 +26,7 @@ void stop(Actor& a) {
 void finish(Actor& a) {
     for (int i=1;i<a.n;++i) a.queue[i-1]=a.queue[i];
     if (a.n) a.queue[--a.n]=0;
-    a.site=a.paid=a.work=0;
+    a.paid=a.work=0;
 }
 }
 void Actor::clearOrders() {
@@ -89,33 +88,22 @@ Grid World::grid(int side) const {
     }
     return g;
 }
-int World::research(int side) const {
-    for (const auto& a:all) if (a.ready() && a.side==side && a.kind==lab && a.n)
-        return a.queue[0]==count?hrc:vts;
-    return -1;
-}
 bool World::powered(const Actor& a) const {
     if (a.kind==replicator) return a.enabled!=0;
-    if (a.kind==gatling || a.kind==rocket)
-        return (a.action==attack || a.action==barrage || first(a.side,radar)) && !grid(a.side).brownout();
-    if (factory(a.kind)) return research(a.side)!=a.kind;
-    return (a.kind!=lab && a.kind!=radar) || !grid(a.side).brownout();
+    // Towers guide themselves. They only need the power to run.
+    if (tower(a.kind)) return !grid(a.side).brownout();
+    return true;
+}
+// As in the original, construction runs at one speed. More yards do not
+// hasten it and the yard needs no power.
+int World::constructionPace(int side) const {
+    return first(side,hq)?100:0;
 }
 const char* World::requirement(int side,int k) const {
-    if (k<0 || k>count+1 || !active(side) || source(k)<0) return "LAB ONLY";
-    if (k>=count) {
-        if (!first(side,lab)) return "NEED R&D";
-        if (team[side].tech&(1<<(k-count))) return "COMPLETE";
-        if (research(side)>=0) return "RESEARCHING";
-        if (!first(side,k==count?hrc:vts)) return k==count?"NEED BARRACKS":"NEED VTS";
-        return nullptr;
-    }
+    if (k<0 || k>=count || !active(side) || source(k)<0) return "NOT BUILT";
     if (!first(side,source(k))) return source(k)==hq?"NEED YARD":source(k)==hrc?"NEED BARRACKS":"NEED VTS";
     if (constructible(k) && k!=generator && !first(side,generator)) return "GENERATOR";
     if ((k==warehouse || k==bullpup) && !first(side,processor)) return "PROCESSOR";
-    if ((k==gatling || k==rocket) && !first(side,radar)) return "SURVEILLANCE";
-    if ((k==trooper || k==raider) && !(team[side].tech&1)) return "BARRACKS UPGRADE";
-    if ((k==hydra || k==liberator || k==cyclops || k==dominion) && !(team[side].tech&2)) return "VTS UPGRADE";
     return nullptr;
 }
 bool World::fits(int k,int p,int ignore) const {
@@ -162,18 +150,19 @@ bool World::paint(int p,int amount) {
 }
 const char* World::order(int id,int k,int pos) {
     auto* a=get(id);
-    if (!a || !a->ready() || k<0 || k>count+1 || source(k)!=a->kind) return "SELECT PRODUCER";
+    if (!a || !a->ready() || k<0 || k>=count || source(k)!=a->kind) return "SELECT PRODUCER";
+    (void)pos;
+    if (a->kind==hq) {
+        // One building at a time for the whole side, as in OpenD2K. Picking
+        // the building on hold resumes it.
+        for (auto& b:all) if (b.ready() && b.side==a->side && b.kind==hq && b.n) {
+            if (b.queue[0]==k && !b.enabled) { b.enabled=1; return nullptr; }
+            return b.work>=duration(b.queue[0])*100?"PLACE IT FIRST":"YARD BUSY";
+        }
+    }
     if (const auto err=requirement(a->side,k)) return err;
     if (a->n>=(factory(a->kind)?queueMax:1)) return "QUEUE FULL";
-    if (a->kind==hq) {
-        if (!fits(k,pos)) return "BLOCKED FOOTPRINT";
-        if (!near(a->side,pos,k)) return "BUILD NEAR BASE";
-        const int site=spawn(a->side,k,pos);
-        if (!site) return "FIELD FULL";
-        a->site=site;
-        auto* child=get(site);
-        child->builder=id; child->hp=1;
-    }
+    if (a->kind==hq) a->enabled=1;
     a->queue[a->n++]=k;
     if (factory(a->kind)) a->last=k;
     return nullptr;
@@ -187,11 +176,36 @@ bool World::cancel(int id) {
     auto* a=get(id);
     if (!a || !a->n) return false;
     a->repeat=-1;
+    // A yard's first cancel holds an unfinished building, the second gives
+    // back what was paid.
+    if (a->kind==hq && a->enabled && a->work<duration(a->queue[0])*100) { a->enabled=0; return true; }
     if (a->n>1) { a->queue[--a->n]=0; return true; }
     book(a->side,a->paid,true);
-    if (auto* site=get(a->site)) *site={};
     finish(*a);
+    if (a->kind==hq) a->enabled=1;
     return true;
+}
+int World::building(int side) const {
+    for (const auto& a:all) if (a.ready() && a.side==side && a.kind==hq && a.n) return a.id;
+    return 0;
+}
+bool World::finished(int side) const {
+    const auto* a=get(building(side));
+    return a && a->work>=duration(a->queue[0])*100;
+}
+const char* World::place(int side,int p) {
+    auto* a=get(building(side));
+    if (!a || !finished(side)) return "NOTHING TO PLACE";
+    const int k=a->queue[0];
+    if (!fits(k,p)) return "BLOCKED FOOTPRINT";
+    if (!near(side,p,k)) return "BUILD NEAR BASE";
+    const int id=spawn(side,k,p);
+    if (!id) return "FIELD FULL";
+    auto* b=get(id);
+    ++team[side].builtCount;
+    if (k==processor && !release(*b,bullpup)) b->freeMiner=1;
+    finish(*a);
+    return nullptr;
 }
 void World::signal(const Actor& a,int event) {
     if (effects.size()<limit*3)
@@ -199,8 +213,6 @@ void World::signal(const Actor& a,int event) {
 }
 void World::retire(Actor& a,bool take,int owner) {
     const int prev=a.side;
-    if (a.builder) if (auto* b=get(a.builder)) finish(*b);
-    if (auto* b=get(a.site)) *b={};
     if (a.id==escape.member) escape={};
     if (a.ready() && capacity(a.kind)) {
         const int share=team[prev].credits/std::max(1,grid(prev).depots);
@@ -214,7 +226,7 @@ void World::retire(Actor& a,bool take,int owner) {
     }
     if (take) {
         a.dispatch=0; a.recruit=-1;
-        a.side=owner; a.repair=a.n=a.paid=a.work=a.site=a.freeMiner=0;
+        a.side=owner; a.repair=a.n=a.paid=a.work=a.freeMiner=0; a.enabled=1;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
         ++team[owner].captured; ++team[prev].lost; ++team[owner].kills; signal(a,taken);
     } else a={};
@@ -309,27 +321,32 @@ void World::produce(Actor& a) {
         if (++a.dispatch>doorCycle) a.dispatch=0;
     }
     if (!a.n || !powered(a)) return;
-    // Factories run at half rate in a brownout. The HQ does not need power.
-    if (factory(a.kind) && grid(a.side).brownout() && ticks%2) return;
     const int k=a.queue[0],time=duration(k);
-    auto* site=get(a.site);
-    if (a.work<time) {
-        if (a.kind==hrc && !s.credits) return;
-        const int payment=k>=count?std::min(cost(k),3*(a.work+1)):cost(k)*(a.work+1)/time;
+    if (a.kind==hq) {
+        // Built in the yard, paid as it goes and placed when complete.
+        const int full=time*100;
+        if (!a.enabled || a.work>=full) return;
+        const int step=constructionPace(a.side);
+        if (!step) return;
+        const int next=std::min(full,a.work+step);
+        const int payment=int(std::int64_t(cost(k))*next/full);
         if (s.credits<payment-a.paid) return;
         book(a.side,payment-a.paid,false);
-        if (site) {
-            const int delta=site->def().hp*(a.work+1)/time-site->def().hp*a.work/time;
-            site->hp=std::min(site->hp+delta,site->def().hp);
-        }
+        a.paid=payment; a.work=next;
+        if (a.work==full) signal(a,built);
+        return;
+    }
+    // Factories run at half rate in a brownout.
+    if (grid(a.side).brownout() && ticks%2) return;
+    if (a.work<time) {
+        if (a.kind==hrc && !s.credits) return;
+        const int payment=cost(k)*(a.work+1)/time;
+        if (s.credits<payment-a.paid) return;
+        book(a.side,payment-a.paid,false);
         a.paid=payment;
         if (++a.work<time) return;
     }
-    if (site) {
-        site->builder=0; site->born=ticks; ++s.builtCount; signal(*site,built);
-        if (k==processor && !release(*site,bullpup)) site->freeMiner=1;
-    } else if (k>=count) { s.tech|=1<<(k-count); signal(a,upgraded); }
-    else if (a.kind==hrc) {
+    if (a.kind==hrc) {
         a.dispatch=1; a.recruit=k;
     } else if (!release(a,k)) return;
     finish(a);
@@ -727,11 +744,6 @@ void World::impacts() {
 void World::act(Actor& a) {
     if (a.delay>0) --a.delay;
     if (a.flash>0) --a.flash;
-    // Field agents recover a sixtieth of their strength every second.
-    if (a.kind==scout || a.kind==marksman) {
-        const int t=(ticks-a.born)*2/25,u=(ticks-a.born-1)*2/25;
-        if (t>u && ticks>a.born) a.hp=std::min(a.def().hp,a.hp+a.def().hp*t/60-a.def().hp*u/60);
-    }
     // A driver under way keeps asking for the same move. Once it no longer
     // does, or asks for another one, Atlas stops or turns it.
     if (a.next<0 && a.action==idle && a.def().period && portable(a.kind) && !a.delay && !fidget(a,ticks)) {
@@ -917,7 +929,7 @@ World World::start(int preset) {
         if (preset==1) {
             for (int y:{1,4,13}) build(generator,1,y);
             build(processor,4,6); build(hrc,8,8); build(vts,4,13);
-            build(lab,9,12); build(radar,9,5); build(warehouse,2,17);
+            build(warehouse,2,17);
             build(broadsword,12,9);
             if (auto* a=w.get(build(bullpup,5,8))) a->action=seek;
             w.team[s].credits=4500;

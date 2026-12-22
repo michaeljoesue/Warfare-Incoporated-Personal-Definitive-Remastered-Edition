@@ -33,7 +33,7 @@ void solarClock() {
     d.changePeriod(2267,24);
     check(d.validAt(2267) && d.position(2267)==2 && d.position(6767)==3,"keep light changing speed");
     auto w=World::start(1);
-    check(w.light.minutes==12 && encode(w).starts_with("BASIN-8 "),"new outpost lighting");
+    check(w.light.minutes==12 && encode(w).starts_with("BASIN-12 "),"new outpost lighting");
     auto other=w; other.light={Daylight::night,0};
     run(w,160); run(other,160); other.light=w.light;
     check(w==other,"lights changed simulation");
@@ -52,14 +52,14 @@ void solarClock() {
 }
 void waterways() {
     World w;
-    check(encode(w).starts_with("BASIN-6 "),"old world encoding");
+    check(encode(w).starts_with("BASIN-12 "),"world encoding");
     for (int y=0;y<height;++y) for (int x=24;x<=28;++x)
         check(w.landscape(cell(x,y),'~'),"river");
     for (int x=24;x<=28;++x) for (int y=16;y<=18;++y)
         check(w.landscape(cell(x,y),'='),"bridge deck");
     check(!w.landscape(cell(1,1),'=') && !w.fits(generator,cell(25,16)) &&
           w.fits(bullpup,cell(25,16)) && !w.fits(guard,cell(25,15)),"bridge and river rules");
-    check(encode(w).starts_with("BASIN-7 "),"custom world encoding");
+    check(encode(w).starts_with("BASIN-12 ") && encode(w).find(w.land)!=std::string::npos,"custom world encoding");
     for (int kind:{guard,broadsword,bullpup}) {
         auto test=w;
         const int id=test.spawn(0,kind,cell(19,17)),goal=cell(34,17);
@@ -88,29 +88,45 @@ void building() {
     check(!edge.canSettle(mobile,cell(61,60)) && !edge.canSettle(mobile,cell(60,61)) &&
           edge.deploy(mobile) && edge.get(mobile)->pos==cell(60,60) && edge.at(cell(63,63))==mobile,"yard at edge");
     check(w.requirement(0,processor) && w.requirement(0,wall) && w.requirement(0,command),"locks");
-    check(w.order(id,generator,cell(26,12)) && w.order(id,generator,cell(4,9)),"placement");
-    check(!w.order(id,generator,cell(1,6)),"generator");
-    run(w,60); resume(w,100);
-    check(w.cancel(id) && w.team[0].credits==5000 && !w.at(cell(1,6)),"refund site");
-    check(!w.order(id,generator,cell(1,6)),"generator again");
-    run(w,125); check(w.grid(0).power==40,"power");
-    check(!w.order(id,processor,cell(4,6)),"processor");
-    run(w,187);
+    // OpenD2K: the yard builds first, then the building is placed.
+    check(w.order(id,processor),"needs a generator");
+    check(!w.order(id,generator) && w.building(0)==id && w.order(id,warehouse),"one at a time");
+    run(w,60); resume(w,40);
+    const int paid=w.get(id)->paid;
+    check(paid==750*6000/12500 && !w.finished(0) && !w.at(cell(1,6)),"paid as it goes");
+    check(w.cancel(id) && w.get(id)->n && !w.get(id)->enabled,"hold");
+    run(w,20); check(w.get(id)->paid==paid,"held");
+    check(!w.order(id,generator) && w.get(id)->enabled,"resume");
+    check(w.cancel(id) && w.cancel(id) && w.team[0].credits==5000 && !w.building(0),"refund");
+    check(!w.order(id,generator),"generator again");
+    run(w,125); check(w.finished(0) && w.team[0].credits==4250 && !w.grid(0).power,"finished in the yard");
+    check(w.place(0,cell(4,3)) && w.place(0,cell(3,9)) && w.finished(0),"placement rules");
+    check(!w.place(0,cell(1,6)) && w.grid(0).power==40 && !w.building(0),"placed");
+    check(!w.order(id,processor),"processor");
+    run(w,187); check(!w.place(0,cell(4,6)),"place processor");
     check(w.grid(0).storage==3000 && w.first(0,bullpup),"processor gift");
-    check(!w.order(id,warehouse,cell(1,12)),"storage");
-    run(w,187); check(w.grid(0).storage==8000,"capacity");
-    check(!w.requirement(0,vts) && w.requirement(0,rocket),"tower dependency");
-    check(!w.order(id,radar,cell(8,9)),"radar");
-    run(w,187); check(!w.requirement(0,rocket),"rocket unlock");
+    check(!w.order(id,warehouse),"storage");
+    run(w,187); check(!w.place(0,cell(1,12)),"place warehouse");
+    check(w.grid(0).storage==8000,"capacity");
+    check(!w.requirement(0,vts) && !w.requirement(0,rocket) && !w.requirement(0,gatling),"towers need only power");
     const int tower=w.spawn(0,rocket,cell(8,12));
-    check(!w.powered(*w.get(tower)),"brownout");
+    check(w.powered(*w.get(tower)),"tower guides itself");
+    w.spawn(0,gatling,cell(8,14)); w.spawn(0,gatling,cell(9,14));
+    check(!w.powered(*w.get(tower)) && w.constructionPace(0)==100,"brownout stops towers, not the yard");
     w.spawn(0,generator,cell(1,16));
-    check(w.powered(*w.get(tower)),"recovered");
-    check(w.sell(w.first(0,radar)) && !w.powered(*w.get(tower)),"radar lost");
+    check(w.powered(*w.get(tower)) && w.constructionPace(0)==100,"recovered");
+    auto yardAt=[&](){ for (int p=0;p<tiles;++p) if (row(p)>20 && w.fits(hq,p)) return w.spawn(0,hq,p); return 0; };
+    check(yardAt() && yardAt() && w.constructionPace(0)==100,"more yards are not faster");
+    // Original reach: towers never extend the base.
+    check(w.near(0,cell(10,14),gatling) && !w.near(0,cell(11,14),gatling) && !w.near(0,cell(10,14),generator),"original reach");
     auto* base=w.get(id); base->hp-=10; base->repair=1;
     const int credit=w.team[0].credits;
     run(w,10); check(base->hp==500 && w.team[0].credits>=credit-10,"repair");
-    std::cout<<"BASIN build=ok capacity=8000 repair=ok radar=ok\n";
+    check(!w.order(id,gatling),"tower job");
+    run(w,10);
+    const int before=w.team[0].credits,owed=w.get(id)->paid;
+    check(owed>0 && w.erase(id) && w.team[0].credits==before && !w.building(0),"a lost yard keeps nothing");
+    std::cout<<"BASIN build=yard place=3tiles+tower4 hold=ok refund=ok pace=original towers=power\n";
 }
 void barracksDoor() {
     World w;
@@ -156,17 +172,14 @@ void industry() {
     World w;
     w.team[0].credits=50000;
     w.spawn(0,hq,cell(0,0)); w.spawn(0,generator,cell(5,0)); w.spawn(0,generator,cell(7,0));
-    int barracks=w.spawn(0,hrc,cell(1,5)),plant=w.spawn(0,vts,cell(7,5)),rd=w.spawn(0,lab,cell(12,5));
+    int barracks=w.spawn(0,hrc,cell(1,5)),plant=w.spawn(0,vts,cell(7,5));
     w.spawn(0,processor,cell(17,6));
-    check(w.order(barracks,trooper) && w.order(plant,hydra) && w.order(barracks,scout),"tech bypass");
-    check(!w.order(barracks,guard) && !w.order(rd,count) && w.order(rd,count+1),"tech jobs");
-    run(w,100); resume(w,200);
-    check(!w.get(barracks)->work && w.get(rd)->paid==300 && w.cancel(rd),"research pause");
-    check(w.team[0].credits==50000 && !w.order(rd,count),"tech refund");
-    run(w,250); check(w.team[0].tech==1 && !w.order(rd,count+1),"hrc tech");
-    run(w,334); check(w.team[0].tech==3 && w.team[0].credits==48100,"vts cost");
+    check(!w.order(barracks,trooper) && !w.order(plant,hydra) && !w.order(barracks,raider),"every unit from the start");
+    resume(w,20);
+    while (w.cancel(barracks)) {}
+    while (w.cancel(plant)) {}
+    check(w.team[0].credits==50000,"refund");
     for (int k=guard;k<=dominion;++k) {
-        if (k==scout || k==marksman) continue;
         const int f=k<=raider?barracks:plant;
         const int trained=w.team[0].trained;
         check(!w.order(f,k),"unit production");
@@ -188,7 +201,7 @@ void industry() {
     for (int x=7;x<10;++x) w.spawn(0,guard,cell(x,7));
     run(w,220); check(w.get(plant)->work==200 && !w.first(0,eagle),"blocked exit");
     w.erase(w.at(cell(8,7))); w.step(); check(w.first(0,eagle)>0,"free exit");
-    std::cout<<"BASIN production=10 research=1750 queue=50 blocked=ok\n";
+    std::cout<<"BASIN production=10 queue=50 blocked=ok\n";
 }
 void mining() {
     World w;
@@ -227,9 +240,7 @@ void combat() {
         resume(w,3);
         if (k>=hrc && !constructible(k)) continue;
         if (!spec[k].range || k==raider) continue;
-        if (k>=gatling) {
-            w.spawn(0,generator,cell(1,10)); w.spawn(0,radar,cell(5,10));
-        }
+        if (k>=gatling) w.spawn(0,generator,cell(1,10));
         int enemy=w.spawn(1,wall,cell(5,3));
         w.step(); check(w.get(enemy)->hp==300,"auto wall");
         check(!w.direct(w.first(0,k),cell(5,3)),"attack wall");
@@ -265,9 +276,7 @@ void exceptions() {
     int tower=w.spawn(0,gatling,cell(6,6));
     int foe=w.spawn(1,raider,cell(8,6));
     check(w.direct(foe,cell(6,6))!=nullptr,"tower capture");
-    w.step(); check(w.get(foe)->hp==50,"radar gate");
-    check(!w.direct(tower,cell(8,6)),"manual tower");
-    check(burst(w,tower,foe)==15,"manual tower damage");
+    check(burst(w,tower,foe)==15,"tower fires on its own");
     check(w.get(foe)->hp==35,"burst total");
     w.erase(w.first(0,generator)); run(w,30); check(w.get(foe)->hp==35,"unpowered tower");
     auto plant=w.spawn(0,processor,cell(9,6));
@@ -286,10 +295,9 @@ void exceptions() {
     World loss;
     int leader=loss.spawn(0,hq,cell(3,3));
     loss.spawn(0,generator,cell(3,7));
-    check(!loss.order(leader,processor,cell(7,3)),"start refinery");
+    check(!loss.order(leader,processor),"start refinery");
     run(loss,50); int balance=loss.team[0].credits;
-    loss.erase(loss.get(leader)->site);
-    check(!loss.get(leader)->n && loss.team[0].credits==balance,"foundation damage shouldn't debit storage");
+    check(balance<5000 && loss.cancel(leader) && loss.cancel(leader) && loss.team[0].credits==5000,"refund");
     std::cout<<"BASIN manual=ok blackout=ok capture_dock=ok health=ok waypoints=ok\n";
 }
 void duel() {
@@ -320,7 +328,7 @@ void integrated() {
     World w;
     for (int y=0;y<height;++y) w.paint(cell(32,y),-1);
     for (int i=0;i<24;++i) {
-        const int id=w.spawn(0,i%12,cell(23-i%6,30+i/6));
+        const int id=w.spawn(0,i%hrc,cell(23-i%6,30+i/6));
         check(id && !w.direct(id,cell(41,32)),"formation");
     }
     run(w,18); check(!w.legs,"sealed");
@@ -339,10 +347,13 @@ void integrated() {
     auto s=World::start();
     check(s.fog && s.known(0,cell(3,9)) && !s.visible(0,cell(58,51)) && s.bases==3,"vision");
     const int h=s.first(0,hq);
-    check(!s.order(h,generator,cell(1,6)),"power plant");
-    run(s,125); check(!s.order(h,processor,cell(4,6)),"plant");
-    run(s,187); check(!s.order(h,hrc,cell(8,8)),"barracks");
-    run(s,187); int f=s.first(0,hrc);
+    auto raise=[&](int k,int where) {
+        check(!s.order(h,k),"yard order");
+        for (int i=0;i<2000 && !s.finished(0);++i) s.step();
+        check(!s.place(0,where),"placed");
+    };
+    raise(generator,cell(1,6)); raise(processor,cell(4,6)); raise(hrc,cell(8,8));
+    run(s,2); int f=s.first(0,hrc);
     check(!s.order(f,guard) && !s.direct(f,cell(13,10)),"rally");
     run(s,500);
     check(s.first(0,guard) && s.get(s.first(0,guard))->pos==cell(13,10) && s.receipts>0,"economy chain");
@@ -350,13 +361,12 @@ void integrated() {
     auto make=[&](int builder,int k,int where=-1) {
         for (int i=0;s.team[0].credits<cost(k) && i<2500;++i) s.step();
         check(s.team[0].credits>=cost(k),"natural mining income");
-        check(!s.order(s.first(0,builder),k,where),"production requirement");
+        if (builder==hq) { raise(k,where); return; }
+        check(!s.order(s.first(0,builder),k),"production requirement");
         run(s,duration(k)+2);
     };
     make(hq,vts,cell(4,13));
     make(hq,generator,cell(1,13));
-    make(hq,lab,cell(9,12));
-    make(lab,count+1);
     make(vts,cyclops);
     const int e=s.first(1,hq),gun=s.first(0,cyclops);
     check(gun && !s.direct(gun,cell(56,51),false,true),"long advance");
@@ -369,7 +379,7 @@ void integrated() {
     if (!s.result) std::cerr<<"SIEGE stuck="<<s.get(gun)->pos<<" goal="<<s.get(gun)->goal<<"\n";
     check(!s.get(e) && s.result==1,"settlement");
     resume(s,10);
-    std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok tech=ok spawn=0 grants=0 win=west receipts="<<s.receipts<<"\n";
+    std::cout<<"FIELD 64x64 hq=ok build=ok mining=ok training=ok rally=ok fog=ok spawn=0 grants=0 win=west receipts="<<s.receipts<<"\n";
 }
 void crossing() {
     World w;
@@ -490,7 +500,7 @@ void liveLoad() {
     for (int n:{500,1000}) {
         World w;
         for (int i=0;i<n;++i) {
-            int k=i%12,id=w.spawn(0,k,cell(1+i/60,2+i%60));
+            int k=i%hrc,id=w.spawn(0,k,cell(1+i/60,2+i%60));
             check(id && !w.direct(id,cell(49,31)),"large roster order");
         }
         for (int i=0;i<5;++i) {
@@ -698,10 +708,6 @@ void originalRules() {
     run(r,40);
     check(r.get(near)->hp<125 && r.get(near)->target==sniper && r.get(mate)->target==sniper,"return fire");
     resume(r,60); run(r,200); check(!r.get(sniper),"ambusher destroyed");
-    // Field agents heal fully in a minute.
-    World h; const int agent=h.spawn(0,marksman,cell(5,5)); h.get(agent)->hp=1;
-    run(h,375); check(std::abs(h.get(agent)->hp-41)<=1,"half minute");
-    run(h,400); check(h.get(agent)->hp==80,"healed");
     // A Dominion drives to the chosen site first.
     World d; const int mobile=d.spawn(0,dominion,cell(5,5));
     check(!d.settleAt(mobile,cell(15,12)) && d.settleAt(mobile,cell(62,12)),"site order");

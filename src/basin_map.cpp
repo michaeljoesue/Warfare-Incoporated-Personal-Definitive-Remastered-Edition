@@ -56,13 +56,15 @@ std::string layout(const World& w) {
         if (col(p)==width-1) out<<'\n';
     }
     out<<(w.sides()==4?"setup4 ":"setup ")<<w.fog<<' '<<w.regrowth;
-    for (auto& team:w.team) out<<' '<<team.credits<<' '<<team.tech;
+    // The second number per side once set research. It is kept as 0 so the
+    // layout of the line stays the same.
+    for (auto& team:w.team) out<<' '<<team.credits<<" 0";
     out<<'\n';
     if (w.light!=Daylight{}) out<<"light "<<w.light.start<<' '<<w.light.minutes<<'\n';
     for (int p=0;p<tiles;++p) if (w.vein[p])
         out<<"ore "<<col(p)<<' '<<row(p)<<' '<<w.ore[p]<<' '<<w.vein[p]<<'\n';
     for (const auto& a:w.all) if (a.ready())
-        out<<"start "<<a.side<<' '<<a.kind<<' '<<col(a.pos)<<' '<<row(a.pos)<<'\n';
+        out<<"unit "<<a.side<<' '<<a.def().image<<' '<<col(a.pos)<<' '<<row(a.pos)<<'\n';
     return out.str();
 }
 bool parse(const std::string& bytes,World& out) {
@@ -102,7 +104,7 @@ bool parse(const std::string& bytes,World& out) {
             if (op=="setup4") w.team.resize(4);
             if (!(fields>>w.fog>>w.regrowth) || w.fog<0 || w.fog>2 || w.regrowth<0 || w.regrowth>2) return false;
             for (auto& t:w.team)
-                if (!(fields>>t.credits>>t.tech) || t.credits<0 || t.credits>100000000 || t.tech<0 || t.tech>3) return false;
+                if (int research=0;!(fields>>t.credits>>research) || t.credits<0 || t.credits>100000000 || research<0 || research>3) return false;
         } else if (op=="light" && !started && !light) {
             light=true;
             if (!(fields>>w.light.start>>w.light.minutes) || !w.light.validAt(0)) return false;
@@ -112,10 +114,23 @@ bool parse(const std::string& bytes,World& out) {
             const int p=cell(x,r);
             if (!valid(p) || w.rock[p] || w.land[p]=='=' || w.vein[p]) return false;
             w.ore[p]=n; w.vein[p]=max;
-        } else if (op=="start") {
-            int side,kind,x,r;
-            if (!(fields>>side>>kind>>x>>r)) return false;
+        } else if (op=="start" || op=="unit") {
+            int side,kind=-1,x,r;
+            if (op=="unit") {
+                std::string name;
+                if (!(fields>>side>>name>>x>>r)) return false;
+                for (int k=0;k<count;++k) if (name==spec[k].image) kind=k;
+                if (kind<0) return false;
+            } else {
+                // Older maps number the kinds. Agents, the Surveillance
+                // Center and the R&D Center are gone and left out.
+                constexpr int older[]{guard,trooper,raider,-1,-1,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion,
+                    hrc,processor,generator,hq,-1,-1,vts,warehouse,wall,command,replicator,gatling,rocket};
+                if (!(fields>>side>>kind>>x>>r) || kind<0 || kind>=int(std::size(older))) return false;
+                kind=older[kind];
+            }
             started=true;
+            if (kind<0) { if (fields>>extra) return false; continue; }
             const int id=w.spawn(side,kind,cell(x,r));
             if (!id) return false;
             if (kind==bullpup) w.get(id)->action=seek;

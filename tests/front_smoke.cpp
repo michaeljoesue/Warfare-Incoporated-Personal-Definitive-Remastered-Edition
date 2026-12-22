@@ -33,7 +33,7 @@ static void structureSoundTest() {
     using namespace wi::basin; using wi::basin::ui::structureSound;
     check(structureSound(hq,"Select")=="HeadquartersSelect" && structureSound(hrc,"Damaged")=="HumanResourceCenterDamaged" &&
           structureSound(processor,"Repair")=="GalaxiteProcessorRepair" && structureSound(generator,"AbortRepair")=="ReactorAbortRepair" &&
-          structureSound(radar,"Destroyed")=="RadarDestroyed" && structureSound(lab,"Select")=="ResearchCenterSelect" &&
+          structureSound(gatling,"Destroyed")=="MachineGunTowerDestroyed" &&
           structureSound(command,"Damaged")=="ResearchCenterDamaged" && structureSound(vts,"Repair")=="VehicleTransportStationRepair" &&
           structureSound(warehouse,"Destroyed")=="GalaxiteWarehouseDestroyed" && structureSound(gatling,"Select")=="MachineGunTowerSelect" &&
           structureSound(rocket,"Damaged")=="RocketTowerDamaged","building sound names");
@@ -87,7 +87,7 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> png(
         SDL_CreateSurface(14,12,SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
     check(bool(png),"fixture surface");
-    for (std::string name:{"ltank","Radar"}) {
+    for (std::string name:{"ltank","Warehouse"}) {
         const bool tank=name=="ltank";
         const auto stem=name+".anir";
         files.push_back(classic/(stem+".txt"));
@@ -132,9 +132,9 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     for (int tier=0;tier<3;++tier) for (int variant=0;variant<3;++variant)
         check(!fieldArt.has(b::count+tier,40+variant),"legacy ore sprite imported");
     for (auto name:{"Galaxite1a.png","Galaxite2b.png","Galaxite3c.png"}) fs::remove(icons/name);
-    // The four temporary menu entries are distinct even in an asset-free build.
+    // The three temporary menu entries are distinct even in an asset-free build.
     std::vector<Uint32> portraits;
-    for (int k:{b::hq,b::hrc,b::generator,b::count}) for (int side=0;side<b::maxSides;++side) {
+    for (int k:{b::hq,b::hrc,b::generator}) for (int side=0;side<b::maxSides;++side) {
         check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
               !fieldArt.has(k,0) && fieldArt.portrait(r,k,35,35,side),"temporary structure portrait");
         const SDL_Rect box{20,20,30,30};
@@ -313,7 +313,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     auto& v=*f.field;
     if (library) v.art=*library;
     auto& w=v.world;
-    auto panelTab=[&](int n){ click(f,1090.f+n*69,103); };
+    auto panelTab=[&](int n){ click(f,1100.f+n*86,103); };
     auto item=[&](int n){ click(f,1135.f+172*(n%2),158.f+58*(n/2)); };
     auto point=[&](int x,int y,bool right=false){ click(f,40.f+x*32,108.f+y*32,right); };
     auto image=[&](const char* path){
@@ -325,19 +325,28 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(w.ore[b::cell(8,3)] && w.ore[b::cell(55,60)] && w.rock[b::cell(15,5)],"map resources");
     check(w.grid(0).storage==8000 && w.grid(1).storage==8000 && w.first(0,b::replicator),"outposts");
     panelTab(1); item(1);
-    check(!w.get(w.first(0,b::hrc))->n,"tech lock");
-    item(0); check(v.focus() && v.focus()->kind==b::hrc && v.focus()->n==1,"queue guard");
+    check(v.focus() && v.focus()->kind==b::hrc && v.focus()->n==1,"every unit from the start");
+    item(0); check(v.focus()->n==2,"queue guard");
     point(12,12,true); check(v.focus()->rally==b::cell(12,12),"rally");
-    panelTab(2); item(0);
-    check(v.focus()->kind==b::lab && v.focus()->n==1,"research");
+    // A second VTS comes out of the yard finished and is placed afterwards.
+    panelTab(0); item(3);
+    const int yard=w.building(0);
+    check(yard && v.focus()->id==yard && w.get(yard)->queue[0]==b::vts,"yard builds");
+    item(4); check(v.message=="YARD BUSY","one building at a time");
     key(f,SDLK_PERIOD); check(w.ticks==1,"single step");
     key(f,SDLK_SPACE); for (int i=0;i<600;++i) f.tick();
     key(f,SDLK_SPACE);
-    check(w.ticks==126 && v.focus()->paid==378 && !w.get(w.first(0,b::hrc))->work,"research clock");
+    check(w.ticks==126 && w.get(yard)->work==12600 && w.get(yard)->paid==1250*12600/18700 && !w.finished(0),"construction clock");
     image("front-research.png");
     key(f,SDLK_F6); const auto saved=w;
     key(f,SDLK_SPACE); for (int i=0;i<1800;++i) f.tick();
-    check(w.team[0].tech==1 && w.first(0,b::guard),"upgrade complete");
+    check(w.finished(0) && w.first(0,b::guard),"building ready");
+    item(3); check(v.tool==b::vts && !v.brush,"placing");
+    int spot=-1;
+    for (int p=0;p<b::tiles && spot<0;++p) if (w.fits(b::vts,p) && w.near(0,p,b::vts)) spot=p;
+    check(spot>=0,"room for the VTS");
+    point(25,5); check(w.finished(0) && v.tool==b::vts,"far from base refused");
+    point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts && v.tool<0,"placed");
     key(f,SDLK_F6); const auto later=w;
     key(f,SDLK_F5);
     check(bool(v.playback),"replay starts");
@@ -364,23 +373,25 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(v.cam.x==1024 && v.cam.y==51*32+16-352,"east base camera");
     click(f,1082,449);
     check(v.cam.x==0 && v.cam.y==0,"minimap pan");
-    panelTab(3); item(7); point(20,16); point(20,16,true);
-    check(w.at(b::cell(20,16)) && w.get(w.at(b::cell(20,16)))->kind==b::hydra,"lab unit");
+    panelTab(2); item(5); point(20,16); point(20,16,true);
+    check(w.at(b::cell(20,16)) && w.get(w.at(b::cell(20,16)))->kind==b::hydra,"spawned unit");
     key(f,SDLK_1,SDL_KMOD_CTRL); key(f,SDLK_A); key(f,SDLK_1);
-    check(v.selected.size()==1 && v.focus()->kind==b::hydra,"lab group");
+    check(v.selected.size()==1 && v.focus()->kind==b::hydra,"spawned group");
     point(19,16,true);
-    check(v.focus()->action==b::travel,"lab move");
-    click(f,1350,556); click(f,1350,556); item(3); point(20,13); point(20,13,true);
-    check(w.first(1,b::gatling)!=0,"spawn page three");
+    check(v.focus()->action==b::travel,"spawned move");
+    click(f,1350,556); item(9); point(20,13); point(20,13,true);
+    check(w.first(1,b::gatling)!=0,"spawn page two");
     image("front-spawn.png");
-    panelTab(4); item(7); key(f,SDLK_RETURN);
+    panelTab(3); item(7); key(f,SDLK_RETURN);
     check(w.first(0,b::hq) && !w.first(0,b::generator) && !v.side,"HQ reset");
-    panelTab(0); item(0); point(1,6); check(w.get(w.first(0,b::hq))->site,"reserve");
+    panelTab(0); item(0); check(w.building(0),"start generator");
     key(f,SDLK_SPACE); for (int i=0;i<610;++i) f.tick(); key(f,SDLK_SPACE);
-    check(w.first(0,b::generator)!=0,"finish generator");
-    item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<1620;++i) f.tick(); key(f,SDLK_SPACE);
-    check(w.first(0,b::bullpup)!=0,"built miner");
-    panelTab(4); item(0); point(10,10); point(10,10,true);
+    check(w.finished(0) && !w.first(0,b::generator),"generator waits to be placed");
+    item(0); point(1,6); check(w.first(0,b::generator)!=0,"place generator");
+    item(1); key(f,SDLK_SPACE); for (int i=0;i<1620 && !w.finished(0);++i) f.tick(); key(f,SDLK_SPACE);
+    item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<10;++i) f.tick(); key(f,SDLK_SPACE);
+    check(w.first(0,b::processor) && w.first(0,b::bullpup)!=0,"built miner");
+    panelTab(3); item(0); point(10,10); point(10,10,true);
     check(w.ore[b::cell(10,10)]==50,"place ore");
     key(f,SDLK_TAB); key(f,SDLK_TAB);
     key(f,SDLK_SPACE);
@@ -393,7 +404,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     key(f,SDLK_F1); image("front-basin-guide.png"); key(f,SDLK_F1);
     item(9); key(f,SDLK_RETURN);
     check(!w.first(0,b::hq) && !w.grid(1).mobiles,"empty reset");
-    panelTab(3); item(6); point(4,8); point(4,8,true); point(27,8,true);
+    panelTab(2); item(4); point(4,8); point(4,8,true); point(27,8,true);
     const int runner=w.first(0,b::broadsword);
     check(runner && w.get(runner)->goal==b::cell(27,8),"straight drive");
     key(f,SDLK_SPACE);
@@ -461,7 +472,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     std::printf("PLAY UI guard=ok patrol=ok report=ok\n");
     // Start again from the menu. No simulation edits, free placement,
     // resources, vision toggles, direct commands or developer hotkeys.
-    panelTab(4); item(7); key(f,SDLK_RETURN);
+    panelTab(3); item(7); key(f,SDLK_RETURN);
     auto advanceBy=[&](int ticks) {
         const int target=w.ticks+ticks;
         check(v.paused,"match expected pause");
@@ -475,11 +486,13 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         check(w.team[0].credits>=b::cost(kind),"mining income in match");
     };
     auto build=[&](int pageIndex,int kind,int x0,int y0) {
-        afford(kind); panelTab(0); item(pageIndex); point(x0,y0);
-        const int site=w.at(b::cell(x0,y0));
-        check(site && w.get(site)->builder && w.get(site)->kind==kind,"site in match");
+        afford(kind); panelTab(0); item(pageIndex);
+        check(w.building(0) && !w.at(b::cell(x0,y0)),"building in match");
         advanceBy(b::duration(kind));
-        check(w.get(site)->ready(),"complete in match");
+        check(w.finished(0),"complete in match");
+        item(pageIndex); point(x0,y0);
+        const int placed=w.at(b::cell(x0,y0));
+        check(placed && w.get(placed)->kind==kind && !w.building(0),"placed in match");
     };
     build(0,b::generator,1,6);
     build(1,b::processor,4,6);
@@ -489,9 +502,6 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
           w.receipts && w.fog && !w.visible(0,b::cell(58,51)),"earned and rallied");
     build(3,b::vts,4,13);
     build(0,b::generator,1,13);
-    build(5,b::lab,9,12);
-    afford(b::count+1); panelTab(2); item(1); advanceBy(b::duration(b::count+1));
-    check(w.team[0].tech==2,"upgrade in match");
     afford(b::cyclops); panelTab(1); item(7); advanceBy(b::duration(b::cyclops));
     check(w.first(0,b::cyclops)!=0,"artillery in match");
     const int gun=w.get(w.first(0,b::cyclops))->pos;
@@ -510,7 +520,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         advanceBy(3); image("front-siege.png");
     }
     advanceBy(5000);
-    check(w.result==1 && !w.first(1,b::hq) && w.team[0].trained==2 && w.team[0].builtCount==6 &&
+    check(w.result==1 && !w.first(1,b::hq) && w.team[0].trained==2 && w.team[0].builtCount==5 &&
           w.team[0].kills==1 && w.safe(),"victory in match");
     image("front-field-win.png");
     key(f,SDLK_F7); image("front-field-report.png"); key(f,SDLK_F7);
@@ -1232,8 +1242,8 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     if (pictures) {
         const int saved=v.tab,savedPage=v.page;
         const bool art=v.showArt;
-        v.tab=2; frame(f,r,(root/"structure-tech.png").string().c_str());
-        v.tab=3; v.page=1;
+        v.tab=0; frame(f,r,(root/"structure-build.png").string().c_str());
+        v.tab=2; v.page=1;
         const auto entries=v.items();
         for (int k:{b::generator,b::hq,b::hrc})
             check(std::any_of(entries.begin(),entries.end(),[k](const auto& item){return item.k==k;}),
@@ -1549,11 +1559,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     {
         auto fieldWorld=b::World::start();
         auto* yard=fieldWorld.get(fieldWorld.first(0,b::hq));
-        check(yard && !fieldWorld.order(yard->id,b::generator,b::cell(1,6)),"yard job");
+        check(yard && !fieldWorld.order(yard->id,b::generator),"yard job");
+        // A yard counts work in hundredths of an update at full pace.
         for (int paid:{78,94}) {
-            while (yard->work<paid && fieldWorld.ticks<b::duration(b::generator)) fieldWorld.step();
+            while (yard->work<paid*100 && fieldWorld.ticks<b::duration(b::generator)) fieldWorld.step();
             const auto running=YardClock::at(fieldWorld,*yard,0);
-            check(yard->work==paid && running.work==(paid==78?187:225) && running.welding() &&
+            check(yard->work==paid*100 && running.work==(paid==78?187:225) && running.welding() &&
                   !b::ui::intensity(*yard,true,fieldWorld.ticks),"yard progress");
             // Insufficient for the next installment, including a nonzero balance.
             fieldWorld.team[0].credits=paid==78?0:1;
@@ -1566,8 +1577,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             const auto resumed=YardClock::at(fieldWorld,*yard,0);
             check(resumed.work==running.work && resumed.welding(),"yard resume");
             fieldWorld.step();
-            check(yard->work==paid+1,"yard construction tick");
+            check(yard->work==(paid+1)*100,"yard construction tick");
         }
+        check(fieldWorld.cancel(yard->id) && YardClock::at(fieldWorld,*yard,.9f).stalled,"yard hold");
         check(fieldWorld.cancel(yard->id) && !YardClock::at(fieldWorld,*yard,.9f).work,"yard cancel");
     }
     std::printf("YARD 4x4 work=30fps loop=12s fan=30fps beacon=shared stalls=dark resume=ok cancel=idle\n");
@@ -1778,7 +1790,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         const int id=w.spawn(s,b::generator,p);
         check(id!=0,"generator exhibit");
         if (k>0) {
-            v.tab=4;
+            v.tab=3;
             v.choose(b::ui::damage);
             for (int j=0;j<k+2;++j) v.apply(p);
             check(k==1?w.get(id) && w.get(id)->hp==50:!w.get(id) && !w.effects.empty(),"damage and ruin");
@@ -1886,9 +1898,8 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     const auto* gen=w.get(w.first(0,b::generator));
     check(gen && b::ui::intensity(*gen,true,75)==0,"generator blackout");
     auto overload=[&](int side) {
-        for (int i=0;i<3;++i)
-            check(w.spawn(side,b::radar,b::cell(30+3*i,8+side*8)) &&
-                  w.spawn(side,b::lab,b::cell(30+3*i,12+side*8)),"power load");
+        for (int i=0;i<9;++i)
+            check(w.spawn(side,b::gatling,b::cell(30+2*i,8+side*8)),"power load");
         check(w.grid(side).brownout(),"generator grid still powered");
         const auto off=lightLevels(side);
         const auto& on=side?redLit:blueLit;
@@ -1927,13 +1938,15 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.ticks=106; v.subTick=.25f; shot("both-outage-low");
     v.subTick=0;
     v.reset(0); w.light={3,0}; v.cam.zoom=3; v.center(b::cell(4,8));
+    v.tab=0; v.choose(b::generator); check(w.building(0),"generator construction");
+    for (int i=0;i<60;++i) v.step();
+    shot("site");
+    for (int i=0;i<65;++i) v.step();
+    check(w.finished(0),"generator ready");
     v.choose(b::generator); v.x=v.toScreen({v.px(b::cell(1,6))+12,0}).x;
     v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;
     shot("placement");
-    v.apply(b::cell(1,6)); check(w.get(w.first(0,b::hq))->site,"generator construction");
-    for (int i=0;i<60;++i) v.step();
-    shot("site");
-    for (int i=0;i<75;++i) v.step();
+    v.apply(b::cell(1,6));
     check(w.grid(0).power==40,"generator output");
     shot("finished");
     v.reset(2); w.light={3,0}; v.cam={0,0,1.5f};
@@ -2069,9 +2082,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         v.cam.zoom=float(zoom); v.center(b::cell(11,7));
         std::array<int,3> on{};
         for (int load:{0,1}) {
-            std::array<int,3> demand{};
-            if (load) for (int i=0;i<3;++i)
-                demand[i]=w.spawn(0,b::radar,b::cell(50+i*3,25));
+            std::array<int,5> demand{};
+            if (load) for (int i=0;i<5;++i)
+                demand[i]=w.spawn(0,b::gatling,b::cell(50+i*2,25));
             check(w.grid(0).brownout()==bool(load),"yard lighting supply");
             const auto center=v.point(*w.get(testYard));
             const float x=center.x-16,y=center.y-16;
@@ -2152,14 +2165,14 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     {
         // A real HRC job is long enough for a complete work loop. Sample at
         // 30 Hz between simulation updates, including the first wrap.
-        check(!w.order(testYard,b::hrc,b::cell(9,2)),"yard cycle order");
+        check(!w.order(testYard,b::hrc),"yard cycle order");
         const SDL_Rect area{176,276,432,432};
         for (int i=0;i<=360;++i) {
             const double tick=i*12.5/30;
             while (w.ticks<int(tick)) v.step();
             v.subTick=float(tick-int(tick));
             const auto* actor=w.get(testYard);
-            check(actor && actor->site && actor->work==int(tick),"yard cycle progress");
+            check(actor && actor->n && actor->work==int(tick)*100,"yard cycle progress");
             const auto pose=YardClock::at(w,*actor,v.subTick);
             check(pose.work==i%360 && pose.fan==i%30 && pose.cool==i%38,"yard cycle continuity");
             if (i==360) break;
@@ -2179,7 +2192,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.light={0,0}; shot("yard-dawn");
     w.light={2,0}; shot("yard-dusk");
     w.light={3,0}; shot("yard-night");
-    for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator,b::cell(7+s*5,3)),"yard start");
+    for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator),"yard start");
     for (int i=1;i<=80;++i) {
         v.step();
         if (i==20 || i==40 || i==62 || i==80) shot("yard-build-"+std::to_string(i));
@@ -2190,11 +2203,16 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.team[1].credits=balance; shot("yard-resumed");
     w.light={1,0}; shot("yard-work-day");
     w.light={3,0};
+    std::vector<int> towers;
     for (int s:{1,0}) {
-        for (int i=0;i<3;++i) check(w.spawn(s,b::radar,b::cell(30+3*i,8+s*8)),"yard grid load");
+        for (int i=0;i<5;++i) {
+            towers.push_back(w.spawn(s,b::gatling,b::cell(30+2*i,8+s*8)));
+            check(towers.back(),"yard grid load");
+        }
         check(w.grid(s).brownout(),"yard grid shortage");
         shot(s?"yard-mixed":"yard-outage");
     }
+    for (int id:towers) check(w.erase(id),"yard grid restored");
     w.get(w.first(1,b::hq))->hp=150;
     shot("yard-damaged");
     for (int i=81;i<=125;++i) {
@@ -2203,10 +2221,11 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     for (int s:{0,1}) {
         const auto* a=w.get(w.first(s,b::hq));
-        check(!w.grid(s).brownout() && !a->site && !YardClock::at(w,*a,0).work,"yard completion");
+        check(w.finished(s) && !YardClock::at(w,*a,0).work && !w.place(s,b::cell(7+s*5,3)),"yard completion");
+        check(!w.grid(s).brownout() && !a->n,"yard placed its building");
     }
     shot("yard-finished");
-    v.tab=4; v.choose(b::ui::damage);
+    v.tab=3; v.choose(b::ui::damage);
     for (int j=0;j<3;++j) v.apply(b::cell(11,6));
     v.tab=0; v.clearTool(); check(!w.first(1,b::hq),"yard destroyed");
     w.ticks+=15; shot("yard-ruin");
@@ -2381,9 +2400,9 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
         Front g(root); g.fit(r); g.fixedSeed=3; g.setup=f.setup;
         g.start(g.setup);
         auto& u=*g.field;
-        u.tab=4; u.choose(b::ui::readyMap); key(g,SDLK_RETURN);
+        u.tab=3; u.choose(b::ui::readyMap); key(g,SDLK_RETURN);
         check(u.match.setup.map==2 && u.match.cpu.builds && u.world.first(1,b::vts) && u.match.setup.level==f.setup.level && u.paused,"outposts with a computer");
-        u.tab=3; u.choose(b::cyclops); u.apply(b::cell(20,16)); u.clearTool();
+        u.tab=2; u.choose(b::cyclops); u.apply(b::cell(20,16)); u.clearTool();
         check(u.world.first(0,b::cyclops),"free unit in a battle");
         key(g,SDLK_SPACE); for (int i=0;i<5*1400;++i) g.tick(); key(g,SDLK_SPACE);
         check(u.world.team[1].trained>0,"the computer trains there");
@@ -2393,7 +2412,7 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
         const auto now=u.match;
         key(g,SDLK_F5); for (int i=0;i<4000 && u.playback;++i) g.tick();
         check(u.replayOk && u.match==now,"replay with tools and a computer");
-        u.tab=4; u.choose(b::ui::blankMap); key(g,SDLK_RETURN);
+        u.tab=3; u.choose(b::ui::blankMap); key(g,SDLK_RETURN);
         check(!u.world.first(0,b::hq) && !u.world.first(1,b::hq) && u.match.title()=="EMPTY MAP","empty map");
         std::printf("SKIRMISH tools=ok outposts=ok empty=ok replay=ok\n");
     }

@@ -24,7 +24,7 @@ void button(Canvas& c,float x,float y,float w,float h,const std::string& label,C
     c.box(x,y,w,h,bg);
     c.label(x+w*.5f-float(label.size())*4*scale,y+h*.5f-4*scale,label,fg,scale);
 }
-std::string job(int k) { return k<count?spec[k].name:k==count?"BARRACKS TECH":"VTS TECH"; }
+std::string job(int k) { return spec[k].name; }
 std::string timeText(int t) {
     t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60);
 }
@@ -173,11 +173,9 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
             }
             const float cx=x+16,cy=y+14-bob;
             c.box(cx-8,cy-4,16,13,ink); c.box(cx-6,cy-3,12,10,color);
-            if (k==scout) c.box(cx-10,cy-3,5,10,0x908457);
-            if (k==marksman) c.box(cx-7,cy-6,14,10,0x405452);
             c.box(cx-5,cy-9,10,8,slate); c.box(cx-4,cy-9,8,3,color);
             c.box(cx+dx*3-3,cy+dy*3-6,6,3,paper);
-            const float barrel=(k==marksman?18.f:k==trooper?15.f:12.f)-a.flash;
+            const float barrel=(k==trooper?15.f:12.f)-a.flash;
             const float ex=cx+barrel*dx,ey=cy+barrel*dy;
             for (int i=-1;i<=1;++i) c.line(cx,cy+i,ex,ey+i,i?ink:muted);
             if (k==raider) c.box(ex-2,ey-2,5,5,gold);
@@ -220,10 +218,6 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
         }
         for (int i:{10,136}) for (int j=0;j<5;++j)
             c.box(x+i,y+19+18*j,13,5,a.enabled?gold:muted);
-    } else if (k==lab) {
-        c.box(x+13,y+10,38,29,0x133442);
-        for (int i=0;i<6;++i) c.box(x+15.f+i*6,y+32.f-(i*7)%18,4,5.f+(i*7)%18,light);
-        c.line(x+37,y+13,x+37,y,muted); c.box(x+36,y+1,3,3,gold);
     } else if (k==hrc) {
         quarters(c,v,a,x,y);
     } else if (k==vts) {
@@ -237,13 +231,6 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
             c.box(x+i+4,y+11,14,7,light); c.box(x+i+5,y+21,5,16,0x9fb3ad);
         }
         c.box(x+36,y+28,22,19,ink); c.box(x+37,y+27,20,3,gold);
-    } else if (k==radar) {
-        c.box(x+30,y+15,4,31,paper); c.box(x+19,y+38,27,5,slate);
-        for (int j=-14;j<=14;++j) {
-            const float offsetY=float(26-j/2-j*j/22);
-            c.box(x+32+j,y+offsetY,2,4,0xcad3c9);
-        }
-        c.line(x+31,y+24,x+23,y+8,paper); c.box(x+21,y+6,5,5,gold);
     } else if (k==warehouse) {
         for (int i:{7,33}) for (int j:{10,26}) {
             c.box(x+i,y+j,23,14,ink); c.box(x+i+2,y+j+2,19,10,0xa8794d);
@@ -287,7 +274,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     if (off(v,x,y,225)) return false;
     const auto& w=v.world;
     const Color color=factionColor[a.side];
-    const float widthPx=a.def().w*32.f,heightPx=a.def().h*32.f;
+    const float widthPx=a.def().w*32.f;
     const float mid=x+widthPx*.5f;
     v.art.beat=v.subTick;
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
@@ -313,13 +300,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
         const float v0=float(a.timer)/8;
         c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
     }
-    if (a.builder && !local) {
-        const auto* builder=w.get(a.builder);
-        const int h=builder?int(heightPx)*builder->work/duration(a.kind):0;
-        for (int i=4;i<widthPx;i+=12) c.box(x+i,y,2,heightPx-h,ink);
-        c.box(x,y+heightPx-h-2,widthPx,2,gold);
-        c.box(x+(w.ticks*3)%int(widthPx-4),y+heightPx-h-5,4,6,paper);
-    } else if (!a.builder && a.kind==vts && a.n && w.powered(a)) {
+    if (a.kind==vts && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
     if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
@@ -360,14 +341,11 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
             }
         }
     }
-    if (a.builder && local) {
-        if (const auto* builder=w.get(a.builder))
-            meter(c,x+3,y+heightPx-5,widthPx-6,builder->work,duration(a.kind),gold);
-    }
+    // The building the yard is making, until it is placed.
+    if (a.kind==hq && a.n) meter(c,x+3,y+heightPx-5,widthPx-6,a.work,duration(a.queue[0])*100,a.enabled?gold:muted);
     const bool barracksArt=a.kind==hrc;
     if (!portable(a.kind) && a.def().w>1 && (!local || chosen) && !barracksArt && (local || (a.kind!=generator && a.kind!=hq))) {
         std::string label=a.def().name;
-        if (a.kind==radar) label="S.C.";
         if (a.kind==generator) label="GEN";
         if (a.kind==hq) label="YARD";
         if (a.kind==warehouse) label="STORE";
@@ -477,7 +455,7 @@ void effects(Canvas& c,const View& v,bool ground) {
         }
         if (ground) continue;
         const int sprite=e.kind==rocket || e.kind==hydra || e.kind==trooper?missile:e.kind==cyclops?shell:
-                         e.kind==liberator || e.kind==broadsword?slug:e.kind==scout || e.kind==marksman?tracer:sparks;
+                         e.kind==liberator || e.kind==broadsword?slug:sparks;
         const int facing=(10+int(std::lround(std::atan2(t-y,u-x)*4/3.14159265f)))%8;
         if (age<0) {
             if (!v.world.visible(v.side,e.origin)) continue;
@@ -496,7 +474,7 @@ void effects(Canvas& c,const View& v,bool ground) {
                     v.art.once(c.r,missile,2,sx+(u-sx)*g,sy+(t-sy)*g,0,time-n);
                 }
             }
-            const bool turned=sprite==missile || sprite==tracer;
+            const bool turned=sprite==missile;
             if (!v.showArt || !v.art.show(c.r,sprite,0,turned?facing:0,xx,yy,0,false,turned?-1:time-e.start)) {
                 c.line(xx-(u-sx)*.12f,yy-(t-sy)*.12f,xx,yy,gold);
                 c.box(xx-2,yy-2,5,5,paper);
@@ -578,17 +556,17 @@ void control(Canvas& c,View& v,Actor* a) {
             c.label(1282+34*i,46,!w.active(i)?"OUT":i?"AI"+to_string(i):"YOU",color);
         }
     } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.side],ink,2);
-    constexpr const char* titles[]{"BUILD","TRAIN","TECH","SPAWN","TOOLS"};
-    for (int j=0;j<5;++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    constexpr const char* titles[]{"BUILD","TRAIN","SPAWN","TOOLS"};
+    for (int j=0;j<4;++j) button(c,panel+86.f*j,oy,83,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
     int n=0;
     for (const auto& entry:v.items()) {
         const float x=float(panel+n%2*172),y=144.f+(n/2)*58;
         const bool active=entry.k==v.tool,hot=v.x-v.shift()>=x && v.x-v.shift()<x+168 && v.y>=y && v.y<y+54;
-        const bool lock=v.tab<3 && w.requirement(v.side,entry.k);
+        const bool lock=v.tab<2 && w.requirement(v.side,entry.k);
         c.box(x,y,168,54,active?gold:hot?0x32535a:edge);
-        c.box(x,y,3,54,active?paper:lock?muted:v.tab>=3?gold:blue);
-        const bool image=v.tab<4 && (v.showArt || Art::temporaryPortrait(entry.k)) &&
+        c.box(x,y,3,54,active?paper:lock?muted:v.tab>=2?gold:blue);
+        const bool image=v.tab<3 && (v.showArt || Art::temporaryPortrait(entry.k)) &&
             v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,v.side);
         const int scale=entry.title.size()<=(image?7u:9u)?2:1;
         const float left=x+(image?37:11);
@@ -597,16 +575,8 @@ void control(Canvas& c,View& v,Actor* a) {
         ++n;
     }
     if (v.tab==0) {
-        c.label(1256,391,"BUILD NEAR BASE",muted);
+        c.label(1256,391,"BUILD, THEN PLACE",muted);
         c.label(1256,411,"3 TILES   TOWER 4",gold);
-    }
-    if (v.tab==2) {
-        c.label(1088,232,"RESEARCH",blue,2);
-        c.label(1088,273,"BARRACKS    TROOPER AND RAIDER",paper);
-        c.label(1088,298,"VTS    HYDRA AND LIBERATOR",paper);
-        c.label(1088,317,"       CYCLOPS AND DOMINION",paper);
-        c.label(1088,352,"UPGRADING PAUSES THE FACTORY LINE.",muted);
-        c.label(1088,384,"MINED  +"+to_string(s.delivered),gold,2);
     }
     for (int p=0;p<tiles;++p) {
         const int x=miniX+2*col(p), y=miniY+2*row(p);
@@ -625,13 +595,13 @@ void control(Canvas& c,View& v,Actor* a) {
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
-    if (free && v.tab==4) button(c,1220,477,194,50,v.page?"< TOOLS":"F11  MAPS >",edge,gold,2);
+    if (free && v.tab==3) button(c,1220,477,194,50,v.page?"< TOOLS":"F11  MAPS >",edge,gold,2);
     else {
         c.label(1223,476,"WHEEL TO ZOOM",paper);
         c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
         c.label(1223,516,free?"F11   MAP EDITOR":a && factory(a->kind)?"C REPEAT  T REORDER":"G GUARD   P PATROL",muted);
     }
-    if (v.tab==3) {
+    if (v.tab==2) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
     } else button(c,1220,540,194,38,std::string("F4   ")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,blue);
@@ -641,13 +611,20 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(1086,607,who,paper,2);
         c.label(1086,637,"HP "+to_string(a->hp)+"/"+to_string(a->def().hp)+"  ID "+to_string(a->id)+
                 (a->repair?"  REPAIRING":""),factionColor[a->side]);
-        const Actor* owner=a->builder?w.get(a->builder):a;
-        if (owner && owner->n) {
+        const Actor* owner=a;
+        if (owner->n && owner->kind==hq) {
+            const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);
+            const int next=int(std::int64_t(cost(k))*std::min(full,owner->work+step)/full)-owner->paid;
+            const std::string label=owner->work>=full?"READY TO PLACE":!owner->enabled?"ON HOLD":
+                s.credits<next?"NO FUNDS":job(k);
+            c.label(1086,663,label+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
+            meter(c,1086,690,315,owner->work,full,owner->enabled?gold:muted);
+        } else if (owner->n) {
             const int k=owner->queue[0];
             std::string label=owner->recruit>=0 && owner->dispatch>doorOpen?"EXIT BLOCKED":
                 !w.powered(*owner)?"OFFLINE":owner->work==duration(k)?"EXIT BLOCKED":
                 owner->kind==hrc && !s.credits?"NO FUNDS":
-                s.credits<(k>=count?std::min(cost(k)-owner->paid,3):(owner->work+1)*cost(k)/duration(k)-owner->paid)?"NO FUNDS":job(k);
+                s.credits<(owner->work+1)*cost(k)/duration(k)-owner->paid?"NO FUNDS":job(k);
             c.label(1086,663,label+(owner->repeat>=0?" REP Q ":"   Q ")+to_string(owner->n)+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,duration(k),gold);
         } else {
@@ -706,7 +683,6 @@ void overlay(Canvas& c,const View& v) {
         totals("TRAINED / BUILT",s.trained,s.builtCount);
         totals("COPIED / CAPTURED",s.copies,s.captured);
         totals("KILLS / LOSSES",s.kills,s.lost);
-        c.label(410,646,"BARRACKS  "+std::string(s.tech&1?"ADV":"STD")+"    VTS  "+(s.tech&2?"ADV":"STD"),gold,2);
         c.label(410,692,"REPORT PAUSED   /   PRESS A KEY TO RETURN",paper);
         return;
     }
@@ -719,12 +695,12 @@ void overlay(Canvas& c,const View& v) {
             !v.match.setup.fourWay()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
-            "CONSTRUCTION YARD   BARRACKS / VTS TRAIN   R&D UPGRADES",
+            "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
             "BULLPUP M MINE    RIGHT CLICK ORE OR PROCESSOR",
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS YARD",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
-            "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
+            "SPAWN BYPASSES COST AND NEEDS    TOOLS CHANGE MAP",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
             "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN",

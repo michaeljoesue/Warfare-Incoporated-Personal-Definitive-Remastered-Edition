@@ -21,7 +21,7 @@
 
 ## 指挥和经济
 
-兵营（Barracks）保留原来的训练队列、科技条件、价格与训练工期。建筑占地 3×3，南侧三格留作出口。左门的出兵动作在付款完成后开始，开门后士兵走向空闲出口，再按集合点命令行动。优先使用中间出口，其次是左侧和右侧。三个出口都堵住时，门保持打开，通路恢复后只交付一次。
+兵营（Barracks）保留原来的训练队列、价格与训练工期，所有步兵一开始就能训练。建筑占地 3×3，南侧三格留作出口。左门的出兵动作在付款完成后开始，开门后士兵走向空闲出口，再按集合点命令行动。优先使用中间出口，其次是左侧和右侧。三个出口都堵住时，门保持打开，通路恢复后只交付一次。
 
 T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门卡灯每 36 帧脉动一次。出兵动画有两套，各 63 帧。队列还有订单时宿舍灯常亮，关门后门卡灯恢复脉动。最后一名士兵出门后，宿舍灯熄灭，门卡灯恢复弱光。取消唯一一项未完成的训练会回到待机。出兵时取消所有后续订单，动画从当前帧转入末单版本，已付清的士兵照常出门。缺钱暂停生产动画。断电时兵营维持半速训练，只有门卡灯使用备用电源。
 
@@ -42,9 +42,9 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | 开火 | 炮塔先转向再开火。炮弹按飞行时间命中。Eagle、Gatling 连发三次，Liberator 两次 | [Tank.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tank.cpp) |
 | 采矿 | 按原版方式选矿区和处理厂。进厂 25、卸货 50、出厂 25 次更新。仓库装到全满 | [Miner.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp) |
 | 矿脉 | 从相邻矿格蔓延，恢复到 60% 为止 | 同上 |
-| 电力 | 缺电时工厂半速。研究会暂停，这和旧版不同，旧版照常进行，见[规则对照](rules.md) | [Player.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Player.cpp) |
-| 施工 | 建筑三格内、炮塔四格内。炮塔不延伸基地 | [game 目录](https://github.com/michaeljoesue/hostile-takeover-remake-ver./tree/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game) |
-| 其他 | 特工每秒恢复六十分之一生命。Dominion 先开到指定地点再展开。出售和被占领计入损失。复制器会清空出口。命令最多排十六项 | 各单位源文件 |
+| 电力 | 缺电时工厂半速，炮塔停火。建造厂不需要电 | [Player.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Player.cpp) |
+| 建造 | 按 OpenD2K：建造厂先把建筑造好再放置，每方同时只造一座。放置范围沿用旧版：建筑三格内、炮塔四格内，炮塔不延伸基地。建造速度不随建造厂数量和电力变化。第一次取消暂停，第二次退还已付款项。建造厂被毁时已付款项不退 | [OpenD2K production.cpp](https://github.com/OpenD2K/opend2k) |
+| 其他 | Dominion 先开到指定地点再展开。出售和被占领计入损失。复制器会清空出口。命令最多排十六项 | 各单位源文件 |
 
 **有意保留的差异**　移动由 Atlas 统一调度，没有照搬原版的单车寻路。F4 的现代迷雾、F5 回放、战报、护卫、巡逻和自由放置是本工程新增。
 
@@ -59,8 +59,6 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | Guard | Barracks | — | 150 | 39 | 18 | 0 | 2 | 9/3/3 |
 | Trooper | Barracks | 高级 Barracks | 300 | 50 | 11 | 0 | 3 | 6/17/6 |
 | Raider | Barracks | 高级 Barracks | 550 | 50 | 10 | 0 | 1 | 占领 |
-| Scout | SPAWN | — | 550 | 100 | 22 | 0 | 4 | 56/24/8 |
-| Marksman | SPAWN | — | 550 | 80 | 18 | 0 | 4 | 56/24/8 |
 | Eagle | VTS | — | 300 | 75 | 24 | 0 | 3 | 8/4/4 |
 | Broadsword | VTS | — | 450 | 125 | 16 | 0 | 3 | 6/9/15 |
 | Hydra | VTS | 高级 VTS | 450 | 100 | 14 | 0 | 3 | 5/20/8 |
@@ -73,22 +71,21 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | Generator | Construction Yard | — | 750 | 200 | 2×2 | 40 | 0 | — |
 | Construction Yard | SPAWN 或 Dominion 展开 | — | 750 | 500 | 4×4 | 0 | 0 | — |
 | S.C. | Construction Yard | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
-| R&D Center | Construction Yard | 发电机 | 750 | 250 | 2×2 | -15 | 0 | — |
 | V.T.S. | Construction Yard | 发电机 | 1250 | 300 | 3×2 | -10 | 0 | — |
 | Warehouse | Construction Yard | 发电机及处理厂 | 750 | 200 | 2×2 | -7 | 0 | — |
 | Wall | SPAWN | — | 100 | 300 | 1×1 | 0 | 0 | — |
 | Command Ctr. | SPAWN | — | 750 | 250 | 2×2 | 0 | 0 | — |
 | Replicator | SPAWN | — | 1000 | 300 | 5×4 | 0 | 0 | — |
-| Gatling | Construction Yard | 发电机及监控中心 | 750 | 150 | 1×1 | -10 | 3 | 16/5/6 |
-| Rocket Twr | Construction Yard | 发电机及监控中心 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
+| Gatling | Construction Yard | 发电机 | 750 | 150 | 1×1 | -10 | 3 | 16/5/6 |
+| Rocket Twr | Construction Yard | 发电机 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
 
 ## 验收路线
 
 1. 在 TOOLS 选 YARD START，建发电机和处理厂。第一次从总部建完处理厂，检查免费矿车。如果出口堵塞，腾空后才能交付。新矿车自动找矿。也可右键矿脉或处理厂。100 单位装满，按每 2 单位 20 资金入账。处理厂和仓库分别贡献 3,000、5,000 库容。仓满时暂停卸货，扩容或消费后继续。满车通常值 1,000，按整单位卸货，剩余空间不足 10 资金时保留车内余矿。参见[采矿](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp)、[处理厂](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Processor.cpp)和[常量](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/ht.h)。
-2. 用 OUTPOSTS 开局，先在 Barracks 生产警卫，再从 TECH 执行高级 Barracks。观察步兵生产暂停，另一条生产线仍可工作。高级 Barracks 花费 750，高级 VTS 花费 1,000，依据[运行时按建筑常量扣费](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Research.cpp)。每次更新最多扣 3，研发完成对整个阵营生效。点 X 撤销检查实付退款。自由放置不扣款，也不自动附送采矿车。
-3. 切换 EAST 在空地放置目标。WEST 分别用不同火力攻击步兵、载具与建筑。墙只接受明确攻击。试着移除监控中心或发电机，比较[塔的手动和自动开火](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tower.cpp)。Raider 近身接管后消耗自身，墙和防御塔不可接管。处理厂被接管时结转储蓄份额及正在交货的一台矿车。
+2. 用 OUTPOSTS 开局，在 BUILD 点 VTS。建造厂开始建造并逐步扣款，面板显示进度。按 X 暂停，再按 X 退还已付款项。完成后再点一次 VTS，在己方建筑三格内左键放下。建造期间不能再开第二座建筑。
+3. 切换 EAST 在空地放置目标。WEST 分别用不同火力攻击步兵、载具与建筑。墙只接受明确攻击。试着移除发电机，确认炮塔断电后停火。炮塔有电就自动开火，不再需要监控中心。Raider 近身接管后消耗自身，墙和防御塔不可接管。处理厂被接管时结转储蓄份额及正在交货的一台矿车。
 4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。再试对复制器下令、堵塞一个出口、断开复制器开关、清空资金和重新付款。费用按单价的三分之一取整。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)和[复制器](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Replicator.cpp)。
-5. 生产中途 F6，继续运行再次 F6。按 Shift+F9 返回上次备份，F9 读取最新现场。模型存储地形、矿量、时钟、资金、科技、施工、队列、移动进度、攻击目标与计时。读档后暂停。选区、编组、界面倍率和面板属于临时控制状态，单独处理。
+5. 生产中途 F6，继续运行再次 F6。按 Shift+F9 返回上次备份，F9 读取最新现场。模型存储地形、矿量、时钟、资金、建造进度、队列、移动进度、攻击目标与计时。读档后暂停。选区、编组、界面倍率和面板属于临时控制状态，单独处理。
 
 ## 本机画面与验证边界
 
@@ -107,6 +104,6 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 
 对向车队共 35 种布局在测试中全部到达，另有单向过闸的用时上限。
 
-窗口回归直接从菜单开场，通过键鼠建成六座建筑、训练两种单位、升级、采矿并跨图作战。无放置、加钱或开图，胜利后重演整局并读回战报。运行 wi_front.exe --check-library 可在本机逐帧试绘并检查交货和战斗。带检查功能的试玩构建还支持 --review-library，在当前目录创建独立的 Field-review 文件夹，以本机素材重跑窗口回归。两项操作都不会使用正式存档写入路径。
+窗口回归直接从菜单开场，通过键鼠建成五座建筑、训练两种单位、采矿并跨图作战。无放置、加钱或开图，胜利后重演整局并读回战报。运行 wi_front.exe --check-library 可在本机逐帧试绘并检查交货和战斗。带检查功能的试玩构建还支持 --review-library，在当前目录创建独立的 Field-review 文件夹，以本机素材重跑窗口回归。两项操作都不会使用正式存档写入路径。
 
-[逻辑检查](../tests/basin_test.cpp)覆盖各兵种、双向窄道、24 单位恢复、经济、双车交货、生产、科技、同轮摧毁、中途存档和总部开局到胜利。[对局检查](../tests/match_test.cpp)让电脑互相打完 24 局，核对存档接续、旧存档读取、迷雾公平、收支平衡和最长等待。[窗口检查](../tests/front_smoke.cpp)在八种屏幕形状和四档界面大小下核对铺满与点击位置，再从菜单进入并使用鼠标键盘操作，检查小地图、视野、回放、研究、编组、倒矿和备份。沙盒 500 与 1,000 单位各执行 80 次更新并检查行驶间距和保存恢复，不能据此推断整局帧率。
+[逻辑检查](../tests/basin_test.cpp)覆盖各兵种、双向窄道、24 单位恢复、经济、双车交货、生产、建造与放置、同轮摧毁、中途存档和总部开局到胜利。[对局检查](../tests/match_test.cpp)让电脑互相打完 24 局，核对存档接续、拒读旧存档、迷雾公平、收支平衡和最长等待。[窗口检查](../tests/front_smoke.cpp)在八种屏幕形状和四档界面大小下核对铺满与点击位置，再从菜单进入并使用鼠标键盘操作，检查小地图、视野、回放、建造与放置、编组、倒矿和备份。沙盒 500 与 1,000 单位各执行 80 次更新并检查行驶间距和保存恢复，不能据此推断整局帧率。
