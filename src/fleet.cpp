@@ -272,11 +272,18 @@ void Fleet::wave(Order& o) {
     }
     const int near[]{1,w,-1,-w,1+w,w-1,-1-w,1-w};
     toll.assign(w*h,1); awaited.assign(w*h,0);
+    // A short queue can be followed normally. Once it stalls, charge for
+    // entering occupied tiles even inside the same formation. An alternative
+    // lane can then descend around the jam instead of feeding its tail.
+    const bool jam=std::any_of(cars.begin(),cars.end(),[&](const Body& a) {
+        return &orders[a.group]==&o && !a.moving() && a.wait>=overdue;
+    });
     int seeking=0;
     for (int i=0;i<int(cars.size());++i) {
         const auto& a=cars[i];
         if (&orders[a.group]!=&o) { if (!a.moving()) toll[seats[i]]=orders[a.group].goal<0?9:3; }
         else for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
+        if (jam && !a.moving()) toll[seats[i]]=9;
     }
     if (o.crowd) {
         std::int64_t sx=0,sy=0; int outside=0;
@@ -610,12 +617,19 @@ bool Fleet::push(int i) {
     if (o.distance[start]==inf || o.step[start]==start) return false;
     const int next=o.step[start],j=owner[next];
     if (j<0 || cars[j].moving()) return false;
-    if (cars[j].group==g) {
+    // If the front cannot move, pass a nearby vacancy back through the
+    // friendly column. Keep normal precedence for opposing columns. A
+    // stationary shooter, worker or unit under a hold order is not a vacancy.
+    auto canYield=[&](int c) {
+        return a.wait>=2*overdue && !cars[c].moving() && live[c].team==live[i].team &&
+               live[c].goal>=0 && !live[c].visitor && !live[c].reach && c!=yielding;
+    };
+    if (cars[j].group==g && !canYield(j)) {
         // Followers inherit the claim, so the column goes through together.
         pressed[i]=std::max(pressed[i],pressed[j]-1);
         return false;
     }
-    if (!pushable(j,g)) return false;
+    if (!pushable(j,g) && !canYield(j)) return false;
     pressed[i]=hold;
     static constexpr int reach=600;
     std::vector<int> from(w*h,-1),open{next};
@@ -630,7 +644,7 @@ bool Fleet::push(int i) {
                 from[v]=open[n];
                 if (!doors[v] && (claim[v]<0 || !senior(claim[v],cars[j].group))) hole=v;
                 else if (backup<0) backup=v;
-            } else if (pushable(c,g)) { from[v]=open[n]; open.push_back(v); }
+            } else if (pushable(c,g) || canYield(c)) { from[v]=open[n]; open.push_back(v); }
         });
     // Back along the lane only where there is no lay-by to turn into.
     if (hole<0) hole=backup;
@@ -665,7 +679,7 @@ void Fleet::plan() {
     }
     const auto key=[&](int i) {
         const auto& a=cars[i];
-        return std::tuple{pressed[i]>0?lead[a.group]:inf,orders[a.group].goal<0?0:orders[a.group].distance[seats[i]],-a.wait,i};
+        return std::tuple{a.wait>=2*overdue?-a.wait:pressed[i]>0?lead[a.group]:inf,orders[a.group].goal<0?0:orders[a.group].distance[seats[i]],-a.wait,i};
     };
     std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
     claimLanes();

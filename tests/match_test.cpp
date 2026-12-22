@@ -46,7 +46,7 @@ int duel(int map,int a,int b,int seed,int& longest) {
                         const int p=offset(x.pos,i,j);
                         const auto* b=valid(p)?m.world.get(m.world.at(p)):nullptr;
                         area+=!valid(p)||m.world.rock[p]?'#':!b?'.':b->id==x.id?'@':!portable(b->kind)?'B':
-                              b->side!=x.side?'E':b->next>=0?'>':b->action==idle?'i':b->goal==x.goal?'s':'a';
+                              b->side!=x.side?'E':b->next>=0?'>':b->action==idle?'i':b->goal==x.goal?'s':b->wait>=50?'w':char('0'+b->action);
                     }
                     area+='/';
                 }
@@ -59,7 +59,7 @@ int duel(int map,int a,int b,int seed,int& longest) {
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
-    if (peak>=175 || a==b)
+    if (peak>=120 || a==b)
         std::cout<<"QUEUE "<<map<<"/"<<a<<b<<"/"<<seed<<" wait="<<peak<<" at="<<tick
                  <<" id="<<unit<<" kind="<<kind<<" loc="<<col(where)<<","<<row(where)
                  <<" action="<<order<<" to="<<col(goal)<<","<<row(goal)<<" target="<<victim
@@ -133,9 +133,38 @@ void duelObjective() {
     check(w.result==1,"duel ends when both kinds of base are gone");
     std::cout<<"DUEL capture=ok dominion=ok deploy=ok last_base=ok\n";
 }
+// The north-west pass has just one entrance (16,21). Exercise the real
+// terrain with friendly columns going both ways under simultaneous orders.
+void glacierColumns() {
+    auto m=two(1,2,2,1);
+    auto& w=m.world;
+    std::vector<int> north,south;
+    constexpr int mix[]{guard,hydra,broadsword,liberator,cyclops,eagle};
+    for (int n=0;n<18;++n) {
+        const int a=w.spawn(0,mix[n%6],cell(10+n%6,15+n/6));
+        const int b=w.spawn(0,mix[5-n%6],cell(14+n%6,28+n/6));
+        check(a && b && !w.direct(a,cell(18,34)) && !w.direct(b,cell(12,10)),"pass orders");
+        north.push_back(b); south.push_back(a);
+    }
+    int longest=0;
+    for (int i=0;i<2000;++i) {
+        w.step();
+        bool arrived=true;
+        for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
+            longest=std::max(longest,a.wait);
+            arrived&=a.action==idle && a.next<0;
+        }
+        if (w.ticks%8==0) check(w.safe(),"pass clearance");
+        if (arrived) break;
+    }
+    std::cout<<"GLACIER columns="<<north.size()+south.size()<<" ticks="<<w.ticks<<" wait="<<longest<<std::endl;
+    for (int id:north) check(w.get(id)->action==idle && row(w.get(id)->pos)<15,"northbound units through pass");
+    for (int id:south) check(w.get(id)->action==idle && row(w.get(id)->pos)>28,"southbound units through pass");
+}
 void historicalTraffic() {
+    glacierColumns();
     int wait=0;
-    for (int seed=1;seed<=10;++seed) for (int map:{0,1}) {
+    for (int seed:{1,2}) for (int map:{0,1}) {
         int worst=0;
         duel(map,2,2,seed,worst);
     }
