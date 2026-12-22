@@ -39,20 +39,21 @@ int Commander::home(const World& w) const {
 // Bases face each other, so an unseen one is looked for straight across.
 int Commander::guess(const World& w) const {
     const int at=home(w);
-    if (w.sides()==4) {
-        // Search an adjacent start first, then the other flank. All three
-        // commanders use the same rule, with no preference for player zero.
-        const int d=waves%2?3:1;
-        for (int offsetSide:{d,4-d,2}) {
-            const int enemy=(side+offsetSide)%4;
-            if (w.active(enemy)) return offset(riverStart[enemy],1,1);
+    if (w.starts[side]>=0 || w.sides()>2) {
+        // Only the public initial pads are known. Relocations require scouting.
+        const int direction=waves%2?-1:1;
+        for (int i=1;i<w.sides();++i) {
+            const int enemy=(side+w.sides()+direction*i)%w.sides();
+            if (!w.active(enemy) || w.allied(enemy,side)) continue;
+            const int pad=w.starts[enemy]>=0?w.starts[enemy]:pads[1][enemy];
+            return offset(pad,1,1);
         }
         return at;
     }
     return at<0?-1:cell(width-1-col(at),std::abs(2*row(at)-height)>height/3?height-1-row(at):row(at));
 }
 int Commander::front(const World& w) const {
-    const int at=home(w),to=w.sides()==4?cell(31,31):guess(w);
+    const int at=home(w),to=w.sides()>2?cell(31,31):guess(w);
     if (at<0 || to<0) return -1;
     const double n=std::max(1.,std::hypot(col(to)-col(at),row(to)-row(at)));
     for (int d:{9,8,10,7,11,6}) {
@@ -72,10 +73,10 @@ void Commander::observe(const World& w) {
     // A place in view without the building is a building gone.
     std::erase_if(known,[&](const Contact& c) {
         const auto* a=w.get(c.id);
-        return w.visible(side,c.pos) && (!a || a->side==side);
+        return w.visible(side,c.pos) && (!a || w.allied(a->side,side));
     });
     infantry=infantry*31/32; vehicles=vehicles*31/32;
-    for (const auto& a:w.all) if (a.alive() && a.side!=side && w.seen(side,a)) {
+    for (const auto& a:w.all) if (a.alive() && !w.allied(a.side,side) && w.seen(side,a)) {
         if (portable(a.kind)) { (a.kind<eagle?infantry:vehicles)+=a.def().price; continue; }
         if (std::none_of(known.begin(),known.end(),[&](auto& c){return c.id==a.id;})) known.push_back({a.pos,a.kind,a.id});
     }
@@ -270,7 +271,7 @@ void Commander::guardBase(World& w) {
     // The nearest visible trouble to anything that earns or builds.
     const int at=home(w);
     int worst=-1,close=1<<30;
-    for (const auto& e:w.all) if (e.alive() && e.side!=side && portable(e.kind) && e.kind!=bullpup && e.kind!=dominion && w.seen(side,e))
+    for (const auto& e:w.all) if (e.alive() && !w.allied(e.side,side) && portable(e.kind) && e.kind!=bullpup && e.kind!=dominion && w.seen(side,e))
         for (const auto& a:w.all) if (a.alive() && a.side==side && (!portable(a.kind) || a.kind==bullpup) &&
             a.range(e.pos)<=(portable(a.kind)?5:8)) {
             if (const int n=far(e.pos,at);n<close) { close=n; worst=e.pos; }
@@ -337,7 +338,7 @@ void Commander::campaign(World& w) {
         return;
     }
     std::vector<const Actor*> guns,walls;
-    for (const auto& e:w.all) if (e.alive() && e.side!=side && e.kind!=wall && w.seen(side,e)) {
+    for (const auto& e:w.all) if (e.alive() && !w.allied(e.side,side) && e.kind!=wall && w.seen(side,e)) {
         if ((armed(e) || (tower(e.kind) && e.ready())) && far(e.pos,middle)<=10) theirs+=worth(e);
         (portable(e.kind)?guns:walls).push_back(&e);
     }
@@ -394,7 +395,7 @@ void Commander::think(World& w) {
         if (level && !scout && w.ticks>900)
             if (const int id=w.first(side,eagle)) {
                 scout=id;
-                if (w.sides()==4) advance(w,id,guess(w));
+                if (w.sides()>2) advance(w,id,guess(w));
                 else w.direct(id,guess(w));
             }
         if (scout && w.ticks>style.first+2000) { if (w.get(scout)) scout=0; if (!scout) scout=w.serial; }

@@ -8,64 +8,86 @@
 namespace wi::basin {
 namespace {
 constexpr int sq(int v) { return v*v; }
-void seam(World& w,int x,int y) {
-    for (int j=-2;j<=2;++j) for (int i=-3;i<=3;++i)
-        if (const int p=cell(x+i,y+j);valid(p) && i*i+2*j*j<=7 && !w.rock[p]) w.paint(p,50);
-}
-// One long ridge between two bases, with a pass to the north, one to the
-// south and a notch in the middle. East mirrors west.
-void crossing(World& w) {
-    for (int x=0;x<32;++x) for (int y=0;y<height;++y) {
-        const int bend=(y/5)%3;
-        const bool ridge=x>=29-bend && x<=31 && !(y>=12 && y<=18) && !(y>=45 && y<=51) && !(y>=30 && y<=32);
-        const bool spur=(x>=18 && x<=20 && y>=20 && y<=27) || (x>=18 && x<=20 && y>=36 && y<=43);
-        const bool knoll=sq(x-12)+sq(y-4)<7 || sq(x-12)+sq(y-60)<7 || sq(x-24)+sq(y-5)<6 || sq(x-24)+sq(y-58)<6;
-        if (ridge || spur || knoll) { w.paint(cell(x,y),-1); w.paint(cell(63-x,y),-1); }
+void configure(World& w,const Setup& s) {
+    if (s.legacy) return;
+    for (int side=0;side<w.sides();++side) {
+        const auto& p=s.seats[s.seatFor(side)];
+        w.banner[side]=paintBase+p.color;
+        w.starts[side]=pads[s.map][p.spawn];
+        w.alliance[side]=p.team;
     }
-    for (const auto& [x,y]:{std::pair{5,22},{5,41},{13,12},{13,51},{24,15},{24,48},{24,31}}) { seam(w,x,y); seam(w,63-x,y); }
 }
-int put(World& w,int side,int kind,int x,int y) {
-    const int id=w.spawn(side,kind,cell(x,y));
-    if (!id) throw std::logic_error("blocked start");
-    if (kind==bullpup) w.get(id)->action=seek;
-    return id;
 }
+const char* sideName(const World& w,int side) {
+    static constexpr const char* old[]{"CYAN","RED","GOLD","VIOLET"};
+    if (w.banner[side]>=paintBase) return colorNames[w.banner[side]-paintBase];
+    return w.sides()>2?old[side]:side?"EAST":"WEST";
+}
+int Setup::players() const {
+    int n=0;
+    for (int i=0;i<capacity();++i) n+=seats[i].role!=closed;
+    return n;
+}
+int Setup::seatFor(int side) const {
+    for (int i=0;i<capacity();++i) {
+        if (seats[i].role==human && !side) return i;
+        if (seats[i].role==computer && side>0 && !--side) return i;
+    }
+    return -1;
+}
+int Setup::difficulty(int side) const {
+    const int i=seatFor(side);
+    return i<0 || seats[i].skill<0?level:seats[i].skill;
+}
+const char* Setup::problem() const {
+    if (mode!=Mode::skirmish || map<0 || map>=(legacy?5:fields) || level<0 || level>=levels ||
+        growth<0 || growth>2 || seed<1 || fog<1 || fog>2 || funds<0 || funds>1000000) return "INVALID SETUP";
+    int people=0,colors=0,positions=0;
+    for (int i=0;i<capacity();++i) {
+        const auto& p=seats[i];
+        if (p.role<human || p.role>closed || p.spawn<0 || p.spawn>=capacity() ||
+            p.color<0 || p.color>=8 || p.team<0 || p.team>4 || p.skill< -1 || p.skill>=levels) return "INVALID SLOT";
+        people+=p.role==human;
+        if (p.role==closed) continue;
+        if ((colors&(1<<p.color)) || (positions&(1<<p.spawn))) return "DUPLICATE COLOR OR START";
+        colors|=1<<p.color; positions|=1<<p.spawn;
+    }
+    if (people!=1) return "SELECT ONE PLAYER";
+    const int team=seats[seatFor(0)].team;
+    for (int i=0;i<capacity();++i)
+        if (seats[i].role==computer && (!team || team!=seats[i].team)) return nullptr;
+    return "ADD AN OPPOSING COMPUTER";
+}
+bool battlefield(const std::filesystem::path& maps,int index,World& w) {
+    if (index<0 || index>=fields || !readMap(maps/mapFiles[index],w) || w.sides()!=(index?4:2)) return false;
+    int bases=0;
+    for (const auto& a:w.all) if (a.alive()) {
+        if (a.kind!=hq || a.pos!=pads[index][a.side]) return false;
+        bases|=1<<a.side;
+    }
+    return bases==w.sideMask();
 }
 Match Match::begin(const Setup& s,const std::filesystem::path& maps) {
     Match m;
     m.setup=s;
     auto& w=m.world;
     if (s.mode==Mode::sandbox) { w=World::start(s.map); return m; }
-    if (s.mode!=Mode::skirmish || s.map<0 || s.map>=fields || s.level<0 || s.level>=levels || s.seed<1 || s.fog<1 || s.fog>2)
-        throw std::invalid_argument("match setup");
-    m.cpu.level=s.level; m.cpu.random=std::uint32_t(s.seed)*2654435761u|1u;
-    if (s.fourWay()) {
-        if (!readMap(maps/"FourRivers.map",w) || w.sides()!=4) throw std::runtime_error("FourRivers.map");
-        for (int i=0;i<4;++i) {
-            const auto* yard=w.get(w.first(i,hq));
-            if (!yard || yard->pos!=riverStart[i]) throw std::runtime_error("FourRivers.map start");
-        }
-        for (int i=0;i<2;++i) {
-            auto& ai=m.rivals[i];
-            ai.side=i+2; ai.level=s.level; ai.builds=true;
-            ai.random=(m.cpu.random^((i+1)*2246822519u))|1u;
-        }
-    } else if (s.map) w=World::start(s.map-1);
-    else {
-        w=World::start(2);
-        crossing(w);
-        put(w,0,hq,4,30);
-        put(w,1,hq,width-4-spec[hq].w,30);
+    if (s.legacy || s.problem()) throw std::invalid_argument("match setup");
+    if (!battlefield(maps,s.map,w)) throw std::runtime_error(mapFiles[s.map]);
+    for (int i=0;i<w.sides();++i) w.erase(w.first(i,hq));
+    w.team.resize(s.players());
+    w.serial=1; w.bases=0;
+    std::fill(w.sight.begin(),w.sight.end(),0);
+    configure(w,s);
+    for (int side=0;side<w.sides();++side) {
+        w.team[side].credits=s.funds;
+        if (!w.spawn(side,hq,w.starts[side])) throw std::runtime_error("blocked start");
+        if (!side) continue;
+        auto& ai=side==1?m.cpu:m.rivals[side-2];
+        ai.side=side; ai.level=s.difficulty(side); ai.builds=true;
+        ai.random=(std::uint32_t(s.seed)*2654435761u^(side-1)*2246822519u)|1u;
     }
-    w.regrowth=1;
-    for (auto& t:w.team) t.credits=s.funds;
-    m.cpu.builds=true;
-    // Outposts start complete. The empty map waits for what the player puts there.
-    if (s.map<2) for (int side=0;side<2;++side) {
-        const auto* base=w.get(w.first(side,hq));
-        const int x=side?col(base->pos)-2:col(base->pos)+4,y=row(base->pos);
-        put(w,side,eagle,x,y); put(w,side,guard,x,y+1); put(w,side,guard,x,y-1);
-    }
+    w.regrowth=s.growth;
     w.fog=s.fog;
     m.survey();
     w.settle();
@@ -83,7 +105,7 @@ void Match::survey() {
     world.reveal();
 }
 std::string Match::title() const {
-    return setup.mode==Mode::sandbox?"BASIN":fieldNames[setup.map];
+    return free()?"BASIN":setup.legacy?"LEGACY MATCH":fieldNames[setup.map];
 }
 void Match::step() {
     news.clear();
@@ -93,8 +115,8 @@ void Match::step() {
     if (world.active(1)) cpu.think(world);
     if (setup.fourWay()) {
         for (auto& ai:rivals) if (world.active(ai.side)) ai.think(world);
-        for (int i=1;i<4;++i) if ((world.eliminated^previous)&(1<<i))
-            news.push_back(std::string(riverColors[i])+" ELIMINATED");
+        for (int i=1;i<world.sides();++i) if ((world.eliminated^previous)&(1<<i))
+            news.push_back(std::string(sideName(world,i))+" ELIMINATED");
     }
 }
 
@@ -121,17 +143,21 @@ template<class M,class F> void numbers(M& m,F visit) {
     int mode=int(m.setup.mode);
     visit(mode); visit(m.setup.map); visit(m.setup.level); visit(m.setup.funds); visit(m.setup.fog); visit(m.setup.seed);
     if constexpr (!std::is_const_v<M>) m.setup.mode=Mode(mode);
+    if (!m.setup.legacy) {
+        visit(m.setup.growth);
+        for (auto& p:m.setup.seats) {
+            visit(p.role); visit(p.color); visit(p.spawn); visit(p.team); visit(p.skill);
+        }
+    }
     commanderNumbers(m.cpu,visit);
     if (m.setup.fourWay()) for (auto& ai:m.rivals) commanderNumbers(ai,visit);
 }
 bool sane(const Match& m) {
     const auto& s=m.setup;
-    if (s.mode!=Mode::skirmish || s.map<0 || s.map>=fields ||
-        s.level<0 || s.level>=levels || s.fog<1 || s.fog>2 || s.seed<1 || s.funds<0 || s.funds>1000000) return false;
-    if (m.world.sides()!=(s.fourWay()?4:2)) return false;
+    if (s.problem() || m.world.sides()!=s.players()) return false;
     for (int side=1;side<m.world.sides();++side) {
         const auto& c=side==1?m.cpu:m.rivals[side-2];
-        if (c.level!=s.level || c.side!=side || !c.random || c.phase<0 || c.phase>2 ||
+        if (c.level!=s.difficulty(side) || c.side!=side || !c.random || c.phase<0 || c.phase>2 ||
             (c.stage!=-1 && !valid(c.stage)) || (c.target!=-1 && !valid(c.target)) ||
             (s.fourWay() && !c.builds)) return false;
         for (const auto& k:c.known) if (!valid(k.pos) || k.kind<hrc || k.kind>=count || k.id<0) return false;
@@ -147,14 +173,15 @@ std::string encode(const Match& m) {
     out.imbue(std::locale::classic());
     numbers(m,[&](auto v){ out<<v<<' '; });
     const auto body=out.str()+"\n"+encode(m.world);
-    return "MATCH-4 "+std::to_string(digest(body))+"\n"+body;
+    return (m.setup.legacy?"MATCH-4 ":"MATCH-5 ")+std::to_string(digest(body))+"\n"+body;
 }
 bool decode(const std::string& bytes,Match& out) {
     try {
         const auto a=bytes.find('\n'),b=a==std::string::npos?a:bytes.find('\n',a+1);
         if (b==std::string::npos || a>32) return false;
-        if (bytes.substr(0,a)!="MATCH-4 "+std::to_string(digest(bytes.substr(a+1)))) return false;
         Match m;
+        m.setup.legacy=bytes.starts_with("MATCH-4 ");
+        if (bytes.substr(0,a)!=(m.setup.legacy?"MATCH-4 ":"MATCH-5 ")+std::to_string(digest(bytes.substr(a+1)))) return false;
         std::istringstream in(bytes.substr(a+1,b-a-1));
         in.imbue(std::locale::classic());
         int mode=-1;
@@ -162,6 +189,7 @@ bool decode(const std::string& bytes,Match& out) {
         in.seekg(0);
         numbers(m,[&](auto& v){ if (!(in>>v)) throw std::runtime_error("match numbers"); });
         if (!decode(bytes.substr(b+1),m.world) || !sane(m) || encode(m)!=bytes) return false;
+        configure(m.world,m.setup);
         out=std::move(m); return true;
     } catch (const std::exception&) { return false; }
 }

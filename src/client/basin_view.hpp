@@ -27,7 +27,8 @@ constexpr int panel=1072,miniX=1081,miniY=448,miniScale=2;
 inline int mapCell(float x,float y) {
     return x<miniX || y<miniY?-1:cell(int(x-miniX)/miniScale,int(y-miniY)/miniScale);
 }
-inline constexpr Uint32 factionColor[]{0x63e4c6,0xff8172,0xffcf48,0xc88bff};
+inline constexpr Uint32 factionColor[]{0x63e4c6,0xff8172,0xffcf48,0xc88bff,
+    palette[0],palette[1],palette[2],palette[3],palette[4],palette[5],palette[6],palette[7]};
 // How far a just-placed building has faded in, 0 to 1. A stand-in for
 // OpenD2K's build-up animation until one is made.
 inline float placement(const World& w,const Actor& a,float subTick) {

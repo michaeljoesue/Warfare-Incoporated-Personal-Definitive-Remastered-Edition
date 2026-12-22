@@ -1,4 +1,5 @@
 #include "daylight.hpp"
+#include "wi/match.hpp"
 #include "structure_art.hpp"
 #include <algorithm>
 #include <cmath>
@@ -80,7 +81,15 @@ Pixel paint(Pixel p,Uint8 mask,int side) {
         p.g=channel(p.g+t*(green-p.g));
         p.b=channel(p.b+t*(blue-p.b));
     }
-    if (side==maxSides) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
+    if (side>=paintBase && side<paintEnd && mask && p.b>p.r && p.b>p.g) {
+        const auto rgb=palette[side-paintBase];
+        const float t=mask/255.f,c=std::min(float(p.b-p.r),1.85f*(p.b-p.g)),base=p.b-c;
+        auto mix=[&](int shift,Uint8 old) {
+            return channel(old+t*(base+c*((rgb>>shift)&255)/255.f-old));
+        };
+        p.r=mix(16,p.r); p.g=mix(8,p.g); p.b=mix(0,p.b);
+    }
+    if (side==paintEnd) p.r=p.g=p.b=Uint8((p.r+2*p.g+p.b+200)/6);
     return p;
 }
 }
@@ -331,7 +340,7 @@ struct Layers {
         const auto light=k.powered && k.night?illuminate(n,lamps,v,local.sample(ref)):SurfaceLight{n,{}};
         auto surface=[&](int from,int to){return channel(from+light.shade*(to-from));};
         Pixel base{surface(a.r,b.r),surface(a.g,b.g),surface(a.b,b.b),a.a};
-        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?maxSides:k.side);
+        base=paint(base,surface(day.team[p].r,night.team[p].r),k.state==3?paintEnd:k.side);
         const auto red=sheet.beacon[p];
         const float response=reflectance(base);
         auto lit=[&](int c,int dayPower,int nightPower,float bounce,int signal,int cd,int cn,float tint) {

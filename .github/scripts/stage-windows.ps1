@@ -9,7 +9,7 @@ Copy-Item -LiteralPath "$build/Release/wi_front.exe","$build/Release/SDL3.dll" -
 Copy-Item -LiteralPath $license.FullName -Destination game/SDL-LICENSE.txt
 Copy-Item -LiteralPath docs/sandbox.txt,docs/skirmish.txt -Destination game
 Copy-Item -LiteralPath maps/TwinFords.map -Destination game
-Copy-Item -LiteralPath maps/FourRivers.map -Destination game
+Copy-Item -LiteralPath maps/DeltaReach.map,maps/GlacierPass.map,maps/EmberBasin.map -Destination game
 
 $env:SDL_VIDEODRIVER = 'dummy'
 $env:SDL_AUDIO_DRIVER = 'dummy'

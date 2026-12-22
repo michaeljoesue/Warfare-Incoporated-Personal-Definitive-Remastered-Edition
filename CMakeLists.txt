@@ -12,7 +12,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  configure_file(maps/FourRivers.map maps/FourRivers.map COPYONLY)
+  configure_file(maps/DeltaReach.map maps/DeltaReach.map COPYONLY)
+  configure_file(maps/GlacierPass.map maps/GlacierPass.map COPYONLY)
+  configure_file(maps/EmberBasin.map maps/EmberBasin.map COPYONLY)
   add_executable(wi_tests tests/basin_test.cpp)
   target_link_libraries(wi_tests PRIVATE wi_core)
   add_test(NAME sandbox COMMAND wi_tests)
@@ -26,13 +28,17 @@ option(WI_BUILD_CLIENT "Build the game window" OFF)
 if(WI_BUILD_CLIENT)
   find_package(SDL3 3.4.22 EXACT CONFIG REQUIRED)
   add_executable(wi_front WIN32 src/client/front_main.cpp src/client/front.cpp src/client/front_draw.cpp
-    src/client/front_options.cpp src/client/front_audio.cpp src/client/sound_bank.cpp
+    src/client/lobby.cpp src/client/front_options.cpp src/client/front_audio.cpp src/client/sound_bank.cpp
     src/client/basin_input.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp
     src/client/terrain.cpp src/client/generator.cpp src/client/yard.cpp src/client/barracks.cpp src/client/daylight.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
   add_custom_command(TARGET wi_front POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/FourRivers.map"
-      "$<TARGET_FILE_DIR:wi_front>/FourRivers.map"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/DeltaReach.map"
+      "$<TARGET_FILE_DIR:wi_front>/DeltaReach.map"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/GlacierPass.map"
+      "$<TARGET_FILE_DIR:wi_front>/GlacierPass.map"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/EmberBasin.map"
+      "$<TARGET_FILE_DIR:wi_front>/EmberBasin.map"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/TwinFords.map"
       "$<TARGET_FILE_DIR:wi_front>/TwinFords.map" VERBATIM)
   # Private assets are optional on the build machine. Installed copies
