@@ -27,11 +27,13 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     if ($relative -match '/galax(ite)?([1-3][abc])?\.(png|bmp|act)$') { continue }
     if ($relative -match '^(classic/(HQ|HRC|Reactor)\.anir[_.]|hd/(hq|hrc2?|reactor)\.hdp$|icons/(hires/)?(Headquarters|HumanResourceCenter|Reactor)\.png$|sequences/((hq|hrc|reactor)(/|\.amx$)|upgrades/ahrc\.png$))') { continue }
     if ($relative -match '^structures/(generator|yard|barracks)/icons/') { continue }
+    # Runtime-only selection. Leave the import inventory and artist sources intact.
+    if ($relative -match '^(levels/|fonts/|ui/|hd/(radar|ccenter|research)\.hdp$|classic/(radar|research)\.anir|icons/(hires/)?(Andy|Fox|Radar|ResearchCenter|CommandCenter|Replicator|Activator)\.png$|sequences/((andy|andyshot|radar|research|replicator|activator|upgrades)(/|\.amx$)|cutscenebitmaps/|rawbitmaps/|shellraw))') { continue }
     $items.Add($relative,$digest)
 }
 foreach ($pack in @{ generator='Generator-R21'; yard='Yard-T24'; barracks='Barracks-T40' }.GetEnumerator()) {
     $key = "structures/$($pack.Key)/rig.txt"
-    if ($items.ContainsKey($key) -and (Get-Content -LiteralPath (Join-Path $assets $key) -TotalCount 1) -cne $pack.Value) {
+    if (!$items.ContainsKey($key) -or (Get-Content -LiteralPath (Join-Path $assets $key) -TotalCount 1) -cne $pack.Value) {
         throw "Reimport $($pack.Key) using the current structure tools."
     }
 }
@@ -52,6 +54,30 @@ foreach ($entry in $items.GetEnumerator()) {
         throw "Changed asset $($entry.Key)"
     }
 }
+# All.sfx is made of six-line records. Several events can share a wave.
+# Derive the closure from retained events before filtering the audio folder.
+$bank = [IO.File]::ReadAllLines((Join-Path $assets 'all.sfx'))
+$used = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$events = 0
+$kept = for ($i=0; $i -lt $bank.Length; $i+=6) {
+    if ($i+5 -ge $bank.Length -or $bank[$i] -ne 'checked' -or $bank[$i+1] -notmatch '^ksfx') { throw "Invalid sound record at $i" }
+    if ($bank[$i+1] -match '^ksfx(Andy|Fox|Replicator|Activator|Radar|ResearchCenter|HappyEnding)') { continue }
+    $wave = $bank[$i+2]
+    if ($wave -match '\.wav$') {
+        if (!$items.ContainsKey("sounds/$wave")) { throw "Missing sound $wave" }
+        $null = $used.Add("sounds/$wave")
+        $events++
+    }
+    $bank[$i..($i+5)]
+}
+if ($events -ne 151) { throw "Unexpected sound bank size $events" }
+foreach ($path in @($items.Keys)) {
+    if ($path -match '^sounds/' -and !$used.Contains($path)) { $null = $items.Remove($path) }
+}
+$hd = [IO.File]::ReadAllLines((Join-Path $assets 'hd/manifest.txt')) -notmatch '^strip\s+(CommandCenter|Radar|Research|upgrades)\.anir\s'
+foreach ($line in $hd) {
+    if ($line -match '^strip\s.*\bpics=([^/]+)/' -and !$items.ContainsKey("hd/$($Matches[1]).hdp")) { throw "Missing HD pack for $line" }
+}
 $null = [IO.Directory]::CreateDirectory($out)
 foreach ($file in $files) { [IO.File]::Copy((Join-Path $source $file),(Join-Path $out $file)) }
 $library = Join-Path $out 'assets'
@@ -60,6 +86,11 @@ foreach ($entry in $items.GetEnumerator()) {
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
     [IO.File]::Copy((Join-Path $assets $entry.Key),$dest)
     if ((Read-GameHash $dest) -ne $entry.Value) { throw "Copy failed for $($entry.Key)" }
+}
+foreach ($doc in @{'hd/manifest.txt'=$hd; 'all.sfx'=$kept}.GetEnumerator()) {
+    $dest = Join-Path $library $doc.Key
+    [IO.File]::WriteAllLines($dest,[string[]]$doc.Value)
+    $items[$doc.Key] = (Read-GameHash $dest).ToLowerInvariant()
 }
 $rows = foreach ($entry in $items.GetEnumerator()) { $entry.Value + '  ' + $entry.Key }
 [IO.File]::WriteAllLines((Join-Path $library 'SHA256SUMS'),[string[]]$rows)

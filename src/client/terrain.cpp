@@ -231,10 +231,25 @@ struct Terrain::Layer {
         return true;
     }
 };
-bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome) {
+bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible) {
     auto& layer=layers.at(int(biome));
     if (!layer) layer=std::make_shared<Layer>();
-    return layer->refresh(r,world,biome) && SDL_RenderTexture(r,layer->texture.get(),nullptr,&bounds);
+    if (!layer->refresh(r,world,biome)) return false;
+    // Software renderers can scale the entire map before clipping it. At
+    // 300% that would be 6144 x 6144 even in a small window. Snap to whole
+    // tiles so camera motion and rounding retain the same sample grid.
+    if (visible.w<=0 || visible.h<=0)
+        return SDL_RenderTexture(r,layer->texture.get(),nullptr,&bounds);
+    const float dx=bounds.w/width,dy=bounds.h/height;
+    auto first=[](float v){return std::max(0,int(std::floor(v))-1);};
+    auto last=[](float v,int n){return std::min(n,int(std::ceil(v))+1);};
+    const int x=first((visible.x-bounds.x)/dx),y=first((visible.y-bounds.y)/dy);
+    const int w=last((visible.x+visible.w-bounds.x)/dx,width)-x;
+    const int h=last((visible.y+visible.h-bounds.y)/dy,height)-y;
+    if (w<=0 || h<=0) return true;
+    const SDL_FRect source{float(x*edge),float(y*edge),float(w*edge),float(h*edge)};
+    const SDL_FRect dest{bounds.x+x*dx,bounds.y+y*dy,w*dx,h*dy};
+    return SDL_RenderTexture(r,layer->texture.get(),&source,&dest);
 }
 Uint32 Terrain::color(Biome biome,int p) const {
     const auto& layer=layers.at(int(biome));

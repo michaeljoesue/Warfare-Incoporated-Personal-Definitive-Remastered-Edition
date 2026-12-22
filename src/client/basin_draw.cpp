@@ -46,7 +46,7 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
-    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome));
+    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y}));
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {

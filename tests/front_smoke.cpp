@@ -47,8 +47,9 @@ static void terrainTest(SDL_Renderer* r) {
     const SDL_FRect area{0,0,512,512};
     const int p=b::cell(10,10),q=b::cell(11,10);
     check(field.landscape(q,'~'),"river setup");
-    auto probe=[&](auto biome) {
-        check(surface.draw(r,field,area,biome),"terrain draw");
+    auto probe=[&](auto biome,SDL_FRect view=SDL_FRect{}) {
+        check(SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r),"clear ground");
+        check(surface.draw(r,field,area,biome,view),"terrain draw");
         SDL_Rect box{80,80,8,8};
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> sample(SDL_RenderReadPixels(r,&box),SDL_DestroySurface);
         check(bool(sample),"terrain readback");
@@ -64,6 +65,7 @@ static void terrainTest(SDL_Renderer* r) {
     for (auto biome:b::ui::biomes) {
         const auto before=field;
         const auto base=probe(biome);
+        check(probe(biome,{79.5f,79.5f,9,9})==base,"visible tiles match the complete map");
         values[int(biome)]=base;
         const auto plain=surface.color(biome,p);
         check(field==before && plain && surface.color(biome,q)!=plain,"terrain touched field");
@@ -347,6 +349,18 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(spot>=0,"room for the VTS");
     point(25,5); check(w.finished(0) && v.tool==b::vts,"far from base refused");
     point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts && v.tool<0,"placed");
+    {
+        auto scene=w;
+        auto& placed=*scene.get(scene.at(spot));
+        check(b::ui::placement(scene,placed,0)==0,"new building starts transparent");
+        scene.ticks+=b::buildUp/2;
+        check(std::abs(b::ui::placement(scene,placed,.5f)-.5f)<.0001f,"halfway through placement");
+        ++placed.born;
+        check(b::ui::placement(scene,placed,0)==1,"replacement does not inherit fade");
+        --placed.born;
+        scene.ticks+=b::buildUp-b::buildUp/2;
+        check(b::ui::placement(scene,placed,0)==1,"finished building is opaque");
+    }
     key(f,SDLK_F6); const auto later=w;
     key(f,SDLK_F5);
     check(bool(v.playback),"replay starts");
@@ -2545,6 +2559,9 @@ static void stabilityCheck(const std::filesystem::path& root) {
         }
         check(v.world.ticks==25*speed && debt==0,"speed independent of frame rate");
     }
+    for (const char* file:{"front.ini","match-1.sav","match-1.sav.previous","basin-v6.sav"})
+        std::filesystem::remove(path/file);
+    check(std::filesystem::remove(path),"stability fixture cleanup");
     std::printf("STABILITY UI clocks=12 guide_replay=ok keys=ok cancel=ok old_saves=protected\n");
 }
 void smoke(SDL_Renderer* r) {

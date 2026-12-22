@@ -95,7 +95,7 @@ void drawMenu(Canvas& c,const Front& f) {
     c.magnify(1);
     c.move(0,std::floor((H-basin::ui::designH)/2));
     c.box(84,60,46,8,amber);
-    c.label(145,56,"SINGLE PLAYER    /    T06.5",muted,2);
+    c.label(145,56,"SINGLE PLAYER    /    T06.8",muted,2);
     c.label(80,110,"COPPER",ivory,8);
     c.label(80,183,"CROSSING",amber,8);
     const char* title[]{"MAIN MENU","PLAY","SKIRMISH","STORY MISSIONS","CUSTOM MISSIONS","LOAD SAVED GAME","SAVE GAME",

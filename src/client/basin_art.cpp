@@ -187,22 +187,23 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                     if (!(tail>>word>>n>>word>>delay) || n<1 || n>32 || delay<0 || delay>255) break;
                     auto& strip=strips[code(k,id)];
                     for (int j=0;j<n;++j) {
-                        if (!std::getline(in,line)) break;
+                        if (!std::getline(in,line)) { problem(stem+".txt"); break; }
                         auto& f=strip.emplace_back();
                         std::istringstream rowInfo(line);
                         int index=-1,right=0,bottom=0,hold=0;
                         if (!(rowInfo>>word>>index>>word>>f.x>>f.y>>right>>bottom>>word>>hold) ||
                             index!=j || f.x< -256 || f.y< -256 || f.x>255 || f.y>255 ||
-                            right>256 || bottom>256 || hold<0 || hold>255) { ++missing; continue; }
+                            right>256 || bottom>256 || hold<0 || hold>255) { problem(stem+".txt"); continue; }
                         f.hold=1+hold+delay;
                         // An empty frame is a timed pause, not a lost PNG.
                         if (f.x==0 && f.y==0 && right==0 && bottom==0) {
                             f.blank=true; ++blanks; continue;
                         }
-                        if (right<=f.x || bottom<=f.y) { ++missing; continue; }
+                        if (right<=f.x || bottom<=f.y) { problem(stem+".txt"); continue; }
                         f.w=right-f.x; f.h=bottom-f.y;
-                        if (texture(r,classic/(stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png"),f)) ++loaded;
-                        else ++missing;
+                        const auto frameName=stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png";
+                        if (texture(r,classic/frameName,f)) ++loaded;
+                        else problem(frameName);
                     }
                 }
             }
@@ -347,7 +348,7 @@ static void temporaryIcon(SDL_Renderer* r,int k,float x,float y,Uint32 team) {
         bar(1,9,8,1,team); bar(1,10,2,3,steel); bar(7,10,2,3,steel);
         bar(11,11,3,2,team);
     } else {
-        // Twin barracks wings. Rank chevrons distinguish research from construction.
+        // Twin barracks wings and rank chevrons.
         for (int u:{0,8}) {
             bar(u,6,7,7,ink); bar(u+1,5,5,1,ink);
             bar(u+1,7,5,5,steel); bar(u+2,6,3,1,light);

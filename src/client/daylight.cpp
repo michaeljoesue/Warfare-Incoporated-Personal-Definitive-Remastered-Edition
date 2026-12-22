@@ -142,7 +142,8 @@ struct Lighting::Buffer {
                 !world.seen(v.side,a)) continue;
             const auto p=a.place(v.subTick);
             const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
-            const float f=lamps*intensity(a,v.art.shortage[a.side],ticks)*(portable(a.kind)?1.f:placement(world,a,v.subTick));
+            const float opacity=portable(a.kind)?1.f:placement(world,a,v.subTick);
+            const float f=lamps*intensity(a,v.art.shortage[a.side],ticks)*opacity;
             if (portable(a.kind)) {
                 const int delta=(a.dir-a.oldDir+12)%8-4;
                 const double face=a.next>=0 && a.motion.elapsed<4?
@@ -161,7 +162,7 @@ struct Lighting::Buffer {
                     const int state=int(2*a.hp<a.def().hp);
                     for (const auto& point:v.art.barracks.lamps(state,clock,!v.art.shortage[a.side])) {
                         const auto c=point.color;
-                        halo(v,x+point.x,y+point.y,point.radius,{float(c.r),float(c.g),float(c.b)},lamps);
+                        halo(v,x+point.x,y+point.y,point.radius,{float(c.r),float(c.g),float(c.b)},lamps*opacity);
                         // Only the low bench lamp reaches the walkway. The
                         // tower windows scatter light around their own frames.
                         if (point.byBench) glow(x+point.x-3,y+point.y+5,14,amber,f*.14f);
@@ -172,7 +173,7 @@ struct Lighting::Buffer {
                     glow(x+7,y+38,17,workLight,f*(.19f-.10f*clock.opening()));
                     glow(x+37,y+15,17,workLight,f*.19f);
                 } else {
-                    halo(v,x-13,y+25,7,ice,lamps*clock.reader()*.24f);
+                    halo(v,x-13,y+25,7,ice,lamps*opacity*clock.reader()*.24f);
                     halo(v,x+2,y+9,14,amber,f*.22f);
                     glow(x+2,y+36,17,workLight,f*(.19f-.10f*clock.opening()));
                     if (clock.frame>=0) for (int i=0;i<4;++i)
@@ -203,10 +204,10 @@ struct Lighting::Buffer {
                 // The short service lamp reaches the threshold only.
                 const auto door=fixed[YardLamp::service].lens;
                 pool({door,door},18,workLight,.38f);
-                halo(v,x+t.beacon.x,y+t.beacon.y,13,signal,art.beacon(clock,night)*.34f);
+                halo(v,x+t.beacon.x,y+t.beacon.y,13,signal,opacity*art.beacon(clock,night)*.34f);
                 // The welding arc has an independent supply.
-                glow(x+t.weld.x,y+t.weld.y,19,ice,night*t.arc*.25f);
-                halo(v,x+t.weld.x,y+t.weld.y,15,ice,night*t.arc*.29f);
+                glow(x+t.weld.x,y+t.weld.y,19,ice,opacity*night*t.arc*.25f);
+                halo(v,x+t.weld.x,y+t.weld.y,15,ice,opacity*night*t.arc*.29f);
             } else if (a.kind==generator) {
                 if (custom) {
                     const int state=int(2*a.hp<a.def().hp);
@@ -215,7 +216,7 @@ struct Lighting::Buffer {
                     for (const auto& point:art.lamps(state)) {
                         const float px=x+point.x,py=y+point.y,level=point.emission[clock.rotor];
                         if (point.tint==GeneratorLamp::signal)
-                            halo(v,px,py,point.radius,signal,art.beacon(clock,night)*.34f*level);
+                            halo(v,px,py,point.radius,signal,opacity*art.beacon(clock,night)*.34f*level);
                         // Only the two low sconces reach the ground. Aim each
                         // pool just ahead of its lens, away from the doorway.
                         else if (point.foot) {

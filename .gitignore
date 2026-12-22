@@ -24,6 +24,7 @@ __pycache__/
 *.o
 *.log
 *.wasm
+*.sav
 *.sav.bak
 *.sav*.previous
 sandbox-trial-*/
