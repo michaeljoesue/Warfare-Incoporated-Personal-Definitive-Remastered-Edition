@@ -202,7 +202,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
     fixture("piece.png");
     b::ui::Art multi;
     multi.sequences(r,docs);
-    check(multi.documents==1 && multi.images==1 && multi.frames==1 && multi.has(b::guard,18),"sequence references");
+    check(multi.documents==1 && !multi.completeSequences() && multi.images==1 && multi.frames==1 &&
+          multi.has(b::guard,18),"sequence references");
     const auto& layers=multi.strips.at(18).front();
     check(layers.x==-7 && layers.hold==4 && layers.overlays.size()==1 && layers.overlays.front().x==9,"layers and timing");
     check(SDL_SetRenderDrawColor(r,7,8,9,255) && SDL_RenderClear(r) &&
@@ -1206,9 +1207,10 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         check(barracks.lamps(2,{},true).empty() && barracks.lamps(3,{},true).empty(),"ruin or site glowed");
         for (const bool sharp:{true,false}) {
             v.art.sharp=sharp;
-            for (int k:{int(b::hrc),int(b::hq),int(b::generator),int(b::count)}) {
+            for (int k:{b::hrc,b::hq,b::generator}) {
                 check(!v.art.has(k,0) && v.art.portrait(r,k,105,105,0),"building portrait or old strip");
             }
+            check(!v.art.portrait(r,b::count,105,105,0),"unexpected portrait beyond roster");
         }
         v.art.sharp=true;
     }

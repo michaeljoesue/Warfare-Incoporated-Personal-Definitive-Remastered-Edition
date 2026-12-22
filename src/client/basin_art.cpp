@@ -90,6 +90,7 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
     return true;
 }
 }
+bool Art::completeSequences() const { return documents==int(std::size(sheets)); }
 void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
     for (auto [k,stem]:sheets) {
         const auto raw=bytes(dir/(std::string(stem)+".amx"),262144);

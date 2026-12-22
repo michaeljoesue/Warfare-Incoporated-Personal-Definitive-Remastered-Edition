@@ -83,8 +83,9 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
 #else
         (void)review;
 #endif
-        return ground && art.types==b::count && art.documents>=35 && !bad && !art.hd.broken &&
-            art.hd.packsRead>=19 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
+        // The current roster uses 18 HD packs. The retired radar pack is skipped.
+        return ground && art.types==b::count && art.completeSequences() && !bad && !art.hd.broken &&
+            art.hd.packsRead>=18 && hdShown>0 && decoded>=174 && decoded==mixer.library() &&
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }

@@ -74,6 +74,7 @@ struct Art {
     bool portrait(SDL_Renderer*,int kind,float x,float y,int side) const;
     bool once(SDL_Renderer*,int kind,int strip,float x,float y,int side,int age,bool keep=false) const;
     void sequences(SDL_Renderer*,const std::filesystem::path&);
+    bool completeSequences() const;
     bool tried=false;
     void load(SDL_Renderer* r);
     void loadFrom(SDL_Renderer* r,const std::filesystem::path& dir);
