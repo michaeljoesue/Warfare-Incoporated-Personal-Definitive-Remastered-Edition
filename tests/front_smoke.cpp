@@ -2255,7 +2255,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         }
     }
     {
-        // A Barracks job spans the weld wrap and finishes on a lit pose.
+        // A Barracks job spans the weld wrap and withdraws through lit poses.
         check(!w.order(testYard,b::hrc),"yard cycle order");
         const SDL_Rect area{176,276,432,432};
         for (int i=0;i<=360;++i) {
@@ -2276,7 +2276,11 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         v.subTick=0;
         const auto dry=YardClock::at(w,*w.get(testYard),0);
         check(w.finished(0) && dry.work==208 && dry.lift && !dry.welding() && !yard.lights(dry).arc,"HRC withdrawal");
+        v.subTick=.9f;
+        const auto lifted=YardClock::at(w,*w.get(testYard),v.subTick);
+        check(lifted.work==202 && lifted.lift && !lifted.welding() && !yard.lights(lifted).arc,"dry arc crossing");
         shot("yard-lift");
+        v.subTick=0;
         for (int i=0;i<16;++i) v.step();
         check(YardClock::at(w,*w.get(testYard),0).work==271,"HRC recovery");
         shot("yard-return");
