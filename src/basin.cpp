@@ -94,18 +94,10 @@ bool World::powered(const Actor& a) const {
     if (tower(a.kind)) return !grid(a.side).brownout();
     return true;
 }
-// OpenD2K's construction speed: 100 percent for one yard, 150 for two and
-// 200 for three or more. Short of power it falls to a half below 100
-// percent supply, a quarter below 50 and an eighth below 10.
+// As in the original, construction runs at one speed. More yards do not
+// hasten it and the yard needs no power.
 int World::constructionPace(int side) const {
-    int pace=0;
-    for (const auto& a:all) if (a.ready() && a.side==side && a.kind==hq) pace=pace==0?100:pace==100?150:200;
-    const auto g=grid(side);
-    if (g.load>0 && g.power<g.load) {
-        const int supply=g.power*100/g.load;
-        pace>>=supply<10?3:supply<50?2:1;
-    }
-    return pace;
+    return first(side,hq)?100:0;
 }
 const char* World::requirement(int side,int k) const {
     if (k<0 || k>=count || !active(side) || source(k)<0) return "NOT BUILT";
@@ -130,10 +122,9 @@ bool World::fits(int k,int p,int ignore) const {
     return true;
 }
 bool World::near(int side,int pos,int k) const {
-    // As in OpenD2K, some building of the side, towers and walls included,
-    // lies within two tiles of the footprint.
-    const int r=buildReach;
-    for (const auto& a:all) if (a.ready() && a.side==side && !portable(a.kind))
+    // Towers may stand one tile further out, but never extend the base.
+    const int r=buildReach(k);
+    for (const auto& a:all) if (a.ready() && a.side==side && !portable(a.kind) && !tower(a.kind))
         if (col(a.pos)<col(pos)+spec[k].w+r && col(a.pos)+a.def().w>col(pos)-r &&
             row(a.pos)<row(pos)+spec[k].h+r && row(a.pos)+a.def().h>row(pos)-r) return true;
     return false;
@@ -222,8 +213,6 @@ void World::signal(const Actor& a,int event) {
 }
 void World::retire(Actor& a,bool take,int owner) {
     const int prev=a.side;
-    // A yard lost with a building in hand pays back what it took.
-    if (a.kind==hq && a.n) book(prev,a.paid,true);
     if (a.id==escape.member) escape={};
     if (a.ready() && capacity(a.kind)) {
         const int share=team[prev].credits/std::max(1,grid(prev).depots);

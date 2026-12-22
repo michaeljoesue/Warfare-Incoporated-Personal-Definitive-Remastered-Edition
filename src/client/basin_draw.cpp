@@ -274,7 +274,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     if (off(v,x,y,225)) return false;
     const auto& w=v.world;
     const Color color=factionColor[a.side];
-    const float widthPx=a.def().w*32.f,heightPx=a.def().h*32.f;
+    const float widthPx=a.def().w*32.f;
     const float mid=x+widthPx*.5f;
     v.art.beat=v.subTick;
     const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
@@ -576,7 +576,7 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     if (v.tab==0) {
         c.label(1256,391,"BUILD, THEN PLACE",muted);
-        c.label(1256,411,"WITHIN 2 TILES",gold);
+        c.label(1256,411,"3 TILES   TOWER 4",gold);
     }
     for (int p=0;p<tiles;++p) {
         const int x=miniX+2*col(p), y=miniY+2*row(p);
@@ -615,7 +615,7 @@ void control(Canvas& c,View& v,Actor* a) {
         if (owner->n && owner->kind==hq) {
             const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);
             const int next=int(std::int64_t(cost(k))*std::min(full,owner->work+step)/full)-owner->paid;
-            const std::string label=owner->work>=full?"READY TO PLACE":!owner->enabled?"ON HOLD":!step?"NO POWER":
+            const std::string label=owner->work>=full?"READY TO PLACE":!owner->enabled?"ON HOLD":
                 s.credits<next?"NO FUNDS":job(k);
             c.label(1086,663,label+"   "+to_string(owner->paid)+"/"+to_string(cost(k)),gold);
             meter(c,1086,690,315,owner->work,full,owner->enabled?gold:muted);

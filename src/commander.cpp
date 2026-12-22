@@ -90,7 +90,7 @@ int Commander::place(const World& w,int kind) const {
     for (const auto& a:w.all) if (a.alive() && !portable(a.kind)) {
         const int under=a.def().h+int(factory(a.kind) || a.kind==processor)+int(factory(a.kind) || a.kind==processor);
         for (int y=0;y<under;++y) for (int x=0;x<a.def().w;++x) if (const int p=offset(a.pos,x,y);valid(p)) map[p]=1;
-        if (a.side==side && a.ready()) base.push_back(&a);
+        if (a.side==side && a.ready() && !tower(a.kind)) base.push_back(&a);
     }
     int anchor=at;
     const int to=guess(w);
@@ -109,7 +109,7 @@ int Commander::place(const World& w,int kind) const {
         const int slide=(count%2?1:-1)*((count+1)/2)*3;
         if (const int p=std::abs(col(to)-col(at))>std::abs(row(to)-row(at))?offset(anchor,0,slide):offset(anchor,slide,0);valid(p)) anchor=p;
     } else if (factory(kind)) anchor=front(w);
-    const int wide=spec[kind].w,high=spec[kind].h+int(factory(kind) || kind==processor),reach=buildReach;
+    const int wide=spec[kind].w,high=spec[kind].h+int(factory(kind) || kind==processor),reach=buildReach(kind);
     std::vector<std::pair<int,int>> list;
     for (int p=0;p<tiles;++p) if (far(p,at)<24) {
         const int x=col(p),y=row(p);

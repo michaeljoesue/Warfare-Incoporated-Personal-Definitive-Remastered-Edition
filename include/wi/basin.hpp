@@ -77,8 +77,9 @@ constexpr int cadence(int k) { return k==eagle?3:2; }
 constexpr int velocity(int k) {
     return k==trooper || k==hydra || k==rocket?85:k==broadsword || k==liberator || k==cyclops?128:256;
 }
-// A new building goes within two tiles of one the side already has.
-constexpr int buildReach=2;
+// As in the original: a new building within three tiles of the base, a
+// tower within four. Towers never extend the base.
+constexpr int buildReach(int k) { return tower(k)?4:3; }
 constexpr int dockIn=25,dockOut=25;
 constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return spec[k].price; }

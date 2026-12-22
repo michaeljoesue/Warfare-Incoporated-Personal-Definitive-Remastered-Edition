@@ -100,7 +100,7 @@ void building() {
     check(w.cancel(id) && w.cancel(id) && w.team[0].credits==5000 && !w.building(0),"refund");
     check(!w.order(id,generator),"generator again");
     run(w,125); check(w.finished(0) && w.team[0].credits==4250 && !w.grid(0).power,"finished in the yard");
-    check(w.place(0,cell(4,4)) && w.place(0,cell(3,9)) && w.finished(0),"placement rules");
+    check(w.place(0,cell(4,3)) && w.place(0,cell(3,9)) && w.finished(0),"placement rules");
     check(!w.place(0,cell(1,6)) && w.grid(0).power==40 && !w.building(0),"placed");
     check(!w.order(id,processor),"processor");
     run(w,187); check(!w.place(0,cell(4,6)),"place processor");
@@ -112,22 +112,21 @@ void building() {
     const int tower=w.spawn(0,rocket,cell(8,12));
     check(w.powered(*w.get(tower)),"tower guides itself");
     w.spawn(0,gatling,cell(8,14)); w.spawn(0,gatling,cell(9,14));
-    check(!w.powered(*w.get(tower)) && w.constructionPace(0)==50,"brownout");
+    check(!w.powered(*w.get(tower)) && w.constructionPace(0)==100,"brownout stops towers, not the yard");
     w.spawn(0,generator,cell(1,16));
     check(w.powered(*w.get(tower)) && w.constructionPace(0)==100,"recovered");
     auto yardAt=[&](){ for (int p=0;p<tiles;++p) if (row(p)>20 && w.fits(hq,p)) return w.spawn(0,hq,p); return 0; };
-    check(yardAt() && w.constructionPace(0)==150,"two yards");
-    check(yardAt() && yardAt() && w.constructionPace(0)==200,"three or more yards");
-    // Within two tiles of any building, towers included.
-    check(w.near(0,cell(10,14),gatling) && !w.near(0,cell(13,14),gatling),"two tiles");
+    check(yardAt() && yardAt() && w.constructionPace(0)==100,"more yards are not faster");
+    // Original reach: towers never extend the base.
+    check(w.near(0,cell(10,14),gatling) && !w.near(0,cell(11,14),gatling) && !w.near(0,cell(10,14),generator),"original reach");
     auto* base=w.get(id); base->hp-=10; base->repair=1;
     const int credit=w.team[0].credits;
     run(w,10); check(base->hp==500 && w.team[0].credits>=credit-10,"repair");
     check(!w.order(id,gatling),"tower job");
     run(w,10);
     const int before=w.team[0].credits,owed=w.get(id)->paid;
-    check(owed>0 && w.erase(id) && w.team[0].credits==before+owed && !w.building(0),"a lost yard pays back");
-    std::cout<<"BASIN build=yard place=2tiles hold=ok refund=ok pace=100/150/200 towers=power\n";
+    check(owed>0 && w.erase(id) && w.team[0].credits==before && !w.building(0),"a lost yard keeps nothing");
+    std::cout<<"BASIN build=yard place=3tiles+tower4 hold=ok refund=ok pace=original towers=power\n";
 }
 void barracksDoor() {
     World w;
@@ -687,12 +686,11 @@ void originalRules() {
     check(w.grid(0).brownout() && !w.order(plant,eagle),"order without power");
     run(w,100); check(w.get(plant)->work==50,"half rate");
     w.spawn(0,generator,cell(2,2)); run(w,100); check(w.get(plant)->work==150,"full rate");
-    // OpenD2K's build reach: a gap of at most one tile to any building,
-    // the same for towers, which extend the base too.
+    // Build reach is three tiles, four for towers, and towers do not chain.
     World b; b.spawn(0,hq,cell(20,20));
-    check(b.near(0,cell(25,20),generator) && !b.near(0,cell(26,20),generator) && b.near(0,cell(25,20),gatling) &&
-          !b.near(0,cell(26,20),gatling),"build reach");
-    b.spawn(0,gatling,cell(25,20)); check(b.near(0,cell(27,20),gatling),"towers extend the base");
+    check(b.near(0,cell(26,20),generator) && !b.near(0,cell(27,20),generator) && b.near(0,cell(27,20),gatling) &&
+          !b.near(0,cell(28,20),gatling),"build reach");
+    b.spawn(0,gatling,cell(27,20)); check(!b.near(0,cell(29,20),gatling),"tower chain");
     // Targets: rockets prefer vehicles, machine guns prefer infantry.
     for (int k:{hydra,eagle}) {
         World t;
