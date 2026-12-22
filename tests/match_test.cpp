@@ -365,8 +365,28 @@ void workshop() {
     std::cout<<"WORKSHOP empty map=played fog=saved\n";
 }
 }
+// A player who switched sides may hold the computer's production. The
+// computer takes it off hold again instead of waiting forever.
+void heldProduction() {
+    auto m=Match::begin({Mode::skirmish,0,1,5000,2,3});
+    auto& w=m.world;
+    auto busy=[&]{
+        for (const auto& a:w.all) if (a.ready() && a.side==1 && factory(a.kind) && a.n) return true;
+        return false;
+    };
+    for (int i=0;i<12000 && !(busy() && w.building(1));++i) m.step();
+    int held=0;
+    for (auto& a:w.all) if (a.ready() && a.side==1 && factory(a.kind) && a.n && w.hold(1,a.queue[0])==1) ++held;
+    if (const int yard=w.building(1)) { w.cancel(yard); ++held; }
+    check(held>0,"nothing to hold");
+    const int trained=w.team[1].trained,built=w.team[1].builtCount;
+    for (int i=0;i<4000 && !w.result;++i) m.step();
+    for (const auto& a:w.all) if (a.ready() && a.side==1 && a.n) check(a.enabled,"production left on hold");
+    check(w.team[1].trained+w.team[1].builtCount>trained+built,"production resumed");
+    std::cout<<"HELD resumed="<<held<<"\n";
+}
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

@@ -192,8 +192,8 @@ struct Lighting::Buffer {
                 // high walkway lights end on the wall, inside the sprite.
                 const auto& fixed=art.lamps();
                 auto pool=[&](const YardLamp& light,float radius,Tint tint,float gain) {
-                    const auto p=light.ground;
-                    glow(x+p.x,y+p.y,radius,tint,f*gain*.55f);
+                    const auto spot=light.ground;
+                    glow(x+spot.x,y+spot.y,radius,tint,f*gain*.55f);
                     halo(v,x+light.lens.x,y+light.lens.y,std::min(14.f,radius*.68f),tint,f*gain*.48f);
                 };
                 pool(fixed[YardLamp::foot],20,amber,.52f);

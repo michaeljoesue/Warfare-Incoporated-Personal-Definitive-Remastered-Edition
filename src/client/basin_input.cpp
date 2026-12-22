@@ -343,8 +343,10 @@ void View::choose(int k) {
         say("HeadquartersConstruct"); tell("BUILDING   /   RIGHT CLICK HOLDS, AGAIN CANCELS");
         return;
     }
-    if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
+    // A held job goes on even if its requirement has since been lost, as it
+    // would have had it never been held.
     if (world.resume(side,k)) { tell("RESUMED   /   RIGHT CLICK HOLDS"); return; }
+    if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
     auto* a=focus();
     const int id=world.producer(side,k,a?a->id:0);
     if (const auto* error=world.order(id,k)) tell(error);

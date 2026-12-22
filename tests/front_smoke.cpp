@@ -283,8 +283,8 @@ static void artTest(SDL_Renderer* r,const std::filesystem::path& root) {
         auto put=[&](const char* name,const std::string& data){ std::ofstream(hd/name,std::ios::binary)<<data; };
         put("demo.hdp",pack);
         put("manifest.txt","# note\nstrip\tsri.anir\tjog 2\tpics=demo/a\tn=1\nstrip\tsri.anir\tjog 3\tpics=demo/b\tn=1\nstrip\tsri.anir\tjog 4\tpics=../demo/a\tn=1\n");
-        auto number=[](const std::string& doc,const std::string& strip){
-            return doc=="sri.anir" && strip.starts_with("jog ")?16+strip.back()-'0':-1; };
+        auto number=[](const std::string& sheet,const std::string& strip){
+            return sheet=="sri.anir" && strip.starts_with("jog ")?16+strip.back()-'0':-1; };
         multi.hd.load(hd,number);
         check(multi.hd.packsRead==1 && multi.hd.pictures==1 && multi.hd.broken==2 && multi.hd.has(18) && !multi.hd.has(19),"HD manifest");
         check(multi.show(r,b::guard,18,0,200,200,0,false,0) && color(203,207)==0x0074e8 && color(212,207)==0x5a5a5a,"HD west");
@@ -419,6 +419,16 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         rightItem(0); check(w.get(bar)->n==queued-1,"right click cancels one");
         item(0); check(w.get(bar)->enabled && w.get(bar)->n==queued-1,"left click resumes");
         rightItem(1); check(v.message=="NOT IN PRODUCTION","nothing to hold");
+        // A held truck can be resumed after its processor is lost.
+        item(8); const int truckShop=w.first(0,b::vts);
+        key(f,SDLK_SPACE); for (int i=0;i<10;++i) f.tick(); key(f,SDLK_SPACE);
+        rightItem(8);
+        bool truckHeld=false;
+        for (const auto& a:w.all) if (a.ready() && a.side==0 && a.kind==b::vts && a.n && a.queue[0]==b::bullpup) truckHeld|=!a.enabled;
+        check(truckShop && truckHeld,"truck on hold");
+        while (const int plant=w.first(0,b::processor)) w.erase(plant);
+        item(8);
+        for (const auto& a:w.all) if (a.ready() && a.side==0 && a.kind==b::vts && a.n && a.queue[0]==b::bullpup) check(a.enabled,"held truck resumes without a processor");
         w=later; panelTab(0);
     }
     key(f,SDLK_F4); check(w.fog==2 && !w.visible(0,b::cell(58,51)),"original fog");
