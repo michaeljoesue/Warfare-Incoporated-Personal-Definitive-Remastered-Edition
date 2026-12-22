@@ -2555,9 +2555,87 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     for (auto name:{"match-1.sav","match-1.sav.bak","match-3.sav"}) std::filesystem::remove(root/name);
     std::printf("BATTLE skirmish=ok saves=ok replay=ok missions=menu wide=ok\n");
 }
+// Resolve a real hit on the next update, through the same input as play.
+static void yardHit(basin::World& w,int victim,bool lethal) {
+    auto* yard=w.get(w.first(victim,basin::hq));
+    check(yard!=nullptr,"yard to hit");
+    if (lethal) yard->hp=1;
+    w.effects.push_back({basin::cyclops,1-victim,yard->pos,yard->pos,w.ticks,w.ticks+1,
+                         w.ticks+8,yard->id,basin::shot});
+}
+static void finishAndAlertCheck(const std::filesystem::path& path) {
+    bool reports=true;
+    for (int result:{1,2,3}) for (int speed:{0,1,8}) {
+        Front f(path);
+        f.start(f.setup);
+        auto& v=*f.field;
+        v.showArt=false;
+        if (result!=1) yardHit(v.world,0,true);
+        if (result!=2) yardHit(v.world,1,true);
+        v.recordFromHere();
+        Mixer audio;
+        audio.observe(f);
+        if (speed) {
+            v.speed=speed; key(f,SDLK_SPACE);
+            Uint64 debt=0;
+            f.advanceClock(80000000,speed,debt,[&]{ audio.observe(f); });
+        } else key(f,SDLK_PERIOD);
+        audio.observe(f);
+        check(v.world.ticks==1 && v.world.result==result && v.paused,"terminal update");
+        reports=reports && f.page==Page::finished;
+        // Compare the alert channel to exactly one result cue, including
+        // the next frame after the mixer's duplicate suppression window.
+        Mixer reference;
+        reference.cue(4,result==1?780.f:result==2?170.f:440.f,result==3?300:600);
+        Prefs p; p.gain={100,0,0,0,100,0};
+        std::array<float,2048> heard{},expected{};
+        for (int pass=0;pass<2;++pass) {
+            audio.mix(p,heard.data(),1024); reference.mix(p,expected.data(),1024);
+            check(heard==expected,"one result alert");
+            audio.observe(f);
+        }
+        if (f.page==Page::finished) {
+            f.choose(1);
+            check(f.page==Page::field && v.paused,"leave a single report");
+            key(f,SDLK_PERIOD);
+            check(f.page==Page::field,"concluded match does not reopen the report");
+        }
+    }
+    std::printf("FINISH single+1x+8x outcomes=3 report=%s audio=ok\n",reports?"ok":"FAILED");
+    Front f(path); f.sandbox(false);
+    auto& v=*f.field;
+    auto& w=v.world;
+    key(f,SDLK_F6);
+    yardHit(w,0,false); key(f,SDLK_PERIOD);
+    check(v.message.starts_with("BASE UNDER ATTACK"),"west alarm");
+    v.center(basin::cell(32,32)); key(f,SDLK_J);
+    const auto west=v.cam;
+    key(f,SDLK_F2);
+    const auto east=v.cam;
+    check(west.x!=east.x && west.y!=east.y,"different base cameras");
+    key(f,SDLK_J);
+    const bool isolated=v.cam.x==east.x && v.cam.y==east.y && v.voices.empty();
+    yardHit(w,1,false); key(f,SDLK_PERIOD);
+    key(f,SDLK_F2); v.center(basin::cell(32,32)); key(f,SDLK_J);
+    const bool remembered=v.cam.x==west.x && v.cam.y==west.y;
+    key(f,SDLK_F9);
+    check(w.ticks==0 && v.paused,"load pre-incident sandbox");
+    v.center(basin::cell(32,32)); const auto clear=v.cam;
+    key(f,SDLK_J);
+    const bool restored=v.cam.x==clear.x && v.cam.y==clear.y && v.voices.empty();
+    yardHit(w,0,false); key(f,SDLK_PERIOD);
+    const bool fresh=v.message.starts_with("BASE UNDER ATTACK") && v.voices.size()==1;
+    std::printf("ALERT isolated=%d remembered=%d restored=%d fresh=%d\n",isolated,remembered,restored,fresh);
+    yardHit(w,1,true); key(f,SDLK_PERIOD);
+    check(w.result==1 && f.page==Page::field && v.paused,"sandbox stays on field");
+    key(f,SDLK_SPACE); check(f.rate()>0,"sandbox continues");
+    check(reports && isolated && remembered && restored && fresh,"result page and per-side alerts");
+    std::filesystem::remove(path/"basin-v6.sav");
+}
 static void stabilityCheck(const std::filesystem::path& root) {
     const auto path=root/"stability";
     check(std::filesystem::create_directory(path),"isolate stability tests");
+    finishAndAlertCheck(path);
     Front f(path); f.fixedSeed=7;
     choose(f,0); choose(f,0); choose(f,0);
     check(f.page==Page::field && f.field && f.field->paused,"stability match");
