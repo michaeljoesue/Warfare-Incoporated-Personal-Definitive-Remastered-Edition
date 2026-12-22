@@ -1,4 +1,6 @@
 #include "front_audio.hpp"
+#include "yard.hpp"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -3004,12 +3006,156 @@ static void stabilityCheck(const std::filesystem::path& root) {
     check(std::filesystem::remove(path),"stability fixture cleanup");
     std::printf("STABILITY UI clocks=12 guide_replay=fog+cancel+mouse keys=ok cancel=hold+refund old_saves=protected\n");
 }
+
+// A synthetic Construction Yard pack in the shipped CY02 layout, so the
+// cloud can draw and time the material path without private art. The
+// 1024 tier is present but blank. Partial recomposition must give the same
+// pixels as recomposing every frame whole.
+static void syntheticYardCheck(SDL_Renderer* r,const std::filesystem::path& root) {
+    namespace fs=std::filesystem;
+    const auto dir=root/"synthetic-yard";
+    fs::create_directories(dir);
+    {
+        std::ofstream rig(dir/"rig.txt");
+        rig<<"Yard-T24\n";
+        for (int i=0;i<30;++i) rig<<(i<15?1.0-i/15.0:0.0)<<' ';
+        rig<<'\n';
+        for (int i=0;i<wi::basin::ui::GeneratorClock::coolPulse+wi::basin::ui::GeneratorClock::coolGap;++i)
+            rig<<(i<wi::basin::ui::GeneratorClock::coolPulse?0.5:0.0)<<' ';
+        rig<<'\n';
+        for (int i=0;i<7;++i) rig<<200+i*80<<' '<<300<<' '<<210+i*80<<' '<<700<<'\n';
+        for (int i=0;i<360;++i) rig<<300+i<<' '<<200<<' '<<400+i<<' '<<300<<' '<<410+i<<' '<<620<<' '<<350+i<<' '<<500<<' '<<(i%2?1:0)<<'\n';
+    }
+    auto put=[](std::vector<Uint8>& out,Uint32 v){ for (int k=0;k<4;++k) out.push_back(Uint8(v>>(8*k))); };
+    for (int size:{256,512,1024}) {
+        const auto folder=dir/(std::to_string(size)+"x"+std::to_string(size));
+        fs::create_directories(folder);
+        const int n=size*size;
+        for (const char* state:{"Normal","Damaged","Ruin"}) for (int night:{0,1}) {
+            std::vector<Uint8> base(std::size_t(21)*n);
+            std::vector<std::vector<Uint8>> records(390);
+            if (size<1024) {
+                for (int y=0;y<size;++y) for (int x=0;x<size;++x) {
+                    const int i=y*size+x;
+                    if (std::abs(x-size/2)+std::abs(y-size/2)>size*9/20) continue;
+                    const Uint8 tone=Uint8(night?60+x%40:120+x%60);
+                    base[4*i]=tone; base[4*i+1]=Uint8(tone+10); base[4*i+2]=Uint8(tone+20); base[4*i+3]=255;
+                    if (y>size/2) for (int k=0;k<3;++k) base[4*n+3*i+k]=Uint8(night*40);
+                    if (x>size*3/5) base[7*n+i]=200;
+                    if (std::hypot(x-size*.35,y-size*.35)<size*.05) for (int k=0;k<3;++k) base[8*n+3*i+k]=Uint8(night*180);
+                    if (std::hypot(x-size*.6,y-size*.7)<size*.06) {
+                        for (int k=0;k<3;++k) base[17*n+3*i+k]=Uint8(night*90);
+                        base[20*n+i]=120;
+                    }
+                }
+                const int w=size/16;
+                for (int work=1;work<360;++work) {
+                    auto& rec=records[std::size_t(work)];
+                    const int x0=size/4+(work*size/2)/360,y0=size/3;
+                    for (int y=y0;y<y0+w;++y) {
+                        put(rec,Uint32(4*(y*size+x0))); put(rec,Uint32(4*w));
+                        for (int x=0;x<w;++x) { rec.push_back(250); rec.push_back(200); rec.push_back(40); rec.push_back(255); }
+                    }
+                }
+                for (int fan=1;fan<30;++fan) {
+                    auto& rec=records[std::size_t(360+fan)];
+                    for (int y=size/5;y<size/5+4;++y) {
+                        put(rec,Uint32(4*(y*size+size/2+fan%8))); put(rec,16);
+                        for (int k=0;k<16;++k) rec.push_back(Uint8(fan*3));
+                    }
+                }
+            }
+            std::vector<Uint8> head{'C','Y','0','2'};
+            Uint32 at=4+392*4;
+            put(head,at); at+=Uint32(base.size());
+            for (int i=0;i<390;++i) { put(head,at); at+=Uint32(records[std::size_t(i)].size()); }
+            put(head,at);
+            std::ofstream out(folder/(std::string(state)+(night?"Night":"Day")+".bin"),std::ios::binary);
+            out.write(reinterpret_cast<const char*>(head.data()),std::streamsize(head.size()));
+            out.write(reinterpret_cast<const char*>(base.data()),std::streamsize(base.size()));
+            for (const auto& rec:records) out.write(reinterpret_cast<const char*>(rec.data()),std::streamsize(rec.size()));
+        }
+    }
+    wi::basin::ui::YardArt partial,whole;
+    partial.load(dir); whole.load(dir);
+    check(partial.ready() && whole.ready(),"synthetic yard pack");
+    whole.recomposeAll(true);
+    using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+    auto grab=[&] {
+        Surface s(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        check(bool(s),"synthetic yard readback");
+        Surface c(SDL_ConvertSurface(s.get(),SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+        return std::vector<Uint8>(static_cast<Uint8*>(c->pixels),static_cast<Uint8*>(c->pixels)+c->h*c->pitch);
+    };
+    double timed[2]{};
+    int frames=0;
+    for (float zoom:{1.f,2.f}) for (float dark:{0.f,1.f}) for (int f=0;f<48;++f) {
+        std::vector<Uint8> shots[2];
+        for (int pass=0;pass<2;++pass) {
+            auto& art=pass?whole:partial;
+            check(SDL_SetRenderScale(r,zoom,zoom) && SDL_SetRenderDrawColor(r,90,120,70,255) && SDL_RenderClear(r),"synthetic yard setup");
+            const auto start=std::chrono::steady_clock::now();
+            for (int i=0;i<3;++i) {
+                const double t=f*12.5/30+i*7;
+                wi::basin::ui::YardClock clock(t,i==2?0:60+t+i*13);
+                clock.stalled=f%17==5;
+                std::vector<wi::basin::ui::NightMask> masks;
+                check(art.draw(r,10.f+i*150,10.f,i==1?0:i,0,clock,dark,f%20<15,false,false,&masks),"synthetic yard draw");
+            }
+            check(SDL_FlushRenderer(r),"synthetic yard flush");
+            timed[pass]+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            shots[pass]=grab();
+        }
+        check(shots[0]==shots[1],"partial yard recomposition differs");
+        ++frames;
+    }
+    check(SDL_SetRenderScale(r,1,1),"synthetic yard reset");
+    std::printf("SYNTHETIC YARD frames=%d identical=ok partial=%.1fms whole=%.1fms\n",frames,timed[0]/frames,timed[1]/frames);
+    fs::remove_all(dir);
+}
+
+// CAPTURED, DEPLOYED and SOLD are signals. They are drawn after the night
+// lighting, in the same colour by day and by night.
+static void nightSignalCheck(SDL_Renderer* r,const std::filesystem::path& root) {
+    namespace b=wi::basin;
+    Front f(root);
+    choose(f,0); choose(f,3);
+    auto& v=*f.field;
+    auto& w=v.world;
+    v.reset(2); w.fog=0;
+    v.selected.clear();
+    const int at=b::cell(8,6);
+    const Uint32 tint=b::ui::factionColor[w.banner[0]];
+    auto count=[&](int phase,bool signal) {
+        w.light={phase,0};
+        w.effects.clear();
+        if (signal) w.effects.push_back({b::warehouse,0,at,at,w.ticks,w.ticks,w.ticks+12,0,b::taken});
+        v.until=0; v.subTick=0;
+        f.draw(r);
+        using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+        Surface s(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+        Surface c(SDL_ConvertSurface(s.get(),SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+        check(bool(c),"signal readback");
+        int n=0;
+        for (int y=0;y<c->h;++y) for (int x=0;x<c->w;++x) {
+            const auto* p=static_cast<Uint8*>(c->pixels)+y*c->pitch+4*x;
+            n+=p[0]==Uint8(tint>>16) && p[1]==Uint8(tint>>8) && p[2]==Uint8(tint);
+        }
+        return n;
+    };
+    const int day=count(b::Daylight::day,true)-count(b::Daylight::day,false);
+    const int night=count(b::Daylight::night,true)-count(b::Daylight::night,false);
+    check(day>40 && night==day,"signal darkened at night");
+    std::printf("SIGNALS day=%d night=%d\n",day,night);
+}
 void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     stabilityCheck(root);
     fieldCommandCheck(r,root,false);
     replayChecks(r,root,false);
+    syntheticYardCheck(r,root);
+    nightSignalCheck(r,root);
     { std::ofstream old(root/"front.ini"); old<<"WI-FRONT-9 1 0 1 1 0\n"; }
     Front f(root);
     check(f.prefs==Prefs{},"unknown settings ignored");
@@ -3017,6 +3163,12 @@ void smoke(SDL_Renderer* r) {
     choose(f,1);
     check(f.slots[0]=="EMPTY SLOT","empty slots");
     choose(f,0); check(f.note=="NO SAVED GAME THERE" && !f.field,"nothing to load");
+    {
+        // A damaged file of the current version is not reported as missing.
+        std::ofstream(root/"match-1.sav")<<"MATCH-5 0\nbroken";
+        choose(f,0); check(f.note=="SAVE FILE DAMAGED" && !f.field,"damaged save");
+        std::filesystem::remove(root/"match-1.sav");
+    }
     choose(f,slotCount); check(f.note=="NO SANDBOX SAVE" && !f.field,"no sandbox to load");
     key(f,SDLK_ESCAPE);
     {

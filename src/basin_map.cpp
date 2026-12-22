@@ -16,7 +16,8 @@ char World::surface(int p) const {
     // Route the old link through the two gaps between the outpost ridges.
     int x=col(p),y=row(p);
     if (y>=32) { x=width-1-x; y=height-1-y; }
-    if (y==11 || (x==12 && y>11 && y<=17) || (y==17 && x>=12 && x<=23) ||
+    // The yard stands on the first four tiles of the old link.
+    if ((y==11 && x>=7) || (x==12 && y>11 && y<=17) || (y==17 && x>=12 && x<=23) ||
         (x==23 && y>=17 && y<=31) || (y==31 && x>=23 && x<=32)) return '+';
     return '.';
 }

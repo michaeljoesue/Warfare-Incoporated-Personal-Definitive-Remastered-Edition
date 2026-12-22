@@ -441,6 +441,16 @@ void workshop() {
 }
 // A player who switched sides may hold the computer's production. The
 // computer takes it off hold again instead of waiting forever.
+// Both starts of a two-player field reveal the same amount of ground.
+void fairStart() {
+    for (int map=0;map<fields;++map) {
+        auto m=Match::begin({Mode::skirmish,map,1,5000,2,1});
+        int seen[4]{};
+        for (int p=0;p<tiles;++p) for (int side=0;side<m.world.sides();++side) seen[side]+=m.world.visible(side,p);
+        for (int side=1;side<m.world.sides();++side) check(seen[side]==seen[0],"uneven start vision");
+        std::cout<<"START "<<fieldNames[map]<<" vision="<<seen[0]<<"\n";
+    }
+}
 void heldProduction() {
     auto m=Match::begin({Mode::skirmish,0,1,5000,2,3});
     auto& w=m.world;
@@ -461,6 +471,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); fairStart(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

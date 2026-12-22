@@ -98,8 +98,9 @@ void Match::survey() {
     for (int side=0;side<world.sides();++side) if (const auto* base=world.get(world.first(side,hq))) {
         const int x=col(base->pos),y=row(base->pos);
         for (int p=0;p<tiles;++p) {
-            const bool known=setup.fourWay()?sq(2*(col(p)-x)-3)+sq(2*(row(p)-y)-3)<=sq(30):
-                                             sq(col(p)-x-1)+sq(row(p)-y)<=sq(15);
+            // Fifteen tiles around the middle of the 4x4 yard, in half tiles,
+            // so mirrored starts reveal the same ground.
+            const bool known=sq(2*(col(p)-x)-3)+sq(2*(row(p)-y)-3)<=sq(30);
             if (known) for (int i=0;i<world.sides();++i)
                 if (world.allied(side,i)) world.sight[p]|=1<<i;
         }

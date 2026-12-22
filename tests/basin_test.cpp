@@ -786,6 +786,32 @@ void unitHold() {
     check(!w.hold(0,eagle) && !w.hold(0,generator),"nothing to hold");
     std::cout<<"PLAY unit_hold=ok tail_first=ok refund="<<owed<<"\n";
 }
+// Mirrored buildings see mirrored ground, and the outpost layouts keep
+// roads and loading bays clear of the 4x4 yard.
+void layoutSymmetry() {
+    World w;
+    w.fog=2;
+    check(w.spawn(0,hq,cell(6,29)) && w.spawn(1,hq,cell(54,31)) &&
+          w.spawn(0,generator,cell(12,20)) && w.spawn(1,generator,cell(50,42)),"mirrored buildings");
+    w.reveal();
+    int seen[2]{},mirrored=0;
+    for (int p=0;p<tiles;++p) {
+        for (int side:{0,1}) seen[side]+=w.visible(side,p);
+        mirrored+=w.visible(0,p)!=w.visible(1,cell(width-1-col(p),height-1-row(p)));
+    }
+    check(seen[0]==seen[1] && !mirrored,"mirrored sight");
+    for (int preset:{0,1}) {
+        auto o=World::start(preset);
+        for (const auto& a:o.all) if (a.ready() && a.kind==hq)
+            for (int y=0;y<4;++y) for (int x=0;x<4;++x) check(o.surface(offset(a.pos,x,y))!='+',"road under the yard");
+        for (const auto& a:o.all) if (a.ready() && a.kind==processor)
+            for (int y=0;y<2;++y) for (int x=0;x<3;++x) {
+                const auto* b=o.get(o.at(offset(a.pos,x,2+y)));
+                check(!b || portable(b->kind),"processor bay blocked");
+            }
+    }
+    std::cout<<"LAYOUT sight="<<seen[0]<<"/"<<seen[1]<<" roads=clear bays=clear\n";
+}
 void saves() {
     auto w=World::start(1);
     run(w,80); resume(w,80);
@@ -930,7 +956,7 @@ int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
         CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
-        CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),
+        CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),CASE(layoutSymmetry),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
 #undef CASE
