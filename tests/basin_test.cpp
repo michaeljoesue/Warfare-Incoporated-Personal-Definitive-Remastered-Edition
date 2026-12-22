@@ -306,7 +306,7 @@ void combat() {
     w.paint(cell(7,3),-1); check(!w.deploy(truck),"overlap");
     w.get(truck)->hp=80; w.paint(cell(7,3),0);
     check(w.deploy(truck) && w.first(0,hq)==truck && w.get(truck)->hp==200,"deploy");
-    std::cout<<"BASIN roster=19 weapons=ok deploy=ok capture=ok\n";
+    std::cout<<"BASIN roster="<<int(count)<<" weapons=ok deploy=ok capture=ok\n";
 }
 void exceptions() {
     World w;
@@ -379,7 +379,7 @@ void integrated() {
         check(false,"formation arrival");
     }
     check(w.following+w.yields>0,"no fleet interaction");
-    std::cout<<"FIELD roles=12 gap=24 follow="<<w.following<<" yield="<<w.yields<<" legs="<<w.legs<<" resumed=ok\n";
+    std::cout<<"FIELD roles="<<(hrc-guard)<<" gap=24 follow="<<w.following<<" yield="<<w.yields<<" legs="<<w.legs<<" resumed=ok\n";
     auto s=World::start();
     check(s.fog && s.known(0,cell(3,9)) && !s.visible(0,cell(58,51)) && s.bases==3,"vision");
     const int h=s.first(0,hq);
