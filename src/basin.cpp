@@ -105,10 +105,19 @@ int World::first(int side,int k) const {
     return 0;
 }
 int World::producer(int side,int k,int preferred) const {
-    int best=0,backlog=queueMax+1;
+    int best=0,backlog=std::numeric_limits<int>::max();
     for (const auto& a:all) if (a.ready() && a.side==side && a.kind==source(k)) {
         if (a.id==preferred) return a.id;
-        if (a.n<backlog) { best=a.id; backlog=a.n; }
+        int load=a.n;
+        if (a.kind==hrc) {
+            // Respect explicit selection. For automatic orders, prefer an
+            // available queue with a clear bay over a shorter stalled queue.
+            bool open=false;
+            for (int x=0;x<a.def().w && !open;++x) open=fits(k,offset(a.pos,x,a.def().h));
+            const int rank=a.n>=queueMax?2:(!open || !a.enabled);
+            load+=rank*(queueMax+2)+int(a.recruit>=0);
+        }
+        if (load<backlog) { best=a.id; backlog=load; }
     }
     return best;
 }
@@ -296,6 +305,9 @@ bool World::sell(int id) {
     if (!a || !a->ready() || portable(a->kind) || a->kind==wall) return false;
     const int refund=a->def().price/2,side=a->side;
     while (a->n) cancel(id);
+    // A paid recruit is no longer in the queue, but has not joined the
+    // field yet. Only voluntary sale refunds it, never capture or combat.
+    if (a->recruit>=0) book(side,cost(a->recruit),true);
     signal(*a,salvaged); retire(*a); team[side].credits+=refund; ++team[side].lost;
     return true;
 }
@@ -335,13 +347,16 @@ int World::release(Actor& a,int k) {
             b->turret=b->dir*2;
         }
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }
-        if (valid(a.rally)) direct(id,a.rally);
-        else if (a.kind==hrc) {
-            // Use normal Atlas orders to leave room for the next recruit.
-            for (int dx:{0,-1,1,-2,2}) {
-                const int p=offset(b->pos,dx,1);
-                if (fits(k,p) && !ore[p] && !direct(id,p)) break;
-            }
+        const bool ordered=valid(a.rally) && !direct(id,a.rally);
+        if (a.kind==hrc && (!ordered || b->action==idle ||
+            (b->action==travel && approach(b->pos,a.rally)!=a.rally))) {
+            // A rally can become unusable between setting it and dispatch.
+            // Keep the marker for later recruits. Only assign a destination
+            // here; the existing walk-out and Atlas handle all movement.
+            const int ahead=offset(b->pos,0,1);
+            const int p=approach(b->pos,valid(ahead)?ahead:b->pos,true);
+            if (valid(p)) direct(id,p);
+            else stop(*b);
         }
         if (factory(a.kind)) { ++team[a.side].trained; signal(*b,built); }
         return id;
@@ -395,9 +410,8 @@ void World::produce(Actor& a) {
     // Factories run at half rate in a brownout.
     if (grid(a.side).brownout() && ticks%2) return;
     if (a.work<time) {
-        if (a.kind==hrc && !s.credits) return;
+        if (!a.canPayTraining(s.credits)) return;
         const int payment=cost(k)*(a.work+1)/time;
-        if (s.credits<payment-a.paid) return;
         book(a.side,payment-a.paid,false);
         a.paid=payment;
         if (++a.work<time) return;
@@ -409,10 +423,21 @@ void World::produce(Actor& a) {
     if (factory(a.kind) && a.repeat>=0 && !requirement(a.side,a.repeat)) a.queue[a.n++]=a.repeat;
 }
 
+bool World::blockedRally(const Actor& barracks,int dest) const {
+    if (barracks.kind!=hrc || !valid(dest)) return false;
+    if (rock[dest]) return true;
+    const auto* b=get(at(dest));
+    // Keep hostile targets legal and do not reveal hidden occupants.
+    return b && seen(barracks.side,*b) && allied(barracks.side,b->side) &&
+           (b->side!=barracks.side || !portable(b->kind));
+}
 const char* World::direct(int id,int dest,bool append,bool attackMove) {
     auto* a=get(id);
     if (!a || !a->ready() || !valid(dest) || rock[dest]) return "INVALID ORDER";
-    if (factory(a->kind)) { a->rally=dest; return nullptr; }
+    if (factory(a->kind)) {
+        if (blockedRally(*a,dest)) return "RALLY BLOCKED   /   CHOOSE OPEN GROUND";
+        a->rally=dest; return nullptr;
+    }
     if (dest==a->pos && a->next<0 && !append && !ore[dest]) { stop(*a); return nullptr; }
     auto* b=get(at(dest));
     // Hidden occupants cannot change the order, target id or feedback.
@@ -472,20 +497,39 @@ void World::move(Actor& a,int to,int range,int object) {
     }
 }
 // The place nearest to the goal that can be driven to, the goal itself if so.
-int World::approach(int from,int goal) const {
+int World::approach(int from,int goal,bool parking) const {
     std::vector<char> shut(tiles);
     for (int p=0;p<tiles;++p) shut[p]=char(rock[p]!=0);
     for (const auto& a:all) if (a.alive() && !portable(a.kind))
         for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x)
             if (const int q=offset(a.pos,x,y);valid(q)) shut[q]=1;
+    // Parking exclusions apply to the endpoint only. A recruit may walk
+    // through an exit, a friendly formation or an ore field on the way out.
+    std::vector<char> occupied;
+    if (parking) {
+        occupied.resize(tiles);
+        for (const auto& a:all) if (a.alive()) {
+            if (portable(a.kind)) {
+                occupied[a.pos]=1;
+                if (valid(a.next)) occupied[a.next]=1;
+                if (a.exitFrom>=0 && valid(a.goal)) occupied[a.goal]=1;
+            }
+            for (int j=0;j<exitRows(a.kind);++j) for (int i=0;i<a.def().w;++i)
+                if (const int q=offset(a.pos,i,a.def().h+j);valid(q)) occupied[q]=1;
+        }
+    }
     const auto solid=shut;
     std::vector<int> open{from};
     shut[from]=1;
-    int best=from;
+    int best=-1,score=std::numeric_limits<int>::max();
     for (std::size_t i=0;i<open.size();++i) {
         const int p=open[i];
-        if (p==goal) return goal;
-        if (dist(p,goal)<dist(best,goal)) best=p;
+        if (!parking || !occupied[p]) {
+            // Use ore only when there is no reachable bare ground.
+            const int n=dist(p,goal)+(parking && ore[p]?width*width+height*height:0);
+            if (!n) return p;
+            if (n<score) { best=p; score=n; }
+        }
         for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
             const int q=offset(p,x,y);
             // Corners cannot be cut.

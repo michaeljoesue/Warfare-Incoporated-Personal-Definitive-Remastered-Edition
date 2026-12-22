@@ -117,8 +117,8 @@ void World::route(const std::vector<atlas::Request>& intents) {
     }
     atlas::Fleet fleet(ground(*this));
     // Trucks and new units come and go here.
-    for (const auto& a:all) if (a.ready() && (a.kind==processor || factory(a.kind)))
-        for (int y=0;y<(a.kind==processor?2:1);++y) for (int x=0;x<a.def().w;++x)
+    for (const auto& a:all) if (a.ready() && exitRows(a.kind))
+        for (int y=0;y<exitRows(a.kind);++y) for (int x=0;x<a.def().w;++x)
             if (const int p=offset(a.pos,x,a.def().h+y);valid(p)) fleet.keepClear(col(p),row(p));
     std::vector<Actor*> units;
     std::vector<atlas::Request> batch;

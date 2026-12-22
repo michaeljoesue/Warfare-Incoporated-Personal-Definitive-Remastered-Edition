@@ -1,4 +1,4 @@
-#include "wi/basin.hpp"
+#include "wi/match.hpp"
 #include <iostream>
 #include <algorithm>
 #include <cmath>
@@ -244,6 +244,137 @@ void barracksDoor() {
     run(w,doorCycle);
     check(!a.dispatch && !a.n && w.team[0].trained==2 && w.safe(),"back to idle");
     std::cout<<"BARRACKS footprint=3x3 queue=ok cancel=ok stall=ok low_power=ok blocked=ok save=ok rally=ok\n";
+}
+World trainingGround(int y=10) {
+    World w;
+    check(w.spawn(0,hrc,cell(10,y)) && w.spawn(0,generator,cell(20,20)),"training ground");
+    return w;
+}
+void blockDoor(World& w) {
+    for (int x=10;x<=12;++x) check(w.spawn(0,guard,cell(x,13))!=0,"guard on exit");
+}
+void paidRecruits() {
+    for (int k:{guard,trooper,raider}) {
+        // Short by one credit, then spend the last credit. Even the next
+        // order being unfunded must not keep a paid soldier in the doorway.
+        for (bool blocked:{false,true}) {
+            auto w=trainingGround();
+            auto& funds=w.team[0];
+            const int bar=w.first(0,hrc);
+            const auto& a=*w.get(bar);
+            if (blocked) blockDoor(w);
+            funds.credits=cost(k)-1;
+            check(!w.order(bar,k) && !w.order(bar,trooper),"two orders");
+            run(w,230);
+            check(a.work<duration(k) && a.recruit<0 && !a.dispatch && !funds.trained,"short of final payment");
+            ++funds.credits;
+            run(w,duration(k)-a.work);
+            check(a.recruit==k && a.dispatch==1 && !funds.credits && a.n==1,"paid in full");
+            resume(w,30);
+            run(w,doorOpen);
+            if (blocked) {
+                run(w,80);
+                check(a.exitBlocked() && !funds.trained && !a.work,"paid and blocked, next order unfunded");
+                resume(w,15);
+                check(w.erase(w.at(cell(11,13))),"clear middle bay");
+                w.step();
+            }
+            check(funds.trained==1 && a.recruit<0 && w.at(cell(11,13)) &&
+                  w.get(w.at(cell(11,13)))->kind==k,"release with zero credits");
+            run(w,240);
+            check(!a.dispatch && a.n==1 && !a.work && !a.paid && funds.trained==1 &&
+                  funds.spent==cost(k) && !funds.credits && w.safe(),"only the next order stalls");
+        }
+        for (int t:{199,200,206,207,270}) {
+            auto w=trainingGround();
+            int bar=w.first(0,hrc);
+            if (t==270) blockDoor(w);
+            check(!w.order(bar,k) && !w.order(bar,trooper),"sale orders");
+            run(w,t);
+            const int delivered=int(t==207),charged=delivered*cost(k);
+            check(w.sell(bar) && !w.sell(bar),"only one sale");
+            run(w,40);
+            check(w.team[0].trained==delivered && w.team[0].credits==5500-charged &&
+                  w.team[0].spent==charged,"refund exactly the undelivered orders");
+        }
+    }
+    auto w=trainingGround();
+    int bar=w.first(0,hrc);
+    check(!w.order(bar,guard),"before capture");
+    run(w,200);
+    int thief=w.spawn(1,raider,cell(9,10));
+    check(thief && !w.direct(thief,cell(10,10)),"take barracks");
+    run(w,40);
+    check(w.get(bar)->side==1 && w.team[0].credits==4850 && !w.team[0].trained &&
+          !w.team[1].trained && w.get(bar)->recruit<0,"capture is not sale");
+    std::cout<<"BARRACKS zero-cash=6 sale=15 capture=ok\n";
+}
+void barracksQueues() {
+    auto train=[](World& w,int n,bool mixed=false) {
+        int id=w.first(0,hrc);
+        auto& a=*w.get(id);
+        const int before=w.team[0].credits;
+        int price=0;
+        for (int i=0;i<n;++i) {
+            int k=mixed?i%3:guard;
+            check(!w.order(id,k),"train queue");
+            price+=cost(k);
+        }
+        run(w,n*200+500);
+        std::cout<<"BARRACKS batch pos="<<a.pos<<" rally="<<a.rally<<" trained="<<w.team[0].trained<<"/"<<n<<"\n";
+        check(w.team[0].trained==n && !a.n && a.recruit<0 && !a.dispatch &&
+              before-w.team[0].credits==price && w.safe(),"all paid orders delivered");
+    };
+    for (int map=0;map<fields;++map) {
+        auto m=Match::begin({Mode::skirmish,map,1,5000,2,1});
+        auto& w=m.world;
+        const int yard=w.first(0,hq),p=w.get(yard)->pos;
+        for (int k:{generator,hrc}) {
+            check(!w.order(yard,k),"map construction");
+            run(w,duration(k));
+            check(!w.place(0,k==generator?offset(p,-1,-2):offset(p,-3,0)),"map placement");
+        }
+        train(w,12);
+        Match copy;
+        check(decode(encode(m),copy) && copy==m,"map training save");
+    }
+    for (int scenario=0;scenario<7;++scenario) {
+        auto w=trainingGround(scenario==1?60:10);
+        const int bar=w.first(0,hrc),target=cell(25,25);
+        if (scenario==2) for (int x=8;x<=14;++x) check(w.paint(cell(x,14),50),"ore outside door");
+        if (scenario>=3) check(!w.direct(bar,target),"open rally");
+        if (scenario==3) {
+            check(w.spawn(0,hq,cell(24,24)) && w.blockedRally(*w.get(bar),target),"rally covered later");
+            check(w.direct(bar,cell(24,24)) && w.get(bar)->rally==target,"reject occupied rally");
+        }
+        if (scenario==4) {
+            for (int dx:{-1,1}) for (int axis:{0,1})
+                check(w.paint(offset(target,axis?dx:0,axis?0:dx),-1),"seal rally");
+        }
+        if (scenario>=5) w.team[0].credits=25000;
+        if (scenario==6) check(!w.direct(bar,cell(11,13)),"near rally");
+        train(w,scenario==5?queueMax:12,scenario==5);
+    }
+    {
+        auto w=trainingGround();
+        int bar=w.first(0,hrc);
+        check(!w.order(bar,guard),"repeat");
+        w.get(bar)->repeat=guard;
+        run(w,3000);
+        check(w.team[0].trained==14 && w.get(bar)->recruit==guard && w.safe(),"repeat clears exits");
+    }
+    {
+        auto w=trainingGround();
+        int first=w.first(0,hrc),second=w.spawn(0,hrc,cell(17,10));
+        blockDoor(w);
+        check(second && !w.order(first,guard),"blocked producer");
+        run(w,240);
+        check(w.producer(0,guard,first)==first && w.producer(0,guard)==second,"automatic and explicit producer");
+        check(!w.order(w.producer(0,guard),guard),"automatic queue");
+        run(w,260);
+        check(w.get(first)->exitBlocked() && w.team[0].trained==1 && !w.get(second)->n,"free barracks trains");
+    }
+    std::cout<<"BARRACKS maps=3 edge=ok ore=ok rallies=ok repeat=ok automatic=ok\n";
 }
 void industry() {
     World w;
@@ -798,7 +929,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

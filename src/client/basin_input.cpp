@@ -240,6 +240,14 @@ void View::mapAction(int action) {
     adopt(std::move(next));
     tell("MAP LOADED   /   "+hint(wi::ui::pause)+" TO RUN");
 }
+namespace {
+std::string cancelled(int refund) {
+    return refund>0?"CANCELLED   /   "+std::to_string(refund)+" CR REFUNDED":"CANCELLED   /   NO CHARGE";
+}
+const char* waitingMessage(const Actor& a) {
+    return a.exitBlocked()?"ALREADY PAID   /   CLEAR THE EXIT":"ALREADY PAID   /   DISPATCHING";
+}
+}
 std::vector<Item> View::items() {
     std::vector<Item> list;
     auto add=[&](int k) {
@@ -255,16 +263,27 @@ std::vector<Item> View::items() {
         }
         // A unit shows its most advanced job and how many are queued.
         if (tab==1) {
-            int queued=0; bool head=false,running=false;
+            int queued=0,pending=0;
+            bool blocked=false,head=false,running=false,funded=false;
             for (const auto& b:world.all) if (b.ready() && b.side==side && factory(b.kind)) {
+                if (b.recruit==k) { ++pending; blocked|=b.exitBlocked(); }
                 for (int i=0;i<b.n;++i) queued+=b.queue[i]==k;
                 if (!b.n || b.queue[0]!=k) continue;
                 head=true; running|=b.enabled!=0;
+                funded|=b.enabled && (b.work==duration(k) || b.canPayTraining(world.team[side].credits));
                 progress=std::max(progress,std::min(1.f,float(b.work)/float(duration(k))));
             }
             held=head && !running;
-            if (queued) detail=std::string(held?"ON HOLD":head?std::to_string(int(progress*100))+"%":"QUEUED")+
-                               (queued>1?"   X"+std::to_string(queued):"");
+            if (pending) {
+                detail=blocked?"EXIT BLOCKED":"DISPATCHING";
+                if (pending>1 || queued) {
+                    detail=std::string(blocked?"BLOCK ":"PAID ")+std::to_string(pending);
+                    if (queued) detail+=" Q"+std::to_string(queued);
+                }
+            } else if (queued) {
+                detail=held?"ON HOLD":!head?"QUEUED":!funded?"NO FUNDS":std::to_string(int(progress*100))+"%";
+                if (queued>1) detail+="   X"+std::to_string(queued);
+            }
         }
         list.push_back({k,spec[k].name,detail,progress,held});
     };
@@ -444,15 +463,19 @@ void View::command(int which) {
         if (portable(a->kind) || !a->ready() || a->kind==wall || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
         else { a->repair=!a->repair; say(structureSound(a->kind,a->repair?"Repair":"AbortRepair")); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
     }
-    if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
+    if (which==3) {
+        const int refund=a->def().price/2+a->paid+(a->recruit>=0?cost(a->recruit):0);
+        if (world.sell(a->id)) tell("SOLD   /   "+std::to_string(refund)+" CR RETURNED");
+        else tell("CANNOT SELL");
+    }
     if (which==4) {
         const bool holding=a->kind==hq && a->n && a->enabled && a->work<duration(a->queue[0])*100;
-        const bool tail=a->n>1;
-        if (!world.cancel(a->id)) { tell("QUEUE EMPTY"); return; }
+        const int before=world.team[side].credits;
+        if (!world.cancel(a->id)) { tell(a->recruit>=0?waitingMessage(*a):"QUEUE EMPTY"); return; }
         if (!holding) say(a->kind==hq?"HeadquartersAbortConstruction":
                           a->kind==hrc?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
         tell(holding?"ON HOLD   /   "+hint(wi::ui::cancel)+" AGAIN CANCELS":
-             tail?"LAST JOB REMOVED":"CANCELLED   /   PAID COST REFUNDED");
+             cancelled(world.team[side].credits-before));
         if (tool>=0 && !brush && !world.building(side)) tool=-1;
     }
     if (which==5) {
@@ -666,10 +689,16 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         const int n=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();
         if (tab==1 && n<int(list.size())) {
+            const int before=world.team[side].credits;
             const int k=list[n].k,result=world.hold(side,k);
-            if (!result) { tell("NOT IN PRODUCTION"); return; }
+            if (!result) {
+                for (const auto& b:world.all) if (b.ready() && b.side==side && b.recruit==k) {
+                    tell(waitingMessage(b)); return;
+                }
+                tell("NOT IN PRODUCTION"); return;
+            }
             say(k<eagle?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
-            tell(result==1?"ON HOLD   /   RIGHT CLICK AGAIN CANCELS ONE":"ONE CANCELLED   /   PAID COST REFUNDED");
+            tell(result==1?"ON HOLD   /   RIGHT CLICK AGAIN CANCELS ONE":cancelled(world.team[side].credits-before));
             return;
         }
         if (!tab && n<int(list.size())) {

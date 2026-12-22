@@ -1405,6 +1405,37 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     shot("cancel-tail");
     advance(17);
     check(sample()==-1 && w.team[0].trained==3 && !a.n,"paid recruit completes");
+    if (!pictures) {
+        v.reset(2); v.tab=1;
+        const int bar=w.spawn(0,b::hrc,b::cell(10,10));
+        check(bar && w.spawn(0,b::generator,b::cell(20,20)),"training panel");
+        for (int x=10;x<=12;++x) check(w.spawn(0,b::guard,b::cell(x,13))!=0,"panel blockers");
+        v.selected={bar};
+        w.team[0].credits=b::cost(b::guard);
+        v.choose(b::guard); v.choose(b::trooper);
+        advance(200);
+        auto menu=v.items();
+        check(menu[0].detail=="DISPATCHING" && menu[1].detail=="NO FUNDS","separate paid and unfunded");
+        f.draw(r);
+        advance(80);
+        menu=v.items();
+        check(menu[0].detail=="EXIT BLOCKED" && menu[1].detail=="NO FUNDS","blocked visible in TRAIN");
+        f.draw(r);
+        click(f,1135,158,true);
+        check(v.message=="ALREADY PAID   /   CLEAR THE EXIT","paid order cannot be cancelled");
+        check(w.erase(w.at(b::cell(11,13))),"free exit");
+        advance(1);
+        check(w.team[0].trained==1 && v.items()[0].detail=="150 CR" &&
+              v.items()[1].detail=="NO FUNDS","zero balance dispatch");
+        advance(25);
+        w.team[0].credits=300;
+        v.choose(b::trooper); advance(20);
+        click(f,1307,158,true); click(f,1307,158,true);
+        check(v.message=="CANCELLED   /   NO CHARGE" && w.team[0].credits==270,"unpaid tail message");
+        click(f,1307,158,true);
+        check(v.message=="CANCELLED   /   30 CR REFUNDED" && w.team[0].credits==300,"refund message");
+        std::printf("BARRACKS panel=ok zero-cash=ok refund=ok\n");
+    }
     std::printf("BARRACKS T40 guard=480 dispatch=63 queued=63 stall=ok reader=ok cancel=ok trained=3\n");
 }
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {

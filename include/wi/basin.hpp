@@ -57,6 +57,8 @@ inline constexpr std::array<Spec,count> spec{{
 }};
 constexpr bool portable(int k) { return k<hrc; }
 constexpr bool factory(int k) { return k==hrc || k==vts; }
+// Space for units walking out and for trucks docking at a processor.
+constexpr int exitRows(int k) { return k==processor?2:int(factory(k)); }
 constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) || k==gatling || k==rocket; }
 constexpr bool turreted(int k) { return (k>=eagle && k<=liberator) || k==gatling || k==rocket; }
 constexpr bool tower(int k) { return k==gatling || k==rocket; }
@@ -118,6 +120,7 @@ struct Actor {
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int dispatch=0,recruit=-1,exitFrom=-1;
+    bool exitBlocked() const { return recruit>=0 && dispatch>doorOpen; }
     YardCycle yard;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     // pos is always the cell under the hull and next the one it will stop
@@ -159,6 +162,10 @@ struct Actor {
     void clearOrders();
     void onward();
     std::array<int,queueMax> queue{};
+    bool canPayTraining(int credits) const {
+        return n && (kind!=hrc || credits>0) &&
+               credits>=cost(queue[0])*(work+1)/duration(queue[0])-paid;
+    }
     bool alive() const { return id>0 && hp>0; }
     bool ready() const { return alive(); }
     const Spec& def() const { return spec[kind]; }
@@ -259,6 +266,7 @@ struct World {
     int at(int p) const;
     int first(int side,int kind) const;
     int producer(int team,int kind,int preferred=0) const;
+    bool blockedRally(const Actor& barracks,int dest) const;
     Grid grid(int side) const;
     bool powered(const Actor& a) const;
     const char* requirement(int side,int kind) const;
@@ -305,7 +313,7 @@ private:
     int score(const Actor& a,const Actor& b) const;
     void alarm(Actor& a,int assailant);
 
-    int approach(int from,int goal) const;
+    int approach(int from,int goal,bool parking=false) const;
     int findOre(const Actor& a) const;
     int findPlant(const Actor& a,int skip=0) const;
     void impacts();
