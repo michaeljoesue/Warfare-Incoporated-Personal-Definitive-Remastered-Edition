@@ -1438,10 +1438,16 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
     }
     std::printf("BARRACKS T40 guard=480 dispatch=63 queued=63 stall=ok reader=ok cancel=ok trained=3\n");
 }
+// Only remove files created inside a brand-new, isolated test folder.
+static void cleanTrialReplays(const std::filesystem::path& dir) {
+    for (const auto& item:basin::ui::listReplays(dir))
+        check(std::filesystem::remove(item.file),"trial replay cleanup");
+    std::filesystem::remove(dir/"replays");
+}
 static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
     namespace b=wi::basin;
     const auto folder=root/"replay-check";
-    std::filesystem::create_directories(folder);
+    check(std::filesystem::create_directory(folder),"isolated replay directory");
     auto show=[&](Front& f,const char* file) {
         if (pictures) frame(f,r,(root/file).string().c_str());
         else f.draw(r);
@@ -1538,6 +1544,9 @@ static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool 
     show(h,"replay-glacier.png");
     for (int i=0;i<1500 && h.field;++i) h.tick();
     check(!h.field && h.page==Page::replays && h.note=="REPLAY VERIFIED","loaded match verified with AI");
+    cleanTrialReplays(folder);
+    check(std::filesystem::remove(folder/"match-2.sav"),"trial replay save cleanup");
+    check(std::filesystem::remove(folder),"replay fixture cleanup");
     std::printf("REPLAY library=ok seek=ok steps=ok observer=ok damage=refused sandbox=ok loaded4=ok\n");
 }
 static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
@@ -2981,6 +2990,7 @@ static void stabilityCheck(const std::filesystem::path& root) {
     }
     for (const char* file:{"front.ini","match-1.sav","match-1.sav.previous","basin-v6.sav"})
         std::filesystem::remove(path/file);
+    cleanTrialReplays(path);
     check(std::filesystem::remove(path),"stability fixture cleanup");
     std::printf("STABILITY UI clocks=12 guide_replay=fog+cancel+mouse keys=ok cancel=hold+refund old_saves=protected\n");
 }
@@ -3116,6 +3126,7 @@ void smoke(SDL_Renderer* r) {
     artTest(r,root);
     sandboxCheck(r,root);
     battleCheck(r,root);
-    std::filesystem::remove(root);
+    cleanTrialReplays(root);
+    check(std::filesystem::remove(root),"smoke fixture cleanup");
 }
 }
