@@ -775,7 +775,7 @@ static void nightMaterialCheck(SDL_Renderer* r,wi::basin::ui::View& v) {
                 check(SDL_SetRenderScale(r,z,z) && SDL_SetRenderDrawColor(r,97,135,78,255) &&
                       SDL_RenderClear(r),"night test setup");
                 const bool drawn=yard?
-                    v.art.yard.draw(r,x,y,side,state,{age,side?39.375:0},sky.darkness,power,false,false,&masks):
+                    v.art.yard.draw(r,x,y,side,state,{age,side?189*12.5/30:0},sky.darkness,power,false,false,&masks):
                     v.art.reactor.draw(r,x,y,side,state,age,sky.darkness,power,false,false,&masks);
                 check(drawn && masks.size()==1,"missing night material coverage");
                 if (yard) {
@@ -1313,7 +1313,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     key(f,SDLK_V); v.until=0; f.draw(r); save("health-auto");
     key(f,SDLK_V); v.until=0;
     for (int pose:{0,38,189,270}) {
-        const double tick=pose*12.5/60;
+        const double tick=pose*12.5/30;
         while (w.ticks<int(tick)) v.step();
         v.subTick=float(tick-int(tick));
         check(b::ui::YardClock::at(w,*w.get(yard),v.subTick).work==pose,"crane pose");
@@ -1499,20 +1499,20 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int i=0;i<=2160;++i) {
         const double t=i*12.5/90;
         const YardClock work(t,t),idle(t);
-        check(work.work==i*2/3%360 && !idle.work && work.fan==i/3%30 &&
+        check(work.work==i/3%360 && !idle.work && work.fan==i/3%30 &&
               work.cool==i/3%38 && idle.cool==work.cool && idle.fan==work.fan && work.blink==GeneratorClock(t).blink,"yard independent clocks");
     }
     {
         auto fieldWorld=b::World::start();
         auto* yard=fieldWorld.get(fieldWorld.first(0,b::hq));
         check(yard && !fieldWorld.order(yard->id,b::generator,b::cell(1,6)),"yard job");
-        for (int paid:{39,47}) {
-            while (yard->work<paid && fieldWorld.ticks<100) fieldWorld.step();
+        for (int paid:{78,94}) {
+            while (yard->work<paid && fieldWorld.ticks<b::duration(b::generator)) fieldWorld.step();
             const auto running=YardClock::at(fieldWorld,*yard,0);
-            check(yard->work==paid && running.work==(paid==39?187:225) && running.welding() &&
+            check(yard->work==paid && running.work==(paid==78?187:225) && running.welding() &&
                   !b::ui::intensity(*yard,true,fieldWorld.ticks),"yard progress");
             // Insufficient for the next installment, including a nonzero balance.
-            fieldWorld.team[0].credits=paid==39?0:1;
+            fieldWorld.team[0].credits=paid==78?0:1;
             const auto held=YardClock::at(fieldWorld,*yard,.9f);
             fieldWorld.step();
             const auto paused=YardClock::at(fieldWorld,*yard,.9f);
@@ -1526,7 +1526,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         }
         check(fieldWorld.cancel(yard->id) && !YardClock::at(fieldWorld,*yard,.9f).work,"yard cancel");
     }
-    std::printf("YARD 4x4 work=60fps loop=6s fan=30fps beacon=shared stalls=dark resume=ok cancel=idle\n");
+    std::printf("YARD 4x4 work=30fps loop=12s fan=30fps beacon=shared stalls=dark resume=ok cancel=idle\n");
     for (int i=0;i<240;++i) {
         const GeneratorClock clock(i*12.5/60);
         const int phase=i/2%60;
@@ -1550,7 +1550,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             check(clock.blink==(second==1?15:0),"lamp period at speed");
             check(clock.cool==elapsedSeconds*30%38,"entrance phase across speed changes");
             const YardClock construction(w.ticks+v.subTick,w.ticks+v.subTick);
-            check(construction.work==elapsedSeconds*60%360 && construction.fan==0 &&
+            check(construction.work==elapsedSeconds*30%360 && construction.fan==0 &&
                   construction.cool==clock.cool && construction.blink==clock.blink,"yard speed change");
         }
         key(f,SDLK_TAB);
@@ -1913,7 +1913,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     for (int state:{0,1}) {
         const auto start=SDL_GetTicksNS();
         for (int i=0;i<360;++i) {
-            const YardClock pose(i/4.8,i/4.8);
+            const YardClock pose(i*12.5/30,i*12.5/30);
             check(pose.work==i && yard.draw(r,108,108,state,state,pose,.5f,true) &&
                   SDL_FlushRenderer(r),"yard material timeline");
         }
@@ -1972,7 +1972,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                   yardPixels(state,0,powered,isolated(0))==yardPixels(state,0,powered,isolated(12.5)),"yard night warning");
             check(yardPixels(state,0,powered,isolated(0))!=yardPixels(state,0,powered,isolated(1.25)),"yard fans stopped");
         }
-        const YardClock arc(12.5,39.375);
+        const YardClock arc(12.5,189*12.5/30);
         check(yard.lights(arc).arc>.9f && !yard.beacon(arc,1) &&
               yardPixels(state,1,false,arc)!=yardPixels(state,1,true,arc),"yard outage");
         // The weld moves with the camera projection. Sample its authored position.
@@ -1989,7 +1989,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         std::printf("YARD arc state=%d blackout_gain=%d\n",state,gain);
         check(gain>0,"missing weld during blackout");
         for (int work:{189,226}) for (float sky:{0.f,1.f}) for (bool powerOn:{false,true}) {
-            YardClock live(12.5,work/4.8),held=live;
+            YardClock live(12.5,work*12.5/30),held=live;
             held.stalled=true;
             const auto point=yard.lights(live).weld;
             const int cx=int(72+point.x),cy=int(72+point.y);
@@ -2012,7 +2012,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
         }
         std::printf("YARD weld state=%d passes=2 teams=4 day+night powered+outage stall=dark resume=identical\n",state);
     }
-    check(yardPixels(2,1,true,{39.375,39.375})==yardPixels(2,1,false,{}),"moving yard ruin");
+    check(yardPixels(2,1,true,{12.5,189*12.5/30})==yardPixels(2,1,false,{}),"moving yard ruin");
     smokeBoundary(r,v,root);
     nightMaterialCheck(r,v);
     // Compare fully covered edge pixels in the lit world with the same
@@ -2107,24 +2107,24 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     {
         // A real HRC job is long enough for a complete work loop. Sample at
-        // 60 Hz between simulation updates, including the first wrap.
+        // 30 Hz between simulation updates, including the first wrap.
         check(!w.order(testYard,b::hrc,b::cell(9,2)),"yard cycle order");
         const SDL_Rect area{176,276,432,432};
         for (int i=0;i<=360;++i) {
-            const double tick=i*12.5/60;
+            const double tick=i*12.5/30;
             while (w.ticks<int(tick)) v.step();
             v.subTick=float(tick-int(tick));
             const auto* actor=w.get(testYard);
             check(actor && actor->site && actor->work==int(tick),"yard cycle progress");
             const auto pose=YardClock::at(w,*actor,v.subTick);
-            check(pose.work==i%360 && pose.fan==i/2%30 && pose.cool==i/2%38,"yard cycle continuity");
+            check(pose.work==i%360 && pose.fan==i%30 && pose.cool==i%38,"yard cycle continuity");
             if (i==360) break;
             v.until=0; f.draw(r);
             std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> im(SDL_RenderReadPixels(r,&area),SDL_DestroySurface);
             const auto file=root/("yard-frame-"+std::to_string(i)+".png");
             check(im && SDL_SavePNG(im.get(),file.string().c_str()),"yard cycle capture");
         }
-        std::printf("YARD HRC 360 frames 6s work=wrapped fan=6turns cool=continuous\n");
+        std::printf("YARD HRC 360 frames 12s work=wrapped fan=12turns cool=continuous\n");
     }
     v.reset(2); v.cam.zoom=3; v.center(b::cell(10,7)); v.x=1050; v.y=99;
     w.light={1,0};
@@ -2136,9 +2136,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     w.light={2,0}; shot("yard-dusk");
     w.light={3,0}; shot("yard-night");
     for (int s:{0,1}) check(!w.order(w.first(s,b::hq),b::generator,b::cell(7+s*5,3)),"yard start");
-    for (int i=1;i<=40;++i) {
+    for (int i=1;i<=80;++i) {
         v.step();
-        if (i==20 || i==40) shot("yard-build-"+std::to_string(i));
+        if (i==20 || i==40 || i==62 || i==80) shot("yard-build-"+std::to_string(i));
     }
     v.subTick=0; shot("yard-work");
     const auto balance=w.team[1].credits;
@@ -2153,9 +2153,9 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     }
     w.get(w.first(1,b::hq))->hp=150;
     shot("yard-damaged");
-    for (int i=41;i<=125;++i) {
+    for (int i=81;i<=125;++i) {
         v.step();
-        if (i==62 || i==100 || i==120) shot("yard-build-"+std::to_string(i));
+        if (i==100 || i==120) shot("yard-build-"+std::to_string(i));
     }
     for (int s:{0,1}) {
         const auto* a=w.get(w.first(s,b::hq));

@@ -14,12 +14,12 @@
 namespace wi::basin::ui {
 YardClock::YardClock(double age,double progress) {
     // 12.5 ticks/s. Each fan has 30 poses per revolution. The independent
-    // 360-pose work loop takes 75 paid ticks at 60 Hz. Idle is pose zero.
+    // 360-pose work loop takes 150 paid ticks at 30 Hz. Idle is pose zero.
     const GeneratorClock shared(age);
     blink=shared.blink;
     cool=shared.cool;
     fan=int(std::fmod(std::max(0.,age),12.5)*30/12.5+1e-6)%30;
-    work=int(std::fmod(std::max(0.,progress),75.)*4.8+1e-6)%360;
+    work=int(std::fmod(std::max(0.,progress),150.)*30/12.5+1e-6)%360;
 }
 YardClock YardClock::at(const World& w,const Actor& a,float subTick) {
     double progress=0;
