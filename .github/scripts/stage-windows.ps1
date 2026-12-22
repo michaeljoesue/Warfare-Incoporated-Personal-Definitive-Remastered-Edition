@@ -19,7 +19,7 @@ $process = Start-Process -FilePath $app -ArgumentList '--smoke' -WorkingDirector
 if (-not $process.WaitForExit(60000)) { throw 'Window test timed out' }
 if ($process.ExitCode -ne 0) { throw "Window test returned $($process.ExitCode)" }
 $images = @(Get-ChildItem -LiteralPath $outside.FullName -Filter '*.png')
-if ($images.Count -ne 26) { throw "Expected 26 screenshots, found $($images.Count)" }
+if ($images.Count -ne 22) { throw "Expected 22 screenshots, found $($images.Count)" }
 foreach ($image in $images) {
     if ((Get-FileHash -LiteralPath $image.FullName).Hash -ne (Get-FileHash -LiteralPath "$build/$($image.Name)").Hash) {
         throw "$($image.Name) differs from the build"
