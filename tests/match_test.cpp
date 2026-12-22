@@ -502,6 +502,18 @@ void fairStart() {
         std::cout<<"START "<<fieldNames[map]<<" vision="<<seen[0]<<"\n";
     }
 }
+// The side passes of GLACIER PASS carry trucks to the ore behind them as
+// well as armies. Two tiles locked up with traffic both ways.
+void glacierPasses() {
+    auto m=Match::begin({Mode::skirmish,1,1,5000,2,1});
+    const auto& w=m.world;
+    for (int y:{21,22,23,40,41,42}) for (int half:{0,1}) {
+        int open=0;
+        for (int x=half?40:13;x<(half?51:24);++x) open+=!w.rock[cell(x,y)];
+        check(open>=4,"GLACIER side pass too narrow");
+    }
+    std::cout<<"GLACIER passes\n";
+}
 void heldProduction() {
     auto m=Match::begin({Mode::skirmish,0,1,5000,2,3});
     auto& w=m.world;
@@ -522,6 +534,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); fairStart(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }
