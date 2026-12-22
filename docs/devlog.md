@@ -6,6 +6,7 @@
 - Delta Reach、Glacier Pass、Ember Basin 三张地图分别有 694、640、668 格满矿。每方一座建造厂起步。旧遭遇战测试图已撤下，沙盒编辑器保留 TwinFords 示例。默认矿石每 100 秒生长，也可选 200 秒或关闭。
 - 阵营归属和配色分开记录。盟友共享视野，不互攻、不占领，经济独立。各台电脑只指挥自己，选择敌对席位侦察，最后存活的队伍获胜。战场继续用现有寻路、建造和采矿系统。
 - 新遭遇战存档 MATCH-5 保存全部席位和开局设置，可以读取 MATCH-4 旧对局。重开旧对局使用同人数的新图。详细操作见 [遭遇战说明](skirmish.txt)。
+- [大厅与对局云端回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51055542331)覆盖 2、3、4 人配置和三张图的三档难度。24 场跨难度对战全部结束。Glacier Pass 四人混战前 3500 个更新周期中，三台电脑之间记录到 169 发射击。
 
 ## 2026-12-22 · ACME Construction Yard T48 Lite
 

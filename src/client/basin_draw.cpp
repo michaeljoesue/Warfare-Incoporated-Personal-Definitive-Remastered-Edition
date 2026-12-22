@@ -523,9 +523,10 @@ void control(Canvas& c,View& v,Actor* a) {
     if (!free) {
         c.box(1272,20,144,48,edge);
         for (int i=0;i<w.sides();++i) {
-            const auto color=w.active(i)?factionColor[v.world.banner[i]]:muted;
+            const bool out=!w.active(i) || (w.sides()==2 && w.result && w.result!=i+1);
+            const auto color=out?muted:factionColor[v.world.banner[i]];
             c.box(1282+34*i,28,22,6,color);
-            c.label(1282+34*i,46,!w.active(i)?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
+            c.label(1282+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
         }
     } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
     constexpr const char* titles[]{"BUILD","TRAIN","SPAWN","TOOLS"};

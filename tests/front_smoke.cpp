@@ -1189,7 +1189,23 @@ static void fourPlayerCheck(SDL_Renderer* r,const std::filesystem::path& root,bo
     choose(f,0); choose(f,0);
     choose(f,2);
     check(f.setup.map==1 && f.overview && f.setup.players()==4,"four way menu");
-    if (pictures) frame(f,r,(root/"rivers-menu.png").string().c_str());
+    if (pictures) {
+        frame(f,r,(root/"glacier-menu.png").string().c_str());
+        choose(f,3);
+        choose(f,10); choose(f,34);
+        choose(f,15); choose(f,35);
+        choose(f,20); choose(f,36);
+        choose(f,25); choose(f,37);
+        choose(f,11); choose(f,31);
+        choose(f,16); choose(f,32);
+        choose(f,21); choose(f,31);
+        choose(f,26); choose(f,32);
+        choose(f,14); choose(f,32);
+        choose(f,10);
+        frame(f,r,(root/"ember-menu.png").string().c_str());
+        f.setup=Setup{Mode::skirmish};
+        choose(f,2);
+    }
     choose(f,0);
     check(f.field && f.field->match.setup.fourWay() && f.field->world.sides()==4 && f.field->paused,"four way launch");
     auto& v=*f.field;
@@ -2138,6 +2154,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
         std::printf("YARD arc state=%d blackout_gain=%d\n",state,gain);
         check(gain>0,"missing weld during blackout");
+        std::array<std::vector<Uint8>,8> uniforms;
+        for (int i=0;i<8;++i) {
+            uniforms[i]=yardPixels(state,0,true,{},b::paintBase+i);
+            for (int j=0;j<i;++j) check(uniforms[j]!=uniforms[i],"duplicate yard team color");
+        }
+        std::printf("LOBBY YARD state=%d unique_team_colors=8\n",state);
         for (int work:{189,226}) for (float sky:{0.f,1.f}) for (bool powerOn:{false,true}) {
             YardClock live(12.5,work*12.5/30),held=live;
             held.stalled=true;
@@ -2150,7 +2172,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             check(live.work==work && live.welding() && !held.welding() && yard.lights(held).arc==0 &&
                   cx>=3 && cx<141 && cy>=3 && cy<141,"weld fixture");
             const auto original=yardPixels(state,sky,powerOn,live);
-            for (int side=0;side<b::maxSides;++side) {
+            for (int side=0;side<b::paintEnd;++side) {
                 const auto lit=yardPixels(state,sky,powerOn,live,side);
                 const auto stopped=yardPixels(state,sky,powerOn,held,side);
                 int delta=0;
@@ -2164,7 +2186,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                 check(yardPixels(state,sky,powerOn,live,side)==lit,"weld did not resume at held pose");
             }
         }
-        std::printf("YARD weld state=%d passes=2 teams=4 day+night powered+outage stall=dark resume=identical\n",state);
+        std::printf("YARD weld state=%d passes=2 sandbox=4 skirmish=8 day+night powered+outage stall=dark resume=identical\n",state);
     }
     check(yardPixels(2,1,true,{12.5,189*12.5/30})==yardPixels(2,1,false,{}),"moving yard ruin");
     smokeBoundary(r,v,root);

@@ -176,7 +176,7 @@ void Front::lobbyDraw(SDL_Renderer* r) const {
     Canvas c(r,screen.density);
     c.move(std::floor((screen.w-1440)/2),std::floor((screen.h-900)/2));
     c.box(0,0,1440,900,ink);
-    for (int i=0;i<32;++i) c.line(760+i*24,0,602+i*24,112,0x12262e);
+    for (int i=0;i<32;++i) c.line(760.f+i*24,0,602.f+i*24,112,0x12262e);
     c.box(west,42,7,57,honey);
     c.label(82,40,"SKIRMISH",paper,5);
     c.label(83,90,"SINGLE PLAYER    /    BATTLE SETUP",mint);
@@ -208,7 +208,7 @@ void Front::lobbyDraw(SDL_Renderer* r) const {
         c.label(west+5,y+17,to_string(j+1),!available?dim:j==slotIndex?mint:paper,2);
         if (!available) {
             c.box(west+44,y,738,50,0x102127);
-            for (int t=0;t<44;++t) c.line(108+t*16,y+32,120+t*16,y+17,0x19333a);
+            for (int t=0;t<44;++t) c.line(108.f+t*16,y+32,120.f+t*16,y+17,0x19333a);
             continue;
         }
         for (int k=0;k<5;++k) {

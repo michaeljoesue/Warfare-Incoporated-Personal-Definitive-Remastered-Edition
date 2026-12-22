@@ -133,18 +133,18 @@ void drawMenu(Canvas& c,const Front& f) {
             info(m->title(),std::string("COMPUTERS   /   ")+to_string(m->world.sides()-1)+" CPU","GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
         case Page::finished: {
             const auto& w=m->world;
-            if (!m->setup.legacy || m->setup.fourWay()) {
+            if (w.sides()>2) {
                 auto row=[&](int i) {
                     if (i>=w.sides()) return std::string{};
                     return std::string(basin::sideName(w,i))+(w.alliance[i]?" T"+to_string(w.alliance[i]):"")+
                         " "+to_string(w.team[i].kills)+"K "+(w.active(i)?"IN":"OUT");
                 };
                 info(std::string(w.result==1?"VICTORY":w.result==2?"DEFEAT":"DRAW")+"   /   "+clock(w.ticks),
-                     row(0)+"    "+row(1),row(2)+"    "+row(3),m->title()+"   /   K = KILLS");
+                     row(0)+"  "+row(1),row(2)+"  "+row(3),m->title()+"   /   K = KILLS");
                 break;
             }
-            auto line=[&](int s) { const auto& t=w.team[s]; return to_string(t.kills)+" KILLS  "+to_string(t.trained)+" TRAINED  "+to_string(t.delivered)+" CR"; };
-            info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW","WEST  "+line(0),"EAST  "+line(1),m->title()); break;
+            auto line=[&](int s) { const auto& t=w.team[s]; return to_string(t.kills)+"K   "+to_string(t.trained)+" UNITS   "+to_string(t.delivered)+" CR"; };
+            info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW",std::string(basin::sideName(w,0))+"  "+line(0),std::string(basin::sideName(w,1))+"  "+line(1),m->title()); break;
         }
         case Page::options:
             info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.",f.hot(rateKey)+" CHANGES SPEED IN THE GAME."); break;
