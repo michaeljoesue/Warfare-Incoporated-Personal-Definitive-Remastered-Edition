@@ -61,7 +61,9 @@ class Fleet {
     int w,h;
     std::vector<Body> cars;
     struct Order {
-        int goal=-1,age=0;
+        int goal=-1;
+        // Rebuilt from this dispatch's stationary members, never saved separately.
+        int longestWait=0;
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
         // A crowd fills its formation from the far side, so nobody parks in
@@ -111,7 +113,7 @@ class Fleet {
     bool passing(bool stalledTrucks=false);
     // Priority inheritance. A blocked driver of a senior order hands its
     // claim down the chain of cars in front, back to the nearest vacancy.
-    static constexpr int lane=8,patience=7,hold=40,overdue=60;
+    static constexpr int lane=8,patience=7,hold=40,overdue=60,starved=2*overdue;
     std::vector<int> lead,claim,pressed;
     bool senior(int group,int other) const;
     bool pushable(int car,int group) const;

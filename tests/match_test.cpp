@@ -30,40 +30,18 @@ Match two(int index,int level,int fog,int seed) {
 int duel(int map,int a,int b,int seed,int& longest) {
     auto m=two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
-    int peak=0,unit=0,where=-1,goal=-1,tick=0,order=0,victim=0,kind=0;
-    std::string area;
     while (!m.world.result && m.world.ticks<75000) {
         m.step();
         if (m.world.result) break;
         w.think(m.world);
-        for (const auto& x:m.world.all) if (x.alive() && portable(x.kind) && x.wait>peak) {
-            peak=x.wait; unit=x.id; where=x.pos; goal=x.goal; tick=m.world.ticks;
-            order=x.action; victim=x.target; kind=x.kind;
-            if (peak>=250 && peak%50==0) {
-                area.clear();
-                for (int j=-5;j<=5;++j) {
-                    for (int i=-5;i<=5;++i) {
-                        const int p=offset(x.pos,i,j);
-                        const auto* b=valid(p)?m.world.get(m.world.at(p)):nullptr;
-                        area+=!valid(p)||m.world.rock[p]?'#':!b?'.':b->id==x.id?'@':!portable(b->kind)?'B':
-                              b->side!=x.side?'E':b->next>=0?'>':b->action==idle?'i':b->goal==x.goal?'s':b->wait>=50?'w':char('0'+b->action);
-                    }
-                    area+='/';
-                }
-            }
-        }
-        longest=std::max(longest,peak);
+        // A column can start again just before a sampling boundary.
+        for (const auto& x:m.world.all) if (x.alive() && portable(x.kind)) longest=std::max(longest,x.wait);
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
             Match copy;
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
-    if (peak>=120 || a==b)
-        std::cout<<"QUEUE "<<map<<"/"<<a<<b<<"/"<<seed<<" wait="<<peak<<" at="<<tick
-                 <<" id="<<unit<<" kind="<<kind<<" loc="<<col(where)<<","<<row(where)
-                 <<" action="<<order<<" to="<<col(goal)<<","<<row(goal)<<" target="<<victim
-                 <<" end="<<m.world.result<<" "<<area<<std::endl;
     return m.world.result;
 }
 void recovery() {
@@ -192,27 +170,32 @@ void mapTraffic() {
     checkColumn(w,"DELTA corner");
 }
 void historicalTraffic() {
-    mapTraffic();
-    int wait=0;
-    for (int seed:{1,2}) for (int map:{0,1}) {
-        int worst=0;
-        duel(map,2,2,seed,worst);
+    // Delta 2 and Glacier 1 previously stalled for 1150 and 698 ticks.
+    // Also retain the older Glacier 7 regression.
+    for (auto [map,seed]:{std::pair{0,2},std::pair{1,1},std::pair{1,7}}) {
+        int wait=0;
+        const int result=duel(map,2,2,seed,wait);
+        std::cout<<fieldNames[map]<<" hard/hard seed="<<seed<<" result="<<result<<" max_wait_ticks="<<wait<<std::endl;
+        check(result==1 || result==2,"historical duel did not finish");
+        check(wait<500,"base or pass queue regression");
     }
-    const int result=duel(1,2,2,7,wait);
-    std::cout<<"GLACIER PASS hard/hard seed=7 result="<<result<<" max_wait_ticks="<<wait<<"\n";
-    check((result==1 || result==2) && wait<1500,"GLACIER PASS seed 7 queue regression");
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
     for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map)
         for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b) {
-            const int won=duel(map,a,b,seed,longest);
+            int wait=0;
+            const int won=duel(map,a,b,seed,wait);
+            longest=std::max(longest,wait);
+            if (wait>=250 || (map==1 && a==2 && b==1 && seed==2))
+                std::cout<<fieldNames[map]<<" "<<levelNames[a]<<"/"<<levelNames[b]<<" seed="<<seed<<" max_wait_ticks="<<wait<<std::endl;
             check(won==1 || won==2,"every battle ends");
             higher+=int(won==(a>b?1:2)); ++battles;
         }
     std::cout<<"LADDER battles="<<battles<<" higher="<<higher<<" longest wait="<<longest*2/25<<"s\n";
     check(higher*4>=battles*3,"a higher level is stronger");
-    check(longest<1500,"somebody waited too long");
+    // Hard vs normal on Glacier (seed 2) reached 732 ticks.
+    check(longest<500,"somebody waited too long");
 }
 void traffic() {
     // A tank asleep in the loading bay is moved on and the truck gets in.
@@ -472,6 +455,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

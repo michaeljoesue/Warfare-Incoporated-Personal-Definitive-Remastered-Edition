@@ -147,8 +147,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout) {
     for (int i=0;i<int(cars.size());++i) {
         const int g=cars[i].group;
         ++strength[g]; lead[g]=std::min(lead[g],i);
-        if (!cars[i].moving() && cars[i].wait>=2*overdue)
-            orders[g].age=std::max(orders[g].age,cars[i].wait);
+        if (!cars[i].moving()) orders[g].longestWait=std::max(orders[g].longestWait,cars[i].wait);
         pressed[i]=live[i].goal>=0?std::max(0,live[i].press-1):0;
     }
     // A stopped leader reserves its cell but the centre of its formation
@@ -277,9 +276,7 @@ void Fleet::wave(Order& o) {
     // A short queue can be followed normally. Once it stalls, charge for
     // entering occupied tiles even inside the same formation. An alternative
     // lane can then descend around the jam instead of feeding its tail.
-    const bool jam=std::any_of(cars.begin(),cars.end(),[&](const Body& a) {
-        return &orders[a.group]==&o && !a.moving() && a.wait>=overdue;
-    });
+    const bool jam=o.longestWait>=overdue;
     int seeking=0;
     for (int i=0;i<int(cars.size());++i) {
         const auto& a=cars[i];
@@ -589,9 +586,10 @@ bool Fleet::passing(bool stalledTrucks) {
 
 bool Fleet::senior(int g,int other) const {
     const bool a=orders[g].goal>=0,b=orders[other].goal>=0;
-    if (a!=b) return a;
-    if (orders[g].age!=orders[other].age) return orders[g].age>orders[other].age;
-    return lead[g]<lead[other];
+    // Keep the winning direction stable until opposing columns have
+    // crossed. Changing it every time the oldest vehicle advances
+    // reverses the flow repeatedly at a single-tile gate.
+    return a!=b?a:lead[g]<lead[other];
 }
 
 bool Fleet::pushable(int j,int g) const {
@@ -606,12 +604,13 @@ bool Fleet::pushable(int j,int g) const {
 void Fleet::claimLanes() {
     // Do not let a continuous stream of new arrivals rebook the mouth
     // of a pass before the oldest column has a chance to enter it.
-    for (int i:priority) if (pressed[i]>0 || cars[i].wait>=2*overdue) {
+    for (int i:priority) if (pressed[i]>0 || cars[i].wait>=starved) {
         const int g=cars[i].group;
         const auto& o=orders[g];
         int k=seats[i];
         if (o.goal<0 || o.distance[k]==inf) continue;
-        for (int n=0;n<lane && o.step[k]!=k;++n) {
+        const int ahead=pressed[i]>0?lane:1;
+        for (int n=0;n<ahead && o.step[k]!=k;++n) {
             k=o.step[k];
             if (claim[k]<0 || senior(g,claim[k])) claim[k]=g;
         }
@@ -630,7 +629,7 @@ bool Fleet::push(int i) {
     // friendly column. Keep normal precedence for opposing columns. A
     // stationary shooter, worker or unit under a hold order is not a vacancy.
     auto canYield=[&](int c) {
-        return a.wait>=2*overdue && cars[c].wait>=overdue && !cars[c].moving() &&
+        return a.wait>=starved && cars[c].wait>=overdue && !cars[c].moving() &&
                live[c].team==live[i].team && live[c].goal>=0 && !live[c].visitor &&
                !live[c].reach && c!=yielding;
     };
@@ -689,7 +688,7 @@ void Fleet::plan() {
     }
     const auto key=[&](int i) {
         const auto& a=cars[i];
-        const int rank=a.wait>=2*overdue?-a.wait:pressed[i]>0?lead[a.group]:inf;
+        const int rank=a.wait>=starved?-a.wait:(pressed[i]>0?lead[a.group]:inf);
         return std::tuple{rank,orders[a.group].goal<0?0:orders[a.group].distance[seats[i]],-a.wait,i};
     };
     std::sort(priority.begin(),priority.end(),[&](int a,int b){return key(a)<key(b);});
