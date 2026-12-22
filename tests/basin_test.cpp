@@ -25,6 +25,66 @@ int burst(World& w,int shooter,int target) {
     for (int t=0;t<9;++t) w.step();
     return before-w.get(target)->hp;
 }
+void stability() {
+    for (int room:{0,1,9,10,11,19,20,21}) {
+        World w;
+        w.spawn(0,generator,cell(2,8));
+        const int plant=w.spawn(0,processor,cell(4,4));
+        auto* truck=w.get(w.spawn(0,bullpup,cell(5,6)));
+        check(plant && truck,"remainder layout");
+        truck->action=haul; truck->cargo=100; truck->home=plant; truck->service=dockIn;
+        w.team[0].credits=3000-room;
+        w.step();
+        const int units=std::min(2,room/10);
+        check(truck->cargo==100-units && w.team[0].credits==3000-room+10*units &&
+              w.team[0].delivered==units*10,"fractional storage lost ore");
+        resume(w,4);
+        check(w.spawn(0,warehouse,cell(9,9)),"expand");
+        run(w,80);
+        check(truck->cargo==0 && w.team[0].delivered==1000,"odd load did not balance");
+    }
+    for (bool assigned:{false,true}) {
+        World w; w.team[0].credits=0;
+        const int reachable=w.spawn(0,processor,cell(2,15));
+        const int isolated=w.spawn(0,processor,cell(17,7));
+        for (int y=0;y<height;++y) check(w.paint(cell(15,y),-1),"divide plants");
+        auto* truck=w.get(w.spawn(0,bullpup,cell(12,9)));
+        check(reachable && isolated && truck,"two plants");
+        truck->action=haul; truck->cargo=100; truck->home=assigned?isolated:0;
+        w.step();
+        if (!assigned) check(truck->home==reachable,"ignored connected plant");
+        resume(w,140); run(w,900);
+        check(w.team[0].delivered==1000 && !truck->cargo && w.safe(),"stranded load");
+    }
+    {
+        World w;
+        auto* gate=w.get(w.spawn(0,replicator,cell(10,6)));
+        const int owner=w.spawn(0,dominion,cell(13,10)),opponent=w.spawn(1,dominion,cell(11,10));
+        check(gate && owner && opponent,"gate layout");
+        gate->enabled=0; run(w,30);
+        check(w.at(cell(13,10))==owner && w.at(cell(11,10))==opponent,"offline push");
+        gate->enabled=1; run(w,100);
+        check(w.at(cell(11,10))==opponent && !w.at(cell(13,10)),"hostile push");
+    }
+    for (bool advance:{false,true}) {
+        World w; w.fog=1;
+        const int car=w.spawn(0,eagle,cell(8,10)),dest=cell(20,10);
+        check(w.spawn(1,dominion,dest) && car,"fog layout");
+        w.reveal();
+        check(!w.direct(car,dest,false,advance) && w.get(car)->action==(advance?sweep:travel) &&
+              !w.get(car)->target && w.get(car)->goal==dest,"unknown tile revealed enemy");
+        check(!w.direct(car,dest,true,advance) && !w.get(car)->refs[0],"hidden contact queued");
+        w.fog=0;
+        check(!w.direct(car,dest) && w.get(car)->action==attack,"visible contact ignored");
+    }
+    for (int k:{eagle,gatling}) {
+        World w;
+        w.spawn(0,generator,cell(3,4));
+        const int car=w.spawn(0,k,cell(8,10)),victim=w.spawn(1,dominion,cell(10,10));
+        check(car && victim && burst(w,car,victim)==burstHit(k,dominion),"displayed burst");
+    }
+    std::cout<<"STABILITY capacity=8 cases balanced routes=divided+retarget replicator=owned fog=blind bursts=exact\n";
+}
 void solarClock() {
     Daylight d{Daylight::day,12,17};
     check(d.validAt(17) && !d.validAt(16) && d.position(17)==1 &&
@@ -727,7 +787,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(replicatorLane),CASE(cruise),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

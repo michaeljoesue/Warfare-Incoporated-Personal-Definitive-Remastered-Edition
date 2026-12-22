@@ -108,7 +108,7 @@ class Fleet {
     bool reserve(int car,int target) { return reserve(car,target,pos(target)); }
     bool reserve(int car,int target,Point stop);
     bool shift(int group,int car=-1);
-    bool passing();
+    bool passing(bool stalledTrucks=false);
     // Priority inheritance. A blocked driver of a senior order hands its
     // claim down the chain of cars in front, back to the nearest vacancy.
     static constexpr int lane=8,patience=7,hold=40,overdue=60;

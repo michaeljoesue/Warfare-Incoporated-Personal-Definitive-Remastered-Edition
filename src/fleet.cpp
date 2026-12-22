@@ -531,7 +531,7 @@ bool Fleet::shift(int g,int car) {
 
 // In a mutual standstill clear one opposing vehicle off the oldest
 // blocked driver's approach. Back up as many cells as the pullout needs.
-bool Fleet::passing() {
+bool Fleet::passing(bool stalledTrucks) {
     if (yielding>=0 && !escape.empty()) {
         if (reserve(yielding,escape.back())) { escape.pop_back(); ++yields; return true; }
         escape.clear();
@@ -542,6 +542,7 @@ bool Fleet::passing() {
     for (int i:priority) {
         const auto& a=cars[i];
         auto& o=orders[a.group];
+        if (stalledTrucks && (a.kind!=Kind::miner || a.moving() || a.wait<100)) continue;
         int k=seats[i];
         if (o.distance[k]==inf || o.bay[k]) continue;
         int blocker=-1;
@@ -549,7 +550,8 @@ bool Fleet::passing() {
         for (;;) {
             lane[k]=1;
             int j=owner[k];
-            if (j>=0 && !cars[j].moving() && cars[j].group!=a.group && blocker<0 && orders[cars[j].group].goal>=0) blocker=j;
+            if (j>=0 && !cars[j].moving() && cars[j].group!=a.group && blocker<0 && orders[cars[j].group].goal>=0 &&
+                (!stalledTrucks || (cars[j].kind==Kind::miner && live[i].team==live[j].team))) blocker=j;
             if (o.step[k]==k) break;
             k=o.step[k];
         }
@@ -705,5 +707,10 @@ void Fleet::plan() {
     }
     for (int g=0;g<int(orders.size()) && !any;++g) if (strength[g]>1) any=shift(g);
     if (!any && !pulling) passing();
+    // A convoy moving elsewhere must not suppress the normal paid-for
+    // pullout between two trucks stuck beside a depot or factory.
+    else if (any && yielding<0 && std::any_of(priority.begin(),priority.end(),[&](int i) {
+        return cars[i].kind==Kind::miner && !cars[i].moving() && cars[i].wait>=100;
+    })) passing(true);
 }
 }

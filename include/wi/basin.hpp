@@ -73,6 +73,9 @@ constexpr int hitOn(int from,int to) {
 }
 // Automatic weapons land three hits per burst and twin cannons two.
 constexpr int volleys(int k) { return k==eagle || k==gatling?3:k==liberator?2:1; }
+// Hit points removed by a complete burst, including per-round rounding.
+constexpr int burstHit(int from,int to) { return hitOn(from,to)/volleys(from)*volleys(from); }
+constexpr int oreValue=10;
 constexpr int cadence(int k) { return k==eagle?3:2; }
 constexpr int velocity(int k) {
     return k==trooper || k==hydra || k==rocket?85:k==broadsword || k==liberator || k==cyclops?128:256;
@@ -284,7 +287,7 @@ private:
 
     int approach(int from,int goal) const;
     int findOre(const Actor& a) const;
-    int findPlant(const Actor& a) const;
+    int findPlant(const Actor& a,int skip=0) const;
     void impacts();
     int release(Actor& a,int kind);
 };

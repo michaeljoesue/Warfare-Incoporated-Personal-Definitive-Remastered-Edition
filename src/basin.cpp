@@ -300,10 +300,10 @@ void World::produce(Actor& a) {
         if (a.hp==a.def().hp) a.repair=0;
     }
     if (a.freeMiner && release(a,bullpup)) a.freeMiner=0;
-    if (a.kind==replicator) {
+    if (a.kind==replicator && a.enabled) {
         // Keep the output bays clear even before anyone asks for a copy.
         for (int bay:{1,3}) if (auto* b=get(at(offset(a.pos,bay,4)));
-            b && portable(b->kind) && b->action==idle && b->next<0) {
+            b && b->side==a.side && portable(b->kind) && b->action==idle && b->next<0) {
             const int out=offset(b->pos,bay-2,1);
             if (valid(out) && !rock[out]) { b->action=travel; b->goal=out; }
         }
@@ -359,7 +359,9 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     if (factory(a->kind)) { a->rally=dest; return nullptr; }
     if (dest==a->pos && a->next<0 && !append && !ore[dest]) { stop(*a); return nullptr; }
     auto* b=get(at(dest));
-    if (b==a) b=nullptr;
+    // Until we have sight, a click is a ground order. Never expose a hidden
+    // occupant via the error message, target id or queued action.
+    if (b==a || (b && !seen(a->side,*b))) b=nullptr;
     if (!b && portable(a->kind) && !attackMove) {
         const auto* gate=get(at(offset(dest,0,1)));
         if (gate && gate->kind==replicator && dest==offset(gate->pos,2,-1) && seen(a->side,*gate))
@@ -381,7 +383,6 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         return nullptr;
     };
     if (b && b->side!=a->side && b->kind!=replicator) {
-        if (!seen(a->side,*b)) return "TARGET OUT OF SIGHT";
         if (a->kind==raider) {
             if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
@@ -491,14 +492,16 @@ int World::findOre(const Actor& a) const {
     }
     return -1;
 }
-int World::findPlant(const Actor& a) const {
+int World::findPlant(const Actor& a,int skip) const {
     int best=0,cost=1<<30;
     for (const auto& b:all) if (b.ready() && b.kind==processor && b.side==a.side) {
         const int door=offset(b.pos,1,2);
         int n=std::max(std::abs(col(door)-col(a.pos)),std::abs(row(door)-row(a.pos)));
         for (const auto& c:all) if (c.alive() && c.id!=a.id && c.home==b.id && c.kind==bullpup && c.action==haul) n+=8;
         if (b.id==a.home) n-=2;
-        if (n<cost) { cost=n; best=b.id; }
+        // Use the same terrain and no-corner-cutting reachability test as
+        // ground orders. Atlas still chooses and reserves every actual leg.
+        if (b.id!=skip && n<cost && approach(a.pos,door)==door) { cost=n; best=b.id; }
     }
     return best;
 }
@@ -552,11 +555,26 @@ void World::gather(Actor& a) {
     auto* home=get(a.home);
     if (!home || home->side!=a.side || home->kind!=processor || !home->ready()) {
         a.ticket=a.service=0;
+        // Throttle repeated searches when no pad is connected.
+        if (!a.home && a.wait && ticks%25!=a.id%25) return;
         a.home=findPlant(a);
+        a.wait=a.home?0:1;
         home=get(a.home);
         if (!home) return;
     }
-    const int pad=offset(home->pos,1,2);
+    int pad=offset(home->pos,1,2);
+    // A route may close after a truck has committed. Never interrupt service,
+    // skip a working bay because storage is full, or re-ticket a waiting tail.
+    if (a.next<0 && a.pos!=pad && a.wait>=100 && a.wait%50==0) {
+        const bool blocked=approach(a.pos,pad)!=pad;
+        const int next=blocked || !docked(home->id)?findPlant(a,home->id):0;
+        if (blocked || next) {
+            a.home=next; a.ticket=a.service=0; a.wait=next?0:1;
+            if (!next) return;
+            home=get(next);
+            pad=offset(home->pos,1,2);
+        }
+    }
     if (a.next>=0 || a.pos!=pad) {
         a.service=0;
         // The queue stands back so a departing truck always has a way out.
@@ -604,10 +622,10 @@ void World::gather(Actor& a) {
     }
     auto& s=team[a.side];
     const int room=grid(a.side).storage-s.credits;
-    if (room<=0) return;
-    // The last load fills the store to the brim.
-    const int payment=std::min(room,20);
-    s.credits+=payment; s.delivered+=payment; a.cargo=std::max(0,a.cargo-2); a.receipt=++receipts;
+    const int amount=std::min({room/oreValue,2,a.cargo});
+    if (amount<=0) return;
+    const int payment=amount*oreValue;
+    s.credits+=payment; s.delivered+=payment; a.cargo-=amount; a.receipt=++receipts;
 }
 bool World::fireAt(int id,int dest) {
     auto* a=get(id);
@@ -650,7 +668,7 @@ void World::fire(Actor& a,int pos,const Actor* enemy) {
 // What this weapon does per second against what is left of the target, plus
 // what the target does back, doubled once we are nearly in its reach.
 int World::score(const Actor& a,const Actor& b) const {
-    auto rate=[](int from,int to){ return interval(from)?hitOn(from,to)*100/interval(from):0; };
+    auto rate=[](int from,int to){ return interval(from)?burstHit(from,to)*100/interval(from):0; };
     const int far=b.range(a.pos),mine=rate(a.kind,b.kind);
     if (!mine) return -10000-far;
     int threat=rate(b.kind,a.kind);
