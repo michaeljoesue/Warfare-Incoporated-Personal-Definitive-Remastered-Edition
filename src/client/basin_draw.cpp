@@ -552,11 +552,11 @@ void control(Canvas& c,View& v,Actor* a) {
     for (float n:{1.f,2.f}) outline(c,ox-n,oy-n,v.mapW()+2*n-1,v.mapH()+2*n-1,edge);
     c.box(0,0,W,77,slate);
     button(c,24,20,40,48,"<",edge,paper,2);
-    const bool free=v.match.free(),tools=v.match.tools();
+    const bool free=v.match.free();
     const auto title=v.match.title();
     const bool brief=title.size()<8;
     c.label(83,brief?19.f:21.f,title,paper,brief?3:1);
-    c.label(84,brief?52.f:39.f,free?"SANDBOX   /   NO AI":v.match.story()?"STORY MISSION":v.match.setup.fourWay()?"FREE FOR ALL":"SKIRMISH",muted);
+    c.label(84,brief?52.f:39.f,free?"SANDBOX   /   NO AI":v.match.setup.fourWay()?"FREE FOR ALL":"SKIRMISH",muted);
     if (!free) c.label(84,55,levelNames[v.match.setup.level],gold);
     auto stat=[&](float x,const char* label,std::string value,Color tint) {
         c.label(x,17,label,muted); c.label(x,39,value,tint,2);
@@ -577,9 +577,9 @@ void control(Canvas& c,View& v,Actor* a) {
             c.box(1282+34*i,28,22,6,color);
             c.label(1282+34*i,46,!w.active(i)?"OUT":i?"AI"+to_string(i):"YOU",color);
         }
-    } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+(tools?" F2":""),factionColor[v.side],ink,2);
+    } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.side],ink,2);
     constexpr const char* titles[]{"BUILD","TRAIN","TECH","SPAWN","TOOLS"};
-    for (int j=0;j<(tools?5:3);++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
+    for (int j=0;j<5;++j) button(c,panel+69.f*j,oy,66,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
     int n=0;
     for (const auto& entry:v.items()) {
@@ -622,8 +622,6 @@ void control(Canvas& c,View& v,Actor* a) {
     }
     for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
         movingMarker(c,v.radarPoint(b),factionColor[b.side],v.screen.density);
-    if (const auto* story=v.match.story();story && valid(story->beacon) && !v.match.linked)
-        outline(c,miniX+2.f*col(story->beacon)-4,miniY+2.f*row(story->beacon)-4,9,9,w.ticks/6%2?gold:paper);
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
@@ -636,7 +634,7 @@ void control(Canvas& c,View& v,Actor* a) {
     if (v.tab==3) {
         button(c,1220,540,94,38,"< PREV",edge,paper);
         button(c,1318,540,96,38,to_string(v.page+1)+"/3 NEXT >",edge,paper);
-    } else button(c,1220,540,194,38,std::string(tools?"F4   ":"")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,tools?blue:muted);
+    } else button(c,1220,540,194,38,std::string("F4   ")+(w.fog==2?"CLASSIC FOG":w.fog?"MODERN FOG":"FULL VISION"),edge,blue);
     c.box(panel,594,344,131,slate);
     if (a) {
         const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
@@ -688,31 +686,6 @@ void control(Canvas& c,View& v,Actor* a) {
     for (int j=0;j<8;++j) button(c,panel+j%2*172.f,736+j/2*36.f,168,32,commands[j],j>=6?edge:slate,j==3?gold:paper);
     c.move(0,0);
 }
-void objectives(Canvas& c,const View& v) {
-    const auto* story=v.match.story();
-    if (!story) return;
-    const auto& m=v.match;
-    const float x=ox+10,top=oy+10,tall=14+22*float(story->goals.size());
-    c.box(x,top,372,tall,ink); c.box(x,top,3,tall,gold);
-    int deadline=0;
-    for (const auto& r:story->rules) if (r.when==When::clock && r.then==Then::lose) deadline=r.value;
-    float y=top+11;
-    for (const auto& g:story->goals) {
-        const bool done=m.done(g);
-        std::string state;
-        const int now=m.progress(g.when);
-        switch (g.when) {
-            case When::relayLost: state=to_string(now)+"%"; break;
-            case When::clock: state=timeText(std::max(0,g.value-now)); break;
-            case When::holding: state=done?"LINKED":now?to_string(now*100/g.value)+"%":timeText(std::max(0,deadline-m.world.ticks)); break;
-            default: if (g.value>0) state=to_string(std::min(g.value,now))+"/"+to_string(g.value);
-        }
-        c.box(x+12,y-1,9,9,done?blue:edge);
-        c.label(x+30,y,g.text,done?blue:paper);
-        c.label(x+360-8*float(state.size()),y,state,gold);
-        y+=22;
-    }
-}
 void overlay(Canvas& c,const View& v) {
     c.move(std::floor(v.shift()/2),std::floor((v.screen.h-designH)/2));
     if (v.report) {
@@ -743,7 +716,7 @@ void overlay(Canvas& c,const View& v) {
         outline(c,246,149,948,602,blue);
         c.label(286,185,v.match.title()+"   /   FIELD GUIDE",gold,3);
         const char* lines[]{
-            v.match.tools() && !v.match.setup.fourWay()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
+            !v.match.setup.fourWay()?"SPACE RUN    TAB SPEED    . ONE UPDATE    F2 TEAM":"SPACE RUN    TAB SPEED    . ONE UPDATE    ESC MENU",
             "DRAG SELECT    SHIFT ADD    A ALL    CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
             "CONSTRUCTION YARD   BARRACKS / VTS TRAIN   R&D UPGRADES",
@@ -751,7 +724,7 @@ void overlay(Canvas& c,const View& v) {
             "RAIDER TAKES BUILDINGS    DOMINION D DEPLOYS YARD",
             "RIGHT CLICK REPLICATOR   KEEP NORTH / SOUTH CLEAR",
             "SELECT A FACTORY THEN RIGHT CLICK TO SET ITS RALLY",
-            v.match.tools()?"SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP":"J LAST ALARM    END UNIT    B SIGNAL IN MISSION 2",
+            "SPAWN BYPASSES COST AND TECH    TOOLS CHANGE MAP",
             "F5 REPLAY   F6 SAVE   F9 LOAD   SHIFT+F9 BACKUP",
             "WHEEL ZOOMS   MIDDLE DRAG OR ARROWS PAN   HOME BASE",
             "G GUARD / ESCORT   P PATROL   F7 REPORT   F10 TERRAIN",
@@ -818,12 +791,6 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const auto& actor=*order[i].second;
         indicators(c,*this,actor,painted[i],alwaysBars || hovered==actor.id);
     }
-    if (const auto* story=match.story();story && valid(story->beacon) && !match.linked) {
-        const float reach=32.f*story->reach+16,bx=px(story->beacon)+16,by=py(story->beacon)+16;
-        const float pulse=float(world.ticks%25)*.3f;
-        outline(c,bx-reach,by-reach,2*reach,2*reach,gold); outline(c,bx-8-pulse,by-8-pulse,16+2*pulse,16+2*pulse,paper);
-        button(c,bx-34,by-reach-18,68,16,"BEACON",ink,gold);
-    }
     if (drag) {
         const auto at=toMap(x,y),b=base();
         outline(c,b.x+startX,b.y+startY,at.x-b.x-startX,at.y-b.y-startY,blue);
@@ -848,11 +815,10 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
     control(c,*this,a);
-    objectives(c,*this);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         world.sides()==4?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
-        std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.setup.fourWay()?"LAST BASE STANDING":match.tools()?"F2 TEAM   ESC MENU":"ESC MENU");
+        std::string(paused?"PAUSED   /   SPACE TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.setup.fourWay()?"LAST BASE STANDING":"F2 TEAM   ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
     if (auto* hover=world.get(hovered);hover && world.seen(side,*hover)) tip=std::string(factionName(world,hover->side))+"   "+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));

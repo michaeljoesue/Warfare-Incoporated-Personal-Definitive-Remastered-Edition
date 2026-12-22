@@ -385,7 +385,7 @@ void View::command(int which) {
         tell(restore(which==10)?"SANDBOX RESTORED   /   PAUSED":"SLOT MISSING OR INVALID");
         return;
     }
-    if (which==8 && (!match.tools() || match.setup.fourWay())) return;
+    if (which==8 && match.setup.fourWay()) return;
     clearTool();
     if (which==8) { side=(side+1)%world.sides(); selected.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }
@@ -556,8 +556,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_SPACE) paused=!paused;
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
         if (code==SDLK_PERIOD && paused && anchor) step();
-        if (code==SDLK_B && match.signal()) tell("SIGNAL SENT");
-        if (code==SDLK_F4 && match.tools()) {
+        if (code==SDLK_F4) {
             world.reveal(); world.fog=(world.fog+2)%3;
             tell(world.fog==2?"ORIGINAL FOG   /   EXPLORED GROUND STAYS VISIBLE":world.fog?"MODERN FOG   /   EXPLORED GROUND GOES DARK":"FULL MAP");
         }
@@ -636,7 +635,6 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (inside(x,foot,884,850,164,36)) { command(9); return; }
         if (inside(rx,y,panel,oy,345,42)) {
             const int n=int(rx-panel)/69;
-            if (n>2 && !match.tools()) return;
             tab=n; page=0; directive=0; tool=-1; brush=assault=false; until=0; return;
         }
         if (inside(rx,y,panel,144,344,290)) {
@@ -649,7 +647,6 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             clearTool(); page=1-page; until=0; return;
         }
         if (inside(rx,y,1220,540,196,38)) {
-            if (!match.tools()) return;
             if (tab!=3) { world.reveal(); world.fog=(world.fog+2)%3; return; }
             page=(page+(rx<1318?2:1))%3; tool=-1; return;
         }

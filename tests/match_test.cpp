@@ -188,30 +188,29 @@ void unattended() {
         std::cout<<"IDLE "<<m.title()<<" "<<levelNames[level]<<" "<<m.world.ticks*2/25<<"s\n";
     }
 }
-void stories() {
-    for (int n=0;n<missions;++n) for (int level=0;level<levels;++level) {
-        auto lost=Match::begin({Mode::story,n,level,3000,2,1});
-        while (!lost.world.result && lost.world.ticks<20000) lost.step();
-        check(lost.world.result==2,"a mission can be lost");
-        // The computer plays it as if it were a skirmish, so it may take a few tries.
-        Match m;
-        for (unsigned plan=1;plan<6 && m.world.result!=1;++plan) {
-        m=Match::begin({Mode::story,n,level,3000,2,1});
-        auto w=west(2,plan);
-        if (n==3) for (const auto& a:m.world.all) if (a.alive() && a.side==0 && (a.kind==eagle || a.kind==guard))
-            m.world.direct(a.id,mission(n).beacon,false,true);
-        while (!m.world.result && m.world.ticks<40000) {
-            m.step();
-            if (m.world.result) break;
-            if (n!=3 || m.linked) w.think(m.world);
-            if (n==1 && m.world.ticks>1500*(m.signals+1)) m.signal();
-            if (m.world.ticks%1000==0) { Match copy; check(decode(encode(m),copy) && copy==m,"mission save"); }
-        }
-        }
-        if (m.world.result!=1) std::cout<<"LOST "<<m.title()<<" "<<levelNames[level]<<" at "<<m.world.ticks*2/25<<"s\n";
-        check(m.world.result==1,"a mission can be won");
-        std::cout<<"MISSION "<<m.title()<<" "<<levelNames[level]<<" lost="<<lost.world.ticks*2/25<<"s won="<<m.world.ticks*2/25<<"s\n";
-    }
+// Saves from before the missions were taken out still load, except a story.
+std::uint32_t fnv(const std::string& s) {
+    std::uint32_t v=2166136261u;
+    for (unsigned char c:s) v=(v^c)*16777619u;
+    return v;
+}
+std::string legacy(const std::string& now,const char* mode=nullptr,int last=0) {
+    const auto a=now.find('\n'),b=now.find('\n',a+1);
+    auto numbers=now.substr(a+1,b-a-1);
+    if (mode) numbers=mode+numbers.substr(numbers.find(' '));
+    for (int i=0;i<19;++i) numbers+="0 ";
+    numbers+=std::to_string(last)+" ";
+    const auto body=numbers+now.substr(b);
+    return "MATCH-1 "+std::to_string(fnv(body))+"\n"+body;
+}
+void oldSaves() {
+    auto m=Match::begin({Mode::skirmish,1,1,5000,2,1});
+    for (int i=0;i<3000;++i) m.step();
+    Match copy;
+    check(encode(m).starts_with("MATCH-2 ") && decode(legacy(encode(m)),copy) && copy==m,"MATCH-1 skirmish save");
+    check(!decode(legacy(encode(m),"2"),copy),"MATCH-1 story save refused");
+    check(!decode(legacy(encode(m),nullptr,7),copy),"MATCH-1 mission numbers must be empty");
+    std::cout<<"OLD SAVES skirmish=loaded story=refused\n";
 }
 void files() {
     auto m=Match::begin({Mode::skirmish,1,2,10000,1,5});
@@ -247,14 +246,11 @@ void workshop() {
     for (int fog:{0,1,2}) { w.fog=fog; w.reveal(); check(decode(encode(m),copy) && copy==m,"save under any fog"); }
     for (int i=0;i<9000 && !w.result;++i) m.step();
     check(w.result==2 && w.safe(),"it still goes for the player");
-    auto story=Match::begin({Mode::story,0,1,3000,2,1});
-    story.world.fog=0;
-    check(!story.tools() && !decode(encode(story),copy),"missions keep their fog");
     std::cout<<"WORKSHOP empty map=played fog=saved\n";
 }
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { freeForAll(); files(); traffic(); honest(); workshop(); unattended(); stories(); if (argc==1) ladder(); }
+    try { freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) ladder(); }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

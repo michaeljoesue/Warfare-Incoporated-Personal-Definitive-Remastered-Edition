@@ -2397,12 +2397,6 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
         check(!u.world.first(0,b::hq) && !u.world.first(1,b::hq) && u.match.title()=="EMPTY MAP","empty map");
         std::printf("SKIRMISH tools=ok outposts=ok empty=ok replay=ok\n");
     }
-    {
-        Front g(root); g.start({b::Mode::story,0,1,3000,2,1});
-        auto& u=*g.field; const auto before=u.match;
-        key(g,SDLK_F2); key(g,SDLK_F4); click(g,1090.f+3*69,103); click(g,1350,556); click(g,1330,40);
-        check(u.side==0 && u.tab==0 && u.match==before,"missions without free powers");
-    }
     click(f,1090.f,103);
     click(f,1135.f,158.f); click(f,40.f+32*(b::col(v->world.get(v->world.first(0,b::hq))->pos))+0.f,0.f);
     v->clearTool();
@@ -2435,25 +2429,14 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     choose(f,0); check(f.page==Page::field && f.field->world.ticks==0 && f.field->match.setup.mode==Mode::skirmish,"again");
     key(f,SDLK_ESCAPE); choose(f,6); choose(f,0); check(f.page==Page::home && !f.field,"leave");
 
-    for (int n=0;n<b::missions;++n) {
+    // Story and custom missions keep their menu entries, with nothing behind them yet.
+    for (int entry:{1,2}) {
         Front s(root);
-        s.fit(r); s.fixedSeed=3;
-        choose(s,0); choose(s,1);
-        if (!n) frame(s,r,"front-missions.png");
-        choose(s,n);
-        auto& w=*s.field;
-        check(s.page==Page::field && w.match.story() && w.match.title()==b::mission(n).title,"mission");
-        key(s,SDLK_SPACE);
-        for (int i=0;i<60;++i) s.tick();
-        if (n==1) { key(s,SDLK_B); check(w.match.signals==1,"signal"); for (int i=0;i<10;++i) s.tick(); }
-        s.draw(r); frame(s,r,("front-mission-"+std::to_string(n+1)+".png").c_str());
-        w.speed=8;
-        for (int i=0;i<400000 && s.page==Page::field;++i) s.tick();
-        check(s.page==Page::finished && w.world.result==2,"an idle mission fails");
-        const auto last=w.match;
-        choose(s,2);
-        for (int i=0;i<400000 && w.playback;++i) s.tick();
-        check(w.replayOk && w.match==last,"mission replay");
+        s.fit(r);
+        choose(s,0); choose(s,entry);
+        check(s.page==(entry==1?Page::story:Page::custom) && s.menu()==std::vector<std::string>{"BACK"} && !s.field,"empty mission menu");
+        if (entry==1) frame(s,r,"front-missions.png");
+        choose(s,0); check(s.page==Page::play,"back from missions");
     }
     // A wide screen shows more ground and the same panel at its right edge.
     {
@@ -2480,7 +2463,7 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
         check(s.field->tab==1,"panel follows the edge");
     }
     for (auto name:{"match-1.sav","match-1.sav.bak","match-3.sav"}) std::filesystem::remove(root/name);
-    std::printf("BATTLE skirmish=ok saves=ok replay=ok missions=4 wide=ok\n");
+    std::printf("BATTLE skirmish=ok saves=ok replay=ok missions=menu wide=ok\n");
 }
 void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
