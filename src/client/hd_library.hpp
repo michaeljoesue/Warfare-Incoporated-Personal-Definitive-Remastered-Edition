@@ -1,4 +1,5 @@
 #pragma once
+#include "wi/match.hpp"
 #include <SDL3/SDL.h>
 #include <array>
 #include <filesystem>
@@ -13,15 +14,22 @@
 // manifest and one .hdp pack per unit or building. Pictures are decoded when
 // first seen, tinted for their side and averaged down to the window's size.
 namespace wi::basin::ui {
-enum Livery { westPaint,eastPaint,goldPaint,violetPaint,sitePaint,liveries };
+enum Livery { westPaint,eastPaint,goldPaint,violetPaint,sitePaint=paintEnd,liveries };
 using Shade=std::array<Uint8,3>;
 // Five shades from bright to dark, as the original palette stores them.
-inline constexpr std::array<std::array<Shade,5>,liveries> ramps{{
+inline constexpr auto ramps=[] {
+    std::array<std::array<Shade,5>,liveries> result{{
     {{{0,116,232},{0,96,196},{0,64,120},{0,48,92},{0,32,64}}},
     {{{232,32,0},{196,28,0},{120,8,0},{92,8,0},{64,8,0}}},
     {{{246,182,18},{205,146,10},{147,93,0},{108,67,0},{76,46,0}}},
     {{{187,98,255},{150,66,216},{110,38,165},{84,28,127},{61,18,95}}},
-    {{{76,76,76},{72,72,72},{68,68,68},{64,64,64},{60,60,60}}}}};
+    }};
+    constexpr int gain[]{100,82,62,44,29};
+    for (int i=0;i<8;++i) for (int j=0;j<5;++j) for (int k=0;k<3;++k)
+        result[paintBase+i][j][k]=Uint8(((palette[i]>>(16-8*k))&255)*gain[j]/100);
+    result[sitePaint]={{{76,76,76},{72,72,72},{68,68,68},{64,64,64},{60,60,60}}};
+    return result;
+}();
 // Draws a picture, or adds it to itself as a brief flare.
 void glowing(SDL_Renderer*,SDL_Texture*,const SDL_FRect& where,bool glow);
 class HdLibrary {

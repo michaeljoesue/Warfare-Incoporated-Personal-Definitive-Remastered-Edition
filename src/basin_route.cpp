@@ -32,6 +32,9 @@ bool World::seen(int side,const Actor& a) const {
 }
 void World::reveal() {
     for (auto& v:sight) v&=sideMask();
+    int vision[maxSides]{};
+    for (int i=0;i<sides();++i) for (int j=0;j<sides();++j)
+        if (allied(i,j)) vision[i]|=sightBits(j);
     // The original stencils: nine tiles across for units, eleven for
     // buildings. Terrain does not block them.
     static constexpr int unit[]{2,3,4,4,4,4,4,3,2},building[]{2,4,4,5,5,5,5,5,4,4,2};
@@ -41,7 +44,7 @@ void World::reveal() {
         const int x=col(p)+a.def().w/2,y=row(p)+a.def().h/2;
         for (int j=-r;j<=r;++j) {
             const int half=large?building[j+r]:unit[j+r];
-            for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=sightBits(a.side);
+            for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=vision[a.side];
         }
     }
 }
@@ -60,10 +63,11 @@ void World::settle() {
             for (auto& a:all) if (a.alive() && (lost&(1<<a.side))) retire(a);
             reveal();
         }
-        // Four-way skirmishes end for the human when their last base falls.
+        int friends=0;
+        for (int i=0;i<sides();++i) if (allied(0,i)) friends|=1<<i;
         if (!live) result=3;
-        else if (!(live&1)) result=2;
-        else if (live==1) result=1;
+        else if (!(live&friends)) result=2;
+        else if (!(live&~friends)) result=1;
         return;
     }
     // One for the west, two for the east. Simultaneous losses draw.

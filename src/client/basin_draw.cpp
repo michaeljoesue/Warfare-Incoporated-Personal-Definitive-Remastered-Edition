@@ -10,7 +10,7 @@ using std::to_string;
 constexpr Color ink=0x0c181f,slate=0x162c34,edge=0x29434a,muted=0x9eb9ba,
     paper=0xf7eed5,gold=0xfeb55d,blue=0x63e4c6,red=0xff8172,light=0x6acbed;
 const char* factionName(const World& w,int side) {
-    return w.sides()==4?riverColors[side]:side?"EAST":"WEST";
+    return sideName(w,side);
 }
 void outline(Canvas& c,float u,float v,float w,float h,Color color) {
     c.line(u,v,u+w,v,color); c.line(u,v+h,u+w,v+h,color);
@@ -232,14 +232,14 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
     const bool power=ghost && !art.shortage[side];
     auto* masks=ghost?nullptr:&art.nightMasks;
     if (v.showArt) {
-        if (k==generator && art.reactor.draw(c.r,x,y,side,state,0,art.darkness,power,false,ghost,masks)) return;
-        if (k==hq && art.yard.draw(c.r,x,y,side,state,{},art.darkness,power,false,ghost,masks)) return;
-        if (k==hrc && art.barracks.draw(c.r,x,y,side,state,{},art.darkness,power,false,ghost,masks)) return;
+        if (k==generator && art.reactor.draw(c.r,x,y,v.world.banner[side],state,0,art.darkness,power,false,ghost,masks)) return;
+        if (k==hq && art.yard.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
+        if (k==hrc && art.barracks.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
     }
     if (ghost) {
         Actor preview;
         preview.kind=k; preview.side=side;
-        fallback(c,v,preview,x,y,factionColor[side]);
+        fallback(c,v,preview,x,y,factionColor[v.world.banner[side]]);
     } else {
         const float w=32.f*spec[k].w,h=32.f*spec[k].h;
         c.box(x+5,y+9,w-10,h-17,0x373737);
@@ -254,7 +254,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
     const auto& w=v.world;
-    const Color color=factionColor[a.side];
+    const Color color=factionColor[v.world.banner[a.side]];
     const float widthPx=a.def().w*32.f;
     const float mid=x+widthPx*.5f;
     v.art.beat=v.subTick;
@@ -301,7 +301,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
     if (off(v,x,y,225)) return;
     const auto& w=v.world;
     const bool chosen=std::find(v.selected.begin(),v.selected.end(),a.id)!=v.selected.end();
-    const Color color=factionColor[a.side];
+    const Color color=factionColor[v.world.banner[a.side]];
     const float widthPx=a.def().w*32.f,heightPx=a.def().h*32.f;
     const float mid=x+widthPx*.5f;
     if (chosen) {
@@ -382,7 +382,7 @@ void effects(Canvas& c,const View& v,bool ground) {
             const auto& d=spec[e.kind];
             const float pulse=float(time-e.start)+v.subTick;
             const float pad=2+pulse*.7f;
-            const Color tint=e.damage==salvaged?gold:factionColor[e.side];
+            const Color tint=e.damage==salvaged?gold:factionColor[v.world.banner[e.side]];
             outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
             const char* label[]{"READY","CAPTURED","DEPLOYED","SOLD"};
             c.label(x-12,y-31-pulse,label[e.damage-built],tint);
@@ -395,17 +395,17 @@ void effects(Canvas& c,const View& v,bool ground) {
             const float cx=u+(spec[e.kind].w-1)*16,cy=t+(spec[e.kind].h-1)*16;
             if (ground) {
                 // Bodies and ruins lie under everything that still moves.
-                if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,e.side,age,true);
+                if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,v.world.banner[e.side],age,true);
                 if (e.kind==hq || e.kind==generator || e.kind==hrc) {
                     structurePose(c,v,e.kind,u-16,t-16,e.side,false);
                 } else if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
-                    v.art.show(c.r,e.kind,2,0,u-16,t-16,e.side);
+                    v.art.show(c.r,e.kind,2,0,u-16,t-16,v.world.banner[e.side]);
                 }
                 if ((!v.showArt || !v.art.length(e.kind,24)) && person) {
                     const float drop=std::min(1.f,age*.12f),pivot=cx+(e.side?-1:1)*drop*10;
                     for (int i=-3;i<=3;++i)
-                        c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:factionColor[e.side]);
+                        c.line(cx+i,cy+6,pivot+i,cy-8+14*drop,i==-3 || i==3?ink:factionColor[v.world.banner[e.side]]);
                     c.box(pivot-3,cy-11+14*drop,7,6,muted);
                 }
                 continue;
@@ -506,8 +506,8 @@ void control(Canvas& c,View& v,Actor* a) {
     const auto title=v.match.title();
     const bool brief=title.size()<8;
     c.label(83,brief?19.f:21.f,title,paper,brief?3:1);
-    c.label(84,brief?52.f:39.f,free?"SANDBOX   /   NO AI":v.match.setup.fourWay()?"FREE FOR ALL":"SKIRMISH",muted);
-    if (!free) c.label(84,55,levelNames[v.match.setup.level],gold);
+    c.label(84,brief?52.f:39.f,free?"SANDBOX   /   NO AI":"SKIRMISH",muted);
+    if (!free) c.label(84,55,std::string(sideName(w,0))+(w.alliance[0]?"  TEAM "+to_string(w.alliance[0]):"  SOLO"),gold);
     auto stat=[&](float x,const char* label,std::string value,Color tint) {
         c.label(x,17,label,muted); c.label(x,39,value,tint,2);
     };
@@ -520,14 +520,15 @@ void control(Canvas& c,View& v,Actor* a) {
     c.move(v.shift(),0);
     button(c,panel,20,112,48,v.paused?"RUN":"PAUSE",v.paused?gold:edge,v.paused?ink:paper,2);
     button(c,1192,20,72,48,to_string(v.speed)+"X",edge,paper,2);
-    if (v.match.setup.fourWay()) {
+    if (!free) {
         c.box(1272,20,144,48,edge);
-        for (int i=0;i<4;++i) {
-            const auto color=w.active(i)?factionColor[i]:muted;
+        for (int i=0;i<w.sides();++i) {
+            const bool out=!w.active(i) || (w.sides()==2 && w.result && w.result!=i+1);
+            const auto color=out?muted:factionColor[v.world.banner[i]];
             c.box(1282+34*i,28,22,6,color);
-            c.label(1282+34*i,46,!w.active(i)?"OUT":i?"AI"+to_string(i):"YOU",color);
+            c.label(1282+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
         }
-    } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.side],ink,2);
+    } else button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
     constexpr const char* titles[]{"BUILD","TRAIN","SPAWN","TOOLS"};
     for (int j=0;j<4;++j) button(c,panel+86.f*j,oy,83,42,titles[j],j==v.tab?blue:edge,j==v.tab?ink:paper);
     c.box(panel,144,344,437,slate);
@@ -545,7 +546,7 @@ void control(Canvas& c,View& v,Actor* a) {
             c.box(x+3,y+50,165*entry.progress,4,fill);
         }
         const bool image=v.tab<3 && (v.showArt || Art::temporaryPortrait(entry.k)) &&
-            v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,v.side);
+            v.art.portrait(c.r,entry.k,c.offsetX()+x+20,y+26,w.banner[v.side]);
         const int scale=entry.title.size()<=(image?7u:9u)?2:1;
         const float left=x+(image?37:11);
         c.label(left,y+(scale==1?13:7),entry.title,active?ink:lock?muted:paper,scale);
@@ -566,10 +567,10 @@ void control(Canvas& c,View& v,Actor* a) {
     for (const auto& b:w.all) if (b.alive() && !portable(b.kind) && w.seen(v.side,b)) {
         const int p=b.pos;
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
-              factionColor[b.side]);
+              factionColor[v.world.banner[b.side]]);
     }
     for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
-        movingMarker(c,v.radarPoint(b),factionColor[b.side],v.screen.density);
+        movingMarker(c,v.radarPoint(b),factionColor[v.world.banner[b.side]],v.screen.density);
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
@@ -588,7 +589,7 @@ void control(Canvas& c,View& v,Actor* a) {
         const auto who=v.selected.size()>1?to_string(v.selected.size())+" SELECTED":a->def().name;
         c.label(1086,607,who,paper,2);
         c.label(1086,637,"HP "+to_string(a->hp)+"/"+to_string(a->def().hp)+"  ID "+to_string(a->id)+
-                (a->repair?"  REPAIRING":""),factionColor[a->side]);
+                (a->repair?"  REPAIRING":""),factionColor[v.world.banner[a->side]]);
         const Actor* owner=a;
         if (owner->n && owner->kind==hq) {
             const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);
@@ -642,7 +643,7 @@ void overlay(Canvas& c,const View& v) {
         const auto& s=v.world.team[v.side];
         const auto g=v.world.grid(v.side);
         c.box(372,165,688,560,ink); outline(c,372,165,688,560,blue);
-        c.label(410,201,std::string(factionName(v.world,v.side))+"   /   FIELD REPORT",factionColor[v.side],3);
+        c.label(410,201,std::string(factionName(v.world,v.side))+"   /   FIELD REPORT",factionColor[v.world.banner[v.side]],3);
         int yy=271;
         auto totals=[&](const char* label,int left,int right){
             c.label(410,float(yy),label,muted,2);
@@ -667,7 +668,7 @@ void overlay(Canvas& c,const View& v) {
         c.label(286,185,v.match.title()+"   /   FIELD GUIDE",gold,3);
         const std::string lines[]{
             v.hint(wi::ui::pause)+" RUN  "+v.hint(wi::ui::rateKey)+" SPEED  . STEP  "+
-                (v.match.setup.fourWay()?"ESC MENU":"F2 TEAM"),
+                (!v.match.free()?"ESC MENU":"F2 TEAM"),
             "DRAG SELECT   SHIFT ADD   "+v.hint(wi::ui::selectAll)+" ALL   CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT APPEND WAYPOINT",
             "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
@@ -768,9 +769,9 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.magnify(1);
     control(c,*this,a);
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
-        world.sides()==4?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
+        !match.free()?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     std::string tip=directive==defend?"GUARD AREA OR ESCORT AN ALLY":directive==patrol?"PATROL   /   CLICK OTHER END":assault?"ATTACK MOVE   /   CLICK DESTINATION":
-        std::string(paused?"PAUSED   /   "+hint(wi::ui::pause)+" TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":match.setup.fourWay()?"LAST BASE STANDING":"F2 TEAM   ESC MENU");
+        std::string(paused?"PAUSED   /   "+hint(wi::ui::pause)+" TO RUN    ":"RIGHT CLICK TO MOVE, MINE OR ATTACK    ")+(match.free()?"F2 SWITCH TEAM":"LAST TEAM STANDING   ESC MENU");
     if (world.visible(side,p) && world.ore[p]) tip="GALAXITE   "+to_string(world.ore[p])+"   /   SEND A BULLPUP";
     if (auto* hover=world.get(hovered);hover && world.seen(side,*hover)) tip=std::string(factionName(world,hover->side))+"   "+hover->def().name+
         "   /   HP "+to_string(hover->hp)+"   /   "+to_string(col(p))+", "+to_string(row(p));

@@ -1,3 +1,4 @@
+#include "wi/match.hpp"
 #include "barracks.hpp"
 #include "structure_art.hpp"
 #include <cmath>
@@ -348,7 +349,7 @@ bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,Barrac
     if (!pack || state<0 || state>3) return false;
     const bool site=state==3;
     const int level=material::tier(r,spanPx,pack->canvas/4),night=site?0:material::channel(darkness*255);
-    const Key k{level,site?0:state,site?maxSides:side,state<2?clock.frame:-1,night,powered && state<2};
+    const Key k{level,site?0:state,site?paintEnd:side,state<2?clock.frame:-1,night,powered && state<2};
     const SDL_FRect dst{x+48-spanPx/2,y+48-spanPx/2,spanPx,spanPx};
     try {
         auto* t=pack->get(r,k);

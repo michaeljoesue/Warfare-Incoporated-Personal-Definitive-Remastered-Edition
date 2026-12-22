@@ -185,14 +185,7 @@ void View::adopt(Match next) {
     cam.x=cam.y=0; subTick=0; until=0; home(); recordFromHere();
 }
 void View::reset(int layout) {
-    if (!match.free()) {
-        // The same opponent on another map.
-        auto next=match.setup;
-        next.map=layout+1;
-        adopt(Match::begin(next));
-        tell(next.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":"NEW MAP   /   "+hint(wi::ui::pause)+" TO START");
-        return;
-    }
+    if (!match.free()) return;
     cam.x=cam.y=0; scrolling=grabbing=false;
     preset=layout; match={}; world=World::start(layout);
     groups={}; selected.clear(); side=tab=page=phase=confirm=0; speed=1;
@@ -294,6 +287,7 @@ std::vector<Item> View::items() {
               {grant,"ADD CREDITS","+5000"},{clearMoney,"EMPTY FUNDS","0 CR"},
               {grow,"REGROWTH",world.regrowth==0?"OFF":world.regrowth==1?"100 SEC":"200 SEC"},
               {baseMap,"YARD START","RESET"},{readyMap,"OUTPOSTS","RESET"},{blankMap,"EMPTY MAP","RESET"}};
+        if (!match.free()) list.resize(7);
     }
     return list;
 }
@@ -310,7 +304,7 @@ void View::choose(int k) {
         if (k==grant) b.credits=std::min(b.credits+5000,50000000);
         if (k==clearMoney) b.credits=0;
         if (k==grow) world.regrowth=(world.regrowth+1)%3;
-        if (k>=baseMap && k<=blankMap) confirm=k-baseMap+1;
+        if (match.free() && k>=baseMap && k<=blankMap) confirm=k-baseMap+1;
         if (k==priorMap || k==nextMap) mapSlot=(mapSlot+(k==nextMap?1:9))%10;
         if (anchor && (k==openMap || k==saveMap)) { droppedMap.clear(); confirm=k; }
         return;
@@ -397,7 +391,7 @@ void View::target(int p,bool more) {
     else if (factory(focus()->kind)) tell("RALLY POINT SET");
     else tell(assault?"ATTACK MOVE":"ORDER ACCEPTED");
     if (accepted) if (const auto* lead=focus();lead && portable(lead->kind)) {
-        const bool hostile=b && b->side!=side;
+        const bool hostile=b && !world.allied(b->side,side);
         if (b) { struck=b->id; struckUntil=SDL_GetTicks()+160; }
         if (lead->kind==bullpup && lead->action==haul) say("GalaxMinerDeliver");
         else if (lead->kind==bullpup && lead->action==seek) say("GalaxMinerMine");
@@ -421,7 +415,7 @@ void View::command(int which) {
              incompatible(which==10)?"INCOMPATIBLE SAVE VERSION":"SLOT MISSING OR INVALID");
         return;
     }
-    if (which==8 && match.setup.fourWay()) return;
+    if (which==8 && !match.free()) return;
     clearTool();
     if (which==8) { side=(side+1)%world.sides(); selected.clear(); voices.clear(); home(); until=0; return; }
     if (which==9) { help=true; return; }

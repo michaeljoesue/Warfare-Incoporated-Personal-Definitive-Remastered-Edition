@@ -123,37 +123,28 @@ void drawMenu(Canvas& c,const Front& f) {
     using std::to_string;
     const auto* m=f.field?&f.field->match:nullptr;
     auto clock=[](int t) { t=t*2/25; return to_string(t/60)+(t%60<10?":0":":")+to_string(t%60); };
-    constexpr const char* about[basin::fields]{"ONE RIDGE WITH A PASS AT EACH END.","TWO BASINS IN OPPOSITE CORNERS.",
-        "BOTH SIDES START WITH A FULL BASE.","NOTHING BUT GROUND. YOU SET IT UP.",
-        "RICH ORE   /   FOUR CORNER BASES"};
     switch (f.page) {
-        case Page::skirmish:
-            if (f.setup.map==basin::fourRivers) {
-                info("FOUR RIVERS   /   64 X 64",about[f.setup.map],
-                     "YOU VS 3 AI   /   FREE FOR ALL","NO ALLIANCES. LAST BASE STANDING.");
-                break;
-            }
-            info(std::string(basin::fieldNames[f.setup.map])+"   /   64 X 64",about[f.setup.map],
-                f.setup.map==3?"SPAWN A YARD FOR EACH SIDE. F2 SWAPS.":duelObjective,"SPAWN AND TOOLS WORK HERE TOO"); break;
         case Page::story: info("STORY MISSIONS","NOTHING TO PLAY HERE YET.","MISSIONS WILL BE ADDED LATER.","ESC BACK"); break;
         case Page::custom: info("CUSTOM MISSIONS","NOTHING TO PLAY HERE YET.","IMPORTING MISSIONS COMES LATER.","ESC BACK"); break;
         case Page::loading: case Page::saving:
             info(f.backup?"PREVIOUS COPIES":"SAVES   /   SKIRMISH","EACH SLOT KEEPS ONE OLDER COPY.",
                 f.page==Page::saving?"SAVING REPLACES WHAT IS THERE.":"A LOADED GAME STARTS PAUSED.","IN FIELD   "+f.hot(saveKey)+" SAVE   "+f.hot(loadKey)+" LOAD"); break;
         case Page::paused: case Page::restart: case Page::abandon:
-            info(m->title(),std::string("COMPUTER   ")+basin::levelNames[m->setup.level],"GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
+            info(m->title(),std::string("COMPUTERS   /   ")+to_string(m->world.sides()-1)+" CPU","GAME TIME   "+clock(m->world.ticks),"ESC BACK"); break;
         case Page::finished: {
             const auto& w=m->world;
-            if (m->setup.fourWay()) {
+            if (w.sides()>2) {
                 auto row=[&](int i) {
-                    return std::string(basin::riverColors[i])+" "+std::to_string(w.team[i].kills)+"K "+(w.active(i)?"IN":"OUT");
+                    if (i>=w.sides()) return std::string{};
+                    return std::string(basin::sideName(w,i))+(w.alliance[i]?" T"+to_string(w.alliance[i]):"")+
+                        " "+to_string(w.team[i].kills)+"K "+(w.active(i)?"IN":"OUT");
                 };
                 info(std::string(w.result==1?"VICTORY":w.result==2?"DEFEAT":"DRAW")+"   /   "+clock(w.ticks),
-                     row(0)+"    "+row(1),row(2)+"    "+row(3),"FOUR RIVERS   /   K = KILLS");
+                     row(0)+"  "+row(1),row(2)+"  "+row(3),m->title()+"   /   K = KILLS");
                 break;
             }
-            auto line=[&](int s) { const auto& t=w.team[s]; return to_string(t.kills)+" KILLS  "+to_string(t.trained)+" TRAINED  "+to_string(t.delivered)+" CR"; };
-            info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW","WEST  "+line(0),"EAST  "+line(1),m->title()); break;
+            auto line=[&](int s) { const auto& t=w.team[s]; return to_string(t.kills)+"K   "+to_string(t.trained)+" UNITS   "+to_string(t.delivered)+" CR"; };
+            info(w.result==1?"VICTORY   /   "+clock(w.ticks):w.result==2?"DEFEAT   /   "+clock(w.ticks):"DRAW",std::string(basin::sideName(w,0))+"  "+line(0),std::string(basin::sideName(w,1))+"  "+line(1),m->title()); break;
         }
         case Page::options:
             info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.",f.hot(rateKey)+" CHANGES SPEED IN THE GAME."); break;
@@ -177,6 +168,7 @@ void Front::draw(SDL_Renderer* r) {
     if (page==Page::field) { field->bindings=prefs.key; field->fit(screen); field->present(fraction); field->draw(r,prefs.alwaysBars); return; }
     Canvas c(r,screen.density);
     c.color(ink); require(SDL_RenderClear(r));
+    if (page==Page::skirmish) { lobbyDraw(r); return; }
     drawMenu(c,*this);
 }
 }

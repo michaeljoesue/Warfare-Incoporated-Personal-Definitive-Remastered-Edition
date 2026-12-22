@@ -208,7 +208,7 @@ bool decode(const std::string& bytes,World& out) {
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     int sides=0;
-    if (!(in>>sides) || (sides!=2 && sides!=4)) return false;
+    if (!(in>>sides) || (sides<2 || sides>maxSides)) return false;
     w.team.resize(std::size_t(sides));
     fields(w,[&](auto&... x){ ((in>>x),...); });
     bool hasLand=false;
@@ -229,7 +229,7 @@ bool incompatibleSave(const std::filesystem::path& file) {
     if (!in.getline(header,sizeof(header),' ')) return false;
     const std::string version(header);
     return (version.starts_with("BASIN-") && version!="BASIN-13") ||
-           (version.starts_with("MATCH-") && version!="MATCH-4");
+           (version.starts_with("MATCH-") && version!="MATCH-4" && version!="MATCH-5");
 }
 bool read(const std::filesystem::path& file,World& w) {
     try {

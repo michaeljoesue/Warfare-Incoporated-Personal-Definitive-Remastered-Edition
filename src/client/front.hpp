@@ -47,6 +47,14 @@ struct Front {
     SDL_Window* window=nullptr;
     Setup setup{Mode::skirmish,0,1,5000,2,1};
     int slot=0;
+    std::unique_ptr<basin::World> overview;
+    int editing=10,hover=-1;
+    void previewMap(int index);
+    void lobbyEvent(const SDL_Event&);
+    void lobbySelect(int id,int value=-1);
+    void lobbyDraw(SDL_Renderer*) const;
+    SDL_FRect lobbyRect(int id) const;
+    static std::filesystem::path installedMaps();
     // For tests. Battles otherwise draw their own number.
     int fixedSeed=0;
     bool backup=false;

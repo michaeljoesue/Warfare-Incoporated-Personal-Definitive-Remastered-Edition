@@ -368,7 +368,7 @@ static void temporaryIcon(SDL_Renderer* r,int k,float x,float y,Uint32 team) {
 bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
     harmed=false;
     if (temporaryPortrait(k)) {
-        if (side<0 || side>=maxSides) return false;
+        if (side<0 || side>=paintEnd) return false;
         temporaryIcon(r,k,x,y,factionColor[side]);
         return true;
     }
@@ -385,14 +385,14 @@ bool Art::portrait(SDL_Renderer* r,int k,float x,float y,int side) const {
 }
 bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) const {
     const int k=a.kind;
-    const int side=a.ready()?a.side:int(sitePaint);
+    const int side=a.ready()?w.banner[a.side]:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
-    if (k==hrc) return barracks.draw(r,x,y,a.side,a.ready()?int(harmed):3,
+    if (k==hrc) return barracks.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
         BarracksClock::at(w,a,beat),darkness,!shortage[a.side],glow,false,&nightMasks);
-    if (k==hq) return yard.draw(r,x,y,a.side,int(harmed),YardClock::at(w,a,beat),
+    if (k==hq) return yard.draw(r,x,y,w.banner[a.side],int(harmed),YardClock::at(w,a,beat),
         darkness,a.ready() && !shortage[a.side],glow,false,&nightMasks);
-    if (k==generator) return reactor.draw(r,x,y,a.side,a.ready()?int(harmed):3,
+    if (k==generator) return reactor.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
         double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks);
     if (!has(k,0) && show(r,k,40,0,x+a.def().w*16.f,y+a.def().h*16.f,side,true)) return true;
     const int delta=(a.dir-a.oldDir+12)%8-4;

@@ -433,6 +433,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
         return nullptr;
     };
     if (b && b->side!=a->side) {
+        if (allied(b->side,a->side)) return "ALLIED TARGET";
         if (a->kind==raider) {
             if (!capturable(*b)) return "CANNOT CAPTURE THIS TARGET";
         } else if (!a->def().range) return "UNARMED";
@@ -725,13 +726,13 @@ int World::score(const Actor& a,const Actor& b) const {
 const Actor* World::acquire(const Actor& a,int from,int range,bool towers) const {
     const Actor* best=nullptr;
     int rank=0;
-    for (const auto& e:all) if (e.alive() && e.side!=a.side && portable(e.kind) &&
+    for (const auto& e:all) if (e.alive() && !allied(e.side,a.side) && portable(e.kind) &&
         e.range(from)<=range && seen(a.side,e)) {
         const int n=score(a,e);
         if (!best || n>rank) { rank=n; best=&e; }
     }
     if (best || !towers) return best;
-    for (const auto& e:all) if (e.ready() && e.side!=a.side && tower(e.kind) &&
+    for (const auto& e:all) if (e.ready() && !allied(e.side,a.side) && tower(e.kind) &&
         e.range(from)<=range && seen(a.side,e)) {
         const int n=-e.range(from);
         if (!best || n>rank) { rank=n; best=&e; }
@@ -741,7 +742,7 @@ const Actor* World::acquire(const Actor& a,int from,int range,bool towers) const
 // Being hit, or opening fire, calls idle allies within four tiles to help.
 void World::alarm(Actor& a,int assailant) {
     const auto* foe=get(assailant);
-    if (!foe || foe->side==a.side) return;
+    if (!foe || allied(foe->side,a.side)) return;
     auto answer=[&](Actor& b) {
         if (b.action!=idle || !portable(b.kind) || !b.def().period || b.kind==raider ||
             b.id==foe->id || !seen(b.side,*foe)) return;
@@ -762,7 +763,7 @@ void World::impacts() {
     std::array<int,limit> attacker{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
-        if (i<0 || (e.damage!=forced && all[i].side==e.side)) continue;
+        if (i<0 || (allied(all[i].side,e.side) && (e.damage!=forced || all[i].side!=e.side))) continue;
         if (all[i].side!=e.side) {
             hostile[i]=e.from?e.from:-1;
             attacker[i]=e.side; // The shooter may already be dead when its shell lands.
@@ -852,7 +853,7 @@ void World::act(Actor& a) {
         return;
     }
     if (a.kind==raider && a.action==attack) {
-        if (!b || !capturable(*b) || b->side==a.side || !seen(a.side,*b)) { a.onward(); return; }
+        if (!b || !capturable(*b) || allied(b->side,a.side) || !seen(a.side,*b)) { a.onward(); return; }
         if (b->range(a.pos)>1) { move(a,b->pos,1,b->id); return; }
         retire(*b,true,a.side); a={}; return;
     }
@@ -862,13 +863,13 @@ void World::act(Actor& a) {
         else fire(a,a.goal,nullptr);
         return;
     }
-    if (a.action==attack && (!b || b->side==a.side || !seen(a.side,*b))) { a.onward(); return; }
+    if (a.action==attack && (!b || allied(b->side,a.side) || !seen(a.side,*b))) { a.onward(); return; }
     if (!b && def.range && a.kind!=raider && a.action!=guarding && (!tower(a.kind) || powered(a))) {
         const auto* found=acquire(a,a.pos,def.range,a.action==sweep || a.action==patrol);
         if (tower(a.kind)) {
             // Stay on the current target until another is clearly better.
             const auto* held=get(a.lock);
-            if (held && held->side!=a.side && portable(held->kind) && held->range(a.pos)<=def.range &&
+            if (held && !allied(held->side,a.side) && portable(held->kind) && held->range(a.pos)<=def.range &&
                 seen(a.side,*held) && found) {
                 const int n=score(a,*held);
                 if (score(a,*found)<=n+std::abs(n)/8+2) found=held;

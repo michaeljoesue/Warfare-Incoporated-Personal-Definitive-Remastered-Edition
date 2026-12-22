@@ -215,6 +215,9 @@ struct World {
     int sides() const { return int(team.size()); }
     int sideMask() const { return (1<<sides())-1; }
     int eliminated=0;
+    // Per-side settings are supplied by the match, independent of ownership.
+    std::array<int,maxSides> alliance{},banner{0,1,2,3},starts{-1,-1,-1,-1};
+    bool allied(int a,int b) const { return a==b || (alliance[a] && alliance[a]==alliance[b]); }
     bool active(int side) const { return side>=0 && side<sides() && !(eliminated&(1<<side)); }
     std::vector<int> ore=std::vector<int>(tiles),rock=ore,vein=ore;
     // Maps carry ground, roads, water and bridge decks. Atlas still uses rock.

@@ -9,19 +9,38 @@
 // custom missions have menu entries only, for now.
 namespace wi::basin {
 enum class Mode { sandbox,skirmish };
-inline constexpr int fourRivers=4,fields=5,levels=3;
-inline constexpr const char* fieldNames[fields]{"COPPER CROSSING","TWIN BASINS","OUTPOSTS","EMPTY MAP","FOUR RIVERS  /  4P"};
-// Public starting positions, in clockwise order. Scouting still has to
-// locate enemy buildings and units, including any relocated bases.
-inline constexpr int riverStart[]{cell(7,7),cell(53,7),cell(53,53),cell(7,53)};
-inline constexpr const char* riverColors[]{"CYAN","RED","GOLD","VIOLET"};
+inline constexpr int fields=3,levels=3;
+inline constexpr const char* fieldNames[]{"DELTA REACH","GLACIER PASS","EMBER BASIN"};
+inline constexpr const char* mapFiles[]{"DeltaReach.map","GlacierPass.map","EmberBasin.map"};
+inline constexpr int pads[fields][4]{
+    {cell(6,29),cell(54,31),-1,-1},
+    {cell(7,7),cell(53,7),cell(53,53),cell(7,53)},
+    {cell(30,6),cell(54,30),cell(30,54),cell(6,30)}};
 inline constexpr const char* levelNames[levels]{"EASY","NORMAL","HARD"};
+inline constexpr const char* colorNames[]{"BLUE","RED","YELLOW","GREEN","AQUA","PURPLE","ORANGE","PINK"};
+inline constexpr std::uint32_t palette[]{0x2d6ee1,0xdc2d2d,0xf0c823,0x37af41,0x23c3c3,0x9641c8,0xeb7d1e,0xeb69af};
+inline constexpr int paintBase=4,paintEnd=paintBase+8;
+enum Controller { human,computer,closed };
+struct Seat {
+    int role,color,spawn,team=0,skill=-1;
+    bool operator==(const Seat&) const=default;
+};
 struct Setup {
     Mode mode=Mode::sandbox;
     int map=0,level=1,funds=5000,fog=2,seed=1;
-    bool fourWay() const { return mode==Mode::skirmish && map==fourRivers; }
+    int growth=1;
+    std::array<Seat,4> seats{{{human,0,0},{computer,1,1},{computer,2,2},{computer,3,3}}};
+    bool legacy=false;
+    int capacity() const { return legacy?(map==4?4:2):map?4:2; }
+    int players() const;
+    int seatFor(int side) const;
+    int difficulty(int side) const;
+    bool fourWay() const { return mode==Mode::skirmish && players()>2; }
+    const char* problem() const;
     bool operator==(const Setup&) const=default;
 };
+bool battlefield(const std::filesystem::path& maps,int index,World& out);
+const char* sideName(const World&,int side);
 
 // Plays one side, the east unless told otherwise. It sees what its units see, pays what a player pays
 // and gives the orders a player can give.

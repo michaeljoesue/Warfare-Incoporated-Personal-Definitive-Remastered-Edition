@@ -11,9 +11,24 @@ Commander west(int level,unsigned seed) {
     c.side=0; c.level=level; c.builds=true; c.random=seed*777u+13;
     return c;
 }
+// Exercise editor-built layouts without exposing a test map in the lobby.
+Match blank(int level,int seed) {
+    auto m=Match::begin({Mode::skirmish,0,level,5000,2,seed});
+    auto blank=World::start(2);
+    blank.banner=m.world.banner; blank.starts=m.world.starts;
+    blank.fog=2; blank.regrowth=1;
+    for (auto& t:blank.team) t.credits=5000;
+    m.world=std::move(blank);
+    return m;
+}
+Match two(int index,int level,int fog,int seed) {
+    Setup s{Mode::skirmish,index,level,5000,fog,seed};
+    s.seats[2].role=s.seats[3].role=closed;
+    return Match::begin(s);
+}
 // Both sides played by the computer. Nobody may be left standing in a queue.
 int duel(int map,int a,int b,int seed,int& longest) {
-    auto m=Match::begin({Mode::skirmish,map,b,5000,2,seed});
+    auto m=two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
     while (!m.world.result && m.world.ticks<75000) {
         m.step();
@@ -50,7 +65,7 @@ void recovery() {
 // The first replacement has to pay for itself, even with a VTS already up.
 void replaceProcessor() {
     for (bool vehicles:{true,false}) for (int balance:{1500,1499,1600,1899,1900}) {
-        auto m=Match::begin({Mode::skirmish,3,0,5000,2,1});
+        auto m=blank(0,1);
         auto& w=m.world;
         const int plant=w.spawn(1,processor,cell(47,43));
         check(plant && w.spawn(0,hq,cell(3,3)) && w.spawn(1,hq,cell(48,48)) &&
@@ -99,8 +114,8 @@ void duelObjective() {
 void historicalTraffic() {
     int wait=0;
     const int result=duel(1,2,2,7,wait);
-    std::cout<<"TWIN BASINS hard/hard seed=7 result="<<result<<" max_wait_ticks="<<wait<<"\n";
-    check((result==1 || result==2) && wait<1500,"Twin Basins seed 7 queue regression");
+    std::cout<<"GLACIER PASS hard/hard seed=7 result="<<result<<" max_wait_ticks="<<wait<<"\n";
+    check((result==1 || result==2) && wait<1500,"GLACIER PASS seed 7 queue regression");
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
@@ -159,7 +174,8 @@ void honest() {
     // out of its sight changes nothing.
     for (int level=0;level<levels;++level) {
         auto a=Match::begin({Mode::skirmish,0,level,5000,2,7}),b=a;
-        check(b.world.spawn(0,cyclops,cell(2,2)) && !b.world.seen(1,*b.world.get(b.world.at(cell(2,2)))),"hidden gun");
+        const int hidden=cell(10,3);
+        check(b.world.spawn(0,cyclops,hidden) && !b.world.seen(1,*b.world.get(b.world.at(hidden))),"hidden gun");
         for (int i=0;i<1500;++i) {
             a.step(); b.step();
             check(a.cpu==b.cpu && a.world.team[1]==b.world.team[1],"the computer knew");
@@ -170,8 +186,47 @@ void honest() {
     }
     std::cout<<"HONEST hidden units ignored, books balance\n";
 }
+void lobby() {
+    for (int map=0;map<fields;++map) for (int c=0;c<8;++c) {
+        Setup s{Mode::skirmish,map,1,5000,1,17};
+        s.growth=c%3;
+        for (int i=0;i<s.capacity();++i) {
+            auto& p=s.seats[i];
+            p.color=(c+i)%8; p.spawn=(i+1)%s.capacity(); p.skill=i%3;
+        }
+        if (map) {
+            s.seats[1].team=s.seats[2].team=2;
+            s.seats[3].role=closed;
+            std::swap(s.seats[0].role,s.seats[2].role);
+        }
+        auto m=Match::begin(s);
+        auto& w=m.world;
+        check(w.sides()==(map?3:2) && w.regrowth==s.growth && w.serial==w.sides()+1,"active slots");
+        for (int i=0;i<w.sides();++i) {
+            const auto& seat=s.seats[s.seatFor(i)];
+            check(w.banner[i]==paintBase+seat.color && w.get(w.first(i,hq))->pos==pads[map][seat.spawn],"seat binding");
+        }
+        if (map) {
+            check(w.allied(0,2) && !w.allied(0,1) && m.cpu.level==0 && m.rivals[0].level==1 &&
+                  w.visible(0,w.starts[2]),"shared team sight and AI levels");
+            const int tank=w.spawn(0,broadsword,offset(w.starts[2],-1,1));
+            check(tank && w.direct(tank,w.starts[2]),"allied yard protected");
+            check(w.spawn(2,guard,offset(w.starts[2],-2,1)) && !w.acquire(*w.get(tank),w.get(tank)->pos,4,true),"no allied auto fire");
+            w.erase(w.first(0,hq)); m.step();
+            check(!w.result && w.active(2) && m.rivals[1]==Commander{},"team survives first elimination");
+            w.erase(w.first(1,hq)); m.step();
+            check(w.result==1,"allied victory");
+        }
+        Match copy;
+        check(decode(encode(m),copy) && copy==m,"roster round trip");
+    }
+    Setup s{Mode::skirmish};
+    s.seats[0].team=s.seats[1].team=1; check(s.problem(),"no enemy");
+    s.seats[1].team=0; s.seats[1].color=0; check(s.problem(),"same color");
+    std::cout<<"LOBBY maps=3 colors=8 starts=assigned sides=2+3+4 teams=ok levels=individual saves=ok\n";
+}
 void freeForAll() {
-    const Setup setup{Mode::skirmish,fourRivers,1,5000,1,37};
+    const Setup setup{Mode::skirmish,1,1,5000,1,37};
     auto m=Match::begin(setup);
     auto& w=m.world;
     check(w.bases==15 && w.sides()==4 && w.safe() && !w.result,"four starting positions");
@@ -184,12 +239,10 @@ void freeForAll() {
     }
     check(ore>=30000 && w.regrowth,"rich ore");
     for (int s=0;s<4;++s) {
-        check(w.first(s,hq) && w.first(s,bullpup) && w.first(s,processor) && w.first(s,generator) &&
-              w.team[s].credits==setup.funds && !w.grid(s).brownout(),"four economies");
-        const auto pad=offset(w.get(w.first(s,processor))->pos,1,2);
-        check(w.get(w.first(s,bullpup))->pos==pad,"truck starts at its own unloading bay");
+        check(w.first(s,hq) && !w.first(s,bullpup) && !w.first(s,processor) && !w.first(s,generator) &&
+              w.team[s].credits==setup.funds && w.serial==5,"one yard per side");
         for (int i=0;i<4;++i)
-            check(w.visible(s,riverStart[i])==(s==i) && w.known(s,riverStart[i])==(s==i),"private sight");
+            check(w.visible(s,pads[1][i])==(s==i) && w.known(s,pads[1][i])==(s==i),"private sight");
     }
     Match saved;
     int cpuShots=0,attackers=0,firstShot=0;
@@ -250,9 +303,9 @@ void freeForAll() {
     m.step(); check(w.result==3,"four way draw");
 }
 void unattended() {
-    // The three populated duel maps. Empty Map and Four Rivers have their own tests.
+    // Exercise both capacities and each difficulty with one opponent.
     for (int map:{0,1,2}) for (int level=0;level<levels;++level) {
-        auto m=Match::begin({Mode::skirmish,map,level,5000,1+map%2,3});
+        auto m=two(map,level,1+map%2,3);
         Match half;
         while (!m.world.result && m.world.ticks<20000) { m.step(); if (m.world.ticks==2000) check(decode(encode(m),half),"half way"); }
         check(m.world.result==2,"an idle player loses");
@@ -266,8 +319,13 @@ void oldSaves() {
     auto m=Match::begin({Mode::skirmish,1,1,5000,2,1});
     for (int i=0;i<300;++i) m.step();
     auto old=encode(m);
-    check(old.starts_with("MATCH-4 "),"current save");
+    check(old.starts_with("MATCH-5 "),"current save");
     for (const char* tag:{"MATCH-1","MATCH-2","MATCH-3"}) { old.replace(0,7,tag); Match copy; check(!decode(old,copy),"older save refused"); }
+    auto legacy=blank(1,2);
+    legacy.setup.legacy=true;
+    legacy.world.banner={0,1,2,3}; legacy.world.starts.fill(-1);
+    Match restored;
+    check(decode(encode(legacy),restored) && restored==legacy,"MATCH-4 still loads");
     std::cout<<"OLD SAVES refused\n";
 }
 void files() {
@@ -287,7 +345,7 @@ void files() {
 }
 // The player's free tools next to a computer that plays on.
 void workshop() {
-    auto m=Match::begin({Mode::skirmish,3,1,5000,2,9});
+    auto m=blank(1,9);
     for (int i=0;i<500;++i) m.step();
     check(!m.world.result && std::none_of(m.world.all.begin(),m.world.all.end(),[](auto& a){return a.alive();}),"an empty map waits");
     auto& w=m.world;
@@ -309,6 +367,6 @@ void workshop() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { recovery(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

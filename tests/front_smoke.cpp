@@ -18,7 +18,12 @@ void click(Front& f,float u,float v,bool right=false) {
     e.button.x=u; e.button.y=v; e.button.clicks=1; f.event(e);
     e.type=SDL_EVENT_MOUSE_BUTTON_UP; f.event(e);
 }
-void choose(Front& f,int i) { click(f,mx+32,my+i*pitch+20); }
+void choose(Front& f,int i) {
+    if (f.page==Page::skirmish) {
+        const auto b=f.lobbyRect(i);
+        click(f,b.x+b.w/2+std::floor((f.screen.w-1440)/2),b.y+b.h/2+std::floor((f.screen.h-900)/2));
+    } else click(f,mx+32,my+i*pitch+20);
+}
 void frame(Front& f,SDL_Renderer* r,const char* name) {
     f.until=0;
     f.draw(r);
@@ -71,6 +76,10 @@ static void terrainTest(SDL_Renderer* r) {
         check(field==before && plain && surface.color(biome,q)!=plain,"terrain touched field");
         check(field.landscape(p,'#') && probe(biome)!=base && surface.color(biome,p)!=plain,"cliff edit");
         check(field.landscape(p,'+') && probe(biome)!=base && surface.color(biome,p)!=plain,"road edit");
+        const int bend=b::offset(p,-1,-1);
+        const auto disconnected=probe(biome);
+        check(field.landscape(bend,'+') && probe(biome)!=disconnected,"join diagonal road across corner");
+        check(field.landscape(bend,'.') && probe(biome)==disconnected,"remove diagonal road");
         check(field.landscape(p,'.') && probe(biome)==base,"restore terrain");
         check(field.landscape(q,'=') && probe(biome) && surface.color(biome,q)==0xe1be78,"bridge deck");
         check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");
@@ -1182,9 +1191,25 @@ static void fourPlayerCheck(SDL_Renderer* r,const std::filesystem::path& root,bo
     Front f(root);
     f.fixedSeed=37;
     choose(f,0); choose(f,0);
-    for (int i=0;i<b::fourRivers;++i) choose(f,1);
-    check(f.setup.map==b::fourRivers && f.menu()[2].starts_with("3 COMPUTERS"),"four way menu");
-    if (pictures) frame(f,r,(root/"rivers-menu.png").string().c_str());
+    choose(f,2);
+    check(f.setup.map==1 && f.overview && f.setup.players()==4,"four way menu");
+    if (pictures) {
+        frame(f,r,(root/"glacier-menu.png").string().c_str());
+        choose(f,3);
+        choose(f,10); choose(f,34);
+        choose(f,15); choose(f,35);
+        choose(f,20); choose(f,36);
+        choose(f,25); choose(f,37);
+        choose(f,11); choose(f,31);
+        choose(f,16); choose(f,32);
+        choose(f,21); choose(f,31);
+        choose(f,26); choose(f,32);
+        choose(f,14); choose(f,32);
+        choose(f,10);
+        frame(f,r,(root/"ember-menu.png").string().c_str());
+        f.setup=Setup{Mode::skirmish};
+        choose(f,2);
+    }
     choose(f,0);
     check(f.field && f.field->match.setup.fourWay() && f.field->world.sides()==4 && f.field->paused,"four way launch");
     auto& v=*f.field;
@@ -1194,7 +1219,7 @@ static void fourPlayerCheck(SDL_Renderer* r,const std::filesystem::path& root,bo
     key(f,SDLK_F4); key(f,SDLK_F4);
     check(!v.world.fog,"four way full vision");
     for (int i=0;i<4;++i) {
-        v.center(b::riverStart[i]);
+        v.center(b::pads[1][i]);
         if (pictures) frame(f,r,(root/("rivers-base-"+std::to_string(i)+".png")).string().c_str());
         else f.draw(r);
     }
@@ -2133,6 +2158,12 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             }
         std::printf("YARD arc state=%d blackout_gain=%d\n",state,gain);
         check(gain>0,"missing weld during blackout");
+        std::array<std::vector<Uint8>,8> uniforms;
+        for (int i=0;i<8;++i) {
+            uniforms[i]=yardPixels(state,0,true,{},b::paintBase+i);
+            for (int j=0;j<i;++j) check(uniforms[j]!=uniforms[i],"duplicate yard team color");
+        }
+        std::printf("LOBBY YARD state=%d unique_team_colors=8\n",state);
         for (int work:{189,226}) for (float sky:{0.f,1.f}) for (bool powerOn:{false,true}) {
             YardClock live(12.5,work*12.5/30),held=live;
             held.stalled=true;
@@ -2145,7 +2176,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
             check(live.work==work && live.welding() && !held.welding() && yard.lights(held).arc==0 &&
                   cx>=3 && cx<141 && cy>=3 && cy<141,"weld fixture");
             const auto original=yardPixels(state,sky,powerOn,live);
-            for (int side=0;side<b::maxSides;++side) {
+            for (int side=0;side<b::paintEnd;++side) {
                 const auto lit=yardPixels(state,sky,powerOn,live,side);
                 const auto stopped=yardPixels(state,sky,powerOn,held,side);
                 int delta=0;
@@ -2159,7 +2190,7 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
                 check(yardPixels(state,sky,powerOn,live,side)==lit,"weld did not resume at held pose");
             }
         }
-        std::printf("YARD weld state=%d passes=2 teams=4 day+night powered+outage stall=dark resume=identical\n",state);
+        std::printf("YARD weld state=%d passes=2 sandbox=4 skirmish=8 day+night powered+outage stall=dark resume=identical\n",state);
     }
     check(yardPixels(2,1,true,{12.5,189*12.5/30})==yardPixels(2,1,false,{}),"moving yard ruin");
     smokeBoundary(r,v,root);
@@ -2484,8 +2515,24 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     f.fit(r); f.fixedSeed=3;
     choose(f,0); choose(f,0);
     frame(f,r,"front-skirmish-menu.png");
-    for (int i=1;i<=b::fields;++i) { choose(f,1); check(f.setup.map==i%b::fields,"map"); }
-    choose(f,2); check(f.setup.level==2,"level"); choose(f,2); choose(f,2);
+    for (int i=1;i<=b::fields;++i) {
+        choose(f,1+i%b::fields); check(f.setup.map==i%b::fields && f.overview,"map preview");
+    }
+    choose(f,7); check(f.setup.level==2,"level"); choose(f,7); choose(f,7);
+    {
+        Front g(root); g.fit(r); choose(g,0); choose(g,0); choose(g,3);
+        choose(g,13); choose(g,30);
+        choose(g,15); choose(g,37);
+        choose(g,9); choose(g,32);
+        choose(g,23); choose(g,32);
+        choose(g,16); choose(g,31);
+        choose(g,21); choose(g,31);
+        choose(g,17); click(g,904+7*32,207+7*8);
+        choose(g,6); choose(g,0);
+        check(g.field && g.field->world.sides()==3 && g.field->world.starts[0]==b::pads[2][0] &&
+              g.field->world.banner[0]==b::paintBase+7 && g.field->world.allied(0,2) &&
+              g.field->match.cpu.level==2 && g.field->world.regrowth==2,"lobby choices applied");
+    }
     choose(f,0);
     check(f.page==Page::field && f.field && !f.field->match.free() && f.field->paused && f.slot==0,"skirmish");
     f.draw(r); frame(f,r,"front-skirmish.png");
@@ -2494,32 +2541,24 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     key(f,SDLK_F4); check(v->world.fog==1,"fog switch");
     key(f,SDLK_F4); check(!v->world.fog,"full map");
     key(f,SDLK_F4); check(v->world.fog==2,"original fog back");
-    key(f,SDLK_F2); check(v->side==1,"look at the east");
-    click(f,1090.f+4*69,103); click(f,1135.f,158.f+58*2);
-    check(v->world.team[1].credits==10000 && v->world.team[0].credits==5000,"credits for the east");
-    key(f,SDLK_F2); check(v->side==0,"and back");
-    click(f,1135.f,158.f+58*4); check(v->confirm==2,"another map is asked for"); frame(f,r,"front-skirmish-tools.png");
-    key(f,SDLK_ESCAPE); check(!v->confirm && v->match.setup.map==0,"or not");
+    key(f,SDLK_F2); check(v->side==0,"player cannot take over CPU");
+    click(f,1090.f+4*69,103);
+    check(v->world.team[1].credits==5000 && v->world.team[0].credits==5000,"starting credits");
+    frame(f,r,"front-skirmish-tools.png");
     {
-        // The same opponent on the outposts, with a gun put there for nothing.
         Front g(root); g.fit(r); g.fixedSeed=3; g.setup=f.setup;
         g.start(g.setup);
         auto& u=*g.field;
-        u.tab=3; u.choose(b::ui::readyMap); key(g,SDLK_RETURN);
-        check(u.match.setup.map==2 && u.match.cpu.builds && u.world.first(1,b::vts) && u.match.setup.level==f.setup.level && u.paused,"outposts with a computer");
+        u.tab=3; u.choose(b::ui::readyMap);
+        check(!u.confirm && u.match.setup.map==0 && u.match.cpu.builds,"retired presets unavailable");
         u.tab=2; u.choose(b::cyclops); u.apply(b::cell(20,16)); u.clearTool();
         check(u.world.first(0,b::cyclops),"free unit in a battle");
-        key(g,SDLK_SPACE); for (int i=0;i<5*1400;++i) g.tick(); key(g,SDLK_SPACE);
-        check(u.world.team[1].trained>0,"the computer trains there");
         u.recordFromHere();
-        click(g,1090.f+4*69,103); click(g,1135.f,158.f+58*2);
         key(g,SDLK_SPACE); for (int i=0;i<500;++i) g.tick(); key(g,SDLK_SPACE);
         const auto now=u.match;
         key(g,SDLK_F5); for (int i=0;i<4000 && u.playback;++i) g.tick();
         check(u.replayOk && u.match==now,"replay with tools and a computer");
-        u.tab=3; u.choose(b::ui::blankMap); key(g,SDLK_RETURN);
-        check(!u.world.first(0,b::hq) && !u.world.first(1,b::hq) && u.match.title()=="EMPTY MAP","empty map");
-        std::printf("SKIRMISH tools=ok outposts=ok empty=ok replay=ok\n");
+        std::printf("SKIRMISH lobby=ok tools=ok roster=ok replay=ok\n");
     }
     click(f,1090.f,103);
     click(f,1135.f,158.f); click(f,40.f+32*(b::col(v->world.get(v->world.first(0,b::hq))->pos))+0.f,0.f);
@@ -2536,7 +2575,7 @@ static void battleCheck(SDL_Renderer* r,const std::filesystem::path& root) {
     key(f,SDLK_ESCAPE); check(f.page==Page::paused,"battle menu");
     frame(f,r,"front-battle-menu.png");
     choose(f,1); choose(f,2); check(f.page==Page::paused && f.slot==2,"second slot");
-    choose(f,2); check(f.slots[2].starts_with("COPPER CROSSING") && f.slots[1]=="EMPTY SLOT","slot list");
+    choose(f,2); check(f.slots[2].starts_with("DELTA REACH") && f.slots[1]=="EMPTY SLOT","slot list");
     frame(f,r,"front-slots.png");
     key(f,SDLK_ESCAPE); choose(f,0); check(f.rate()==1,"resume");
     // Left alone, the west falls and the battle ends on its own page.
@@ -2712,7 +2751,8 @@ static void stabilityCheck(const std::filesystem::path& root) {
     check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.incompatible(false),"old versions identified");
     check(f.save(0) && std::filesystem::exists(path/"match-1.sav.previous"),"old save archived");
     for (int fps:{30,60,120}) for (int speed:{1,2,4,8}) {
-        v.reset(2); v.paused=false; v.speed=speed;
+        v.adopt(Match::begin(f.setup,Front::installedMaps()));
+        v.paused=false; v.speed=speed;
         Uint64 previous=0,debt=0;
         for (int frame=1;frame<=fps*2;++frame) {
             const Uint64 now=Uint64(frame)*1000000000/fps;

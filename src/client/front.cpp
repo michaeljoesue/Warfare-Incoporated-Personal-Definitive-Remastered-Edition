@@ -11,6 +11,10 @@ void Front::tell(std::string s) { note=std::move(s); until=SDL_GetTicks()+2100; 
 void Front::visit(Page dest) {
     stack.emplace_back(page,focus);
     page=dest; focus=0; until=0;
+    if (dest==Page::skirmish) {
+        if (setup.legacy) setup={Mode::skirmish};
+        previewMap(setup.map);
+    }
     if (dest==Page::loading || dest==Page::saving) { backup=false; survey(); }
 }
 void Front::back() {
@@ -58,7 +62,7 @@ bool Front::save(int i) {
 }
 void Front::enter() {
     field->bindings=prefs.key;
-    field->biome=biome;
+    field->biome=field->match.free() || field->match.setup.legacy?biome:basin::ui::Biome(field->match.setup.map);
     field->fit(screen);
     page=Page::field; focus=0; until=0;
     stack={{Page::home,0}};
@@ -85,21 +89,17 @@ void Front::start(const Setup& wanted) {
     auto next=std::make_unique<basin::ui::View>(folder);
     if (field) next->art=field->art;
     next->fit(screen);
-    if (s.fourWay()) {
-        const char* base=SDL_GetBasePath();
-        if (!base) { tell("GAME DIRECTORY UNAVAILABLE"); return; }
-        const std::string dir(base);
-        try { next->adopt(Match::begin(s,std::filesystem::path(std::u8string(dir.begin(),dir.end())))); }
-        catch (const std::runtime_error&) { tell("FOURRIVERS.MAP MISSING OR INVALID"); return; }
-    } else next->begin(s);
+    if (s.legacy) { s.map=s.map==4?1:0; s.legacy=false; }
+    if (const auto* err=s.problem()) { tell(err); return; }
+    try { next->adopt(Match::begin(s,installedMaps())); }
+    catch (const std::exception&) { tell("MAP MISSING OR INVALID"); return; }
     next->speed=prefs.speed;
     field=std::move(next);
     // The quick save goes to the first free slot, so nothing is lost to it.
     std::error_code error;
     for (int i=0;i<slotCount;++i) if (!std::filesystem::exists(file(i),error)) { slot=i; break; }
     enter();
-    field->tell(s.fourWay()?"YOU ARE CYAN   /   DEFEAT ALL THREE RIVALS   /   NO ALLIANCES":
-        s.map==3?"EMPTY MAP   /   SPAWN A YARD FOR EACH SIDE":duelObjective);
+    field->tell(duelObjective);
 }
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);
@@ -120,13 +120,7 @@ void Front::choose(int i) {
             if (i==3) sandbox(false);
             else visit(i==0?Page::skirmish:i==1?Page::story:Page::custom);
             break;
-        case Page::skirmish:
-            if (i==0) { setup.mode=Mode::skirmish; start(setup); }
-            if (i==1) setup.map=(setup.map+1)%basin::fields;
-            if (i==2) setup.level=(setup.level+1)%basin::levels;
-            if (i==3) setup.funds=setup.funds==5000?10000:setup.funds==10000?3000:5000;
-            if (i==4) setup.fog=3-setup.fog;
-            break;
+        case Page::skirmish: lobbySelect(i); break;
         case Page::loading:
             if (i<slotCount) load(i,backup);
             else if (i==slotCount) sandbox(true);
@@ -244,6 +238,7 @@ void Front::event(const SDL_Event& e) {
         if (key) bind(e.key.key);
         return;
     }
+    if (page==Page::skirmish) { lobbyEvent(e); return; }
     const int n=int(menu().size());
     if (key) {
         const auto k=e.key.key;
