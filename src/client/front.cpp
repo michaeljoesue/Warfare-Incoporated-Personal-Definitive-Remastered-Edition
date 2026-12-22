@@ -52,10 +52,13 @@ std::filesystem::path Front::file(int i,bool old) const {
 void Front::survey() {
     for (int i=0;i<slotCount;++i) {
         Match m;
-        std::error_code error;
         const auto path=file(i,backup);
-        if (!std::filesystem::exists(path,error)) { slots[i]="EMPTY SLOT"; continue; }
-        if (!read(path,m)) { slots[i]=basin::incompatibleSave(path)?"INCOMPATIBLE VERSION":"DAMAGED"; continue; }
+        if (!read(path,m)) {
+            auto error=basin::ui::saveReadError(path,"EMPTY SLOT");
+            slots[i]=error=="INCOMPATIBLE SAVE VERSION"?"INCOMPATIBLE VERSION":
+                     error=="SAVE FILE DAMAGED"?"DAMAGED":error;
+            continue;
+        }
         const int seconds=m.world.ticks*2/25;
         slots[i]=m.title()+"   "+to_string(seconds/60)+(seconds%60<10?":0":":")+to_string(seconds%60);
     }
@@ -79,7 +82,7 @@ bool Front::load(int i,bool old) {
     Match m;
     if (!read(file(i,old),m)) {
         const auto path=file(i,old);
-        tell(basin::incompatibleSave(path)?"INCOMPATIBLE SAVE VERSION":std::filesystem::exists(path)?"SAVE FILE DAMAGED":"NO SAVED GAME THERE");
+        tell(basin::ui::saveReadError(path,"NO SAVED GAME THERE"));
         return false;
     }
     auto next=std::make_unique<basin::ui::View>(folder);
@@ -112,7 +115,7 @@ void Front::start(const Setup& wanted) {
 void Front::sandbox(bool saved) {
     auto next=std::make_unique<basin::ui::View>(folder);
     next->fit(screen); next->reset(1);
-    if (saved && !next->restore(backup)) { tell(next->incompatible(backup)?"INCOMPATIBLE SAVE VERSION":"NO SANDBOX SAVE"); return; }
+    if (saved && !next->restore(backup)) { tell(next->sandboxReadError(backup)); return; }
     next->speed=prefs.speed;
     field=std::move(next);
     enter();
@@ -227,7 +230,7 @@ void Front::handleFieldRequest() {
     if (wish==View::quickSave && save(slot)) field->tell("SAVED   /   SLOT "+to_string(slot+1));
     else if (wish==View::quickSave) field->tell("SAVE FAILED");
     if ((wish==View::quickLoad || wish==View::quickBackup) && !load(slot,wish==View::quickBackup))
-        field->tell(note=="INCOMPATIBLE SAVE VERSION"?note:"NO SAVED GAME IN SLOT "+to_string(slot+1));
+        field->tell(note=="NO SAVED GAME THERE"?"NO SAVED GAME IN SLOT "+to_string(slot+1):note);
 }
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }

@@ -13,7 +13,8 @@ namespace wi::basin::ui {
 namespace {
 namespace fs=std::filesystem;
 using std::to_string;
-constexpr auto version="WI-REPLAY-1";
+constexpr auto legacyVersion="WI-REPLAY-1";
+constexpr auto version="WI-REPLAY-2";
 constexpr std::size_t maxFile=48*1024*1024;
 constexpr int maxState=2200*1024;
 std::uint32_t checksum(const std::string& s) {
@@ -113,7 +114,7 @@ bool View::saveReplay() const {
         out.imbue(std::locale::classic());
         out<<mapNumber(match)<<' '<<world.sides()<<' '<<anchor->world.ticks<<' '<<world.ticks<<' '
            <<world.result<<' '<<int(biome)<<'\n';
-        out<<initialSide<<' '<<initialSelection.size();
+        out<<int(currentRules)<<' '<<initialSide<<' '<<initialSelection.size();
         for (int id:initialSelection) out<<' '<<id;
         out<<' '<<start.size()<<' '<<end.size()<<' '<<tape.size()<<'\n'<<start<<end<<'\n'
            <<std::setprecision(std::numeric_limits<float>::max_digits10);
@@ -154,12 +155,16 @@ bool View::loadReplay(const fs::path& path) {
         const auto split=data.find('\n');
         if (split>40) return false;
         const auto body=data.substr(split+1);
-        if (data.substr(0,split)!=std::string(version)+" "+to_string(checksum(body))) return false;
+        const auto signature=data.substr(0,split),suffix=" "+to_string(checksum(body));
+        const bool legacy=signature==legacyVersion+suffix;
+        if (!legacy && signature!=version+suffix) return false;
         std::istringstream in(body);
         in.imbue(std::locale::classic());
         Header h;
-        int firstSide=0,n=0,a=0,b=0;
-        if (!h.read(in) || !(in>>firstSide>>n) || firstSide<0 || firstSide>=h.sides || n<0 || n>limit) return false;
+        int firstSide=0,n=0,a=0,b=0,revision=int(currentRules);
+        if (!h.read(in)) return false;
+        if (!legacy && (!(in>>revision) || revision<int(Rules::original) || revision>int(currentRules))) return false;
+        if (!(in>>firstSide>>n) || firstSide<0 || firstSide>=h.sides || n<0 || n>limit) return false;
         std::vector<int> selection;
         for (int i=0,id=0;i<n;++i) {
             if (!(in>>id) || id<1 || id>10000000 || std::find(selection.begin(),selection.end(),id)!=selection.end()) return false;
@@ -191,7 +196,7 @@ bool View::loadReplay(const fs::path& path) {
         if (!in.eof()) return false;
         anchor=std::move(origin); match=std::move(last); fromFile=true;
         initialSide=firstSide; initialSelection=std::move(selection); tape=std::move(commands);
-        biome=Biome(h.theme);
+        biome=Biome(h.theme); rules=Rules(revision); unversioned=legacy;
         return true;
     } catch (const std::exception&) { return false; }
 }
@@ -210,7 +215,8 @@ std::vector<ReplayEntry> listReplays(const fs::path& folder) {
         std::ifstream file(entry.file,std::ios::binary);
         char first[48]{},line[100]{};
         if (file.getline(first,sizeof first) && file.getline(line,sizeof line) &&
-            std::string(first).starts_with(std::string(version)+" ")) {
+            (std::string(first).starts_with(std::string(version)+" ") ||
+             std::string(first).starts_with(std::string(legacyVersion)+" "))) {
             std::istringstream in(line);
             Header h;
             if (h.read(in)) {

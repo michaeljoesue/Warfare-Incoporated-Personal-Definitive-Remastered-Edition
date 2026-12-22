@@ -99,6 +99,11 @@ struct Front {
     void handleFieldRequest();
     bool consumeTime(Uint64& debt);
     template<class Observe> void advanceClock(Uint64 elapsed,int speed,Uint64& debt,Observe observe) {
+        if (page==Page::field && field->probe) {
+            field->pumpProbe();
+            if (!field->playback) handleFieldRequest();
+            debt=0; return;
+        }
         if (page==Page::field && field->seekGoal>=0) {
             field->pumpSeek(); debt=0; return;
         }

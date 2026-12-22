@@ -164,7 +164,7 @@ void View::watch() {
 void View::step() {
     subTick=0;
     const int prior=world.result;
-    match.step();
+    match.step(rules);
     watch();
     for (const auto& line:match.news) { tell(line); until+=3000; }
     if (!prior && world.result) {
@@ -195,7 +195,18 @@ void View::reset(int layout) {
     if (int id=world.first(side,hq)) selected.push_back(id);
     subTick=0; until=0; recordFromHere();
 }
-bool View::incompatible(bool backup) const { return incompatibleSave(slot(folder,backup)); }
+// Only classify a failed read. A missing slot, an unreadable file and
+// a rejected save version need different recovery actions.
+std::string saveReadError(const std::filesystem::path& path,const char* missing) {
+    std::error_code error;
+    const auto status=std::filesystem::status(path,error);
+    if (status.type()==std::filesystem::file_type::not_found) return missing;
+    if (error || !std::filesystem::is_regular_file(status)) return "CANNOT READ SAVE FILE";
+    return incompatibleSave(path)?"INCOMPATIBLE SAVE VERSION":"SAVE FILE DAMAGED";
+}
+std::string View::sandboxReadError(bool backup) const {
+    return saveReadError(slot(folder,backup),"NO SANDBOX SAVE");
+}
 bool View::restore(bool backup) {
     if (!read(slot(folder,backup),world)) return false;
     match.setup={};
@@ -345,6 +356,8 @@ void View::choose(int k) {
     }
     // A held job goes on even if its requirement has since been lost, as it
     // would have had it never been held.
+    if (rules<Rules::campaigns)
+        if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
     if (world.resume(side,k)) { tell("RESUMED   /   RIGHT CLICK HOLDS"); return; }
     if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
     auto* a=focus();
@@ -468,7 +481,7 @@ void View::command(Command which) {
     if (which==loadOrder || which==loadBackup) {
         if (!anchor) return;
         tell(restore(which==loadBackup)?"SANDBOX RESTORED   /   PAUSED":
-             incompatible(which==loadBackup)?"INCOMPATIBLE SAVE VERSION":"SLOT MISSING OR INVALID");
+             sandboxReadError(which==loadBackup));
         return;
     }
     clearTool();
@@ -634,7 +647,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_TAB) speed=speed==8?1:speed*2;
         if (code==SDLK_PERIOD && paused && anchor) step();
         if (code==SDLK_F4) {
-            world.reveal(); world.fog=(world.fog+2)%3;
+            world.reveal(rules); world.fog=(world.fog+2)%3;
             tell(world.fog==2?"ORIGINAL FOG   /   EXPLORED GROUND STAYS VISIBLE":world.fog?"MODERN FOG   /   EXPLORED GROUND GOES DARK":"FULL MAP");
         }
         if (code==SDLK_T && focus() && factory(focus()->kind)) {
@@ -761,7 +774,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             clearTool(); page=1-page; until=0; return;
         }
         if (inside(rx,y,1220,540,194,38)) {
-            if (tab!=2) { world.reveal(); world.fog=(world.fog+2)%3; return; }
+            if (tab!=2) { world.reveal(rules); world.fog=(world.fog+2)%3; return; }
             clearTool(); page=1-page; return;
         }
         if (inside(rx,y,panel,736,344,144)) {

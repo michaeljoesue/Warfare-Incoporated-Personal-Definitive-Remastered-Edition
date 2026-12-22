@@ -138,10 +138,37 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
     return 0;
 }
 }
+#ifdef WI_FRONT_TEST
+static int verifyReplay(const char* name) {
+    const std::string path(name);
+    const std::filesystem::path file(std::u8string(path.begin(),path.end()));
+    auto view=std::make_unique<wi::basin::ui::View>(file.parent_path());
+    if (!view->loadReplay(file) || !view->beginReplay()) return 1;
+    while (view->probe) view->pumpProbe();
+    if (!view->playback) return 1;
+    // Also exercise checkpoint restore and commands spanning a rewind.
+    const int start=view->anchor->world.ticks,span=view->world.ticks-start;
+    for (int target:{start+span-1,start+span/3}) {
+        view->jumpTo(target);
+        while (view->seekGoal>=0) view->pumpSeek();
+    }
+    while (view->playback) view->replayTick();
+    std::printf("VERIFY rules=%d span=%d inputs=%zu verified=%d\n",
+                int(view->rules),span,view->tape.size(),int(view->replayOk));
+    return view->replayOk?0:1;
+}
+#endif
 int main(int argc,char** argv) {
     int code=1;
     try {
         wi::ui::require(SDL_Init(SDL_INIT_VIDEO));
+#ifdef WI_FRONT_TEST
+        if (argc==3 && std::string_view(argv[1])=="--verify-replay") {
+            const int result=verifyReplay(argv[2]);
+            SDL_Quit();
+            return result;
+        }
+#endif
         const bool review=argc==2 && std::string_view(argv[1])=="--review-library";
         const bool audit=review || (argc==2 && std::string_view(argv[1])=="--check-library");
         const bool gpu=argc==2 && std::string_view(argv[1])=="--review-gpu";

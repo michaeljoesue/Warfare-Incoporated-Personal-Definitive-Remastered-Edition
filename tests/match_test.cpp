@@ -1,6 +1,7 @@
 #include "wi/match.hpp"
 #include <algorithm>
 #include <iostream>
+#include <future>
 #include <stdexcept>
 #include <string>
 using namespace wi::basin;
@@ -27,8 +28,11 @@ Match two(int index,int level,int fog,int seed) {
     return Match::begin(s);
 }
 // Both sides played by the computer. Nobody may be left standing in a queue.
-int duel(int map,int a,int b,int seed,int& longest) {
-    auto m=two(map,b,2,seed);
+struct Traffic {
+    int wait=0,unit=0,at=-1,goal=-1,when=0,finish=0,result=0;
+};
+int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=nullptr) {
+    auto m=four?Match::begin({Mode::skirmish,map,b,5000,2,seed}):two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
     int blocked=-1,atTick=0;
     while (!m.world.result && m.world.ticks<75000) {
@@ -38,6 +42,15 @@ int duel(int map,int a,int b,int seed,int& longest) {
         // A column can start again just before a sampling boundary.
         for (const auto& x:m.world.all) if (x.alive() && portable(x.kind) && x.wait>longest) {
             longest=x.wait; blocked=x.pos; atTick=m.world.ticks;
+            if (log) { log->unit=x.id; log->goal=x.goal; log->at=x.pos; log->when=atTick; }
+        }
+        if (log) for (const auto& a:m.world.all) if (a.alive() && a.wait==450) {
+            std::string line="BLOCK seed="+std::to_string(seed)+" tick="+std::to_string(m.world.ticks)+
+                " unit="+std::to_string(a.id)+" action="+std::to_string(a.action)+" nearby";
+            for (const auto& b:m.world.all) if (b.alive() && span(a.pos,b.pos)<=2)
+                line+=" "+std::to_string(b.side)+"/"+std::to_string(b.kind)+"@"+std::to_string(col(b.pos))+","+
+                      std::to_string(row(b.pos))+"="+std::to_string(b.wait);
+            std::cout<<line<<std::endl;
         }
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
@@ -45,8 +58,9 @@ int duel(int map,int a,int b,int seed,int& longest) {
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
-    if (longest>=500) std::cerr<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
-                               <<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
+    if (log) log->finish=m.world.ticks;
+    else if (longest>=200) std::cout<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
+                               <<" players="<<(four?4:2)<<" duration="<<m.world.ticks<<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
     return m.world.result;
 }
 void recovery() {
@@ -186,21 +200,58 @@ void historicalTraffic() {
         check(wait<500,"base or pass queue regression");
     }
 }
+void passEndurance() {
+    int peak=0;
+    // Independent matches. Keep each batch bounded and report in seed order.
+    bool finished=true;
+    for (bool four:{false,true}) for (int base:{1,5}) {
+        std::array<std::future<Traffic>,4> batch;
+        for (int i=0;i<4;++i) {
+            const int seed=base+i;
+            if (!four && (seed==1 || seed==7)) continue; // covered by historicalTraffic
+            batch[i]=std::async(std::launch::async,[four,seed] {
+                Traffic t;
+                t.result=duel(1,2,2,seed,t.wait,four,&t);
+                return t;
+            });
+        }
+        for (int i=0;i<4;++i) if (batch[i].valid()) {
+            const auto t=batch[i].get();
+            std::cout<<"PASS players="<<(four?4:2)<<" seed="<<base+i<<" result="<<t.result
+                     <<" duration="<<t.finish<<" max_wait_ticks="<<t.wait<<" tick="<<t.when
+                     <<" unit="<<t.unit<<" at="<<col(t.at)<<","<<row(t.at)
+                     <<" goal="<<col(t.goal)<<","<<row(t.goal)<<std::endl;
+            finished&=t.result>0;
+            peak=std::max(peak,t.wait);
+        }
+    }
+    check(finished,"Glacier endurance battle did not finish");
+    check(peak<500,"Glacier endurance queue regression");
+}
 void ladder() {
     int longest=0,battles=0,higher=0;
-    for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map)
+    for (int seed=1;seed<3;++seed) for (int map=0;map<2;++map) {
+        std::array<std::future<Traffic>,levels*levels> games;
+        for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b)
+            games[a*levels+b]=std::async(std::launch::async,[map,a,b,seed] {
+                Traffic t;
+                t.result=duel(map,a,b,seed,t.wait,false,&t);
+                return t;
+            });
         for (int a=0;a<levels;++a) for (int b=0;b<levels;++b) if (a!=b) {
-            int wait=0;
-            const int won=duel(map,a,b,seed,wait);
-            longest=std::max(longest,wait);
-            if (wait>=250 || (map==1 && a==2 && b==1 && seed==2))
-                std::cout<<fieldNames[map]<<" "<<levelNames[a]<<"/"<<levelNames[b]<<" seed="<<seed<<" max_wait_ticks="<<wait<<std::endl;
-            check(won==1 || won==2,"every battle ends");
-            higher+=int(won==(a>b?1:2)); ++battles;
+            const auto t=games[a*levels+b].get();
+            longest=std::max(longest,t.wait);
+            if (t.wait>=250 || (map==1 && a==2 && b==1 && seed==2))
+                std::cout<<fieldNames[map]<<" "<<levelNames[a]<<"/"<<levelNames[b]<<" seed="<<seed
+                         <<" max_wait_ticks="<<t.wait<<" tick="<<t.when<<" at="<<col(t.at)<<","<<row(t.at)<<std::endl;
+            check(t.result==1 || t.result==2,"every battle ends");
+            higher+=int(t.result==(a>b?1:2)); ++battles;
         }
+    }
     std::cout<<"LADDER battles="<<battles<<" higher="<<higher<<" longest wait="<<longest*2/25<<"s\n";
     check(higher*4>=battles*3,"a higher level is stronger");
     // Hard vs normal on Glacier (seed 2) reached 732 ticks.
+    passEndurance();
     check(longest<500,"somebody waited too long");
 }
 void traffic() {

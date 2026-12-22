@@ -402,10 +402,13 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         const auto current=root/"basin-v6.sav";
         std::ofstream(current)<<"broken";
         key(f,SDLK_F9);
-        check(w==later && v.message=="SLOT MISSING OR INVALID","damaged save refused");
+        check(w==later && v.message=="SAVE FILE DAMAGED","damaged save refused");
         key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved,"backup outlives a damaged save");
         std::filesystem::remove(current);
-        key(f,SDLK_F9); check(w==saved && v.message=="SLOT MISSING OR INVALID","missing save refused");
+        key(f,SDLK_F9); check(w==saved && v.message=="NO SANDBOX SAVE","missing save refused");
+        std::ofstream(root/"basin-v6.sav.bak")<<"broken";
+        key(f,SDLK_F9,SDL_KMOD_SHIFT);
+        check(w==saved && v.message=="SAVE FILE DAMAGED","sandbox damaged backup refused");
         w=later;
         std::printf("SLOTS backup=ok damaged=refused missing=refused\n");
     }
@@ -1456,6 +1459,56 @@ static void cleanTrialReplays(const std::filesystem::path& dir) {
         check(std::filesystem::remove(item.file),"trial replay cleanup");
     std::filesystem::remove(dir/"replays");
 }
+// Construct a V1 tape in the isolated smoke directory. A held AI job
+// distinguishes the original campaign rules, and sight distinguishes the
+// later vision revision. No player recordings are part of the test data.
+static void legacyReplayCheck(const std::filesystem::path& root) {
+    namespace b=wi::basin;
+    const auto path=root/"legacy.wir";
+    auto start=b::Match::begin({b::Mode::skirmish,1,2,5000,2,7},Front::installedMaps());
+    const int yard=start.world.first(1,b::hq);
+    check(yard && !start.world.order(yard,b::generator),"old AI queue");
+    start.world.get(yard)->enabled=0;
+    const auto before=b::encode(start);
+    auto writeFixture=[&](const b::Match& last,int revision) {
+        const auto after=b::encode(last);
+        const auto tag=revision?std::to_string(revision)+" ":"";
+        const auto body="1 4 0 400 0 1\n"+tag+"0 0 "+std::to_string(before.size())+" "+
+                        std::to_string(after.size())+" 0\n"+before+after+"\n";
+        std::uint32_t sum=2166136261u;
+        for (unsigned char c:body) sum=(sum^c)*16777619u;
+        std::ofstream(path,std::ios::binary)<<(revision?"WI-REPLAY-2 ":"WI-REPLAY-1 ")<<sum<<"\n"<<body;
+    };
+    for (auto expected:{b::Rules::original,b::Rules::queues,b::Rules::vision}) {
+        auto last=start;
+        for (int i=0;i<400;++i) last.step(expected);
+        writeFixture(last,0);
+        b::ui::View v(root);
+        check(v.loadReplay(path) && v.beginReplay() && v.probe,"identify old tape");
+        while (v.probe) v.pumpProbe();
+        check(v.playback && v.rules==expected && v.playback->world.ticks==0,"match legacy rules before playback");
+        v.jumpTo(399);
+        while (v.seekGoal>=0) v.pumpSeek();
+        v.jumpTo(170);
+        while (v.seekGoal>=0) v.pumpSeek();
+        while (v.playback) v.replayTick();
+        check(v.replayOk && v.match==last,"legacy timeline verified");
+        if (expected==b::Rules::original) {
+            writeFixture(last,int(b::currentRules)+1);
+            b::ui::View future(root);
+            check(!future.loadReplay(path),"unknown rules rejected");
+            ++last.world.team[0].credits;
+            writeFixture(last,0);
+            b::ui::View mismatch(root);
+            check(mismatch.loadReplay(path) && mismatch.beginReplay(),"valid mismatched archive");
+            while (mismatch.probe) mismatch.pumpProbe();
+            check(!mismatch.playback && !mismatch.replayOk && mismatch.match==last &&
+                  mismatch.message.starts_with("REPLAY RULES MISMATCH"),"never accept a different endpoint");
+        }
+    }
+    check(std::filesystem::remove(path),"legacy fixture cleanup");
+    std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
+}
 static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
     namespace b=wi::basin;
     const auto folder=root/"replay-check";
@@ -1524,6 +1577,7 @@ static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool 
     Front g(folder);
     choose(g,3); check(g.library.size()==1,"reopen library");
     choose(g,0); check(g.field && g.field->playback && g.field->fromFile,"open archived sandbox");
+    check(!g.field->probe && g.field->rules==b::currentRules,"pinned replay rules");
     SDL_Event lost{}; lost.type=SDL_EVENT_WINDOW_FOCUS_LOST; g.event(lost);
     check(g.field->playback && !g.rate(),"focus loss pauses without quitting");
     key(g,SDLK_SPACE);
@@ -1628,6 +1682,56 @@ static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,
     key(f,SDLK_F1); show("help"); key(f,SDLK_ESCAPE);
     std::printf("CONTROLS eligibility=ok FMD=separate mixed=ok repair=ok tabs=4\n");
 }
+// Local art review only. Alternate paired runs of the same work poses.
+// The reference retains the previous blend path and reflection bounds.
+static void yardWorkReview(SDL_Renderer* r,wi::basin::ui::YardArt& art) {
+    using Clock=std::chrono::steady_clock;
+    for (float zoom:{1.f,2.f}) for (float darkness:{0.f,1.f}) {
+        const int trials=darkness>0?2:4;
+        check(SDL_SetRenderScale(r,zoom,zoom),"yard scale");
+        double ms[2]{};
+        std::vector<Uint8> reference;
+        int compared=0;
+        for (int trial=0;trial<trials;++trial) for (int pass=0;pass<2;++pass) {
+            const int fast=pass^(trial%2);
+            art.referenceUpdates(!fast);
+            for (int frame=-3;frame<36;++frame) {
+                check(SDL_SetRenderDrawColor(r,90,120,70,255) && SDL_RenderClear(r),"yard background");
+                const auto start=Clock::now();
+                for (int i=0;i<4;++i) {
+                    const double t=(160+trial*39+frame+i*13)*12.5/30;
+                    wi::basin::ui::YardClock clock(t,t);
+                    clock.stalled=frame==19;
+                    check(art.draw(r,10.f+158*i,10.f,wi::basin::paintBase+i,0,clock,darkness,true),"yard work");
+                }
+                check(SDL_FlushRenderer(r),"yard flush");
+                if (frame<0) continue;
+                ms[fast]+=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+                if (frame%6) continue;
+                using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+                Surface s(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+                check(bool(s),"yard readback");
+                Surface c(SDL_ConvertSurface(s.get(),SDL_PIXELFORMAT_RGBA32),SDL_DestroySurface);
+                check(bool(c),"yard conversion");
+                const auto* data=static_cast<Uint8*>(c->pixels);
+                const auto bytes=c->h*c->pitch;
+                const auto offset=std::size_t(frame/6)*bytes;
+                if (!pass) {
+                    if (!frame) reference.resize(std::size_t(bytes)*6);
+                    std::copy_n(data,bytes,reference.data()+offset);
+                } else {
+                    check(std::equal(data,data+bytes,reference.data()+offset),"yard work pixels differ");
+                    ++compared;
+                }
+            }
+        }
+        const int frames=trials*36;
+        std::printf("YARD WORK zoom=%.0f dark=%.0f count=4 frames=%d reference=%.3fms fast=%.3fms identical=%d\n",
+                    zoom,darkness,frames,ms[0]/frames,ms[1]/frames,compared);
+    }
+    art.referenceUpdates(false);
+    check(SDL_SetRenderScale(r,1,1),"reset yard scale");
+}
 void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     const auto root=std::filesystem::path("Render-review-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -1649,6 +1753,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     v.art.load(r);
     v.art.sharp=v.showArt=true;
     check(v.art.reactor.ready() && v.art.yard.ready(),"missing R21 or T24 art");
+    yardWorkReview(r,v.art.yard);
     barracksReview(f,r,root,true);
     v.reset(2);
     smokeBoundary(r,v,root);
@@ -2985,9 +3090,23 @@ static void stabilityCheck(const std::filesystem::path& root) {
     f.bind(SDLK_Q); key(f,SDLK_SPACE);
     check(v.paused && f.rebind==-1,"old binding cleared");
     key(f,SDLK_Q); check(!v.paused,"new pause binding");
-    { std::ofstream old(path/"match-1.sav"); old<<"MATCH-3 0\n"; }
+    const auto originalMatch=v.match;
+    for (bool backup:{false,true}) {
+        const auto slotPath=path/(backup?"match-1.sav.bak":"match-1.sav");
+        const auto mod=backup?SDL_KMOD_SHIFT:SDL_KMOD_NONE;
+        key(f,SDLK_F9,mod);
+        check(v.message=="NO SAVED GAME IN SLOT 1","empty quick slot");
+        std::ofstream(slotPath)<<"MATCH-5 0\nbroken";
+        key(f,SDLK_F9,mod);
+        check(v.message=="SAVE FILE DAMAGED" && f.field.get()==&v && v.match==originalMatch,"damaged quick slot preserved");
+        std::ofstream(slotPath)<<"MATCH-3 0\n";
+        key(f,SDLK_F9,mod);
+        check(v.message=="INCOMPATIBLE SAVE VERSION" && v.match==originalMatch,"old quick slot preserved");
+        if (backup) std::filesystem::remove(slotPath);
+    }
+    std::printf("QUICKLOAD current+backup=missing/damaged/version preserved=ok\n");
     { std::ofstream old(path/"basin-v6.sav"); old<<"BASIN-12 0\n"; }
-    check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.incompatible(false),"old versions identified");
+    check(!f.load(0,false) && f.note=="INCOMPATIBLE SAVE VERSION" && v.sandboxReadError(false)=="INCOMPATIBLE SAVE VERSION","old versions identified");
     check(f.save(0) && std::filesystem::exists(path/"match-1.sav.previous"),"old save archived");
     for (int fps:{30,60,120}) for (int speed:{1,2,4,8}) {
         v.adopt(Match::begin(f.setup,Front::installedMaps()));
@@ -3092,7 +3211,7 @@ static void syntheticYardCheck(SDL_Renderer* r,const std::filesystem::path& root
     };
     double timed[2]{};
     int frames=0;
-    for (float zoom:{1.f,2.f}) for (float dark:{0.f,1.f}) for (int f=0;f<48;++f) {
+    for (float zoom:{1.f,2.f}) for (float dark:{0.f,.5f,1.f}) for (int f=0;f<48;++f) {
         std::vector<Uint8> shots[2];
         for (int pass=0;pass<2;++pass) {
             auto& art=pass?whole:partial;
@@ -3156,6 +3275,7 @@ void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     stabilityCheck(root);
+    legacyReplayCheck(root);
     fieldCommandCheck(r,root,false);
     replayChecks(r,root,false);
     syntheticYardCheck(r,root);
@@ -3174,6 +3294,9 @@ void smoke(SDL_Renderer* r) {
         std::filesystem::remove(root/"match-1.sav");
     }
     choose(f,slotCount); check(f.note=="NO SANDBOX SAVE" && !f.field,"no sandbox to load");
+    std::ofstream(root/"basin-v6.sav")<<"broken";
+    choose(f,slotCount); check(f.note=="SAVE FILE DAMAGED" && !f.field,"damaged sandbox menu slot");
+    std::filesystem::remove(root/"basin-v6.sav");
     key(f,SDLK_ESCAPE);
     {
         // Settings from before the old modes were rebuilt keep their meaning.

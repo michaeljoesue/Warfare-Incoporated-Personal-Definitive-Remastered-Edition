@@ -1,6 +1,7 @@
 #pragma once
 #include "wi/atlas.hpp"
 #include <array>
+#include <span>
 #include <utility>
 
 namespace wi::atlas {
@@ -64,6 +65,7 @@ class Fleet {
         int goal=-1;
         // Rebuilt from this dispatch's stationary members, never saved separately.
         int longestWait=0;
+        bool singleFile=false;
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
         // A crowd fills its formation from the far side, so nobody parks in
@@ -80,6 +82,8 @@ class Fleet {
     std::vector<unsigned char> taken,doors;
     int yielding=-1;
     int gate=-1,firstInLine=-1;
+    bool relief(int car) const;
+    bool needsSingleFile(int group,std::span<const int> fixed);
     std::vector<int> escape;
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }
@@ -119,7 +123,10 @@ class Fleet {
     bool senior(int group,int other) const;
     bool pushable(int car,int group) const;
     void claimLanes();
-    bool push(int car);
+    // Allow time for the normal gate claim and a full pullout before
+    // asking a stationary friendly queue to open a lateral vacancy.
+    static constexpr int trapped=2*starved;
+    bool push(int car,int alternate=-1);
     bool sidestep(int car);
     void plan();
 public:
@@ -129,11 +136,17 @@ public:
     void enlist(Point at,Kind type);
     // Doorsteps. Nobody in a group is given a place to stop there.
     void keepClear(int x,int y) { if (ground.open(x,y)) doors[y*w+x]=1; }
-    void dispatch(const std::vector<Request>& batch,Pullout& pullout);
+    enum class Queues { original, priority, flow };
+    // The permanent terrain mask excludes buildings and other temporary
+    // closures. It affects queue priority only, never collision checks.
+    void dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues policy=Queues::flow,
+                  std::span<const int> fixed={});
     bool parked(int i) const;
     // The driver was given a new leg in this dispatch.
     bool renewed(int i) const { return fresh.at(i)!=0; }
     int pressure(int i) const { return pressed.at(i); }
     const std::vector<Body>& units() const { return cars; }
+private:
+    Queues queues=Queues::flow;
 };
 }

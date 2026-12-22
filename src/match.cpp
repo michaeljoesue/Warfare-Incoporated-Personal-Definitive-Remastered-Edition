@@ -110,14 +110,14 @@ void Match::survey() {
 std::string Match::title() const {
     return free()?"BASIN":setup.legacy?"LEGACY MATCH":fieldNames[setup.map];
 }
-void Match::step() {
+void Match::step(Rules rules) {
     news.clear();
     const int previous=world.eliminated;
-    world.step();
+    world.step(rules);
     if (free() || world.result) return;
-    if (world.active(1)) cpu.think(world);
+    if (world.active(1)) cpu.think(world,rules);
     if (setup.fourWay()) {
-        for (int side=2;side<world.sides();++side) if (world.active(side)) rivals[side-2].think(world);
+        for (int side=2;side<world.sides();++side) if (world.active(side)) rivals[side-2].think(world,rules);
         for (int i=1;i<world.sides();++i) if ((world.eliminated^previous)&(1<<i))
             news.push_back(std::string(sideName(world,i))+" ELIMINATED");
     }
