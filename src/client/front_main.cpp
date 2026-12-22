@@ -77,14 +77,18 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
         std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d packs=%d hd=%d hdDrawn=%d hdBroken=%d sounds=%u names=%d decoded=%d delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
-#ifdef WI_FRONT_TEST
+        // The three building packs fall back to built-in drawings when
+        // missing, so a full check has to ask for them by name.
+        const bool structures=art.reactor.ready() && art.yard.ready() && art.barracks.ready();
         std::printf("STRUCTURES Generator=%d Yard=%d Barracks=%d\n",int(art.reactor.ready()),int(art.yard.ready()),int(art.barracks.ready()));
+        if (!structures) std::printf("ASSET ERROR building packs missing or outdated: reimport them with the structure tools\n");
+#ifdef WI_FRONT_TEST
         if (review) reviewField(r.get(),art);
 #else
         (void)review;
 #endif
         // Full checks require all packs referenced by the current roster.
-        return ground && art.types==b::count && art.completeSequences() && !bad && !art.hd.broken &&
+        return structures && ground && art.types==b::count && art.completeSequences() && !bad && !art.hd.broken &&
             art.hd.packsRead>=16 && hdShown>0 && decoded>=151 && decoded==mixer.library() &&
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;

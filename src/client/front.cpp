@@ -55,7 +55,7 @@ void Front::survey() {
         std::error_code error;
         const auto path=file(i,backup);
         if (!std::filesystem::exists(path,error)) { slots[i]="EMPTY SLOT"; continue; }
-        if (!read(path,m)) { slots[i]=basin::incompatibleSave(path)?"INCOMPATIBLE VERSION":"UNREADABLE"; continue; }
+        if (!read(path,m)) { slots[i]=basin::incompatibleSave(path)?"INCOMPATIBLE VERSION":"DAMAGED"; continue; }
         const int seconds=m.world.ticks*2/25;
         slots[i]=m.title()+"   "+to_string(seconds/60)+(seconds%60<10?":0":":")+to_string(seconds%60);
     }
@@ -77,7 +77,11 @@ void Front::leave() {
 }
 bool Front::load(int i,bool old) {
     Match m;
-    if (!read(file(i,old),m)) { tell(basin::incompatibleSave(file(i,old))?"INCOMPATIBLE SAVE VERSION":"NO SAVED GAME THERE"); return false; }
+    if (!read(file(i,old),m)) {
+        const auto path=file(i,old);
+        tell(basin::incompatibleSave(path)?"INCOMPATIBLE SAVE VERSION":std::filesystem::exists(path)?"SAVE FILE DAMAGED":"NO SAVED GAME THERE");
+        return false;
+    }
     auto next=std::make_unique<basin::ui::View>(folder);
     if (field) next->art=field->art;
     next->fit(screen); next->adopt(std::move(m)); next->speed=prefs.speed;

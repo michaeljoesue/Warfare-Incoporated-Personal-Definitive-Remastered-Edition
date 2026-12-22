@@ -8,6 +8,7 @@
 #include <fstream>
 #include <list>
 #include <locale>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 
@@ -49,6 +50,20 @@ void verify(bool ok) {
 Uint32 word(const Uint8* p) {
     return Uint32(p[0]) | Uint32(p[1])<<8 | Uint32(p[2])<<16 | Uint32(p[3])<<24;
 }
+// A pixel rectangle, empty when x0>=x1.
+struct Box {
+    int x0=0,y0=0,x1=0,y1=0;
+    bool empty() const { return x0>=x1 || y0>=y1; }
+    Box operator|(const Box& o) const {
+        if (empty()) return o;
+        if (o.empty()) return *this;
+        return {std::min(x0,o.x0),std::min(y0,o.y0),std::max(x1,o.x1),std::max(y1,o.y1)};
+    }
+    Box grown(int by,int size) const {
+        if (empty()) return *this;
+        return {std::max(0,x0-by),std::max(0,y0-by),std::min(size,x1+by),std::min(size,y1+by)};
+    }
+};
 // Per time of day: one base plus seekable work and fan deltas. The index
 // keeps the 360-frame cycle off the heap. Never accumulate a previous pose.
 struct Bank {
@@ -72,6 +87,36 @@ struct Bank {
         else changed.push_back({first,first+len});
     }
     int count=0;
+    // The material planes: colour and alpha, power light, team mask,
+    // beacon, weld arc and its correction, door light, then the cool mask.
+    static constexpr std::array<std::pair<int,int>,8> planes{{{0,4},{4,3},{7,1},{8,3},{11,3},{14,3},{17,3},{20,1}}};
+    // The pixels that differ from the base pose now, from the touched runs.
+    Box deviation(int size) const {
+        Box box;
+        auto pixels=[&](Uint32 first,Uint32 last) {
+            const int y0=int(first)/size,y1=int(last)/size;
+            box=box|(y0==y1?Box{int(first)%size,y0,int(last)%size+1,y0+1}:Box{0,y0,size,y1+1});
+        };
+        const Uint32 n=Uint32(count);
+        for (const auto& run:changed) {
+            if (run.end<=run.first) continue;
+            for (const auto& [start,stride]:planes) {
+                const Uint32 lo=Uint32(start)*n,hi=lo+Uint32(stride)*n;
+                const Uint32 a=std::max(run.first,lo),b=std::min(run.end,hi);
+                if (a<b) pixels((a-lo)/stride,(b-1-lo)/stride);
+            }
+        }
+        return box;
+    }
+    // Where a plane of the base pose is lit at all.
+    Box lit(int plane,int size) const {
+        const auto stride=std::find_if(planes.begin(),planes.end(),[&](auto& p){return p.first==plane;})->second;
+        Box box;
+        for (int i=0;i<count;++i) for (int k=0;k<stride;++k)
+            if (base[plane*count+stride*i+k]) { box=box|Box{i%size,i/size,i%size+1,i/size+1}; break; }
+        return box;
+    }
+    std::optional<Box> beaconBox,doorBox;
     void open(const fs::path& path,int size) {
         count=size*size;
         const int bytes=21*count;
@@ -219,11 +264,13 @@ struct Frame {
     Key key;
     Image pixels;
     Texture sprite;
+    // Where this pose differs from the base pose, in source pixels.
+    Box pose;
     // All three source sizes cover the same 144 world pixels. Keep the
     // physical reflection radius constant with a 64 by 64 light field.
     template<int sizePx,int block>
     void shade(const Bytes& day,const Bytes& night,Reflections<sizePx,block>& reflected,
-               const std::vector<float>& gateDay,const std::vector<float>& gateNight) {
+               const std::vector<float>& gateDay,const std::vector<float>& gateNight,Box area) {
         constexpr int N=sizePx*sizePx;
         pixels.resize(N);
         const float n=key.night/255.f,lamp=lampLevel(n);
@@ -278,13 +325,15 @@ struct Frame {
                 for (int i=0;i<64;++i) result[i]=i;
                 return result;
             }();
+            const int rows=area.y1-area.y0;
             std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int band) {
-                for (int i=band*(N/64);i<(band+1)*(N/64);++i) shadePixel(i);
+                for (int y=area.y0+band*rows/64;y<area.y0+(band+1)*rows/64;++y)
+                    for (int x=area.x0;x<area.x1;++x) shadePixel(y*sizePx+x);
             });
             return;
         }
 #endif
-        for (int i=0;i<N;++i) shadePixel(i);
+        for (int y=area.y0;y<area.y1;++y) for (int x=area.x0;x<area.x1;++x) shadePixel(y*sizePx+x);
     }
 };
 }
@@ -309,16 +358,29 @@ struct YardArt::Pack {
         cutouts.push_front({key.state,key.work,key.level,material::silhouette(r,cache.front().pixels,sizes[key.level])});
         return cutouts.front().alpha;
     }
+    // Off for the comparison test: recompose every pixel of every frame.
+    bool partial=true;
     SDL_Texture* get(SDL_Renderer* r,Key key,YardClock clock) {
         const auto found=std::find_if(cache.begin(),cache.end(),[&](const Frame& f){return f.key==key;});
         if (found!=cache.end()) {
             cache.splice(cache.begin(),cache,found);
             return cache.front().sprite.get();
         }
-        if (cache.size()<8) cache.emplace_front();
+        // The same yard's last frame differs only where the crane, the fan,
+        // the beacon or the door light moved. Recompose just that area.
+        auto same=[&](const Frame& f) {
+            const auto& k=f.key;
+            return f.sprite && k.state==key.state && k.side==key.side && k.night==key.night && k.level==key.level &&
+                   k.power==key.power && k.suppressArc==key.suppressArc;
+        };
+        const auto previous=partial?std::find_if(cache.begin(),cache.end(),same):cache.end();
+        const bool reuse=previous!=cache.end();
+        if (reuse) cache.splice(cache.begin(),cache,previous);
+        else if (cache.size()<8) cache.emplace_front();
         else cache.splice(cache.begin(),cache,std::prev(cache.end()));
         auto& f=cache.front();
         if (f.sprite && f.key.level!=key.level) f.sprite.reset();
+        const Key before=f.key;
         f.key=key;
         const int sizePx=sizes[key.level];
         auto& state=bank[key.level][key.state];
@@ -327,11 +389,41 @@ struct YardArt::Pack {
             const auto& night=state[1].sample(clock,sizePx,tracks);
             const auto& gateDay=state[0].gateGlow(sizePx);
             const auto& gateNight=state[1].gateGlow(sizePx);
-            if (key.level==0) f.shade(day,night,large,gateDay,gateNight);
-            else if (key.level==1) f.shade(day,night,medium,gateDay,gateNight);
-            else f.shade(day,night,small,gateDay,gateNight);
+            const Box pose=state[0].deviation(sizePx)|state[1].deviation(sizePx);
+            Box area{0,0,sizePx,sizePx};
+            if (reuse) {
+                area=pose|f.pose;
+                if (before.pulse!=key.pulse) {
+                    if (!state[1].beaconBox) state[1].beaconBox=state[1].lit(8,sizePx);
+                    area=area|*state[1].beaconBox|pose|f.pose;
+                }
+                if (before.cold!=key.cold) {
+                    if (!state[0].doorBox) {
+                        // The gate glow is sampled at 256 across every tier.
+                        Box glow;
+                        const int stride=sizePx/256;
+                        for (int i=0;i<256*256;++i) if (gateDay[i]>0 || gateNight[i]>0)
+                            glow=glow|Box{(i%256)*stride,(i/256)*stride,(i%256+1)*stride,(i/256+1)*stride};
+                        state[0].doorBox=state[0].lit(17,sizePx)|state[0].lit(20,sizePx)|state[1].lit(17,sizePx)|state[1].lit(20,sizePx)|glow;
+                    }
+                    area=area|*state[0].doorBox;
+                }
+                // Reflected light spreads two passes of eight blocks, plus
+                // the bilinear sample and the block holding the change.
+                const int block=sizePx/64;
+                if (key.power && key.night>0) area=area.grown(block*18,sizePx);
+            }
+            f.pose=pose;
+            if (!area.empty()) {
+                if (key.level==0) f.shade(day,night,large,gateDay,gateNight,area);
+                else if (key.level==1) f.shade(day,night,medium,gateDay,gateNight,area);
+                else f.shade(day,night,small,gateDay,gateNight,area);
+            }
             if (!f.sprite) f.sprite=material::texture(r,f.pixels,sizePx);
-            else verify(SDL_UpdateTexture(f.sprite.get(),nullptr,f.pixels.data(),4*sizePx));
+            else if (!area.empty()) {
+                const SDL_Rect rect{area.x0,area.y0,area.x1-area.x0,area.y1-area.y0};
+                verify(SDL_UpdateTexture(f.sprite.get(),&rect,f.pixels.data()+area.y0*sizePx+area.x0,4*sizePx));
+            }
             return f.sprite.get();
         } catch (...) { cache.pop_front(); throw; }
     }
@@ -379,6 +471,7 @@ void YardArt::load(const fs::path& dir) {
         pack=std::move(next);
     } catch (const std::exception& e) { SDL_Log("Yard load failed: %s",e.what()); }
 }
+void YardArt::recomposeAll(bool all) { if (pack) pack->partial=!all; }
 float YardArt::entrance(YardClock clock,int state,bool powered) const {
     return pack && powered && (state==0 || state==1)?pack->cold.at(clock.cool):0.f;
 }

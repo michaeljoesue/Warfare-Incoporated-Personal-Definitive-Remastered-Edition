@@ -999,7 +999,8 @@ World World::start(int preset) {
         build(hq,3,9);
         if (preset==1) {
             for (int y:{1,4,13}) build(generator,1,y);
-            build(processor,4,6); build(hrc,8,8); build(vts,4,13);
+            // The processor's two loading rows end above the yard.
+            build(processor,4,5); build(hrc,8,8); build(vts,4,13);
             build(warehouse,2,17);
             build(broadsword,12,9);
             if (auto* a=w.get(build(bullpup,5,8))) a->action=seek;

@@ -363,19 +363,25 @@ void smoke(Canvas& c,const View& v,const Effect& e,float x,float y,int puffs) {
         else if (age<rise+loop*loops) v.art.show(c.r,plume,1,0,u,t,0,false,age-rise);
     }
 }
-void effects(Canvas& c,const View& v,bool ground) {
+// Three passes: ground marks, lit foreground effects, and the signal
+// boxes and words, which come after the lighting so the night keeps them
+// readable.
+enum class Pass { ground,lit,signals };
+void effects(Canvas& c,const View& v,Pass pass) {
+    const bool ground=pass==Pass::ground;
     const int time=v.world.ticks;
     for (const auto& e:v.world.effects) {
         if (e.start>time) continue;
         const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
         const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
+        if (pass==Pass::signals && e.damage<built) continue;
         if (e.damage==wounded) {
             if (!ground && v.world.visible(v.side,e.origin))
                 smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(spec[e.kind].w==1?2:1)));
             continue;
         }
         if (e.damage>=built) {
-            if (ground || !v.world.visible(v.side,e.dest)) continue;
+            if (pass!=Pass::signals || !v.world.visible(v.side,e.dest)) continue;
             // A placed building fades in instead. The yard's finished
             // building and infantry show no READY box, only the audio cue.
             if (e.damage==placed || (e.damage==built && (e.kind<=raider || !portable(e.kind)))) continue;
@@ -807,7 +813,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
     const auto shroud=terrain(c,*this);
     scars(c,*this);
-    effects(c,*this,true);
+    effects(c,*this,Pass::ground);
     // Whatever stands further south covers what is behind it.
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
@@ -822,7 +828,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
     if (world.effects.empty()) lighting.paint(r,*this,skyNow);
-    else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,false); });
+    else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,Pass::lit); });
+    effects(c,*this,Pass::signals);
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
     const int hovered=pick(x,y);

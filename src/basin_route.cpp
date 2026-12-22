@@ -40,12 +40,14 @@ void World::reveal() {
     static constexpr int unit[]{2,3,4,4,4,4,4,3,2},building[]{2,4,4,5,5,5,5,5,4,4,2};
     for (const auto& a:all) if (a.alive() && (a.ready() || portable(a.kind))) {
         const bool large=!portable(a.kind);
-        const int r=large?5:4,p=a.pos;
-        const int x=col(p)+a.def().w/2,y=row(p)+a.def().h/2;
-        for (int j=-r;j<=r;++j) {
-            const int half=large?building[j+r]:unit[j+r];
-            for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=vision[a.side];
-        }
+        const int r=large?5:4,p=a.pos,w=a.def().w,h=a.def().h;
+        // An even side has two middle tiles. Both centre the stencil, so a
+        // building sees as far to the west as to the east.
+        for (int x=col(p)+(w-1)/2;x<=col(p)+w/2;++x) for (int y=row(p)+(h-1)/2;y<=row(p)+h/2;++y)
+            for (int j=-r;j<=r;++j) {
+                const int half=large?building[j+r]:unit[j+r];
+                for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=vision[a.side];
+            }
     }
 }
 void World::settle() {
