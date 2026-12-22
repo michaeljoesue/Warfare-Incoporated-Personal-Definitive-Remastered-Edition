@@ -30,18 +30,40 @@ Match two(int index,int level,int fog,int seed) {
 int duel(int map,int a,int b,int seed,int& longest) {
     auto m=two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
+    int peak=0,unit=0,where=-1,goal=-1,tick=0,order=0,victim=0,kind=0;
+    std::string area;
     while (!m.world.result && m.world.ticks<75000) {
         m.step();
         if (m.world.result) break;
         w.think(m.world);
-        if (m.world.ticks%50) continue;
-        for (const auto& x:m.world.all) if (x.alive() && portable(x.kind)) longest=std::max(longest,x.wait);
+        for (const auto& x:m.world.all) if (x.alive() && portable(x.kind) && x.wait>peak) {
+            peak=x.wait; unit=x.id; where=x.pos; goal=x.goal; tick=m.world.ticks;
+            order=x.action; victim=x.target; kind=x.kind;
+            if (peak>=250 && peak%50==0) {
+                area.clear();
+                for (int j=-5;j<=5;++j) {
+                    for (int i=-5;i<=5;++i) {
+                        const int p=offset(x.pos,i,j);
+                        const auto* b=valid(p)?m.world.get(m.world.at(p)):nullptr;
+                        area+=!valid(p)||m.world.rock[p]?'#':!b?'.':b->id==x.id?'@':!portable(b->kind)?'B':
+                              b->side!=x.side?'E':b->next>=0?'>':b->action==idle?'i':b->goal==x.goal?'s':'a';
+                    }
+                    area+='/';
+                }
+            }
+        }
+        longest=std::max(longest,peak);
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
             Match copy;
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
+    if (peak>=175 || a==b)
+        std::cout<<"QUEUE "<<map<<"/"<<a<<b<<"/"<<seed<<" wait="<<peak<<" at="<<tick
+                 <<" id="<<unit<<" kind="<<kind<<" loc="<<col(where)<<","<<row(where)
+                 <<" action="<<order<<" to="<<col(goal)<<","<<row(goal)<<" target="<<victim
+                 <<" end="<<m.world.result<<" "<<area<<std::endl;
     return m.world.result;
 }
 void recovery() {
@@ -113,6 +135,10 @@ void duelObjective() {
 }
 void historicalTraffic() {
     int wait=0;
+    for (int seed=1;seed<=10;++seed) for (int map:{0,1}) {
+        int worst=0;
+        duel(map,2,2,seed,worst);
+    }
     const int result=duel(1,2,2,7,wait);
     std::cout<<"GLACIER PASS hard/hard seed=7 result="<<result<<" max_wait_ticks="<<wait<<"\n";
     check((result==1 || result==2) && wait<1500,"GLACIER PASS seed 7 queue regression");
