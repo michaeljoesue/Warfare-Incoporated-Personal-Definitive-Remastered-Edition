@@ -140,7 +140,9 @@ void View::home() {
 void View::respond(const Actor& a,const char* what) {
     constexpr const char* crew[]{"Male03","Major02","Major01","Andy","Andy","Male01","Major02","Major01","Male06","Major01","Major01","Male01"};
     if (portable(a.kind)) say(std::string(crew[a.kind])+what);
-    else if (std::string_view(what)=="Select") say("ReactorSelect");
+    else if (std::string_view(what)=="Select") {
+        if (auto cue=structureSound(a.kind,"Select");!cue.empty()) say(std::move(cue));
+    }
 }
 void View::watch() {
     for (const auto& e:world.effects) if (e.due==world.ticks && (e.damage==shot || e.damage==forced) && e.side!=side) {
@@ -410,10 +412,11 @@ void View::command(int which) {
     }
     if (which==2) {
         if (portable(a->kind) || !a->ready() || a->kind==wall || a->kind==replicator || a->hp==a->def().hp) tell("SELECT A DAMAGED BUILDING");
-        else { a->repair=!a->repair; say(a->repair?"ReactorRepair":"ReactorAbortRepair"); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
+        else { a->repair=!a->repair; say(structureSound(a->kind,a->repair?"Repair":"AbortRepair")); tell(a->repair?"REPAIR ON   /   1 CREDIT PER HP":"REPAIR OFF"); }
     }
     if (which==3) tell(world.sell(a->id)?"SOLD   /   HALF COST RETURNED":"CANNOT SELL");
-    if (which==4) say(a->kind==hq || a->builder?"HeadquartersAbortConstruction":"VehicleTransportStationAbortManufacture");
+    if (which==4) say(a->kind==hq || a->builder?"HeadquartersAbortConstruction":
+                      a->kind==hrc?"HumanResourceCenterAbortRecruiting":"VehicleTransportStationAbortManufacture");
     if (which==4) tell(world.cancel(a->builder?a->builder:a->id)?"CANCELLED   /   PAID COST REFUNDED":"QUEUE EMPTY");
     if (which==5) {
         if (a->kind==replicator) { a->enabled=!a->enabled; say(a->enabled?"ReplicatorOn":"ReplicatorOff"); tell(a->enabled?"REPLICATOR ON":"REPLICATOR OFF"); return; }

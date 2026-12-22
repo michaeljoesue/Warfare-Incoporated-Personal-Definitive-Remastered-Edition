@@ -83,9 +83,13 @@ void Mixer::field(const basin::ui::View& display) {
                 }
             } else if (e.damage==destroyed) {
                 const std::string cry="InfantryDestroyed"+std::to_string(roll%5);
-                noise(e.kind==scout?"AndyDestroyed":e.kind==marksman?"FoxDestroyed":e.kind<eagle?cry.c_str():
-                      portable(e.kind) || e.kind==wall?"VehicleDestroyed":e.kind==replicator?"ReplicatorDestroyed":"HeadquartersDestroyed",e.dest,53,245);
-            } else if (e.damage==wounded) noise("HeadquartersDamaged",e.origin,61,180);
+                const std::string gone=portable(e.kind)?"":basin::ui::structureSound(e.kind,"Destroyed");
+                if (portable(e.kind) || !gone.empty())
+                    noise(e.kind==scout?"AndyDestroyed":e.kind==marksman?"FoxDestroyed":e.kind<eagle?cry.c_str():
+                          portable(e.kind)?"VehicleDestroyed":gone.c_str(),e.dest,53,245);
+            } else if (e.damage==wounded) {
+                if (const auto cue=basin::ui::structureSound(e.kind,"Damaged");!cue.empty()) noise(cue.c_str(),e.origin,61,180);
+            }
             else if (e.damage==copied) noise("ReplicatorBuild",e.origin,464,140);
             else if (e.side==side) {
                 if (e.damage==built) announce(!portable(e.kind)?"HeadquartersStructureReady":e.kind<eagle?

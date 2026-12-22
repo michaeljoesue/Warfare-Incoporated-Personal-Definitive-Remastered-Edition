@@ -1,5 +1,13 @@
 # 开发日志
 
+## 2026-12-22 · 建筑音效按旧版逐座接入
+
+- 每座建筑的选中、受损、摧毁、开始维修和停止维修，改用旧版声音表里各自的名字，例如 `RadarSelect`、`GalaxiteWarehouseDamaged`、`MachineGunTowerDestroyed`。指挥中心沿用研发中心的声音，与旧版相同。旧版这几类声音共用 5 个录音文件，所以默认素材下大多数情况听起来不变。以后替换某一座建筑的声音时，只会影响这一座。
+- 按旧版改正 4 处：城墙被毁由车辆爆炸声改为建筑摧毁声；选中城墙和复制器不再出声；城墙和复制器受损不出声；复制器被毁不出声。旧版的复制器只有开、关和复制完成三种声音。
+- 人力中心取消训练时改用 `HumanResourceCenterAbortRecruiting`。录音与原来相同。
+- 炮塔的开火声原本就已接入。旧版 `MachineGunTowerAttack` 和 `RocketTowerAttack` 没有对应的录音，游戏中也从未播放，因此不接。
+- 窗口测试新增建筑音效名称和静音情况的检查。所有新名称都能在本机 `assets/all.sfx` 找到对应的录音。
+
 ## 2026-12-22 · T06.7 三座建筑的 T47 素材、原速动画与兵营夜间照明
 
 [PR #52](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/52) 将发电厂风扇和建造厂施工动画恢复到素材原速，并调整兵营的局部照明。离线试玩包 `WI-T47-f7c43cbc79.zip` 对应游戏提交 [`f7c43cbc79`](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/f7c43cbc79f1c034e38c95bfa7c7ea4a3738e015)。后续补记只更新本日志。
