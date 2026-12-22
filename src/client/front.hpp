@@ -1,5 +1,6 @@
 #pragma once
 #include "basin_view.hpp"
+#include <algorithm>
 #include <array>
 #include <iterator>
 #include <utility>
@@ -83,6 +84,13 @@ struct Front {
     void event(const SDL_Event& event);
     void tick(int pulses=5);
     bool consumeTime(Uint64& debt);
+    template<class Observe> void advanceClock(Uint64 elapsed,int speed,Uint64& debt,Observe observe) {
+        if (speed<=0 || rate()!=speed) { debt=0; return; }
+        // Limit recovery after a stall without limiting normal high-speed
+        // play to a fixed number of simulation steps per displayed frame.
+        debt+=std::min<Uint64>(elapsed,250000000)*60*speed;
+        while (consumeTime(debt)) observe();
+    }
     int rate() const { return page==Page::field?field->rate():0; }
     void draw(SDL_Renderer* r);
 };

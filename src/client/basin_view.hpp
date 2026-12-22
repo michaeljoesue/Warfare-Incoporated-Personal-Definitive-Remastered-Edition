@@ -69,6 +69,10 @@ struct Art {
         if (corrupt) ++rejected; else ++missing;
         if (firstProblem.empty()) firstProblem=item;
     }
+    void unreadable(const std::filesystem::path& dir,const std::string& name) {
+        std::error_code ec;
+        problem(name,std::filesystem::exists(dir/name,ec));
+    }
     int badFiles() const { return missing+rejected+hd.broken; }
     std::filesystem::path audio,cues;
     // Strip numbers by document and original strip name.

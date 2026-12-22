@@ -69,7 +69,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
             mixer.mix(front.prefs,pcm,480);
         }
         const int decoded=mixer.audit();
-        if (art.badFiles()) std::printf("ASSET ERROR %s\n",art.firstProblem.c_str());
+        if (art.badFiles()) std::printf("ASSET ERROR %s fallback=%d\n",art.firstProblem.c_str(),b::count-art.types);
         const SDL_FRect preview{0,0,512,512};
         bool ground=true;
         for (auto biome:b::ui::biomes) ground&=v.ground.draw(r.get(),w,preview,biome);
@@ -116,13 +116,9 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
         if (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MINIMIZED) {
             previous=now; debt=0; SDL_Delay(40); continue;
         }
-        if (speed<=0 || front.rate()!=speed) debt=0;
-        else debt+=std::min<Uint64>(now-previous,250000000)*60*speed;
         const float elapsed=float(now-previous)/1e9f;
+        front.advanceClock(now-previous,speed,debt,[&]{audio.observe(front);});
         previous=now;
-        // The elapsed time above is already bounded. At 30 Hz and 8x we
-        // need 16 normal pulses per frame, so drain the bounded interval.
-        while (front.consumeTime(debt)) audio.observe(front);
         if (front.page==Page::field && (SDL_GetWindowFlags(window.get())&SDL_WINDOW_FULLSCREEN) &&
             (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MOUSE_FOCUS)) front.field->glide(std::min(.1f,elapsed));
         audio.observe(front);

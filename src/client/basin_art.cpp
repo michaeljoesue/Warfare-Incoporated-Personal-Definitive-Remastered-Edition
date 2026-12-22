@@ -94,7 +94,7 @@ bool Art::completeSequences() const { return documents==int(std::size(sheets)); 
 void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
     for (auto [k,stem]:sheets) {
         const auto raw=bytes(dir/(std::string(stem)+".amx"),262144);
-        if (raw.empty()) { problem(std::string(stem)+".amx"); continue; }
+        if (raw.empty()) { unreadable(dir,std::string(stem)+".amx"); continue; }
         const auto clips=sequence::read(raw,stem);
         if (clips.empty()) { problem(std::string(stem)+".amx",true); continue; }
         std::map<std::string,Frame> cache;
@@ -169,13 +169,16 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             if (k==generator || k==hrc || k==hq) {
                 const bool ok=k==generator?reactor.ready():k==hrc?barracks.ready():yard.ready();
                 if (ok) ++types;
-                else problem(k==generator?"generator":k==hrc?"barracks":"yard");
+                else unreadable(dir/"structures",k==generator?"generator":k==hrc?"barracks":"yard");
                 continue;
             }
             const auto start=loaded;
             {
                 const std::string stem=std::string(k==vacuum?"vacuum":*stems[k]?stems[k]:spec[k].image)+".anir";
-                std::istringstream in(bytes(classic/(stem+".txt"),65536));
+                const auto data=bytes(classic/(stem+".txt"),65536);
+                // Infantry use an icon and AMX clips, without classic strips.
+                if (data.empty() && k>=eagle) unreadable(classic,stem+".txt");
+                std::istringstream in(data);
                 std::string line,word;
                 for (int i=0;i<32 && std::getline(in,line);++i) {
                     std::istringstream header(line);
@@ -203,7 +206,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                         f.w=right-f.x; f.h=bottom-f.y;
                         const auto frameName=stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png";
                         if (texture(r,classic/frameName,f)) ++loaded;
-                        else problem(frameName);
+                        else unreadable(classic,frameName);
                     }
                 }
             }
@@ -213,7 +216,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                 Frame image;
                 if (texture(r,icons/(name+".png"),image,true)) {
                     strips[code(k,40)].push_back(std::move(image)); ++loaded;
-                } else problem(name+".png");
+                } else unreadable(icons,name+".png");
             }
             if (loaded>start) ++types;
         }
@@ -225,7 +228,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             if (texture(r,extra/"bitmaps"/(std::string(bits[i])+".bmp"),f,true)) {
                 f.x=-f.w/2; f.y=-f.h/2; f.zoom=artScale;
                 strips[code(symbol,i)].push_back(std::move(f));
-            } else problem(std::string(bits[i])+".bmp");
+            } else unreadable(extra/"bitmaps",std::string(bits[i])+".bmp");
         }
         hd.load(dir/"hd",[&](const std::string& document,const std::string& strip) {
             const auto name=lower(document);
@@ -237,7 +240,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         });
         for (const char* name:{"broadsword","bullpup","cyclops","dominion","eagle","guard","hydra","liberator",
                               "mtower","proc","rtower","trooper","vts","vts2","wall","warehouse"})
-            if (!hd.hasPack(name)) problem(std::string(name)+".hdp");
+            if (!hd.hasPack(name)) unreadable(dir/"hd",std::string(name)+".hdp");
     } catch (const fs::filesystem_error&) { problem("assets"); }
 }
 int Art::length(int k,int strip) const {

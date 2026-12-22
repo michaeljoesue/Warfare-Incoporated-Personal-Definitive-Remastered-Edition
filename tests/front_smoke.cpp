@@ -2529,13 +2529,27 @@ static void stabilityCheck(const std::filesystem::path& root) {
     auto& v=*f.field;
     v.voices.clear(); key(f,SDLK_X);
     check(v.voices.empty(),"no spurious cancel");
+    click(f,1135,158);
+    check(v.world.building(0) && v.items()[0].progress==0,"start generator");
     key(f,SDLK_SPACE);
     for (int n=0;n<120;++n) f.tick();
+    check(v.items()[0].detail=="20%","yard progress");
+    const auto balance=v.world.team[0].credits;
     const int fog=v.world.fog;
     key(f,SDLK_ESCAPE); choose(f,4);
     check(v.help && f.page==Page::field,"guide from menu");
     key(f,SDLK_F4);
     check(!v.help && v.world.fog==fog,"guide consumes fog key");
+    key(f,SDLK_ESCAPE); choose(f,4); key(f,SDLK_X);
+    check(!v.help && !v.items()[0].held,"guide consumes cancel key");
+    key(f,SDLK_ESCAPE); choose(f,4); click(f,1135,158,true);
+    check(!v.help && !v.items()[0].held,"guide consumes right click");
+    v.voices.clear();
+    key(f,SDLK_X);
+    check(v.items()[0].held && v.voices.empty(),"hold is silent");
+    click(f,1135,158,true);
+    check(!v.world.building(0) && v.world.team[0].credits>balance && v.voices.size()==1 &&
+          v.voices[0]=="HeadquartersAbortConstruction","right click refunds and sounds once");
     key(f,SDLK_F5);
     for (int i=0;i<50 && v.playback;++i) v.replayTick();
     check(v.replayOk && v.world.fog==fog,"menu guide replay");
@@ -2553,16 +2567,15 @@ static void stabilityCheck(const std::filesystem::path& root) {
         Uint64 previous=0,debt=0;
         for (int frame=1;frame<=fps*2;++frame) {
             const Uint64 now=Uint64(frame)*1000000000/fps;
-            debt+=(now-previous)*60*speed;
+            f.advanceClock(now-previous,speed,debt,[]{});
             previous=now;
-            while (f.consumeTime(debt)) {}
         }
         check(v.world.ticks==25*speed && debt==0,"speed independent of frame rate");
     }
     for (const char* file:{"front.ini","match-1.sav","match-1.sav.previous","basin-v6.sav"})
         std::filesystem::remove(path/file);
     check(std::filesystem::remove(path),"stability fixture cleanup");
-    std::printf("STABILITY UI clocks=12 guide_replay=ok keys=ok cancel=ok old_saves=protected\n");
+    std::printf("STABILITY UI clocks=12 guide_replay=fog+cancel+mouse keys=ok cancel=hold+refund old_saves=protected\n");
 }
 void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));

@@ -598,7 +598,8 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         }
         if (code==SDLK_F8) {
             if (art.badFiles()) {
-                tell("BAD "+std::to_string(art.badFiles())+"   /   "+art.firstProblem);
+                tell("MISSING "+std::to_string(art.missing)+" BAD "+std::to_string(art.rejected+art.hd.broken)+
+                     " FALLBACK "+std::to_string(count-art.types)+" / "+art.firstProblem);
                 return;
             }
             tell("LOCAL "+std::to_string(art.types)+"   DOCS "+std::to_string(art.documents)+

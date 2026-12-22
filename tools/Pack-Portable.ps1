@@ -29,6 +29,10 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     if ($relative -match '^structures/(generator|yard|barracks)/icons/') { continue }
     # Runtime-only selection. Leave the import inventory and artist sources intact.
     if ($relative -match '^(levels/|fonts/|ui/|hd/(radar|ccenter|research)\.hdp$|classic/(radar|research)\.anir|icons/(hires/)?(Andy|Fox|Radar|ResearchCenter|CommandCenter|Replicator|Activator)\.png$|sequences/((andy|andyshot|radar|research|replicator|activator|upgrades)(/|\.amx$)|cutscenebitmaps/|rawbitmaps/|shellraw))') { continue }
+    # Strip art lives in each sequence's own folder. Only these standalone
+    # status and scorch bitmaps are opened directly by the game.
+    if ($relative -match '^sequences/bitmaps/' -and $relative -notmatch '/(needs_(power|credits)_symbol|repairing_symbol|scorch_(8x8|16x16|32x16|48x48))\.bmp$') { continue }
+    if ($relative -match '^icons/(hires/|RocketArtifact\.png$|Wall(0[1-9]|1[0-5])\.png$)') { continue }
     $items.Add($relative,$digest)
 }
 foreach ($pack in @{ generator='Generator-R21'; yard='Yard-T24'; barracks='Barracks-T40' }.GetEnumerator()) {
