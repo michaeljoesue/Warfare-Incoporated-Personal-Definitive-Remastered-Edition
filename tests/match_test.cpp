@@ -133,36 +133,66 @@ void duelObjective() {
     check(w.result==1,"duel ends when both kinds of base are gone");
     std::cout<<"DUEL capture=ok dominion=ok deploy=ok last_base=ok\n";
 }
-// The north-west pass has just one entrance (16,21). Exercise the real
-// terrain with friendly columns going both ways under simultaneous orders.
-void glacierColumns() {
+// Use the shipped maps with no fresh AI orders. The destinations below
+// stay live throughout the crossing. Clearing wait counters cannot pass it.
+void checkColumn(World& w,const char* label) {
+    std::vector<std::pair<int,int>> orders;
+    for (const auto& a:w.all) if (a.alive() && portable(a.kind)) orders.emplace_back(a.id,a.goal);
+    int longest=0;
+    World saved;
+    for (int i=0;i<2000;++i) {
+        w.step();
+        if (w.ticks==150) check(decode(encode(w),saved) && saved==w,"save in queued column");
+        if (w.ticks>150 && w.ticks<=210) {
+            saved.step();
+            check(saved==w,"deterministic passage after load");
+        }
+        bool done=true;
+        for (const auto& [id,goal]:orders) {
+            const auto* a=w.get(id);
+            check(a && (a->action==idle || a->goal==goal),"column lost order");
+            longest=std::max(longest,a->wait);
+            if (a->action!=idle || a->next>=0) done=false;
+        }
+        if (w.ticks%8==0 || done) check(w.safe(),"column clearance");
+        if (done) break;
+    }
+    std::cout<<label<<" units="<<orders.size()<<" ticks="<<w.ticks<<" wait="<<longest<<std::endl;
+    for (const auto& [id,goal]:orders) {
+        const auto* a=w.get(id);
+        check(a->action==idle && a->next<0 && span(a->pos,goal)<=4,"column did not reach its destination");
+    }
+}
+void mapTraffic() {
+    // At the north-west pass both columns funnel through (16,21).
     auto m=two(1,2,2,1);
     auto& w=m.world;
-    std::vector<int> north,south;
     constexpr int mix[]{guard,hydra,broadsword,liberator,cyclops,eagle};
     for (int n=0;n<18;++n) {
         const int a=w.spawn(0,mix[n%6],cell(10+n%6,15+n/6));
         const int b=w.spawn(0,mix[5-n%6],cell(14+n%6,28+n/6));
         check(a && b && !w.direct(a,cell(18,34)) && !w.direct(b,cell(12,10)),"pass orders");
-        north.push_back(b); south.push_back(a);
     }
-    int longest=0;
-    for (int i=0;i<2000;++i) {
-        w.step();
-        bool arrived=true;
-        for (const auto& a:w.all) if (a.alive() && portable(a.kind)) {
-            longest=std::max(longest,a.wait);
-            arrived&=a.action==idle && a.next<0;
-        }
-        if (w.ticks%8==0) check(w.safe(),"pass clearance");
-        if (arrived) break;
+    checkColumn(w,"GLACIER columns");
+
+    // West base after mining the seam beside the ridge. The rocket vehicle
+    // at (9,20) needs to leave the pocket through another formation.
+    m=two(0,2,2,2);
+    for (int y=18;y<=24;++y) for (int x=2;x<=10;++x) w.ore[cell(x,y)]=0;
+    check(w.spawn(0,vts,cell(5,18)) && w.spawn(0,generator,cell(3,22)) &&
+          w.spawn(0,vts,cell(3,25)) && w.spawn(0,vts,cell(7,25)),"ridge buildings");
+    for (int p:{cell(8,18),cell(9,18),cell(10,18),cell(8,19),cell(9,19),cell(10,19),
+                cell(11,19),cell(8,20),cell(10,20),cell(11,20),cell(6,21),cell(6,22),
+                cell(6,23),cell(8,23),cell(6,24),cell(7,24)}) {
+        const int id=w.spawn(0,broadsword,p);
+        check(id && !w.direct(id,cell(15,31)),"ridge orders");
     }
-    std::cout<<"GLACIER columns="<<north.size()+south.size()<<" ticks="<<w.ticks<<" wait="<<longest<<std::endl;
-    for (int id:north) check(w.get(id)->action==idle && row(w.get(id)->pos)<15,"northbound units through pass");
-    for (int id:south) check(w.get(id)->action==idle && row(w.get(id)->pos)>28,"southbound units through pass");
+    const int rocketVehicle=w.spawn(0,hydra,cell(9,20));
+    check(rocketVehicle && !w.direct(rocketVehicle,cell(15,28)),"escape the corner");
+    checkColumn(w,"DELTA corner");
 }
 void historicalTraffic() {
-    glacierColumns();
+    mapTraffic();
     int wait=0;
     for (int seed:{1,2}) for (int map:{0,1}) {
         int worst=0;

@@ -61,7 +61,7 @@ class Fleet {
     int w,h;
     std::vector<Body> cars;
     struct Order {
-        int goal=-1;
+        int goal=-1,age=0;
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
         // A crowd fills its formation from the far side, so nobody parks in
