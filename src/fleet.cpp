@@ -276,14 +276,14 @@ void Fleet::wave(Order& o) {
     // A short queue can be followed normally. Once it stalls, charge for
     // entering occupied tiles even inside the same formation. An alternative
     // lane can then descend around the jam instead of feeding its tail.
-    const bool jam=o.longestWait>=overdue;
+    const bool jam=o.longestWait>=2*overdue;
     int seeking=0;
     for (int i=0;i<int(cars.size());++i) {
         const auto& a=cars[i];
         const bool own=&orders[a.group]==&o;
         if (own) for (int k:{seats[i],id(a.end)}) if (!awaited[k]) { awaited[k]=1; ++seeking; }
         if (a.moving()) continue;
-        if (jam) toll[seats[i]]=9;
+        if (jam && a.wait>=patience) toll[seats[i]]=9;
         else if (!own) toll[seats[i]]=orders[a.group].goal<0?9:3;
     }
     if (o.crowd) {
@@ -360,10 +360,9 @@ bool Fleet::reserve(int i,int k,Point to) {
     // that is already in the opening to finish clearing it.
     if (gate>=0 && i!=firstInLine) {
         const Point at=pos(gate);
-        if (separation(a.start,at)>square(32)) {
-            Body stop{at,at,cars[firstInLine].kind,0};
-            if (!safePair(Body{a.start,to,a.kind,0},stop)) return false;
-        }
+        const Body stop{at,at,cars[firstInLine].kind,0};
+        if (separation(a.start,at)>=square(a.radius()+stop.radius()+1) &&
+            !safePair(Body{a.start,to,a.kind,0},stop)) return false;
     }
     // Two parked owners never share a cell, however small they are.
     if (owner[k]>=0 && owner[k]!=i && !cars[owner[k]].moving()) return false;
@@ -641,7 +640,7 @@ bool Fleet::push(int i) {
     // friendly column. Keep normal precedence for opposing columns. A
     // stationary shooter, worker or unit under a hold order is not a vacancy.
     auto canYield=[&](int c) {
-        return a.wait>=starved && !cars[c].moving() &&
+        return a.wait>=starved && cars[c].wait>=patience && !cars[c].moving() &&
                live[c].team==live[i].team && live[c].goal>=0 && !live[c].visitor &&
                !live[c].reach && c!=yielding;
     };
@@ -717,6 +716,7 @@ void Fleet::plan() {
         claim[gate]=-1;
         if (reserve(i,gate) || push(i)) any=true;
         claim[gate]=kept;
+        if (cars[i].moving()) gate=-1; // the actual reservation now protects the route
     }
     // Do not wait for the whole map to stall before freeing the front row.
     // Slide disjoint chains in parallel. A shared interior car or claimed

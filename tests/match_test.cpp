@@ -30,25 +30,14 @@ Match two(int index,int level,int fog,int seed) {
 int duel(int map,int a,int b,int seed,int& longest) {
     auto m=two(map,b,2,seed);
     auto w=west(a,unsigned(seed));
-    std::string peak;
+    int blocked=-1,atTick=0;
     while (!m.world.result && m.world.ticks<75000) {
         m.step();
         if (m.world.result) break;
         w.think(m.world);
         // A column can start again just before a sampling boundary.
         for (const auto& x:m.world.all) if (x.alive() && portable(x.kind) && x.wait>longest) {
-            longest=x.wait;
-            if (longest>=300 && longest%100==0) {
-                peak=std::to_string(m.world.ticks)+" pos="+std::to_string(col(x.pos))+","+std::to_string(row(x.pos))+" goal="+std::to_string(x.goal)+" act="+std::to_string(x.action)+" ";
-                for (int j=-4;j<=4;++j) {
-                    for (int i=-4;i<=4;++i) {
-                        const int p=offset(x.pos,i,j);
-                        const auto* u=valid(p)?m.world.get(m.world.at(p)):nullptr;
-                        peak+=!valid(p)||m.world.rock[p]?'#':!u?'.':u->id==x.id?'@':!portable(u->kind)?'B':u->side!=x.side?'E':u->next>=0?'>':u->wait>=50?'w':u->goal==x.goal?'s':char('0'+u->action);
-                    }
-                    peak+='/';
-                }
-            }
+            longest=x.wait; blocked=x.pos; atTick=m.world.ticks;
         }
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
@@ -56,7 +45,8 @@ int duel(int map,int a,int b,int seed,int& longest) {
             check(decode(encode(m),copy) && copy==m,"battle save");
         }
     }
-    if (!peak.empty()) std::cout<<"STALLED "<<map<<"/"<<a<<b<<"/"<<seed<<" "<<peak<<std::endl;
+    if (longest>=500) std::cerr<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
+                               <<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
     return m.world.result;
 }
 void recovery() {
