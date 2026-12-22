@@ -56,16 +56,16 @@ struct Commander {
     // Enemy buildings it has laid eyes on, and the mix of units it has met.
     std::vector<Contact> known;
     int infantry=0,vehicles=0;
-    void think(World& w);
+    void think(World& w,Rules rules=currentRules);
     bool operator==(const Commander&) const=default;
 private:
     int roll(int n);
     bool dry(const World& w) const;
     void observe(const World& w);
     void build(World& w);
-    void train(World& w);
+    void train(World& w,Rules rules);
     void guardBase(World& w);
-    void campaign(World& w);
+    void campaign(World& w,Rules rules);
     int place(const World& w,int kind) const;
     int choose(const World& w,int factory);
     int home(const World& w) const;
@@ -86,7 +86,7 @@ struct Match {
     // Each side knows the ground around its own headquarters.
     void survey();
     std::string title() const;
-    void step();
+    void step(Rules rules=currentRules);
     bool operator==(const Match& m) const {
         return setup==m.setup && world==m.world && cpu==m.cpu && rivals==m.rivals;
     }

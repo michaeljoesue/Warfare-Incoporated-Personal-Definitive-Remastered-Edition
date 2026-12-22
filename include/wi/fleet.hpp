@@ -64,7 +64,7 @@ class Fleet {
         int goal=-1;
         // Rebuilt from this dispatch's stationary members, never saved separately.
         int longestWait=0;
-        bool flowing=false;
+        bool singleFile=false;
         std::vector<unsigned char> bay;
         std::vector<int> distance,step;
         // A crowd fills its formation from the far side, so nobody parks in
@@ -82,6 +82,7 @@ class Fleet {
     int yielding=-1;
     int gate=-1,firstInLine=-1;
     bool relief(int car) const;
+    bool needsSingleFile(int group);
     std::vector<int> escape;
     int id(Point p) const { return p.y/32*w+p.x/32; }
     Point pos(int k) const { return centre(k%w,k/w); }

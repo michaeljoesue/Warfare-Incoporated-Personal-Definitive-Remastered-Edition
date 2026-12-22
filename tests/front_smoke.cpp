@@ -1459,6 +1459,56 @@ static void cleanTrialReplays(const std::filesystem::path& dir) {
         check(std::filesystem::remove(item.file),"trial replay cleanup");
     std::filesystem::remove(dir/"replays");
 }
+// Construct a V1 tape in the isolated smoke directory. A held AI job
+// distinguishes the original campaign rules, and sight distinguishes the
+// later vision revision. No player recordings are part of the test data.
+static void legacyReplayCheck(const std::filesystem::path& root) {
+    namespace b=wi::basin;
+    const auto path=root/"legacy.wir";
+    auto start=b::Match::begin({b::Mode::skirmish,1,2,5000,2,7},Front::installedMaps());
+    const int yard=start.world.first(1,b::hq);
+    check(yard && !start.world.order(yard,b::generator),"old AI queue");
+    start.world.get(yard)->enabled=0;
+    const auto before=b::encode(start);
+    auto writeFixture=[&](const b::Match& last,int revision) {
+        const auto after=b::encode(last);
+        const auto tag=revision?std::to_string(revision)+" ":"";
+        const auto body="1 4 0 400 0 1\n"+tag+"0 0 "+std::to_string(before.size())+" "+
+                        std::to_string(after.size())+" 0\n"+before+after+"\n";
+        std::uint32_t sum=2166136261u;
+        for (unsigned char c:body) sum=(sum^c)*16777619u;
+        std::ofstream(path,std::ios::binary)<<(revision?"WI-REPLAY-2 ":"WI-REPLAY-1 ")<<sum<<"\n"<<body;
+    };
+    for (auto expected:{b::Rules::original,b::Rules::queues,b::Rules::vision}) {
+        auto last=start;
+        for (int i=0;i<400;++i) last.step(expected);
+        writeFixture(last,0);
+        b::ui::View v(root);
+        check(v.loadReplay(path) && v.beginReplay() && v.probe,"identify old tape");
+        while (v.probe) v.pumpProbe();
+        check(v.playback && v.rules==expected && v.playback->world.ticks==0,"match legacy rules before playback");
+        v.jumpTo(399);
+        while (v.seekGoal>=0) v.pumpSeek();
+        v.jumpTo(170);
+        while (v.seekGoal>=0) v.pumpSeek();
+        while (v.playback) v.replayTick();
+        check(v.replayOk && v.match==last,"legacy timeline verified");
+        if (expected==b::Rules::original) {
+            writeFixture(last,int(b::currentRules)+1);
+            b::ui::View future(root);
+            check(!future.loadReplay(path),"unknown rules rejected");
+            ++last.world.team[0].credits;
+            writeFixture(last,0);
+            b::ui::View mismatch(root);
+            check(mismatch.loadReplay(path) && mismatch.beginReplay(),"valid mismatched archive");
+            while (mismatch.probe) mismatch.pumpProbe();
+            check(!mismatch.playback && !mismatch.replayOk && mismatch.match==last &&
+                  mismatch.message.starts_with("REPLAY RULES MISMATCH"),"never accept a different endpoint");
+        }
+    }
+    check(std::filesystem::remove(path),"legacy fixture cleanup");
+    std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
+}
 static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool pictures) {
     namespace b=wi::basin;
     const auto folder=root/"replay-check";
@@ -1527,6 +1577,7 @@ static void replayChecks(SDL_Renderer* r,const std::filesystem::path& root,bool 
     Front g(folder);
     choose(g,3); check(g.library.size()==1,"reopen library");
     choose(g,0); check(g.field && g.field->playback && g.field->fromFile,"open archived sandbox");
+    check(!g.field->probe && g.field->rules==b::currentRules,"pinned replay rules");
     SDL_Event lost{}; lost.type=SDL_EVENT_WINDOW_FOCUS_LOST; g.event(lost);
     check(g.field->playback && !g.rate(),"focus loss pauses without quitting");
     key(g,SDLK_SPACE);
@@ -3222,6 +3273,7 @@ void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     stabilityCheck(root);
+    legacyReplayCheck(root);
     fieldCommandCheck(r,root,false);
     replayChecks(r,root,false);
     syntheticYardCheck(r,root);

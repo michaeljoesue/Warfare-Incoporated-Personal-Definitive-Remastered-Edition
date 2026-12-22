@@ -215,6 +215,10 @@ struct Daylight {
     }
     bool operator==(const Daylight&) const=default;
 };
+// Playback chooses the rules of the recording. A normal game, including a
+// resumed save, always uses current rules. Values are stable on disk in V2.
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5 };
+inline constexpr Rules currentRules=Rules::flow;
 struct World {
     Daylight light;
     int ticks=0,serial=1,regrowth=0;
@@ -251,13 +255,13 @@ struct World {
     bool visible(int side,int p) const { return valid(p) && (!fog || (sight[p]&(fog==2?sightBits(side):1<<(sides()+side)))); }
     bool known(int side,int p) const { return valid(p) && (!fog || (sight[p]&(1<<side))); }
     bool seen(int side,const Actor& a) const;
-    void reveal();
-    void settle();
+    void reveal(Rules rules=currentRules);
+    void settle(Rules rules=currentRules);
     int docked(int plant) const;
     int nextTicket=1,receipts=0;
     bool protectedCell(int p,int ignore=0) const;
     bool safe() const;
-    void route(const std::vector<atlas::Request>& intents);
+    void route(const std::vector<atlas::Request>& intents,Rules rules=currentRules);
     static atlas::Kind body(int k);
     static World start(int preset=0);
     int index(int id) const;
@@ -295,7 +299,7 @@ struct World {
     bool canSettle(int id,int at) const;
     bool erase(int id);
     bool paint(int pos,int amount);
-    void step();
+    void step(Rules rules=currentRules);
     void regrow();
     const Actor* acquire(const Actor& a,int from,int range,bool towers) const;
     bool operator==(const World&) const=default;

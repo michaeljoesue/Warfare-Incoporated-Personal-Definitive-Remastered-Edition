@@ -745,7 +745,7 @@ void View::replayOverlay(SDL_Renderer* r) const {
     button(c,panel,144,344,48,std::string("F2    VIEW    /    ")+sideName(w,sideId),color,ink);
     button(c,panel,202,344,48,fullVision?"F4    FULL VISION":"F4    RECORDED FOG",edge,paper);
     button(c,panel,260,344,48,std::string("F10   TERRAIN /    ")+terrainName(v.biome),edge,paper);
-    c.label(panel+14,336,"DRAG TIMELINE TO SEEK",gold);
+    c.label(panel+14,336,probe?"CHECKING LEGACY REPLAY":"DRAG TIMELINE TO SEEK",gold);
     c.label(panel+14,362,"SHIFT + ARROWS    JUMP 10 SEC",paper);
     c.label(panel+14,388,"0   RESTART      HOME   BASE",paper);
     c.label(panel+14,414,"WHEEL ZOOM    MIDDLE DRAG PAN",muted);
@@ -766,6 +766,13 @@ void View::replayOverlay(SDL_Renderer* r) const {
     row(4,"CREDITS DELIVERED",stats.delivered);
     c.move(0,f);
     c.box(24,819,track,6,edge);
+    if (probe) {
+        const int elapsed=probe->world.ticks-start;
+        c.box(24,819,track*elapsed/span,6,gold);
+        c.label(24,862,"CHECKING RULES   "+to_string(1+int(Rules::vision)-int(probe->rules))+
+                " / "+to_string(int(Rules::vision))+"     "+to_string(elapsed*100/span)+"%     ESC TO EXIT",paper,2);
+        return;
+    }
     c.box(24,819,track*now/span,6,blue);
     const float knob=24+track*(seek?seekGoal-start:now)/span;
     c.box(knob-4,812,8,20,seek?gold:paper);

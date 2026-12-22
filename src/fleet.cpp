@@ -172,15 +172,9 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues p
                 o.bay[j*w+i]=1;
         }
     }
-    // The back of a long convoy can wait while the front is still crossing.
-    // Preserve lane precedence while a member outside the destination is
-    // advancing. Re-evaluate on every dispatch without resetting wait times.
-    if (queues==Queues::flow) for (int i=0;i<int(cars.size());++i) {
-        const auto& a=cars[i];
-        auto& o=orders[a.group];
-        if (!o.crowd || !a.moving() || o.bay[seats[i]] || live[i].turned) continue;
-        const Point goal=pos(o.goal);
-        if (separation(a.end,goal)<separation(a.start,goal)) o.flowing=true;
+    if (queues==Queues::flow) for (int g=0;g<int(orders.size());++g) {
+        auto& o=orders[g];
+        if (o.crowd && o.longestWait>=2*overdue) o.singleFile=needsSingleFile(g);
     }
     if (pullout.member>=0 && pullout.member<int(cars.size()) &&
         live[pullout.member].goal>=0) {
@@ -287,7 +281,7 @@ void Fleet::wave(Order& o) {
     // A short queue can be followed normally. Once it stalls, charge for
     // entering occupied tiles even inside the same formation. An alternative
     // lane can then descend around the jam instead of feeding its tail.
-    const bool jam=queues!=Queues::original && !o.flowing && o.longestWait>=2*overdue;
+    const bool jam=queues!=Queues::original && !o.singleFile && o.longestWait>=2*overdue;
     int seeking=0;
     for (int i=0;i<int(cars.size());++i) {
         const auto& a=cars[i];
@@ -624,8 +618,31 @@ bool Fleet::pushable(int j,int g) const {
     return senior(g,a.group) || orders[a.group].bay[seats[j]];
 }
 
+// A waiting column cannot bypass a passage if every route to its goal
+// includes a one-cell neck. In that case keep the original Atlas claim
+// order: repeated turns at the gate cost both directions a full stop.
+// Test fixed terrain, not other drivers, and only for delayed formations.
+bool Fleet::needsSingleFile(int group) {
+    const auto& o=orders[group];
+    std::vector<unsigned char> seen(w*h);
+    queue.clear();
+    queue.push_back(o.goal);
+    seen[o.goal]=1;
+    for (std::size_t n=0;n<queue.size();++n) {
+        const int k=queue[n],x=k%w,y=k/w;
+        if ((!ground.open(x-1,y) && !ground.open(x+1,y)) ||
+            (!ground.open(x,y-1) && !ground.open(x,y+1))) continue;
+        adjacent(ground,k,[&](int v) {
+            if (!seen[v]) { seen[v]=1; queue.push_back(v); }
+        });
+    }
+    for (int i=0;i<int(cars.size());++i) if (cars[i].group==group && !seen[seats[i]] &&
+        !o.bay[seats[i]] && cars[i].wait>=2*overdue) return true;
+    return false;
+}
+
 bool Fleet::relief(int i) const {
-    return queues!=Queues::original && cars[i].wait>=starved && !orders[cars[i].group].flowing;
+    return queues!=Queues::original && cars[i].wait>=starved && !orders[cars[i].group].singleFile;
 }
 
 void Fleet::claimLanes() {
@@ -705,20 +722,21 @@ bool Fleet::push(int i) {
 bool Fleet::sidestep(int i) {
     const int here=seats[i];
     const auto& o=orders[cars[i].group];
-    if (live[i].visitor || live[i].reach || o.bay[here]) return false;
+    const bool blocked=queues==Queues::flow && cars[i].wait>=5*overdue;
+    if (live[i].visitor || (live[i].reach && !blocked) || o.bay[here]) return false;
     bool traffic=false;
     std::vector<std::tuple<int,int,int>> options;
     adjacent(field,here,[&](int v) {
         const int j=owner[v];
-        if (taken[v] || (j>=0 && cars[j].moving())) traffic=true;
-        if (taken[v] || j>=0 || doors[v] || claim[v]>=0) return;
+        if (taken[v] || (j>=0 && (blocked || cars[j].moving()))) traffic=true;
+        if (taken[v] || j>=0 || doors[v] || (!blocked && claim[v]>=0)) return;
         int room=0;
         adjacent(field,v,[&](int k) {
             if (k!=here && !taken[k] && owner[k]<0) ++room;
         });
-        if (room) options.emplace_back(-room,o.distance[v],v);
+        if (room || blocked) options.emplace_back(-room,o.distance[v],v);
     });
-    if (!traffic) return false;
+    if (!traffic && !blocked) return false;
     std::sort(options.begin(),options.end());
     for (const auto& option:options) if (reserve(i,std::get<2>(option))) {
         ++yields;
@@ -784,6 +802,12 @@ void Fleet::plan() {
         if (!cars[i].moving() && i!=yielding && (pressed[i]>0 || cars[i].wait>=patience) && push(i)) any=true;
     for (int i:priority) if (!cars[i].moving() && i!=yielding && relief(i) && cars[i].wait>=starved+hold &&
         !stranded(i) && sidestep(i)) any=true;
+    // A stationary firing line can disconnect the remaining field. Such
+    // drivers are absent from priority, even while a local retreat is safe.
+    // Preserve the order and take a legal pullout until a path reopens.
+    if (queues==Queues::flow) for (int i=0;i<int(cars.size());++i)
+        if (live[i].goal>=0 && !cars[i].moving() && i!=yielding && cars[i].wait>=5*overdue &&
+            stranded(i) && !orders[cars[i].group].singleFile && sidestep(i)) any=true;
     if (!pulling && !escaping && yielding>=0 && any) {
         // Once the oncoming column has cleared the recess a remote convoy
         // should not force the yielding driver to wait.

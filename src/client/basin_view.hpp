@@ -184,6 +184,14 @@ struct View {
     struct Input { int time; SDL_Event event; SDL_Keymod modifiers; float subTick; Camera cam; Screen screen; };
     std::vector<Input> tape;
     std::unique_ptr<View> playback;
+    // V1 has no simulation revision. Probe an isolated copy in short slices
+    // before exposing a timeline, then pin its rules for every seek.
+    bool unversioned=false;
+    Rules rules=currentRules;
+    std::unique_ptr<View> probe;
+    void startProbe(Rules candidate);
+    void pumpProbe();
+    void replayInputs(View& copy,std::size_t& index) const;
     std::unique_ptr<Match> anchor;
     std::size_t cursor=0;
     std::vector<int> initialSelection;
@@ -252,6 +260,6 @@ struct View {
     void event(const SDL_Event& e);
     void tick(int pulses=5);
     void draw(SDL_Renderer* r,bool alwaysBars=true);
-    int rate() const { return playback?(replayPaused || seekGoal>=0 || scrubbing?0:replaySpeed):reviewing() || paused || report || help || leave || confirm?0:speed; }
+    int rate() const { return playback?(probe || replayPaused || seekGoal>=0 || scrubbing?0:replaySpeed):reviewing() || paused || report || help || leave || confirm?0:speed; }
 };
 }

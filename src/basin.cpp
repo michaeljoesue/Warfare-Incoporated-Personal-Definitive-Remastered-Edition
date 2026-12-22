@@ -948,7 +948,7 @@ void World::regrow() {
     }
     for (int p:grow) ore[p]+=10;
 }
-void World::step() {
+void World::step(Rules rules) {
     if (ticks>=10000000) return;
     ++ticks;
     if (regrowth && ticks%(regrowth==1?1250:2500)==0) regrow();
@@ -969,7 +969,7 @@ void World::step() {
             if (through && a.motion.remaining()<=2*a.motion.exit+3) a.onward();
         }
     }
-    reveal();
+    reveal(rules);
     requests.resize(limit);
     const int before=serial;
     // Production has priority over orders issued by this tick's new arrivals.
@@ -985,9 +985,9 @@ void World::step() {
     for (auto& a:all) if (a.alive() && a.next>=0 && turreted(a.kind))
         if (const int p=requests[&a-all.data()].goal;p>=0) aim(a,p);
     impacts();
-    route(requests); requests.clear();
+    route(requests,rules); requests.clear();
     for (auto& a:all) if (a.next<0) { a.motion={}; a.credit=0; }
-    settle();
+    settle(rules);
 }
 World World::start(int preset) {
     World w;

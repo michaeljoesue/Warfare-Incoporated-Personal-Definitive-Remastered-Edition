@@ -6,7 +6,7 @@ namespace wi::basin::ui {
 bool View::beginReplay() {
     if (!hasReplay() || playback || spectator) return false;
     auto v=std::make_unique<View>(folder);
-    v->spectator=true;
+    v->spectator=true; v->rules=rules;
     v->bindings=bindings;
     v->match=*anchor;
     v->side=initialSide; v->selected=initialSelection; v->preset=preset;
@@ -18,11 +18,12 @@ bool View::beginReplay() {
     cursor=0; livePhase=phase; phase=0; paused=true; replayOk=false;
     replaySpeed=1; viewSide=seekGoal=-1; fullVision=replayPaused=scrubbing=false;
     grabbing=scrolling=false;
+    if (unversioned) startProbe(Rules::vision);
     return true;
 }
 void View::endReplay(bool complete) {
     replayOk=complete && cursor==tape.size() && playback->match==match;
-    playback.reset(); checkpoints.clear();
+    probe.reset(); playback.reset(); checkpoints.clear();
     paused=true; phase=livePhase; scrubbing=false; seekGoal=-1;
     tell(!complete?"REPLAY STOPPED":replayOk?"REPLAY VERIFIED":"REPLAY MISMATCH   /   ORIGINAL PRESERVED");
 }
@@ -39,10 +40,9 @@ void View::copyPosition(const View& a,View& b) {
     b.alerts=a.alerts; b.paused=a.paused;
     b.voices.clear(); b.struckUntil=b.until=0; b.subTick=0;
 }
-void View::replayTick() {
-    auto& copy=*playback;
-    while (cursor<tape.size() && tape[cursor].time==copy.world.ticks) {
-        const auto& cmd=tape[cursor++];
+void View::replayInputs(View& copy,std::size_t& index) const {
+    while (index<tape.size() && tape[index].time==copy.world.ticks) {
+        const auto& cmd=tape[index++];
         // Resolve input on the original screen while keeping the spectator
         // pointer, viewport and camera independent from the recording.
         auto camera=copy.cam; auto seat=copy.screen;
@@ -53,6 +53,49 @@ void View::replayTick() {
         copy.cam=camera; copy.screen=seat; copy.x=mx; copy.y=my;
     }
     copy.paused=false; copy.until=0;
+}
+void View::startProbe(Rules candidate) {
+    probe=std::make_unique<View>(folder);
+    probe->spectator=true;
+    probe->rules=candidate;
+    probe->bindings=bindings;
+    probe->preset=preset;
+    probe->screen=screen;
+    probe->cam=playback->cam;
+    copyPosition(*playback,*probe);
+}
+void View::pumpProbe() {
+    // The visible field stays at the anchor. All inputs, including those on
+    // the last tick, must produce the entire saved endpoint. Never patch the
+    // result or fall through to a newer model on failure.
+    const auto start=SDL_GetTicksNS();
+    while (probe) {
+        replayInputs(*probe,probe->cursor);
+        if (probe->world.ticks==world.ticks) {
+            const auto candidate=probe->rules;
+            if (probe->cursor==tape.size() && probe->match==match) {
+                rules=playback->rules=candidate;
+                unversioned=false;
+                probe.reset();
+                return;
+            }
+            if (candidate==Rules::original) {
+                endReplay(false);
+                tell("REPLAY RULES MISMATCH   /   ORIGINAL PRESERVED");
+                return;
+            }
+            startProbe(Rules(int(candidate)-1));
+        } else {
+            probe->step();
+            probe->voices.clear();
+        }
+        if (SDL_GetTicksNS()-start>=8000000) return;
+    }
+}
+void View::replayTick() {
+    if (probe) { pumpProbe(); return; }
+    auto& copy=*playback;
+    replayInputs(copy,cursor);
     if (copy.world.ticks>=world.ticks) { endReplay(true); return; }
     copy.step();
     const int now=copy.world.ticks;
@@ -112,6 +155,7 @@ void View::replayInput(const SDL_Event& e) {
     if (k==SDLK_ESCAPE || k==SDLK_F5 || hit(24,20,40,48) || hit(1264+shift(),20,152,48)) {
         endReplay(false); return;
     }
+    if (probe) return;
     if (scrubbing && (up || e.type==SDL_EVENT_MOUSE_MOTION)) {
         const float u=up?mx:e.motion.x;
         const double ratio=std::clamp((u-24.)/(screen.w-48.),0.,1.);

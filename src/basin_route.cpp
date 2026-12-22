@@ -30,7 +30,7 @@ bool World::seen(int side,const Actor& a) const {
         if (visible(side,offset(a.pos,x,y))) return true;
     return false;
 }
-void World::reveal() {
+void World::reveal(Rules rules) {
     for (auto& v:sight) v&=sideMask();
     int vision[maxSides]{};
     for (int i=0;i<sides();++i) for (int j=0;j<sides();++j)
@@ -43,14 +43,15 @@ void World::reveal() {
         const int r=large?5:4,p=a.pos,w=a.def().w,h=a.def().h;
         // An even side has two middle tiles. Both centre the stencil, so a
         // building sees as far to the west as to the east.
-        for (int x=col(p)+(w-1)/2;x<=col(p)+w/2;++x) for (int y=row(p)+(h-1)/2;y<=row(p)+h/2;++y)
+        const int extra=rules>=Rules::vision?1:0;
+        for (int x=col(p)+(w-extra)/2;x<=col(p)+w/2;++x) for (int y=row(p)+(h-extra)/2;y<=row(p)+h/2;++y)
             for (int j=-r;j<=r;++j) {
                 const int half=large?building[j+r]:unit[j+r];
                 for (int i=-half;i<=half;++i) if (const int k=cell(x+i,y+j);k>=0) sight[k]|=vision[a.side];
             }
     }
 }
-void World::settle() {
+void World::settle(Rules rules) {
     if (result) return;
     int live=0;
     for (const auto& a:all) if (a.ready() && (a.kind==hq || a.kind==dominion)) live|=1<<a.side;
@@ -63,7 +64,7 @@ void World::settle() {
         if (lost) {
             eliminated|=lost;
             for (auto& a:all) if (a.alive() && (lost&(1<<a.side))) retire(a);
-            reveal();
+            reveal(rules);
         }
         int friends=0;
         for (int i=0;i<sides();++i) if (allied(0,i)) friends|=1<<i;
@@ -110,7 +111,7 @@ bool World::safe() const {
     return true;
 }
 
-void World::route(const std::vector<atlas::Request>& intents) {
+void World::route(const std::vector<atlas::Request>& intents,Rules rules) {
     bool busy=std::any_of(intents.begin(),intents.end(),[](const auto& r){return r.goal>=0;});
     for (const auto& a:all) busy=busy || (a.alive() && (a.next>=0?a.bound>=0:a.lean!=atlas::Point{}));
     if (!busy) {
@@ -150,7 +151,9 @@ void World::route(const std::vector<atlas::Request>& intents) {
         }
         units.push_back(&a); batch.push_back(r);
     }
-    fleet.dispatch(batch,retreat);
+    using Policy=atlas::Fleet::Queues;
+    fleet.dispatch(batch,retreat,rules<Rules::queues?Policy::original:
+                                  rules<Rules::flow?Policy::priority:Policy::flow);
     escape=retreat.member<0?atlas::Pullout{}:
         atlas::Pullout{units[retreat.member]->id,std::move(retreat.path)};
     following+=fleet.follows;

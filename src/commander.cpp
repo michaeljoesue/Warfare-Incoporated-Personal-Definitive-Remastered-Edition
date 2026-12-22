@@ -41,7 +41,8 @@ constexpr Style styles[levels]{{38,14,3750,2400,1,1,4},{20,28,2600,1500,2,3,6},{
 // to one more raiding group, so a quiet side does not sit on its savings and
 // two matched sides cannot hold each other off for ever. More than that
 // only crowds its own exits.
-int armyCap(const Style& style,const World& w,int side) {
+int armyCap(const Style& style,const World& w,int side,Rules rules) {
+    if (rules<Rules::campaigns) return style.army;
     const int rich=std::max(0,w.team[side].credits-2500)/750;
     const int late=std::max(0,w.ticks-18750)/3750;
     return style.army+std::min(style.group,rich+late);
@@ -246,7 +247,7 @@ int Commander::choose(const World& w,int where) {
     }
     return best;
 }
-void Commander::train(World& w) {
+void Commander::train(World& w,Rules rules) {
     auto& s=w.team[side];
     const auto& style=styles[level];
     int trucks=0,plants=0,army=0,factories=0;
@@ -274,7 +275,7 @@ void Commander::train(World& w) {
         }
         // Until the base can make vehicles, a few guards are all it affords.
         if (!plants || !w.first(side,bullpup)) continue;
-        if (army>=(poor?4:armyCap(style,w,side)) || a.n>0 || s.credits<(poor?1200:250)) continue;
+        if (army>=(poor?4:armyCap(style,w,side,rules)) || a.n>0 || s.credits<(poor?1200:250)) continue;
         if (const int k=choose(w,a.kind);k>=0 && !w.order(a.id,k)) ++army;
     }
 }
@@ -311,7 +312,7 @@ void Commander::guardBase(World& w) {
         }
     }
 }
-void Commander::campaign(World& w) {
+void Commander::campaign(World& w,Rules rules) {
     const auto& style=styles[level];
     const bool running=!raid.empty();
     std::erase_if(raid,[&](int id){ const auto* a=w.get(id); return !a || a->side!=side; });
@@ -326,13 +327,13 @@ void Commander::campaign(World& w) {
         // those near it count as ready too.
         const int rally=front(w);
         for (const auto& a:w.all) if (armed(a) && a.side==side && a.id!=scout && (a.action==idle ||
-            (a.action==travel && a.goal==rally && a.next<0 && valid(rally) && far(a.pos,rally)<=4))) ready.push_back(a.id);
+            (rules>=Rules::campaigns && a.action==travel && a.goal==rally && a.next<0 && valid(rally) && far(a.pos,rally)<=4))) ready.push_back(a.id);
         // With the ground mined out, or nobody new for long, it goes as it is.
-        const int need=(w.team[side].credits<300 && dry(w)) || w.ticks>std::max(nextRaid,style.first)+3000?2:std::min(style.group+waves*(1+level),armyCap(style,w,side)/2);
+        const int need=(w.team[side].credits<300 && dry(w)) || w.ticks>std::max(nextRaid,style.first)+3000?2:std::min(style.group+waves*(1+level),armyCap(style,w,side,rules)/2);
         if (int(ready.size())<need) return;
         // Every fourth stays at home, the rest go. After four failed attacks
         // everybody goes: an equal enemy is not beaten by holding back.
-        for (std::size_t i=0;i<ready.size();++i) if (i%4!=3 || broken>=4) raid.push_back(ready[i]);
+        for (std::size_t i=0;i<ready.size();++i) if (i%4!=3 || (rules>=Rules::campaigns && broken>=4)) raid.push_back(ready[i]);
         target=pick(w); phase=1; since=w.ticks; ++waves;
         // Gather two thirds of the way, along the shortest walk there.
         const int from=home(w);
@@ -348,7 +349,8 @@ void Commander::campaign(World& w) {
         std::vector<int> path;
         if (back[from]>=0) for (int p=from;p!=target && path.size()<tiles;p=back[p]) path.push_back(p);
         stage=-1;
-        if (path.size()>18) {
+        if (path.size()>18 && rules<Rules::campaigns) stage=path[path.size()*11/20];
+        else if (path.size()>18) {
             // Somewhere open about halfway, never in a gap between rocks.
             int most=-1;
             for (std::size_t i=path.size()*2/5;i<=path.size()*13/20;++i)
@@ -377,7 +379,7 @@ void Commander::campaign(World& w) {
     }
     // Each failed attack makes the next one more stubborn, so two equal
     // sides cannot keep turning each other back for ever.
-    if (builds && level && theirs>mine*(3+broken) && w.ticks-since>100) {
+    if (builds && level && theirs>mine*(rules>=Rules::campaigns?3+broken:3) && w.ticks-since>100) {
         const int post=front(w);
         for (int id:raid) w.direct(id,valid(post)?post:home(w));
         raid.clear(); phase=0; ++broken; nextRaid=w.ticks+style.rest;
@@ -411,16 +413,17 @@ void Commander::campaign(World& w) {
     if (w.rock[target]) target=guess(w);
     for (int id:raid) advance(w,id,target);
 }
-void Commander::think(World& w) {
+void Commander::think(World& w,Rules rules) {
     const auto& style=styles[level];
     if (w.ticks%style.pace) return;
     // Somebody else may have put its production on hold, for example a
     // player who switched to this side. It never holds anything itself, so
     // everything held goes back to work.
-    for (auto& a:w.all) if (a.ready() && a.side==side && a.n && !a.enabled && (a.kind==hq || factory(a.kind))) a.enabled=1;
+    if (rules>=Rules::campaigns)
+        for (auto& a:w.all) if (a.ready() && a.side==side && a.n && !a.enabled && (a.kind==hq || factory(a.kind))) a.enabled=1;
     observe(w);
     if (builds) {
-        build(w); train(w); guardBase(w);
+        build(w); train(w,rules); guardBase(w);
         // Mined out: somebody goes to find the next field.
         if (w.ticks/style.pace%16==0) {
             if (dry(w)) for (auto& a:w.all) if (armed(a) && a.side==side && a.action==idle && a.id!=scout) {
@@ -439,6 +442,6 @@ void Commander::think(World& w) {
             }
         if (scout && w.ticks>style.first+2000) { if (w.get(scout)) scout=0; if (!scout) scout=w.serial; }
     }
-    campaign(w);
+    campaign(w,rules);
 }
 }
