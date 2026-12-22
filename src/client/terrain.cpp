@@ -216,7 +216,10 @@ struct Terrain::Layer {
         x1=std::min(width-1,x1+1); y1=std::min(height-1,y1+1);
         const SDL_Rect region{x0*edge,y0*edge,(x1-x0+1)*edge,(y1-y0+1)*edge};
         if (!texture) {
-            texture.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STATIC,width*edge,height*edge));
+            // This surface is edited and reused after clipped, scaled draws.
+            // A static software texture can have no writable pixel storage at
+            // that point. A streaming texture owns the writable update path.
+            texture.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,width*edge,height*edge));
             if (!texture || !SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_LINEAR)) return false;
         }
         const auto& grain=grainFor(biome);
@@ -225,7 +228,17 @@ struct Terrain::Layer {
             auto* start=scratch.data()+((y-y0)*region.w+x-x0)*edge;
             mini[cell(x,y)]=paintTile(start,region.w,world,cell(x,y),biome,grain);
         }
-        if (!SDL_UpdateTexture(texture.get(),&region,scratch.data(),region.w*4)) return false;
+        // Lock only the dirty rectangle. The returned pitch belongs to SDL,
+        // which may keep the entire atlas behind a small updated rectangle.
+        void* target=nullptr;
+        int pitch=0;
+        if (!SDL_LockTexture(texture.get(),&region,&target,&pitch)) return false;
+        const int bytes=region.w*int(sizeof(Color));
+        const bool writable=target && pitch>=bytes;
+        if (writable) for (int j=0;j<region.h;++j)
+            SDL_memcpy(static_cast<Uint8*>(target)+j*pitch,scratch.data()+j*region.w,bytes);
+        SDL_UnlockTexture(texture.get());
+        if (!writable) return false;
         if (scratch.size()>256*1024) std::vector<Color>().swap(scratch);
         last=next;
         return true;

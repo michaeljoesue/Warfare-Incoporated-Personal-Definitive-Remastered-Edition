@@ -76,6 +76,24 @@ static void terrainTest(SDL_Renderer* r) {
         check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");
     }
     check(values[0]!=values[1] && values[0]!=values[2] && values[1]!=values[2],"distinct ground pixels");
+    // Keep the same texture alive through an off-centre scaled draw, a
+    // map swap and a small edit. Exercise the actual software update path.
+    const auto outposts=b::World::start(1);
+    for (auto biome:b::ui::biomes) {
+        const auto index=int(biome);
+        for (int pass=0;pass<2;++pass) {
+            check(SDL_SetRenderScale(r,2,2),"terrain scale");
+            const SDL_Rect clip{12,46,514,354};
+            check(SDL_SetRenderClipRect(r,&clip),"terrain viewport");
+            check(surface.draw(r,outposts,{12,-82,2048,2048},biome,{12,46,512,352}) &&
+                  SDL_RenderPresent(r),"draw cropped base");
+            check(SDL_SetRenderClipRect(r,nullptr) && SDL_SetRenderScale(r,1,1),"restore presentation");
+            check(probe(biome)==values[index],"restore empty map");
+            check(field.landscape(p,'#') && probe(biome)!=values[index] &&
+                  field.landscape(p,'.') && probe(biome)==values[index],"subregion after clipped draw");
+        }
+    }
+    std::printf("TERRAIN redraw=outposts+empty+edit clipped=ok biomes=3\n");
     std::printf("TERRAIN procedural=grass+snow+desert pixels=distinct brush=ok world=unchanged\n");
 }
 // Synthetic pixels exercise the file contract without packaging personal art.
