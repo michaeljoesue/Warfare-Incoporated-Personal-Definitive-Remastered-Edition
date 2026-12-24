@@ -2,6 +2,7 @@
 #include "surface_light.hpp"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace wi::basin::ui {
 namespace {
@@ -132,6 +133,16 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
             s.flashes.push_back({{u,t,ruin?29.f:14.f,ruin?78.f:39.f,1,.44f,.105f,
                 (1-age/9)*(ruin?1.48f:.92f)},age,e.dest+e.due});
     }
+    if (v.showArt && v.art.yard.ready() && !s.bank.mounted[hq] && s.night<1) {
+        for (const auto& a:v.world.all) {
+            if (!a.alive() || a.kind!=hq || !v.world.seen(v.side,a)) continue;
+            const auto clock=YardClock::at(v.world,a,v.subTick);
+            const auto weld=v.art.yard.lights(clock);
+            if (weld.arc<=0) continue;
+            const float x=col(a.pos)*32.f+64+weld.weld.x,y=row(a.pos)*32.f+64+weld.weld.y;
+            s.flashes.push_back({{x,y,13,19,.31f,.78f,1,.51f*weld.arc*(1-s.night)},-1,a.id});
+        }
+    }
     for (auto& flash:s.flashes) {
         auto& b=flash.light;
         b.radius=clearance(v,b.x,b.y,b.radius);
@@ -198,6 +209,7 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
             !(m.viewers&(1u<<v.side)) || !v.world.visible(v.side,at(m.x,m.y))) continue;
         const float age=v.world.ticks-m.tick+v.subTick;
         const float f=sat(1-age/lifetime);
+        if (v.world.fog && clearance(v,m.x,m.y,m.crater?16.f:8.f)<(m.crater?16.f:8.f)) continue;
         if (m.crater) {
             puff(r,scene->soft,base,m.x,m.y,16,{15,11,8,255},.88f*f,.76f);
         } else {
@@ -208,7 +220,7 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
             }
             if (age<10) {
                 const auto dirt=v.biome==Biome::snow?SDL_Color{231,242,255,255}:SDL_Color{214,185,133,255};
-                puff(r,scene->soft,base,m.x+age*.4f,m.y-age*.65f,6+age,dirt,(1-age*.1f)*.42f);
+                puff(r,scene->soft,base,m.x+age*.4f,m.y-age*.65f,clearance(v,m.x+age*.4f,m.y-age*.65f,6+age),dirt,(1-age*.1f)*.42f);
             }
         }
     }
@@ -231,12 +243,12 @@ void Relight::sparks(SDL_Renderer* r,const View& v) const {
             const float angle=float(f.seed%73)+i*2.4f;
             const float d=(1+f.age)*(1.4f+.38f*(i%4));
             const float x=f.light.x+d*std::cos(angle),y=f.light.y+d*std::sin(angle)-f.age*(4-.48f*f.age);
-            if (!v.world.visible(v.side,at(x,y))) continue;
+            if (clearance(v,x,y,3.5f)<3.5f) continue;
             puff(r,scene->halo,v.base(),x,y,3.5f,{255,184,63,255},f.light.gain);
         }
     }
 }
-bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y) const {
+bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y,bool preview) const {
     if (!active() || !scene || !scene->bank.mounted[a.kind]) return false;
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
@@ -315,17 +327,21 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         b.radius=clearance(v,b.x,b.y,b.radius);
         add(b);
         // Entrance light belongs to the material, not to the surrounding lawn.
-        if (socket.group!=3 && b.radius>0) {
+        if (socket.ground && socket.group!=3 && b.radius>0) {
             b.radius*=.72f;b.gain=std::min(1.f,gain)*buildFade;
             scene->fixtures.push_back(b);
         }
     }
+    // Preserve the hit cue on structures that no longer pass through Art::draw.
+    if (!preview && a.id==v.struck && SDL_GetTicks()<v.struckUntil)
+        args.sky[3]=.36f;
     const bool bound=scene->pipeline.bind(r,args);
     bool ok=false;
-    try { ok=frame->draw(r,dest,args,bound,buildFade); }
+    try { ok=frame->draw(r,dest,args,bound,preview?.55f:buildFade); }
+    catch (const std::runtime_error&) { ++scene->bank.errors; }
     catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
     if (bound) SDL_SetGPURenderState(r,nullptr);
-    if (!ok) {scene->fixtures.resize(first);return false;}
+    if (!ok || preview) {scene->fixtures.resize(first);return ok;}
     v.art.nightMasks.push_back({frame->silhouette,dest,buildFade,true});
     if (!ruin) scene->painted.insert(a.id);
     return true;

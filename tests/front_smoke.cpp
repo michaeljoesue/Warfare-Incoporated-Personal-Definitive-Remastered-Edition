@@ -3276,6 +3276,9 @@ void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     materialCheck(r,root/"relight",false);
+    cleanTrialReplays(root/"relight");
+    std::filesystem::remove(root/"relight"/"front.ini");
+    std::filesystem::remove(root/"relight");
     stabilityCheck(root);
     legacyReplayCheck(root);
     fieldCommandCheck(r,root,false);

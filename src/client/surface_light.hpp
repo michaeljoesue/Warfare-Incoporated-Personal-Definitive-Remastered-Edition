@@ -20,7 +20,7 @@ struct alignas(16) LightArgs {
 static_assert(sizeof(LightArgs)==352);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
-    struct Socket { float x,y,z,radius,r,g,b,gain; int group; };
+    struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
     std::string name;
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;

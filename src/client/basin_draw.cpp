@@ -235,6 +235,11 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
     const bool power=ghost && !art.shortage[side];
     auto* masks=ghost?nullptr:&art.nightMasks;
     if (v.showArt) {
+        if (ghost) {
+            Actor site{};
+            site.id=1; site.kind=k; site.hp=spec[k].hp; site.side=side; site.born=v.world.ticks;
+            if (v.lighting7.object(c.r,v,site,x,y,true)) return;
+        }
         if (k==generator && art.reactor.draw(c.r,x,y,v.world.banner[side],state,0,art.darkness,power,false,ghost,masks)) return;
         if (k==hq && art.yard.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
         if (k==hrc && art.barracks.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;

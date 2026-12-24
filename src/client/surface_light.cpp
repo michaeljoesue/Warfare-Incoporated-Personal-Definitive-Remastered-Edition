@@ -27,6 +27,34 @@ SDL_Renderer* fieldRenderer(SDL_Window* w,bool software) {
 #endif
     return SDL_CreateRenderer(w,nullptr);
 }
+#ifdef WI_LIGHT_DXIL
+// D3D can accept a shader object yet fail when the full graphics pipeline
+// links it to SDL's vertex stage. Verify both texture and uniform reads on
+// a private target once, before opting into the wet-mask terrain atlas.
+static bool checkPass(SDL_Renderer* r,const Pipeline& p) {
+    Tex7 dst(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,4,4),SDL_DestroyTexture);
+    Tex7 src(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,2,2),SDL_DestroyTexture);
+    const SDL_Color value{43,151,204,255};
+    const SDL_Color pixels[]{value,value,value,value};
+    auto* prior=SDL_GetRenderTarget(r);
+    SDL_Color color{};
+    SDL_GetRenderDrawColor(r,&color.r,&color.g,&color.b,&color.a);
+    if (!dst || !src || !SDL_UpdateTexture(src.get(),nullptr,pixels,8) || !SDL_SetRenderTarget(r,dst.get())) return false;
+    LightArgs args{};
+    args.layout[3]=1;args.sun.z=1;
+    bool ok=SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) && p.bind(r,args) &&
+        SDL_RenderTexture(r,src.get(),nullptr,nullptr);
+    SDL_SetGPURenderState(r,nullptr);
+    auto* read=ok?SDL_RenderReadPixels(r,nullptr):nullptr;
+    SDL_Color sample{};
+    ok=read && SDL_ReadSurfacePixel(read,1,1,&sample.r,&sample.g,&sample.b,&sample.a) &&
+        std::abs(int(sample.r)-value.r)<3 && std::abs(int(sample.g)-value.g)<3 && std::abs(int(sample.b)-value.b)<3;
+    SDL_DestroySurface(read);
+    SDL_SetRenderTarget(r,prior);
+    SDL_SetRenderDrawColor(r,color.r,color.g,color.b,color.a);
+    return ok;
+}
+#endif
 Pipeline::Pipeline(SDL_Renderer* r) {
 #ifdef WI_LIGHT_DXIL
     if (std::string_view(SDL_GetRendererName(r))!="gpu") return;
@@ -44,6 +72,10 @@ Pipeline::Pipeline(SDL_Renderer* r) {
         SDL_GPURenderStateCreateInfo state{};
         state.fragment_shader=shader;
         pass=SDL_CreateGPURenderState(r,&state);
+    }
+    if (pass && !checkPass(r,*this)) {
+        SDL_DestroyGPURenderState(pass);
+        pass=nullptr;
     }
     if (!pass) SDL_Log("Material fallback: %s",SDL_GetError());
 #else
@@ -90,7 +122,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     float rgb[3]{};
     for (int c=0;c<3;++c) {
         base[c]=sq(base[c]+(f.team[c]*(.34f+1.25f*luma)-base[c])*(orm.a/255.f));
-        rgb[c]=base[c]*(.26f+.14f*unit(nz))*orm.r/255*f.sky[c];
+        rgb[c]=base[c]*(.26f+.14f*unit(nz))*orm.r/255*f.sky[c]+f.sky[3];
     }
     auto light=[&](float u,float v,float w,float gain,const float* tint) {
         const float diffuse=nx*u+ny*v+nz*w;
@@ -131,9 +163,10 @@ bool SurfaceFrame::read(const fs::path& path) {
     for (int i=0;i<total;++i) {
         Socket s{};
         if (!(in>>s.group>>s.x>>s.y>>s.z>>s.radius>>s.r>>s.g>>s.b>>s.gain) ||
-            s.group<0 || s.group>=8 || !(s.x>=-span && s.x<=span && s.y>=-span && s.y<=span &&
+            s.group<0 || s.group>=16 || !(s.x>=-span && s.x<=span && s.y>=-span && s.y<=span &&
             s.z>=0 && s.z<=256 && s.radius>0 && s.radius<=256 &&
             s.r>=0 && s.r<=1 && s.g>=0 && s.g<=1 && s.b>=0 && s.b<=1 && s.gain>=0 && s.gain<=16)) return false;
+        s.ground=(s.group&8)!=0; s.group&=7;
         sockets.push_back(s);
     }
     if (in.get()!='\n' || length!=std::uintmax_t(in.tellg())+16*n*n) return false;

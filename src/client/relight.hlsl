@@ -46,7 +46,9 @@ float4 soil(float2 uv) {
     float shine=wet*.17*pow(sparkle,42.)+(layout.x==1?.025:.006)*pow(sparkle,22.);
     return float4(saturate(c*(1+sun.w*clamp(grazing,-.22,.20))+sun.w*shine),1);
 }
-float4 main(float4 vertex : COLOR0,float2 uv : TEXCOORD0) : SV_Target {
+// SDL's shipped DXIL is cross-compiled. Its vertex outputs are TEXCOORD0
+// (float4 colour) and TEXCOORD1 (float2 UV), regardless of HLSL source names.
+float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     if(layout.w>.5) return soil(uv)*vertex;
     float2 tc=clamp(uv,.25/layout.x,.5-.25/layout.x);
     float4 paint=atlas.Sample(linearClamp,tc);
@@ -60,7 +62,7 @@ float4 main(float4 vertex : COLOR0,float2 uv : TEXCOORD0) : SV_Target {
     float3 v=float3(0,.61566,.78801);
     float3 p=float3(tc*2*layout.y,normalH.a*layout.z);
     p.y+=p.z*.61566;
-    float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb;
+    float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb+sky.w;
     hdr+=sun.w*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
     [unroll] for(int i=0;i<8;++i) {
         float3 delta=lamps[i].xyz-p;

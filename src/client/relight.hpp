@@ -36,7 +36,7 @@ struct Relight {
     void ground(SDL_Renderer*,const View&) const;
     void sparks(SDL_Renderer*,const View&) const;
     void spill(SDL_Renderer*,const View&) const;
-    bool object(SDL_Renderer*,const View&,const Actor&,float x,float y) const;
+    bool object(SDL_Renderer*,const View&,const Actor&,float x,float y,bool preview=false) const;
     bool gpu() const;
     int surfaces() const;
     int rejected() const;

@@ -53,6 +53,11 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         return sample({int(p.x)+10,int(p.y)+10,12,12});
     };
     const auto day=render();
+    const auto grass=sample({90,140,16,16});
+    check(grass>26000,"daylight terrain missing");
+    v.biome=lens::Biome::snow;render();
+    check(sample({90,140,16,16})>grass,"snow terrain missing");
+    v.biome=lens::Biome::grass;render();
     check(fx.surfaces()==2 && fx.rejected()==2 && fx.gpu()==gpu,"T07 mount, rejection or shader driver");
     check(w==*before && day==render() && day>5000,"T07 paused and simulation-neutral");
     key(f,SDLK_F8,SDL_KMOD_SHIFT);
@@ -83,6 +88,13 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     for (int i=0;i<10;++i) v.step();
     check(!fx.marks.empty(),"T07 wheel tracks");
     v.reset(2);check(fx.marks.empty(),"T07 no stale tracks");
+    // Only the four known fixture files were created by this test.
+    for (const char* name:{"generator","yard","barracks","warfactory"}) {
+        const auto folder=assets/"relight"/name;
+        fs::remove(folder/"normal"/"idle-0.wi7");
+        fs::remove(folder/"normal");fs::remove(folder);
+    }
+    fs::remove(assets/"relight");fs::remove(assets);
     std::printf("T07 swatches driver=%s dxil=%d accepted=2 rejected=2 day=%u night=%u\n",SDL_GetRendererName(r),int(gpu),day,dark);
 }
 void reviewLight(SDL_Renderer* r,bool gpu) {
