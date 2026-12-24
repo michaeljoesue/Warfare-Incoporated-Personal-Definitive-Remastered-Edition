@@ -3271,9 +3271,11 @@ static void nightSignalCheck(SDL_Renderer* r,const std::filesystem::path& root) 
     check(day>40 && night==day,"signal darkened at night");
     std::printf("SIGNALS day=%d night=%d\n",day,night);
 }
+#include "front_light.inc"
 void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
+    materialCheck(r,root/"relight",false);
     stabilityCheck(root);
     legacyReplayCheck(root);
     fieldCommandCheck(r,root,false);
