@@ -1,5 +1,39 @@
 # 开发日志
 
+## 2026-12-25 · T07 至 T07.2 合入 main
+
+[PR #73](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/73) 合并为 [276c49c](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/276c49c202e653a4d9936099b14829f8d15ba3d1)，合并后的文件树与[验收版本 9d375db4](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/9d375db4b99f2e02a55739ee80b9f14c6243fb75)一致。此前 [#72](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/72) 合并为 [ec82bb7](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/ec82bb79f111b56bca22816e979000078112fa2e)，更新了 README、开发日志、[中期总结](midterm-T06.8.md)及[操作手册](player-guide.md)和配图。手册中关于滚轮的说明应结合下文的摆放模式阅读。
+
+### 游戏与素材接口
+
+- **T07 实时光照。** 战场和 Replay 共用昼夜、地形起伏、水面、战斗闪光和车辙。显示设置或 `Shift + F8` 可切换经典、动态光照、动态光照加投影。默认动态光照，地面投影可选。Windows 支持硬件渲染和软件回退，缺少新材质时保留已有精灵或临时图形。
+- **T07.1 四向建筑。** Generator 2×2、Construction Yard 4×4、Barracks 3×3、War Factory 4×4。按 0°、90°、180°、270° 分向加载，摆放预览、展开基地车、电脑选址、地图、存档和回放共用朝向。兵营按朝向预留两个候选落点，车厂预留一个落点和两格通道。预留格允许通行，禁止叠建和矿石重生。
+- **T07.1 分层材质。** [导入工具](../tools/Pack-Relight.py)默认输出无损压缩的 `WI7B`，相同帧可使用 `WI7R` 引用，继续读取 `WI7A`。8 个内置灯组之外可声明 24 个回路。持续运动部件与生产机构分开计时，缺资时工作机构停帧，风扇可继续转动。前景可遮挡出门单位，视觉门槛不改变模拟落点。
+- **T07.2 摆放操作。** 建筑预览和 Dominion 展开选址时，滚轮向上顺时针转 90°，向下逆时针转 90°，镜头倍率不变。R 与 Shift+R 不再旋转。退出摆放后滚轮恢复缩放，R 用于维修。同步更新 F1 帮助和小地图旁提示。
+- **T07.2 出兵与出车。** 兵营优先近门，受阻时尝试远门。车厂要求落点和两侧通道均可用。放行前还需有离开门区的下一步。仅请求同一玩家的空闲单位通过 T03 让位，保留在途动作与明确指令。没有安全空位时保留已付款单位并暂停后单扣款，解堵后仅放行一次。下一单资金不足不妨碍已付清的单位出门。自动集结尽量留出门外第一步。
+- **兼容性。** 旧地图无朝向记录仍保留原占地和出口，旧 VTS 为 3×2。存档兼容 `BASIN-13` 和 `BASIN-14`。Replay 规则 7 记录实际旋转步数，普通镜头缩放不入录像。规则 6 的旧录像保留原按键解释和放行行为。
+
+### 验证与回归
+
+以下数据取自 [#73 最终检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51615754183)和同版本离线包。[合并后主线检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51617823992)单独记录。
+
+| 项目 | 结果 |
+| --- | --- |
+| 云端验证 | 规则与内存安全、T03 车队对照、Windows 构建均通过。Windows 规则、对战、窗口测试 3/3 通过，独立目录重跑的 22 张截图一致 |
+| 生产和出入口 | 两类建筑四向测试通过，覆盖侧通道、无处让位、敌方堵门、已付清后资金归零、存读档和恢复。两组满队列均出兵 50/50，旧兵营重复生产通过 |
+| 操作和录像 | 正反滚轮、系统反向滚动、小数步进、旧键禁用、维修键及旧录像按键解释通过。含两次旋转的录像保存到磁盘后重新加载，回放终局一致 |
+| 寻路和负荷 | T03 完成 84/84 个固定及 60/60 个随机场景。1,000 单位负荷测试运行 80 刻，碰撞和存档检查通过 |
+| 地图和长局 | Glacier Pass 36 单位 1,072 刻到达，最长等待 226 刻。Delta Reach 17 单位 466 刻到达，最长等待 81 刻。Glacier Pass 追加 14 局全部结束，其中 8 局四人对战，14 局最长等待 266 刻 |
+| 本机验证 | 离线 ZIP 逐项校验 2,015 个文件，含 2,005 个运行素材。硬件和软件渲染、素材扫描、窗口及回放检查通过。导入工具 7/7 通过，通用规范示例用合成数据验证 |
+
+首轮曾出现 12 人只送出 11 人、旧兵营重复生产延迟，Glacier Pass 四人种子 3 也曾达到 75,000 刻上限。修复扩大了空位选择范围，并调整默认集结位置。原测试时限不变，最终该局在 30,948 刻结束。
+
+### 残留课题
+
+1. 四向正式材质仍待接入。旧图可能不会随朝向变化，暂以预览角度、预留格和实际落点核对。实物验收还需检查灯位、门框前后关系、连续出兵、损坏和坍塌，以及完整动画包体积、加载延迟和显存占用。通用制作与导入规范 v1.0 已与单座建筑的版本数据分离，母版、私人素材、存档和录像未随 PR 上传。
+2. 动态光照每场景采样 120 帧，四座建造厂同时显示时硬件帧时中位数 1.55 毫秒，P95 为 26.02 毫秒，高于 60 帧每秒对应的 16.67 毫秒预算。500 辆车场景为 6.07 / 8.95 毫秒。继续排查建造厂帧时波动。
+3. 随机车队场景中最慢场景的单步 P95 为 0.31 毫秒，Modern 对照为 0.06 毫秒。继续关注大编队调度开销和实战长局的多出口拥堵。门区检查只保证能离开预留格，远端集结路径仍由 T03 处理。
+
 ## 2026-12-23 · main [a697134](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/a697134bc7bb8aae9b3a7461b750a40af31d1d86) 与历次 PR 复核
 
 **当前主线已合入 [#70](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/70) 和 [#71](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/71)。** [最新主线检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51191777997)全部通过，覆盖规则与内存安全、车队对照及 Windows 构建。Windows 沙盒、对战、窗口测试通过 3/3。本节记录主线结果，下方各次试玩包、性能测量和已知问题按当时的版本保留。
