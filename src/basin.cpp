@@ -371,23 +371,39 @@ void World::clearExit(const Actor& a) {
     const auto pads=apron(a.kind,a.pos,a.facing);
     // Never displace a player order, another side, a moving hull or a
     // recruit still crossing the threshold. Atlas owns the actual move.
+    auto willing=[&](const Actor* b) {
+        return b && b->side==a.side && portable(b->kind) && b->action==idle &&
+               b->next<0 && b->exitFrom<0 && !b->stops && !b->target && !b->service;
+    };
     auto yield=[&](int p) {
-        auto* b=get(at(p));
-        if (!b || b->side!=a.side || !portable(b->kind) || b->action!=idle ||
-            b->next>=0 || b->exitFrom>=0 || b->stops || b->target || b->service) return false;
+        const auto* b=get(at(p));
+        if (!willing(b)) return false;
+        // In a full assembly area a one-cell pullout can be impossible.
+        // Pick a vacancy beyond a short row of idle friendlies and let
+        // Atlas pass the vacancy back. Never order the rest of the row.
+        int best=-1,score=std::numeric_limits<int>::max();
         for (const auto& d:around) {
-            const int q=offset(p,d[0],d[1]);
-            if (!valid(q) || pads.contains(q) || ore[q] || !fits(b->kind,q,b->id)) continue;
-            if (d[0] && d[1] && (!fits(b->kind,offset(p,d[0],0),b->id) ||
-                                 !fits(b->kind,offset(p,0,d[1]),b->id))) continue;
+            const bool diagonal=d[0] && d[1];
+            if (diagonal && (!fits(b->kind,offset(p,d[0],0),b->id) ||
+                             !fits(b->kind,offset(p,0,d[1]),b->id))) continue;
+            int q=offset(p,d[0],d[1]);
+            if (!diagonal)
+                for (int n=1;n<8 && valid(q) && willing(get(at(q)));++n)
+                    q=offset(q,d[0],d[1]);
+            if (!valid(q) || pads.contains(q) || (ore[q] && b->kind==bullpup) || !fits(b->kind,q,b->id)) continue;
             const bool claimed=std::any_of(all.begin(),all.end(),[&](const Actor& other) {
                 if (!other.alive()) return false;
                 if (portable(other.kind)) return other.goal==q || other.next==q;
                 return apron(other.kind,other.pos,other.facing,true).contains(q);
             });
-            if (!claimed && !direct(b->id,q)) return true;
+            if (claimed) continue;
+            // Avoid shuffling the same soldiers between two exit neighbours.
+            int gap=tiles;
+            for (int bay:pads) gap=std::min(gap,dist(q,bay));
+            const int penalty=(ore[q]?256:0)+(gap==1?128:0)+dist(p,q);
+            if (penalty<score) { best=q; score=penalty; }
         }
-        return false;
+        return valid(best) && !direct(b->id,best);
     };
     // Move at most one blocker per tick. Try the outer ring only if the
     // landing is free but every outward step is occupied.

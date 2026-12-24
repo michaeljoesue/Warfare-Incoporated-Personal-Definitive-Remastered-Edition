@@ -459,6 +459,11 @@ void barracksQueues() {
         }
         run(w,n*200+500);
         std::cout<<"BARRACKS batch pos="<<a.pos<<" rally="<<a.rally<<" trained="<<w.team[0].trained<<"/"<<n<<"\n";
+        if (w.team[0].trained!=n) {
+            std::cerr<<"gate "<<a.pos<<" facing="<<a.facing<<" dispatch="<<a.dispatch<<" work="<<a.work<<"\n";
+            for (const auto& u:w.all) if (u.alive() && portable(u.kind) && span(a.pos,u.pos)<9)
+                std::cerr<<u.pos<<" activity="<<u.action<<" next="<<u.next<<" goal="<<u.goal<<" wait="<<u.wait<<"\n";
+        }
         check(w.team[0].trained==n && !a.n && a.recruit<0 && !a.dispatch &&
               before-w.team[0].credits==price && w.safe(),"all paid orders delivered");
     };
@@ -474,6 +479,12 @@ void barracksQueues() {
         train(w,12);
         Match copy;
         check(decode(encode(m),copy) && copy==m,"map training save");
+    }
+    for (int f=0;f<4;++f) {
+        World w;
+        check(w.spawn(0,hrc,cell(18,18),f) && w.spawn(0,generator,cell(1,1)),"oriented batch");
+        w.team[0].credits=25000;
+        train(w,f==0?queueMax:12,false);
     }
     for (int scenario=0;scenario<7;++scenario) {
         auto w=trainingGround(scenario==1?60:10);
