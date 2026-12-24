@@ -612,7 +612,7 @@ void control(Canvas& c,View& v,Actor* a) {
     if (review) { c.move(0,0); return; }
     if (free && v.tab==3) button(c,1220,477,194,50,v.page?"< TOOLS":"F11  MAPS >",edge,gold,2);
     else {
-        c.label(1223,476,"WHEEL TO ZOOM",paper);
+        c.label(1223,476,v.placementFacing()>=0?"WHEEL ROTATES":v.placingBuilding()?"PLACE BUILDING":"WHEEL TO ZOOM",paper);
         c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
         c.label(1223,516,free?"F11   MAP EDITOR":a && factory(a->kind)?v.hint(wi::ui::loopKey)+" LOOP "+v.hint(wi::ui::repeatKey)+" AGAIN":"G GUARD   P PATROL",muted);
     }
@@ -720,8 +720,8 @@ void overlay(Canvas& c,const View& v) {
                 (free?"F2 SWITCH TEAM":"ESC BATTLE MENU"),
             "DRAG SELECT   SHIFT ADD   "+v.hint(wi::ui::selectAll)+" ALL   CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT ADD WAYPOINT",
-            "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
-            "R ROTATE SITE OR REPAIR   D DEPLOY   M MINE   H HOLD FIRE",
+            "YARD BUILDS   WHEEL ROTATES SITE   FACTORIES TRAIN",
+            "R REPAIR   D DEPLOY   M MINE   H HOLD FIRE",
             v.hint(wi::ui::attack)+" ADVANCE   G GUARD OR ESCORT   P PATROL",
             "RIGHT CLICK JOB TO HOLD, AGAIN TO CANCEL ONE",
             "SELECT A FACTORY THEN RIGHT CLICK FOR RALLY",

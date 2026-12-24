@@ -650,6 +650,20 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(bool(v.playback),"full match replay start");
     for (int n=0;n<(w.ticks+2)*5 && v.playback;++n) f.tick();
     check(v.replayOk && !v.playback && w==victory,"full match replay");
+    {
+        check(v.saveReplay(),"archive wheel placement");
+        auto copy=std::make_unique<b::ui::View>(v.folder);
+        bool found=false;
+        for (const auto& file:b::ui::listReplays(v.folder))
+            if (copy->loadReplay(file.file) && copy->match==v.match) { found=true; break; }
+        check(found && std::count_if(copy->tape.begin(),copy->tape.end(),[](const auto& cmd){
+            return cmd.event.type==SDL_EVENT_MOUSE_WHEEL && cmd.event.wheel.y==1;
+        })==2,"two placement turns survive disk encoding");
+        check(copy->beginReplay(),"reopen wheel placement");
+        for (int n=0;n<=w.ticks+1 && copy->playback;++n) copy->replayTick();
+        check(copy->replayOk,"archived placement matches victory");
+        std::printf("T07.2 wheel=both flipped=ok fractional=ok keys=off rotation-file=ok victory=verified\n");
+    }
     key(f,SDLK_F6); key(f,SDLK_F9);
     check(w==victory && v.paused,"save victory and stats");
     std::printf("PLAY match=west buildings=6 trained=2 credits=%d ticks=%d replay=ok restore=ok\n",

@@ -1116,8 +1116,11 @@ int main() {
 #undef CASE
     };
     int failed=0;
-    for (auto [name,run]:cases) try { run(); } catch (const std::exception& e) {
-        std::cerr<<"BASIN failure "<<name<<": "<<e.what()<<"\n"; ++failed;
+    for (const auto& test:cases) {
+        try { test.second(); }
+        catch (const std::exception& e) {
+            std::cerr<<"BASIN failure "<<test.first<<": "<<e.what()<<"\n"; ++failed;
+        }
     }
     return failed!=0;
 }

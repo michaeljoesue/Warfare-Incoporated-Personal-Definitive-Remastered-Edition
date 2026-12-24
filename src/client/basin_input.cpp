@@ -589,8 +589,7 @@ void View::event(const SDL_Event& e) {
     }
     const auto modifiers=SDL_GetModState();
     const bool field=!report && !help && !leave && !confirm;
-    const bool rotate=e.type==SDL_EVENT_MOUSE_WHEEL && field && !reviewing() &&
-                      (tool==unfold || (tool>=hrc && tool<count));
+    const bool rotate=e.type==SDL_EVENT_MOUSE_WHEEL && field && !reviewing() && placingBuilding();
     SDL_Event input=e;
     if (rotate) {
         if (placementFacing()<0 || !std::isfinite(e.wheel.y)) return;
@@ -713,7 +712,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_F) command(advanceOrder);
         if (code==SDLK_D) command(deployOrder);
         if (code==SDLK_M) command(mineOrder);
-        if (code==SDLK_R && placementFacing()>=0) {
+        if (code==SDLK_R && (rules>=Rules::clearance?placingBuilding():placementFacing()>=0)) {
             // Only pre-wheel recordings use R to turn a placement.
             if (spectator && rules==Rules::facings) rotation=(rotation+(shift?3:1))%4;
             return;
