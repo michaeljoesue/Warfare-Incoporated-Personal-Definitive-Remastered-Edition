@@ -77,6 +77,7 @@ struct Relight::Scene {
     struct Layers { std::vector<Materials::Frame> body,front; };
     std::map<int,Layers> pending;
     std::size_t held=0;
+    std::unordered_set<const SurfaceFrame*> pinned;
     struct Source { SurfaceFrame::Emitter fx; int owner,born; unsigned seed; int stop=0; };
     std::vector<Source> sources;
     std::vector<Source> cooling;
@@ -105,7 +106,10 @@ bool Relight::mapped(int id) const {
     return active() && scene && scene->indices.contains(id);
 }
 Relight::Counts Relight::counts() const {
-    return active() && scene ? scene->stats:Counts{};
+    if (!active() || !scene) return {};
+    auto data=scene->stats;
+    data.decodes=scene->bank.decodes;
+    return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
     if (!active() || !scene || scene->sites.empty() || !portable(a.kind) || a.exitFrom>=0) return draw();
@@ -227,7 +231,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
                 (1-age/9)*(ruin?1.48f:.92f)},age,e.dest+e.due});
     }
     s.sites.clear();s.indices.clear();s.stats={};s.projection.data.clear();
-    s.held=0;s.pending.clear();s.sources.clear();
+    s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
     if (v.world.ticks<s.lastTick) s.cooling.clear();
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
@@ -660,7 +664,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         };
         for (const auto* stack:{&body,&front}) for (const auto& layer:*stack) {
             site.add(*layer);
-            cost+=layer->atlas.size()*sizeof(SDL_Color)*3;
+            if (!scene->pinned.contains(layer.get())) cost+=Materials::cost(layer);
             for (auto fx:layer->emitters) emit(fx);
         }
         site.perimeter();
@@ -691,7 +695,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             }
         }
         // Bound temporary strong references even on maximally zoomed maps.
-        if (scene->held+cost<=192u*1024*1024) {
+        if (scene->held+cost<=Materials::budget) {
+            for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
+                scene->pinned.insert(layer.get());
             scene->held+=cost;
             scene->pending.emplace(a.id,Scene::Layers{std::move(body),std::move(front)});
         }

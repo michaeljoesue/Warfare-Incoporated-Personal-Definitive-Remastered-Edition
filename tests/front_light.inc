@@ -91,22 +91,22 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // Synthetic packed frames exercise the actual PNG loader, independent
     // age clock, directional fallback, custom gate and the front layer.
     std::vector<fs::path> created;
-    auto packed=[&](const fs::path& file,int cells,int red,int emission,const std::string& parts) {
+    auto packed=[&](const fs::path& file,int cells,int red,int emission,const std::string& parts,int n=32,int layers=1) {
         fs::create_directories(file.parent_path());
         const auto png=assets/"fixture.png";
-        std::vector<SDL_Color> pixels(64*64);
-        for (int y=0;y<32;++y) for (int x=0;x<32;++x) {
-            const int index=64*y+x;
+        std::vector<SDL_Color> pixels(4*n*n);
+        for (int y=0;y<n;++y) for (int x=0;x<n;++x) {
+            const int index=2*n*y+x;
             pixels[index]={Uint8(red),25,25,255};
-            pixels[index+32]={128,128,255,Uint8(cells==4?230:0)};
-            pixels[index+2048]={255,128,0,0};
-            pixels[index+2080]={Uint8(emission),0,0,8};
+            pixels[index+n]={128,128,255,Uint8(cells==4?230:0)};
+            pixels[index+2*n*n]={255,128,0,0};
+            pixels[index+2*n*n+n]={Uint8(emission),0,0,8};
         }
-        auto* img=SDL_CreateSurfaceFrom(64,64,SDL_PIXELFORMAT_RGBA32,pixels.data(),256);
+        auto* img=SDL_CreateSurfaceFrom(2*n,2*n,SDL_PIXELFORMAT_RGBA32,pixels.data(),8*n);
         check(img && SDL_SavePNG(img,png.string().c_str()),"T07.1 encode atlas");
         SDL_DestroySurface(img);
         std::ofstream out(file,std::ios::binary);
-        out<<"WI7B 32 "<<cells<<" "<<cells<<" 64 16 16 32 0 1 "<<int(!parts.empty())<<"\n"
+        out<<"WI7B "<<n<<" "<<cells<<" "<<cells<<" 64 "<<n/2<<" "<<n/2<<" 32 0 1 "<<(parts.empty()?0:layers)<<"\n"
            <<"3 0 2 60 0 1 1\n"<<parts;
         std::ifstream input(png,std::ios::binary);
         out<<input.rdbuf();
@@ -200,8 +200,21 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     recruit.pos=b::apron(b::hrc,entry.pos,entry.facing).cells[1];
     const auto start=fx.display(recruit,0,0),land=fx.display(recruit,b::walkOut,0);
     check(start.x==396 && start.y==337 && land.x==400 && land.y==304,"far threshold interpolates to its lane");
+    // The three largest layers must survive one trip through the cache.
+    // Disk rereads would be catastrophic even for a completely static pose.
+    packed(yard/"idle-2.wi7",4,24,0,"fans 0 1 30 1 0\narm 0 0 60 1 0\n",1024,2);
+    packed(yard/"parts/fans/frame-0-2.wi7",4,70,0,"",1024);
+    packed(yard/"parts/arm/idle-2.wi7",4,140,0,"",1024);
+    putRef(yard/"work-0-2.wi7","idle-2");
+    v.cam.zoom=3;
+    fx.scene.reset();
+    f.draw(r);
+    check(fx.mapped(id) && fx.counts().decodes==3,"T07.3 full resolution loading");
+    f.draw(r);
+    check(fx.mapped(id) && fx.counts().decodes==0,"T07.3 no repeated decoding at 3x");
+    std::printf("T07.3 tier2=3 layers warm_decodes=%d\n",fx.counts().decodes);
     for (const auto& path:created) fs::remove(path);
-    for (const auto& folder:{yard/"parts/fans",door/"parts/lintel",rear})
+    for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear})
         for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);
     std::printf("T07.1 WI7B packed=ok WI7R=ok mechanical=ok foreground=ok rear=ok\n");
     // Only the four known fixture files remain.

@@ -52,7 +52,11 @@ struct Materials {
     std::unordered_set<std::string> unavailable;
     std::map<std::string,std::string> aliases;
     std::size_t bytes=0;
-    int errors=0;
+    // One full resolution base, two moving layers and one replacement.
+    // Count the CPU atlas, GPU texture and derived masks conservatively.
+    static constexpr std::size_t budget=4u*3*16*1024*1024;
+    static std::size_t cost(const Frame& f) { return f->atlas.size()*sizeof(SDL_Color)*3; }
+    int errors=0,decodes=0;
     std::filesystem::path root;
     std::array<bool,count> mounted{};
     void scan(const std::filesystem::path&);

@@ -93,7 +93,6 @@ bool Pipeline::bind(SDL_Renderer* r,const LightArgs& args) const {
            SDL_SetGPURenderState(r,pass);
 }
 namespace {
-constexpr std::size_t budget=96*1024*1024;
 const char* slotName(int k) {
     switch (k) {
     case generator:return "generator";
@@ -332,7 +331,7 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
             if (item->read(path) && item->cols==d.w && item->rows==d.h &&
                 (item->thresholds.empty() || (part.empty() && factory(kind) &&
                     item->thresholds.size()==std::size_t(kind==hrc?2:1)))) {
-                auto cost=[](const Frame& s){return s->atlas.size()*sizeof(SDL_Color)*3;};
+                ++decodes;
                 while (!cache.empty() && bytes+cost(item)>budget) {
                     bytes-=cost(cache.back());cache.pop_back();
                 }

@@ -42,7 +42,7 @@ struct Relight {
     // Rendering only: an ordinary moving actor may cross multiple surfaces.
     bool mapped(int id) const;
     bool unit(SDL_Renderer*,const View&,const Actor&,const std::function<bool()>& draw) const;
-    struct Counts { int sites=0,contacts=0,shade=0,particles=0,clipped=0; };
+    struct Counts { int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0; };
     Counts counts() const;
     bool gpu() const;
     int surfaces() const;
