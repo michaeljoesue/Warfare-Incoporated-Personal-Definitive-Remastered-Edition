@@ -32,6 +32,7 @@ void View::endReplay(bool complete) {
 // checkpoint (a drag, an armed placement tool, a group or a modal prompt).
 // Never cache render resources, the viewer camera or the live file handles.
 void View::copyPosition(const View& a,View& b) {
+    b.lighting7.marks=a.lighting7.marks;
     b.match=a.match; b.side=a.side; b.selected=a.selected; b.groups=a.groups;
     b.tab=a.tab; b.page=a.page; b.tool=a.tool; b.brush=a.brush;
     b.directive=a.directive; b.assault=a.assault; b.pressed=a.pressed;

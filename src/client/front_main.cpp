@@ -9,11 +9,11 @@ namespace wi::ui {
 int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
     if (test) std::setvbuf(stdout,nullptr,_IONBF,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.8",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T07",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
-        SDL_CreateRenderer(window.get(),test && !accelerated?"software":nullptr),SDL_DestroyRenderer);
+        basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);
     require(bool(r));
     require(SDL_SetRenderLogicalPresentation(r.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH));
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));

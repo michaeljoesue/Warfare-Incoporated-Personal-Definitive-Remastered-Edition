@@ -6,7 +6,7 @@ struct BarracksClock {
     // -1 idle, then Production, Dispatch and DispatchQueued.
     static constexpr int productionFrames=108,dispatchFrames=63;
     static constexpr int last=productionFrames,queued=last+dispatchFrames,total=queued+dispatchFrames;
-    int frame=-1;
+    int frame=-1,half=0;
     float opening() const;
     float reader() const;
     static BarracksClock at(const World&,const Actor&,float fraction);

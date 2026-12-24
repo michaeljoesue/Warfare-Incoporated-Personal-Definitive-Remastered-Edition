@@ -237,10 +237,12 @@ void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_RENDER_DEVICE_RESET && field) {
         field->art=basin::ui::Art{};
         field->lighting={};
+        field->lighting7.scene.reset();
         field->ground={};
         if (field->playback) {
             field->playback->art=basin::ui::Art{};
             field->playback->lighting={};
+            field->playback->lighting7.scene.reset();
             field->playback->ground={};
         }
     }
@@ -249,6 +251,17 @@ void Front::event(const SDL_Event& e) {
         SDL_Event input=e;
         if (e.type==SDL_EVENT_KEY_DOWN) {
             // Display choices don't belong to orders, saves or the replay tape.
+            if (e.key.key==SDLK_F8 && (e.key.mod&SDL_KMOD_SHIFT) && !field->report && !field->help &&
+                !field->leave && !field->confirm) {
+                if (!e.key.repeat) {
+                    prefs.lighting=basin::ui::LightMode((int(prefs.lighting)+1)%3);
+                    storePrefs();
+                    auto& viewer=field->playback?*field->playback:*field;
+                    viewer.tell(std::string("LIGHTING   /   ")+basin::ui::modeLabel(prefs.lighting));
+                    if (field->playback) tell(viewer.message);
+                }
+                return;
+            }
             if (e.key.key==prefs.key[barsKey] && !field->report && !field->help && !field->leave && !field->confirm) {
                 if (!e.key.repeat) {
                     prefs.alwaysBars=!prefs.alwaysBars;

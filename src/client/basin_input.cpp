@@ -165,6 +165,7 @@ void View::step() {
     subTick=0;
     const int prior=world.result;
     match.step(rules);
+    if (!probe && !world.all.empty()) lighting7.advance(world);
     watch();
     for (const auto& line:match.news) { tell(line); until+=3000; }
     if (!prior && world.result) {
@@ -216,6 +217,7 @@ bool View::restore(bool backup) {
     return true;
 }
 void View::recordFromHere() {
+    lighting7.marks.clear();
     // A load starts a new timeline. Do not reuse the previous alert cooldown.
     alerts={}; voices.clear();
     tape.clear(); checkpoints.clear(); overflow=replayOk=autoSaved=false;

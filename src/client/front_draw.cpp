@@ -160,7 +160,9 @@ void drawMenu(Canvas& c,const Front& f) {
         case Page::options:
             info("LOCAL SETTINGS","CHANGES ARE SAVED AUTOMATICALLY.","SPEED APPLIES TO NEW BATTLES.",f.hot(rateKey)+" CHANGES SPEED IN THE GAME."); break;
         case Page::video:
-            if (f.focus==3) info("HEALTH BARS",f.hot(barsKey)+"   TOGGLE DURING PLAY OR REPLAY",
+            if (f.focus==4) info("SCENE LIGHTING","SHIFT F8   CYCLE IN PLAY OR REPLAY",
+                                 "DYNAMIC   FLASHES AND MATERIALS","SHADOWS   ADD SUN AND CONTACT");
+            else if (f.focus==3) info("HEALTH BARS",f.hot(barsKey)+"   TOGGLE DURING PLAY OR REPLAY",
                                  "ON   SHOW ALL VISIBLE HEALTH BARS","OFF   SELECTED, HOVERED OR DAMAGED");
             else info("DISPLAY","CHANGES APPLY AT ONCE.","AUTOMATIC SIZE FOLLOWS WINDOWS.","THE INTERFACE ALWAYS FITS THE WINDOW");
             break;
@@ -176,7 +178,7 @@ void drawMenu(Canvas& c,const Front& f) {
 }
 }
 void Front::draw(SDL_Renderer* r) {
-    if (page==Page::field) { field->bindings=prefs.key; field->fit(screen); field->present(fraction); field->draw(r,prefs.alwaysBars); return; }
+    if (page==Page::field) { field->bindings=prefs.key; field->lighting7.mode=prefs.lighting; field->fit(screen); field->present(fraction); field->draw(r,prefs.alwaysBars); return; }
     Canvas c(r,screen.density);
     c.color(ink); require(SDL_RenderClear(r));
     if (page==Page::skirmish) { lobbyDraw(r); return; }

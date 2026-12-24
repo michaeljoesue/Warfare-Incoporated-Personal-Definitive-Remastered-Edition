@@ -46,7 +46,10 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
-    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y}));
+    const bool wet=v.lighting7.terrain(c.r,int(v.biome),true);
+    const bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y},wet);
+    v.lighting7.terrain(c.r,int(v.biome),false);
+    wi::ui::require(ok);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
@@ -260,8 +263,9 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     v.art.beat=v.subTick;
     buildFade=portable(a.kind)?1:placement(w,a,v.subTick);
     c.opacity=buildFade;
-    const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
-    if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
+    const bool relit=v.showArt && v.lighting7.object(c.r,v,a,x,y);
+    const bool local=relit || (v.showArt && v.art.draw(c.r,a,w,x,y));
+    if (local && !relit && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
     }
     if (!local) fallback(c,v,a,x,y,color);
@@ -402,6 +406,9 @@ void effects(Canvas& c,const View& v,Pass pass) {
             if (ground) {
                 // Bodies and ruins lie under everything that still moves.
                 if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,v.world.banner[e.side],age,true);
+                Actor ruin{};
+                ruin.kind=e.kind; ruin.side=e.side; ruin.pos=e.dest;
+                if (building && v.showArt && v.lighting7.object(c.r,v,ruin,u-16,t-16)) continue;
                 if (e.kind==hq || e.kind==generator || e.kind==hrc) {
                     structurePose(c,v,e.kind,u-16,t-16,e.side,false);
                 } else if (v.showArt && building && e.kind!=wall) {
@@ -708,7 +715,7 @@ void overlay(Canvas& c,const View& v) {
             v.hint(wi::ui::replayKey)+" REPLAY  "+v.hint(wi::ui::saveKey)+" SAVE  "+v.hint(wi::ui::loadKey)+
                 " LOAD  SHIFT+"+v.hint(wi::ui::loadKey)+" BACKUP",
             "SHIFT+"+v.hint(wi::ui::replayKey)+" SAVE REPLAY    MIDDLE PAN    WHEEL ZOOM",
-            "F7 REPORT   F10 TERRAIN   F12 LIGHT   SHIFT F12 CYCLE",
+            "F7 REPORT  SHIFT F8 LIGHTING  F10 TERRAIN  F12 LIGHT  SHIFT F12 CYCLE",
             free?"SPAWN FREE UNITS   TOOLS EDIT   F11 MAP FILES":"DESTROY ENEMY YARDS AND DOMINIONS TO WIN",
             free?"ESC LEAVE   SANDBOX HAS ITS OWN SAVE":"TEAMS SHARE VISION   ESC FOR SAVE SLOTS"};
         for (int j=0;j<int(std::size(lines));++j)
@@ -796,6 +803,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
                 View& view; int side,fog;
                 ~Restore(){ view.side=side; view.world.fog=fog; }
             } restore{*playback,playback->side,playback->world.fog};
+            playback->lighting7.mode=lighting7.mode;
             playback->side=watching();
             if (fullVision) playback->world.fog=0;
             playback->draw(r,alwaysBars);
@@ -818,7 +826,9 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
+    lighting7.begin(r,*this,world.light.position(world.ticks,subTick));
     const auto shroud=terrain(c,*this);
+    lighting7.ground(r,*this);
     scars(c,*this);
     effects(c,*this,Pass::ground);
     // Whatever stands further south covers what is behind it.
@@ -836,6 +846,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     // shots and blasts in front of them must not inherit their cutouts.
     if (world.effects.empty()) lighting.paint(r,*this,skyNow);
     else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,Pass::lit); });
+    lighting7.spill(r,*this);
+    lighting7.sparks(r,*this);
     effects(c,*this,Pass::signals);
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);

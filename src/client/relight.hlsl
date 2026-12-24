@@ -1,0 +1,74 @@
+// Single packed atlas, compatible with SDL's textured triangle pipeline.
+// The upper half is base/normal-height, lower half ORM-team/emission-circuit.
+Texture2D<float4> atlas : register(t0,space2);
+SamplerState linearClamp : register(s0,space2);
+cbuffer Frame : register(b0,space3) {
+    float4 sun;
+    float4 sky;
+    float4 team;
+    float4 layout;  // atlas side, world span, height range, terrain flag
+    float4 gates[2];
+    float4 lamps[8];
+    float4 radiance[8];
+};
+float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
+float3 film(float3 c) {
+    // A linear toe preserves midtones. Only compress the highlight shoulder.
+    float3 d=max(c-.65,0.);
+    return sqrt(saturate(min(c,.65)+.35*d/(d+.35)));
+}
+float3 lightResponse(float3 n,float3 view,float3 l,float3 albedo,float rough,float metal) {
+    float nl=saturate(dot(n,l));
+    float3 h=normalize(l+view);
+    float nv=max(.10,dot(n,view));
+    float nh=saturate(dot(n,h)), vh=saturate(dot(view,h));
+    float a2=max(.003,rough*rough*rough*rough);
+    float d=nh*nh*(a2-1)+1;
+    float k=(rough+1)*(rough+1)*.125;
+    float vis=1/(4*(nv*(1-k)+k)*(nl*(1-k)+k));
+    float3 f0=lerp(.04,albedo,metal);
+    float3 f=f0+(1-f0)*pow(saturate(1-vh),5.);
+    return nl*((1-f)*(1-metal)*albedo+f*min(12.,a2*vis/(d*d)));
+}
+float4 soil(float2 uv) {
+    float3 c=atlas.Sample(linearClamp,uv).rgb;
+    float2 stepUV=float2(1./2048.,0.);
+    float gx=luma(atlas.Sample(linearClamp,uv+stepUV).rgb-atlas.Sample(linearClamp,uv-stepUV).rgb);
+    float gy=luma(atlas.Sample(linearClamp,uv+stepUV.yx).rgb-atlas.Sample(linearClamp,uv-stepUV.yx).rgb);
+    // The procedural atlas carries its true water coverage in alpha.
+    float wet=saturate((1-atlas.Sample(linearClamp,uv).a)*1.06);
+    float2 p=uv*2048.;
+    float wave=sin(.19*p.x+.27*p.y+team.w*1.3)+.48*sin(.11*p.y-.31*p.x-team.w*1.8);
+    float2 slope=float2(gx,gy)*(layout.x==1?.68:1.05)+wet*float2(.11,-.13)*wave;
+    float3 n=normalize(float3(-slope,1.));
+    float grazing=dot(n,sun.xyz)-sun.z;
+    float sparkle=saturate(dot(n,normalize(sun.xyz+float3(0,.61566,.78801))));
+    float shine=wet*.17*pow(sparkle,42.)+(layout.x==1?.025:.006)*pow(sparkle,22.);
+    return float4(saturate(c*(1+sun.w*clamp(grazing,-.22,.20))+sun.w*shine),1);
+}
+float4 main(float4 vertex : COLOR0,float2 uv : TEXCOORD0) : SV_Target {
+    if(layout.w>.5) return soil(uv)*vertex;
+    float2 tc=clamp(uv,.25/layout.x,.5-.25/layout.x);
+    float4 paint=atlas.Sample(linearClamp,tc);
+    float4 normalH=atlas.Sample(linearClamp,tc+float2(.5,0));
+    float4 orm=atlas.Sample(linearClamp,tc+float2(0,.5));
+    float3 emit=atlas.Sample(linearClamp,tc+.5).rgb;
+    uint group=min(7u,(uint)round(atlas.Load(int3(int2(tc*(2*layout.x))+int2(layout.xx),0)).a*255));
+    float3 albedo=lerp(paint.rgb,team.rgb*(.34+1.25*luma(paint.rgb)),orm.w);
+    albedo*=albedo;
+    float3 n=normalize(normalH.xyz*2-1);
+    float3 v=float3(0,.61566,.78801);
+    float3 p=float3(tc*2*layout.y,normalH.a*layout.z);
+    p.y+=p.z*.61566;
+    float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb;
+    hdr+=sun.w*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
+    [unroll] for(int i=0;i<8;++i) {
+        float3 delta=lamps[i].xyz-p;
+        float distance2=max(.001,dot(delta,delta));
+        float gain=saturate(1-distance2*lamps[i].w);
+        if(gain>0 && radiance[i].w>0)
+            hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
+    }
+    hdr+=emit*emit*gates[group/4][group%4]*2.5;
+    return float4(film(hdr),paint.a)*vertex;
+}

@@ -30,8 +30,24 @@ if(WI_BUILD_CLIENT)
   add_executable(wi_front WIN32 src/client/front_main.cpp src/client/front.cpp src/client/front_draw.cpp
     src/client/lobby.cpp src/client/front_options.cpp src/client/front_audio.cpp src/client/sound_bank.cpp
     src/client/basin_input.cpp src/client/replay.cpp src/client/replay_file.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp
-    src/client/terrain.cpp src/client/generator.cpp src/client/yard.cpp src/client/barracks.cpp src/client/daylight.cpp)
+    src/client/terrain.cpp src/client/generator.cpp src/client/yard.cpp src/client/barracks.cpp src/client/daylight.cpp
+    src/client/relight.cpp src/client/surface_light.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
+  # Compile the pixel shader on the build host. No compiler or loose shader
+  # files are needed in the portable game.
+  if(WIN32)
+    file(GLOB WI_KIT_BINS "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
+    list(SORT WI_KIT_BINS COMPARE NATURAL ORDER DESCENDING)
+    find_program(WI_DXC dxc HINTS ${WI_KIT_BINS} REQUIRED)
+    set(WI_PIXEL "${CMAKE_CURRENT_BINARY_DIR}/wi_light_dxil.h")
+    add_custom_command(OUTPUT "${WI_PIXEL}"
+      COMMAND "${WI_DXC}" -T ps_6_0 -E main -O3 -Ges -WX -Fh "${WI_PIXEL}" -Vn wi_light_dxil
+              "${CMAKE_CURRENT_SOURCE_DIR}/src/client/relight.hlsl"
+      DEPENDS src/client/relight.hlsl VERBATIM)
+    target_sources(wi_front PRIVATE "${WI_PIXEL}")
+    target_include_directories(wi_front PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(wi_front PRIVATE WI_LIGHT_DXIL=1)
+  endif()
   add_custom_command(TARGET wi_front POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/maps/DeltaReach.map"
       "$<TARGET_FILE_DIR:wi_front>/DeltaReach.map"

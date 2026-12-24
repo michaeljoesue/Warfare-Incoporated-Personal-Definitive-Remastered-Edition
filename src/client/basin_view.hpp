@@ -7,6 +7,7 @@
 #include "hd_library.hpp"
 #include "terrain.hpp"
 #include "daylight.hpp"
+#include "relight.hpp"
 #include "yard.hpp"
 #include "barracks.hpp"
 #include <array>
@@ -170,6 +171,7 @@ struct View {
     }
     Art art;
     Lighting lighting;
+    Relight lighting7;
     Terrain ground;
     Biome biome=Biome::grass;
     std::filesystem::path folder;

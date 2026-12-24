@@ -1,0 +1,47 @@
+#pragma once
+#include "daylight.hpp"
+#include <deque>
+#include <filesystem>
+
+namespace wi::basin::ui {
+struct View;
+enum class LightMode { classic, dynamic, shadows };
+inline const char* modeLabel(LightMode m) {
+    return m==LightMode::classic?"CLASSIC":m==LightMode::shadows?"DYNAMIC + SHADOWS":"DYNAMIC";
+}
+// Render-only state. No resources, sounds or extra commands in a replay.
+struct TrackMark {
+    float x,y,dx,dy;
+    int tick;
+    unsigned viewers;
+    bool crater;
+};
+struct Beam {
+    float x,y,z,radius;
+    float r,g,b,gain;
+    float dx=0,dy=0;
+};
+struct Sun {
+    float x,y,z,power;
+};
+Sun solarDirection(double phase);
+SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
+struct Relight {
+    struct Scene;
+    std::shared_ptr<Scene> scene;
+    LightMode mode=LightMode::classic;
+    std::deque<TrackMark> marks;
+    void advance(const World&);
+    void begin(SDL_Renderer*,const View&,double phase);
+    void ground(SDL_Renderer*,const View&) const;
+    void sparks(SDL_Renderer*,const View&) const;
+    void spill(SDL_Renderer*,const View&) const;
+    bool object(SDL_Renderer*,const View&,const Actor&,float x,float y) const;
+    bool gpu() const;
+    int surfaces() const;
+    int rejected() const;
+    bool painted(int id) const;
+    bool terrain(SDL_Renderer*,int biome,bool begin) const;
+    bool active() const { return mode!=LightMode::classic; }
+};
+}

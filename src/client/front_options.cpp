@@ -28,7 +28,12 @@ bool parse(std::istream& file,Prefs& p) {
     else if (id=="WI-FRONT-3") { if (!(file>>p.video)) return false; }
     else if (id=="WI-FRONT-4") { if (!(file>>p.video>>p.size)) return false; }
     else if (id=="WI-FRONT-5") { if (!(file>>p.video>>p.full>>p.size)) return false; }
-    else if (id!="WI-FRONT-6" || !(file>>p.video>>p.full>>p.size>>p.alwaysBars)) return false;
+    else if (id=="WI-FRONT-7") {
+        int lighting;
+        if (!(file>>p.video>>p.full>>p.size>>p.alwaysBars>>lighting) || lighting<0 || lighting>2) return false;
+        p.lighting=basin::ui::LightMode(lighting);
+        id="WI-FRONT-6"; // Same key and audio layout.
+    } else if (id!="WI-FRONT-6" || !(file>>p.video>>p.full>>p.size>>p.alwaysBars)) return false;
     // Full screen used to be one more window size.
     if (id!="WI-FRONT-5" && id!="WI-FRONT-6" && p.video==6) { p.full=true; p.video=2; }
     if (p.video<0 || p.video>=sizeCount || p.size<0 || p.size>300 || p.size%25 ||
@@ -75,7 +80,7 @@ void Front::storePrefs() {
     try {
         const auto& p=prefs;
         std::ofstream file(folder/"front.new",std::ios::trunc);
-        file<<"WI-FRONT-6 "<<p.speed<<" "<<p.video<<" "<<p.full<<" "<<p.size<<" "<<p.alwaysBars;
+        file<<"WI-FRONT-7 "<<p.speed<<" "<<p.video<<" "<<p.full<<" "<<p.size<<" "<<p.alwaysBars<<" "<<int(p.lighting);
         for (auto code:p.key) file<<" "<<code;
         for (auto gain:p.gain) file<<" "<<gain;
         file<<"\n";
@@ -174,7 +179,8 @@ std::vector<std::string> Front::menu() const {
             m={std::string("FULL SCREEN   /   ")+(prefs.full?"ON":"OFF"),
                "WINDOW SIZE   /   "+to_string(real[0])+" X "+to_string(real[1]),
                "INTERFACE SIZE   /   "+(prefs.size?to_string(prefs.size)+"%":std::string("AUTOMATIC")),
-               std::string("ALWAYS SHOW HP BARS   /   ")+(prefs.alwaysBars?"ON":"OFF")}; break;
+               std::string("ALWAYS SHOW HP BARS   /   ")+(prefs.alwaysBars?"ON":"OFF"),
+               std::string("LIGHTING   /   ")+basin::ui::modeLabel(prefs.lighting)}; break;
         }
         case Page::sound: {
             const char* names[]{"MASTER","INTERFACE","BATTLE","ORDERS","ALERTS","MUSIC"};
@@ -194,7 +200,8 @@ void Front::settings(int i) {
         if (i<3) { visit(i==0?Page::video:i==1?Page::sound:Page::keys); return; }
         prefs.speed=prefs.speed==8?1:prefs.speed*2;
     } else if (page==Page::video) {
-        if (i==3) prefs.alwaysBars=!prefs.alwaysBars;
+        if (i==4) prefs.lighting=basin::ui::LightMode((int(prefs.lighting)+1)%3);
+        else if (i==3) prefs.alwaysBars=!prefs.alwaysBars;
         else if (i==2) {
             // Only sizes that make a difference in this window.
             const int next=prefs.size?prefs.size+25:75;
