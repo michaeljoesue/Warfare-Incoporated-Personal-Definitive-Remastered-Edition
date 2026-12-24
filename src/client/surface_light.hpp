@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <list>
+#include <map>
 #include <string>
 #include <unordered_set>
 namespace wi::basin::ui {
@@ -16,8 +17,9 @@ struct alignas(16) LightArgs {
     float gates[32];
     float lamps[34][4];
     float radiance[34][4];
+    float shade[16][4]; // 8x8 occupancy projected towards the sun, owned by other structures
 };
-static_assert(sizeof(LightArgs)==1280);
+static_assert(sizeof(LightArgs)==1536);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -32,7 +34,9 @@ struct SurfaceFrame {
     };
     std::vector<Circuit> circuits;
     std::vector<Part> parts;
-    std::vector<SDL_FPoint> thresholds;
+    std::vector<SDL_FPoint> thresholds,foundation;
+    struct Emitter { int type; float x,y,z,dx,dy,dz,gain; };
+    std::vector<Emitter> emitters;
     std::string name;
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;
@@ -46,6 +50,7 @@ struct Materials {
     using Frame=std::shared_ptr<SurfaceFrame>;
     std::list<Frame> cache;
     std::unordered_set<std::string> unavailable;
+    std::map<std::string,std::string> aliases;
     std::size_t bytes=0;
     int errors=0;
     std::filesystem::path root;

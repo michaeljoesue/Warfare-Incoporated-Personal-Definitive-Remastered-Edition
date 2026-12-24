@@ -136,7 +136,9 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
             rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+specular*(.04f*(1-metal)+base[c]*metal));
     };
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
-    light(f.sun.x,f.sun.y,f.sun.z,f.sun.power,tint);
+    const int sx=std::min(7,int(x*8/f.layout[1])),sy=std::min(7,int((y-z*.61566f)*8/f.layout[1]));
+    const int cell=std::max(0,sy)*8+std::max(0,sx);
+    light(f.sun.x,f.sun.y,f.sun.z,f.sun.power*(1-f.shade[cell/4][cell%4]),tint);
     for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
         auto& q=f.lamps[i];
         const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
@@ -206,6 +208,24 @@ bool SurfaceFrame::read(const fs::path& path) {
         for (auto& p:thresholds)
             if (!(in>>p.x>>p.y) || !(std::abs(p.x)<=span && std::abs(p.y)<=span)) return false;
         if (in.get()!='\n') return false;
+    }
+    if (packed && in.peek()=='S') {
+        std::string marker;
+        int vertices=0,points=0;
+        in.width(6);
+        if (!(in>>marker>>vertices>>points) || marker!="SITE" ||
+            (vertices!=0 && (vertices<3 || vertices>64)) || points<0 || points>16) return false;
+        foundation.resize(vertices);
+        for (auto& p:foundation)
+            if (!(in>>p.x>>p.y) || !(std::abs(p.x)<=span && std::abs(p.y)<=span)) return false;
+        emitters.resize(points);
+        for (auto& p:emitters) {
+            if (!(in>>p.type>>p.x>>p.y>>p.z>>p.dx>>p.dy>>p.dz>>p.gain) ||
+                p.type<0 || p.type>6 || !(std::abs(p.x)<=span && std::abs(p.y)<=span &&
+                p.z>=0 && p.z<=256 && p.gain>=0 && p.gain<=2 &&
+                std::abs(p.dx*p.dx+p.dy*p.dy+p.dz*p.dz-1)<.002f)) return false;
+        }
+        if (in.get()!='\n' || in.tellg()<0 || std::uintmax_t(in.tellg())>65536) return false;
     }
     const auto left=length-std::uintmax_t(in.tellg());
     atlas.resize(4*n*n);
@@ -281,7 +301,9 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
         if (unavailable.contains(request)) continue;
         auto name=request;
         // WI7R is one local hop, never a path or a recursive reference.
-        for (int hop=0;hop<2;++hop) {
+        const auto cached=aliases.find(request);
+        if (cached!=aliases.end()) name=cached->second;
+        for (int hop=int(cached!=aliases.end());hop<2;++hop) {
             for (auto it=cache.begin();it!=cache.end();++it) if ((*it)->name==name) {
                 cache.splice(cache.begin(),cache,it);return cache.front();
             }
@@ -294,7 +316,7 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
                 if ((ref>>label>>target) && label=="WI7R" && target.size()<=40 &&
                     target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos &&
                     target.ends_with("-"+std::to_string(quality)) && ref.get()=='\n' && ref.peek()==EOF) {
-                    name=folder+target+".wi7"; continue;
+                    name=folder+target+".wi7"; aliases[request]=name; continue;
                 }
             }
             auto item=std::make_shared<SurfaceFrame>();

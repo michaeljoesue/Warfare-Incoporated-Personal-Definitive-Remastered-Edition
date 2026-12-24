@@ -98,7 +98,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         for (int y=0;y<32;++y) for (int x=0;x<32;++x) {
             const int index=64*y+x;
             pixels[index]={Uint8(red),25,25,255};
-            pixels[index+32]={128,128,255,0};
+            pixels[index+32]={128,128,255,Uint8(cells==4?230:0)};
             pixels[index+2048]={255,128,0,0};
             pixels[index+2080]={Uint8(emission),0,0,8};
         }
@@ -119,7 +119,8 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         created.push_back(file);
     };
     const auto yard=assets/"relight/yard/angle-90/normal";
-    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\n");
+    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\nSITE 4 1\n"
+           "-32 -32\n32 -32\n32 32\n-32 32\n5 0 34 1 0 0 1 1\n");
     packed(yard/"parts/fans/frame-0-0.wi7",4,24,0,"");
     packed(yard/"parts/fans/frame-1-0.wi7",4,235,0,"");
     putRef(yard/"work-0-0.wi7","idle-0");
@@ -135,6 +136,28 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // A fresh view re-scans the synthetic directory after reset.
     v.art.tried=true;v.art.audio=assets/"sounds";v.showArt=true;v.subTick=0;
     f.draw(r);
+    check(fx.mapped(id) && fx.counts().contacts>0 && !fx.counts().shade,"T07.3 contact without long shadows");
+    const auto snapshot=std::make_unique<b::World>(w);
+    key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    f.draw(r);
+    check(fx.counts().shade>0 && w==*snapshot,"T07.3 projected heights, visual only");
+    b::Actor passing{};
+    passing.kind=b::guard;passing.hp=1;passing.pos=b::cell(4,4);
+    int spans=0;
+    const bool clipped=SDL_RenderClipEnabled(r);
+    fx.unit(r,v,passing,[&]{++spans;return true;});
+    check(spans>0 && fx.counts().clipped==1 && SDL_RenderClipEnabled(r)==clipped,"T07.4 partial cover restores clip");
+    key(f,SDLK_F8,SDL_KMOD_SHIFT); key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    w.effects.push_back({b::hq,0,crane.pos,crane.pos,0,0,b::buildUp,0,b::placed,0,1});
+    f.draw(r);
+    const auto dust=fx.counts().particles;
+    const auto pause=sample(field);
+    f.draw(r);
+    check(dust>0 && dust<=512 && fx.counts().particles==dust && sample(field)==pause,"T07.5 paused placement dust");
+    w.effects.pop_back();
+    f.draw(r);
+    check(w==*snapshot,"T07.6 rendering leaves all collision state untouched");
+    std::printf("T07.3-6 contacts=%d partial=%d dust=%d neutral=ok\n",fx.counts().contacts,spans,dust);
     auto swatch=[&](b::Actor& actor,float sub) {
         v.subTick=sub;
         check(fx.object(r,v,actor,160,160),"T07.1 packed material");

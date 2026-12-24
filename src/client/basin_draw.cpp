@@ -258,7 +258,7 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
         }
     }
 }
-bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
+bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
@@ -311,6 +311,10 @@ bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>
         }
     }
     return local;
+}
+bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
+    if (!portable(a.kind) || a.exitFrom>=0) return drawBodyRaw(c,v,a,crossing);
+    return v.lighting7.unit(c.r,v,a,[&]{return drawBodyRaw(c,v,a,crossing);});
 }
 void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealth) {
     const auto center=v.point(a);
@@ -393,7 +397,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
         const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
         if (pass==Pass::signals && e.damage<built) continue;
         if (e.damage==wounded) {
-            if (!ground && v.world.visible(v.side,e.origin))
+            if (!v.lighting7.active() && !ground && v.world.visible(v.side,e.origin))
                 smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(footprint(e.kind,e.facing).w==1?2:1)));
             continue;
         }
@@ -436,7 +440,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
                 }
                 continue;
             }
-            if (building && e.kind!=wall) smoke(c,v,e,u,t,1+(e.origin+e.start)%3);
+            if (!v.lighting7.active() && building && e.kind!=wall) smoke(c,v,e,u,t,1+(e.origin+e.start)%3);
             if (person) continue;
             const int clip=building && e.kind!=wall?blast:burst;
             if (v.showArt && v.art.length(clip,0)) {
@@ -850,7 +854,9 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
             const int lift=b.exitFrom>=0?10:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?43:b.kind==processor?32:
                            b.kind==wall || tower(b.kind)?14:30;
-            order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
+            // Resolve profiled buildings before clipping ordinary passers-by.
+            const float depth=point(b).y-(portable(b.kind)?0:16)+2.f*lift;
+            order.push_back({depth-(lighting7.mapped(b.id)?10000.f:0.f),&b});
         }
     std::stable_sort(order.begin(),order.end(),[](auto& one,auto& other){return one.first<other.first;});
     std::array<bool,limit> painted{};

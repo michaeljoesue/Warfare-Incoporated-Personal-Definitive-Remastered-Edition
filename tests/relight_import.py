@@ -38,6 +38,25 @@ class ImportTest(unittest.TestCase):
         self.file.write_text(json.dumps(self.config), encoding="utf-8")
         build(self.file, self.out)
 
+    def test_environment(self):
+        self.config.update(foundation=[[-10,-12],[10,-12],[0,10]],
+                           emitters=[dict(type="vent", xyz=[1,2,3], direction=[0,0,.8])])
+        self.convert()
+        raw = (self.out/"relight/generator/normal/idle-0.wi7").read_bytes()
+        self.assertIn(b"SITE 3 1\n", raw)
+        self.assertIn(b"1 1.0 2.0 3.0 0.0 0.0 1.0 1.0\n", raw)
+
+    def test_bad_environment(self):
+        for data in (dict(foundation=[[0,0],[1,1],[2,2]]),
+                     dict(emitters=[dict(type="vent", xyz=[1,2,3], direction=[0,0,0])]),
+                     dict(emitters=[dict(type="vent", xyz=[1,2,float("nan")])]),
+                     dict(emitters=[dict(type="fog", xyz=[1,2,3])]),
+                     dict(format="WI7A", foundation=[[0,0],[10,10],[10,0]])):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                self.config = {**self.config, "emitters":[], "foundation":[], **data}
+                self.convert()
+            self.assertFalse(self.out.exists())
+
     def test_pixels(self):
         self.config.update(format="WI7A")
         self.convert()

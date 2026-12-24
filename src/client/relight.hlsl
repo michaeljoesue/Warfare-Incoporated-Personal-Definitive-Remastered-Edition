@@ -10,6 +10,7 @@ cbuffer Frame : register(b0,space3) {
     float4 gates[8];
     float4 lamps[34];
     float4 radiance[34];
+    float4 shade[16];
 };
 float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
 float3 film(float3 c) {
@@ -63,7 +64,9 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 p=float3(tc*2*layout.y,normalH.a*layout.z);
     p.y+=p.z*.61566;
     float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb+sky.w;
-    hdr+=sun.w*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
+    uint2 shadeBin=min(uint2(7,7),uint2(tc*16));
+    uint ix=shadeBin.y*8+shadeBin.x;
+    hdr+=sun.w*(1-shade[ix/4][ix%4])*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
     [loop] for(int i=0;i<34;++i) {
         if(radiance[i].w<=0) break;
         float3 delta=lamps[i].xyz-p;
