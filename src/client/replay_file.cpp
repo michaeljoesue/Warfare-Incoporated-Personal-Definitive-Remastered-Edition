@@ -70,20 +70,21 @@ void writeInput(std::ostream& out,const View::Input& c) {
     const auto& e=c.event;
     const int mask=SDL_KMOD_SHIFT|SDL_KMOD_CTRL;
     const int kind=e.type==SDL_EVENT_KEY_DOWN?0:e.type==SDL_EVENT_MOUSE_BUTTON_DOWN?1:
-                   e.type==SDL_EVENT_MOUSE_BUTTON_UP?2:3;
+                   e.type==SDL_EVENT_MOUSE_BUTTON_UP?2:e.type==SDL_EVENT_MOUSE_WHEEL?4:3;
     out<<c.time<<' '<<kind<<' '<<(c.modifiers&mask)<<' '<<c.subTick<<' '
        <<c.cam.x<<' '<<c.cam.y<<' '<<c.cam.zoom<<' '<<c.screen.w<<' '<<c.screen.h<<' '<<c.screen.density;
     if (!kind) out<<' '<<commandKey(e.key.key)<<' '<<(e.key.mod&mask)<<' '<<e.key.repeat;
+    if (kind==4) out<<' '<<int(e.wheel.y);
     if (kind==1 || kind==2)
         out<<' '<<int(e.button.button)<<' '<<int(e.button.clicks)<<' '<<e.button.x<<' '<<e.button.y;
     out<<'\n';
 }
-bool readInput(std::istream& in,View::Input& c) {
+bool readInput(std::istream& in,View::Input& c,bool turns) {
     int kind=0,mod=0;
     const int mask=SDL_KMOD_SHIFT|SDL_KMOD_CTRL;
     if (!(in>>c.time>>kind>>mod>>c.subTick>>c.cam.x>>c.cam.y>>c.cam.zoom
         >>c.screen.w>>c.screen.h>>c.screen.density)) return false;
-    if (kind<0 || kind>3 || (mod&~mask) ||
+    if (kind<0 || kind>(turns?4:3) || (mod&~mask) ||
         !(c.subTick>=0 && c.subTick<=1 && c.cam.x>=0 && c.cam.x<=width*tile &&
           c.cam.y>=0 && c.cam.y<=height*tile && c.cam.zoom>=1 && c.cam.zoom<=3 &&
           c.screen.w>=designW && c.screen.w<=65536 && c.screen.h>=designH &&
@@ -94,6 +95,12 @@ bool readInput(std::istream& in,View::Input& c) {
         e.type=SDL_EVENT_KEY_DOWN;
         if (!(in>>e.key.key>>mod>>e.key.repeat) || (mod&~mask) || commandKey(e.key.key)!=e.key.key) return false;
         e.key.mod=SDL_Keymod(mod);
+    } else if (kind==4) {
+        int steps=0;
+        if (!(in>>steps) || steps==0 || steps< -3 || steps>3) return false;
+        e.type=SDL_EVENT_MOUSE_WHEEL;
+        e.wheel.y=float(steps);
+        e.wheel.direction=SDL_MOUSEWHEEL_NORMAL;
     } else if (kind==3) e.type=SDL_EVENT_WINDOW_FOCUS_LOST;
     else {
         e.type=kind==1?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP;
@@ -188,7 +195,7 @@ bool View::loadReplay(const fs::path& path) {
         int tick=h.start;
         for (std::size_t i=0;i<total;++i) {
             Input c{};
-            if (!readInput(in,c) || c.time<tick || c.time>h.end) return false;
+            if (!readInput(in,c,!legacy && Rules(revision)>=Rules::clearance) || c.time<tick || c.time>h.end) return false;
             tick=c.time;
             commands.push_back(c);
         }

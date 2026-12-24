@@ -943,7 +943,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         tool==waterBrush?"RIVER":tool==bridgeBrush?"BRIDGE":tool==roadBrush?"ROAD":
         tool==unfold?"CONSTRUCTION YARD":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
     if (placementFacing()>=0) tip=std::string(footprint(tool==unfold?hq:tool,rotation).name)+
-        "   /   "+to_string(rotation*90)+" DEG   /   R ROTATE   /   RIGHT CLICK CANCEL";
+        "   /   "+to_string(rotation*90)+" DEG   /   WHEEL ROTATE   /   RIGHT CLICK CANCEL";
     if (const float rx=x-shift();rx>=panel && rx<1416 && y>=144 && y<434) {
         const int hover=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();

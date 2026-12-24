@@ -104,18 +104,14 @@ int World::first(int side,int k) const {
     for (const auto& a:all) if (a.side==side && a.kind==k && a.ready()) return a.id;
     return 0;
 }
-int World::producer(int side,int k,int preferred) const {
+int World::producer(int side,int k,int preferred,Rules rules) const {
     int best=0,backlog=std::numeric_limits<int>::max();
     for (const auto& a:all) if (a.ready() && a.side==side && a.kind==source(k)) {
         if (a.id==preferred) return a.id;
         int load=a.n;
-        if (a.kind==hrc || (a.kind==vts && a.facing>=0)) {
-            // Respect explicit selection. For automatic orders, prefer an
-            // available queue with a clear bay over a shorter stalled queue.
-            bool open=false;
-            const auto pad=apron(a.kind,a.pos,a.facing);
-            if (a.kind==vts) open=fits(k,pad.cells[0]);
-            else for (int q:pad) if (fits(k,q)) { open=true; break; }
+        if (a.kind==hrc || (a.kind==vts && (a.facing>=0 || rules>=Rules::clearance))) {
+            // Use the same gate check for automatic orders and dispatch.
+            const bool open=openLane(a,k,rules)>=0;
             const int rank=a.n>=queueMax?2:(!open || !a.enabled);
             load+=rank*(queueMax+2)+int(a.recruit>=0);
         }
@@ -344,15 +340,76 @@ const char* World::settleAt(int id,int p,int facing) {
     a->action=settling; a->facing=facing; a->post=p; a->goal=offset(p,1,1);
     return nullptr;
 }
-int World::release(Actor& a,int k) {
-    const bool oriented=a.facing>=0 && factory(a.kind);
+namespace {
+constexpr int around[][2]={{0,1},{1,0},{0,-1},{-1,0},{1,1},{1,-1},{-1,-1},{-1,1}};
+}
+// A door needs a landing and at least one unobstructed step off the apron.
+// The two shoulder cells of a diagonal vehicle gate must both be clear
+// throughout the crossing. Infantry doors are independent alternatives.
+int World::openLane(const Actor& a,int k,Rules rules) const {
     const auto pads=apron(a.kind,a.pos,a.facing);
+    const bool vehicle=a.kind==vts && a.facing>=0;
+    const bool check=rules>=Rules::clearance && factory(a.kind);
+    if (check && vehicle)
+        for (int q:pads) if (!fits(k,q)) return -1;
     constexpr int priority[]{1,0,2};
-    const int bays=oriented?(a.kind==hrc?2:1):3;
-    for (int lane=0;lane<bays;++lane) {
-        const int i=oriented?lane:priority[lane];
-        const int id=spawn(a.side,k,pads.cells[i]);
-        if (!id) continue;
+    for (int lane=0;lane<(vehicle?1:pads.size);++lane) {
+        const int i=a.facing<0?priority[lane]:lane;
+        if (!(check && vehicle) && !fits(k,pads.cells[i])) continue;
+        if (!check) return i;
+        for (int p:pads) if (vehicle || p==pads.cells[i]) {
+            for (int j=0;j<4;++j) {
+                const int q=offset(p,around[j][0],around[j][1]);
+                if (!pads.contains(q) && fits(k,q)) return i;
+            }
+        }
+    }
+    return -1;
+}
+
+void World::clearExit(const Actor& a) {
+    const auto pads=apron(a.kind,a.pos,a.facing);
+    // Never displace a player order, another side, a moving hull or a
+    // recruit still crossing the threshold. Atlas owns the actual move.
+    auto yield=[&](int p) {
+        auto* b=get(at(p));
+        if (!b || b->side!=a.side || !portable(b->kind) || b->action!=idle ||
+            b->next>=0 || b->exitFrom>=0 || b->stops || b->target || b->service) return false;
+        for (const auto& d:around) {
+            const int q=offset(p,d[0],d[1]);
+            if (!valid(q) || pads.contains(q) || ore[q] || !fits(b->kind,q,b->id)) continue;
+            if (d[0] && d[1] && (!fits(b->kind,offset(p,d[0],0),b->id) ||
+                                 !fits(b->kind,offset(p,0,d[1]),b->id))) continue;
+            const bool claimed=std::any_of(all.begin(),all.end(),[&](const Actor& other) {
+                if (!other.alive()) return false;
+                if (portable(other.kind)) return other.goal==q || other.next==q;
+                return apron(other.kind,other.pos,other.facing,true).contains(q);
+            });
+            if (!claimed && !direct(b->id,q)) return true;
+        }
+        return false;
+    };
+    // Move at most one blocker per tick. Try the outer ring only if the
+    // landing is free but every outward step is occupied.
+    for (int p:pads) if (yield(p)) return;
+    if (a.kind==vts && a.facing>=0)
+        for (int p:pads) if (!fits(guard,p)) return;
+    for (int p:pads) if (fits(guard,p))
+        for (int j=0;j<4;++j) {
+            const int q=offset(p,around[j][0],around[j][1]);
+            if (!pads.contains(q) && yield(q)) return;
+        }
+}
+
+int World::release(Actor& a,int k,Rules rules) {
+    const bool oriented=a.facing>=0 && factory(a.kind);
+    const int i=openLane(a,k,rules);
+    if (i<0) {
+        if (rules>=Rules::clearance && factory(a.kind)) clearExit(a);
+        return 0;
+    }
+    const int id=spawn(a.side,k,apron(a.kind,a.pos,a.facing).cells[i]);
+    if (id) {
         auto* b=get(id);
         b->dir=b->oldDir=4; b->turret=8;
         if (a.kind==hrc || oriented) {
@@ -379,7 +436,7 @@ int World::release(Actor& a,int k) {
     }
     return 0;
 }
-void World::produce(Actor& a) {
+void World::produce(Actor& a,Rules rules) {
     auto& s=team[a.side];
     if (a.repair && a.hp<a.def().hp && s.credits>0) {
         --s.credits; ++s.spent; ++a.hp;
@@ -393,11 +450,14 @@ void World::produce(Actor& a) {
         if (a.recruit>=0 && a.dispatch>=a.openAt()) {
             // Hold the first fully open simulation pose. When a bay
             // clears, the walk still gets the complete open interval.
-            if (!release(a,a.recruit)) { a.dispatch=a.openAt()+1; return; }
+            if (!release(a,a.recruit,rules)) { a.dispatch=a.openAt()+1; return; }
             a.dispatch=a.openAt();
             a.recruit=-1;
         }
         if (++a.dispatch>a.cycleTicks()) a.dispatch=0;
+        // Keep the door clock running but do not charge the next job behind
+        // a blocked paid unit, including the opening frames.
+        if (rules>=Rules::clearance && a.recruit>=0 && a.n && openLane(a,a.recruit,rules)<0) return;
     }
     // The crane returns even after placement, without consuming funds or
     // blocking another order. Start its next pickup only when it is free.
@@ -435,7 +495,7 @@ void World::produce(Actor& a) {
     }
     if (a.kind==hrc || (a.kind==vts && a.facing>=0)) {
         a.dispatch=1; a.recruit=k;
-    } else if (!release(a,k)) return;
+    } else if (!release(a,k,rules)) return;
     finish(a);
     if (factory(a.kind) && a.repeat>=0 && !requirement(a.side,a.repeat)) a.queue[a.n++]=a.repeat;
 }
@@ -992,7 +1052,7 @@ void World::step(Rules rules) {
     requests.resize(limit);
     const int before=serial;
     // Production has priority over orders issued by this tick's new arrivals.
-    for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
+    for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a,rules);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) {
         if (a.exitFrom>=0) {
             if (ticks-a.born<a.crossing()) continue;

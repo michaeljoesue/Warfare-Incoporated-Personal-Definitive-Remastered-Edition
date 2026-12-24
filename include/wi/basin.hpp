@@ -263,8 +263,8 @@ struct Daylight {
 };
 // Playback chooses the rules of the recording. A normal game, including a
 // resumed save, always uses current rules. Values are stable on disk in V2.
-enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6 };
-inline constexpr Rules currentRules=Rules::facings;
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7 };
+inline constexpr Rules currentRules=Rules::clearance;
 struct World {
     Daylight light;
     int ticks=0,serial=1,regrowth=0;
@@ -315,7 +315,7 @@ struct World {
     const Actor* get(int id) const;
     int at(int p) const;
     int first(int side,int kind) const;
-    int producer(int team,int kind,int preferred=0) const;
+    int producer(int team,int kind,int preferred=0,Rules rules=currentRules) const;
     bool blockedRally(const Actor& barracks,int dest) const;
     Grid grid(int side) const;
     bool powered(const Actor& a) const;
@@ -352,7 +352,7 @@ struct World {
 private:
     void signal(const Actor& a,int event);
     void retire(Actor& a,bool take=false,int owner=0);
-    void produce(Actor& a);
+    void produce(Actor& a,Rules rules);
     void move(Actor& a,int to,int range,int object=0);
     std::vector<atlas::Request> requests;
     void gather(Actor& a);
@@ -367,7 +367,9 @@ private:
     int findOre(const Actor& a) const;
     int findPlant(const Actor& a,int skip=0) const;
     void impacts();
-    int release(Actor& a,int kind);
+    int openLane(const Actor& a,int kind,Rules rules) const;
+    void clearExit(const Actor& a);
+    int release(Actor& a,int kind,Rules rules=currentRules);
 };
 std::string encode(const World& w);
 bool decode(const std::string& bytes,World& out);

@@ -205,6 +205,12 @@ void building() {
     check(owed>0 && w.erase(id) && w.team[0].credits==before && !w.building(0),"a lost yard keeps nothing");
     std::cout<<"BASIN build=yard place=3tiles+tower4 hold=ok refund=ok pace=original towers=power\n";
 }
+int sentry(World& w,int p) {
+    const int id=w.spawn(0,guard,p);
+    check(id!=0,"hold the exit");
+    w.get(id)->action=guarding;
+    return id;
+}
 void rotatedFactories() {
     const int p=cell(18,18);
     constexpr int nearBay[]{cell(20,21),cell(17,20),cell(18,17),cell(21,18)};
@@ -244,8 +250,8 @@ void rotatedFactories() {
         run(w,duration(unit));
         auto& b=*w.get(id);
         check(b.recruit==unit && b.dispatch==1 && !w.team[0].credits,"paid at zero credits");
-        int block=w.spawn(0,guard,lanes.cells[0]);
-        int far=kind==hrc?w.spawn(0,guard,lanes.cells[1]):0;
+        int block=sentry(w,lanes.cells[0]);
+        int far=kind==hrc?sentry(w,lanes.cells[1]):0;
         run(w,b.openAt()+1);
         check(block && b.exitBlocked() && !w.team[0].trained,"hold at open door");
         resume(w,3);
@@ -264,6 +270,77 @@ void rotatedFactories() {
     check(w.spawn(0,vts,p) && !w.at(offset(p,3,3)) && encode(w).starts_with("BASIN-13 "),"old factory");
     check(!w.fits(hrc,cell(0,0),0,2) && w.fits(hrc,cell(0,0),0,0),"only selected side reserved");
     std::cout<<"T07.1 facings=4 dual-exit=ok factory=4x4 map=ok saves=ok Atlas=ok\n";
+}
+void gateClearance() {
+    const int p=cell(20,20);
+    for (int kind:{hrc,vts}) for (int f=0;f<4;++f) {
+        const int unit=kind==hrc?trooper:eagle;
+        World w;
+        const int id=w.spawn(0,kind,p,f);
+        check(id && w.spawn(0,generator,cell(4,4)),"gate layout");
+        auto& a=*w.get(id);
+        auto& funds=w.team[0];
+        const auto pads=apron(kind,p,f);
+        check(!w.order(id,unit) && !w.order(id,unit),"gate queue");
+        run(w,duration(unit));
+        const int remaining=funds.credits;
+        // Both infantry exits, or a single vehicle shoulder with a clear
+        // landing. Neither case may produce through a stationary body.
+        const int pos=pads.cells[kind==hrc?0:1+f%2];
+        const int blocker=w.spawn(0,broadsword,pos);
+        check(blocker!=0,"idle hull on threshold");
+        if (kind==hrc) sentry(w,pads.cells[1]);
+        World old=w;
+        for (int i=0;i<40;++i) old.step(Rules::facings);
+        check(old.team[0].trained==(kind==vts?1:0) && old.get(blocker)->pos==pos,"v6 gate behavior");
+        run(w,a.openAt());
+        check(a.exitBlocked() && !a.work && !a.paid && funds.credits==remaining &&
+              w.get(blocker)->action==travel && !funds.trained,"idle yields before release");
+        resume(w,36);
+        funds.credits=0;
+        run(w,64);
+        check(!a.dispatch && a.recruit<0 && a.n==1 && !a.work && funds.trained==1 &&
+              funds.spent==cost(unit) && w.get(blocker)->pos!=pos && !pads.contains(w.get(blocker)->pos) &&
+              w.legs>0 && w.safe(),"Atlas clears gate, paid unit delivered exactly once");
+        funds.credits=cost(unit);
+        run(w,duration(unit)+80);
+        check(funds.trained==2 && !a.n && !a.dispatch && w.safe(),"queue resumes");
+    }
+    for (int kind:{hrc,vts}) {
+        World w;
+        const int id=w.spawn(0,kind,p,0);
+        const int unit=kind==hrc?guard:eagle;
+        check(id && w.spawn(0,generator,cell(4,4)) && !w.order(id,unit),"enclosed gate");
+        auto& a=*w.get(id);
+        const auto pads=apron(kind,p,0);
+        const int bay=pads.cells[0];
+        // Enclose every outer edge. Even an empty landing is insufficient.
+        for (int q:pads) for (int d:{-1,1,-width,width}) {
+            const int n=q+d;
+            if (!pads.contains(n) && !w.at(n) && !w.rock[n]) check(w.paint(n,-1),"seal exit");
+        }
+        run(w,duration(unit)+60);
+        check(a.exitBlocked() && !w.team[0].trained,"gate cannot discharge into pocket");
+        const int trapped=w.spawn(0,dominion,bay);
+        check(trapped!=0,"trapped unit");
+        run(w,24);
+        check(a.exitBlocked() && w.get(trapped)->action==idle,"no safe pullout");
+        resume(w,10);
+        const int outside=bay+width;
+        check(w.paint(outside,0) && w.erase(trapped),"reopen the road");
+        const int hostile=w.spawn(1,dominion,bay);
+        check(hostile!=0,"enemy blocker");
+        run(w,12);
+        check(!w.team[0].trained && w.get(hostile)->action==idle && w.get(hostile)->pos==bay,"enemy not pushed");
+        check(w.erase(hostile),"enemy leaves");
+        const int mover=w.spawn(0,guard,bay),goal=bay+width*5;
+        check(mover && !w.direct(mover,goal),"explicit departure");
+        w.step();
+        check(w.get(mover)->goal==goal && !w.team[0].trained,"do not redirect a player order");
+        run(w,100);
+        check(w.team[0].trained==1 && w.safe(),"reopen after traffic");
+    }
+    std::cout<<"T07.2 gate=4x2 shoulders=ok pocket=hold idle=Atlas enemy=hold orders=preserved v6=ok\n";
 }
 void barracksDoor() {
     World w;
@@ -293,7 +370,7 @@ void barracksDoor() {
     run(w,170);
     check(w.get(soldier)->pos==cell(14,7) && w.safe(),"Atlas rally");
     check(w.erase(power) && !w.order(id,guard),"low power order");
-    const int l=w.spawn(0,guard,cell(6,6)),mid=w.spawn(0,guard,cell(7,6)),r=w.spawn(0,guard,cell(8,6));
+    const int l=sentry(w,cell(6,6)),mid=sentry(w,cell(7,6)),r=sentry(w,cell(8,6));
     run(w,200); check(a.work==100,"brownout half speed");
     run(w,240);
     check(l && mid && r && a.dispatch==doorOpen+1 && a.recruit==guard && w.team[0].trained==1,"exit occupied");
@@ -311,7 +388,7 @@ World trainingGround(int y=10) {
     return w;
 }
 void blockDoor(World& w) {
-    for (int x=10;x<=12;++x) check(w.spawn(0,guard,cell(x,13))!=0,"guard on exit");
+    for (int x=10;x<=12;++x) sentry(w,cell(x,13));
 }
 void paidRecruits() {
     for (int k:{guard,trooper,raider}) {
@@ -466,7 +543,7 @@ void industry() {
     while (w.cancel(plant)) {}
     check(w.team[0].credits==1000,"head refund");
     check(!w.order(plant,eagle),"block");
-    for (int x=7;x<10;++x) w.spawn(0,guard,cell(x,7));
+    for (int x=7;x<10;++x) sentry(w,cell(x,7));
     run(w,220); check(w.get(plant)->work==200 && !w.first(0,eagle),"blocked exit");
     w.erase(w.at(cell(8,7))); w.step(); check(w.first(0,eagle)>0,"free exit");
     std::cout<<"BASIN production=10 queue=50 blocked=ok\n";
@@ -1021,7 +1098,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(rotatedFactories),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(rotatedFactories),CASE(gateClearance),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),CASE(layoutSymmetry),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

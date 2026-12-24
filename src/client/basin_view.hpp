@@ -227,6 +227,7 @@ struct View {
     bool report=false;
     int directive=0;
     int rotation=0;
+    float wheelRemainder=0; // Live device input. Replays store only whole quarter turns.
     int placementFacing() const {
         return rules>=Rules::facings && (tool==unfold || rotatable(tool))?rotation:-1;
     }
