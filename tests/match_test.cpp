@@ -72,6 +72,18 @@ int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=
             }
         }
     }
+    if (!m.world.result) {
+        const auto& field=m.world;
+        for (int side=0;side<field.sides();++side) {
+            const auto grid=field.grid(side);
+            std::cerr<<"timeout seed="<<seed<<" side="<<side<<" units="<<grid.mobiles
+                     <<" structures="<<grid.structures<<" credits="<<field.team[side].credits<<"\n";
+            for (const auto& u:field.all) if (u.alive() && u.side==side &&
+                 (factory(u.kind) || (portable(u.kind) && grid.mobiles<10)))
+                std::cerr<<"  "<<u.def().name<<" pos="<<u.pos<<" action="<<u.action<<" goal="<<u.goal
+                         <<" dispatch="<<u.dispatch<<" recruit="<<u.recruit<<" work="<<u.work<<" wait="<<u.wait<<"\n";
+        }
+    }
     if (log) log->finish=m.world.ticks;
     else if (longest>=200) std::cout<<fieldNames[map]<<" stalled at "<<col(blocked)<<","<<row(blocked)
                                <<" players="<<(four?4:2)<<" duration="<<m.world.ticks<<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;

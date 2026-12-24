@@ -443,7 +443,9 @@ int World::release(Actor& a,int k,Rules rules) {
             const int dx=oriented?int(b->dir>=1 && b->dir<=3)-int(b->dir>=5):0;
             const int dy=oriented?int(b->dir>=3 && b->dir<=5)-int(b->dir==0 || b->dir==1 || b->dir==7):1;
             const int ahead=offset(b->pos,dx,dy);
-            const int p=approach(b->pos,valid(ahead)?ahead:b->pos,true);
+            const auto pads=apron(a.kind,a.pos,a.facing);
+            const int p=approach(b->pos,valid(ahead)?ahead:b->pos,true,
+                                 rules>=Rules::clearance?&pads:nullptr);
             if (valid(p)) direct(id,p);
             else stop(*b);
         }
@@ -591,7 +593,7 @@ void World::move(Actor& a,int to,int range,int object) {
     }
 }
 // The place nearest to the goal that can be driven to, the goal itself if so.
-int World::approach(int from,int goal,bool parking) const {
+int World::approach(int from,int goal,bool parking,const Apron* exit) const {
     std::vector<char> shut(tiles);
     for (int p=0;p<tiles;++p) shut[p]=char(rock[p]!=0);
     for (const auto& a:all) if (a.alive() && !portable(a.kind))
@@ -619,7 +621,11 @@ int World::approach(int from,int goal,bool parking) const {
         const int p=open[i];
         if (!parking || !occupied[p]) {
             // Use ore only when there is no reachable bare ground.
-            const int n=dist(p,goal)+(parking && ore[p]?width*width+height*height:0);
+            // Default assembly should leave an outward step for the next
+            // recruit. Prefer a nearby second rank; tight maps can still use
+            // the first rank. An explicit player rally keeps its exact goal.
+            const bool throat=exit && std::any_of(exit->begin(),exit->end(),[&](int q){return dist(p,q)==1;});
+            const int n=dist(p,goal)+(throat?64:0)+(parking && ore[p]?width*width+height*height:0);
             if (!n) return p;
             if (n<score) { best=p; score=n; }
         }

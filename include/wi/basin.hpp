@@ -363,7 +363,7 @@ private:
     int score(const Actor& a,const Actor& b) const;
     void alarm(Actor& a,int assailant);
 
-    int approach(int from,int goal,bool parking=false) const;
+    int approach(int from,int goal,bool parking=false,const Apron* exit=nullptr) const;
     int findOre(const Actor& a) const;
     int findPlant(const Actor& a,int skip=0) const;
     void impacts();
