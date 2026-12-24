@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <cstring>
+#include <sstream>
 #include <locale>
 #include <string_view>
 #ifdef WI_LIGHT_DXIL
@@ -135,7 +137,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     };
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
     light(f.sun.x,f.sun.y,f.sun.z,f.sun.power,tint);
-    for (int i=0;i<8 && f.radiance[i][3]>0;++i) {
+    for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
         auto& q=f.lamps[i];
         const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
         if (d2*q[3]>=1) continue;
@@ -150,32 +152,78 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
 bool SurfaceFrame::read(const fs::path& path) {
     std::error_code ec;
     auto length=fs::file_size(path,ec);
-    if (ec || length>16*1024*1024+4096) return false;
+    if (ec || length>18*1024*1024) return false;
     std::ifstream in(path,std::ios::binary);
     in.imbue(std::locale::classic());
     char id[4]{};
     int total;
-    if (!in.read(id,4) || std::string_view(id,4)!="WI7A" ||
+    if (!in.read(id,4)) return false;
+    const bool packed=std::string_view(id,4)=="WI7B";
+    if ((!packed && std::string_view(id,4)!="WI7A") ||
         !(in>>n>>cols>>rows>>span>>ax>>ay>>maxZ>>total) ||
         n<2 || n>1024 || cols<1 || rows<1 || cols>8 || rows>8 ||
         !(span>=8 && span<=320 && ax>=0 && ay>=0 && ax<=n && ay<=n && maxZ>0 && maxZ<=256) ||
         total<0 || total>32) return false;
+    int controls=0,pieces=0;
+    if (packed && (!(in>>controls>>pieces) || controls<0 || controls>24 || pieces<0 || pieces>12)) return false;
     for (int i=0;i<total;++i) {
         Socket s{};
         if (!(in>>s.group>>s.x>>s.y>>s.z>>s.radius>>s.r>>s.g>>s.b>>s.gain) ||
-            s.group<0 || s.group>=16 || !(s.x>=-span && s.x<=span && s.y>=-span && s.y<=span &&
+            s.group<0 || s.group>=(packed?64:16) || !(s.x>=-span && s.x<=span && s.y>=-span && s.y<=span &&
             s.z>=0 && s.z<=256 && s.radius>0 && s.radius<=256 &&
             s.r>=0 && s.r<=1 && s.g>=0 && s.g<=1 && s.b>=0 && s.b<=1 && s.gain>=0 && s.gain<=16)) return false;
-        s.ground=(s.group&8)!=0; s.group&=7;
+        const int flag=packed?32:8;
+        s.ground=(s.group&flag)!=0; s.group&=flag-1;
+        if (s.group>=8+controls) return false;
         sockets.push_back(s);
     }
-    if (in.get()!='\n' || length!=std::uintmax_t(in.tellg())+16*n*n) return false;
+    for (int i=0;i<controls;++i) {
+        Circuit c{};
+        int count=0;
+        if (!(in>>c.trigger>>c.supply>>c.mask>>c.period>>c.phase>>count) ||
+            c.trigger<0 || c.trigger>12 || c.supply<0 || c.supply>2 || c.mask<0 || c.mask>3 ||
+            c.period<1 || c.period>36000 || c.phase<0 || c.phase>=c.period || count<1 || count>128) return false;
+        c.curve.resize(count);
+        for (float& value:c.curve) if (!(in>>value) || !(value>=0 && value<=4)) return false;
+        circuits.push_back(std::move(c));
+    }
+    for (int i=0;i<pieces;++i) {
+        Part p{};
+        in.width(34);
+        if (!(in>>p.name>>p.front>>p.clock>>p.fps>>p.count>>p.phase) || p.name.empty() ||
+            p.name.size()>32 || p.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos ||
+            p.front<0 || p.front>1 || p.clock<0 || p.clock>1 || p.fps<1 || p.fps>60 ||
+            p.count<1 || p.count>720 || p.phase<0 || p.phase>=p.count) return false;
+        parts.push_back(std::move(p));
+    }
+    if (in.get()!='\n' || in.tellg()<0 || std::uintmax_t(in.tellg())>65536) return false;
+    const auto left=length-std::uintmax_t(in.tellg());
     atlas.resize(4*n*n);
-    if (!in.read(reinterpret_cast<char*>(atlas.data()),16*n*n)) return false;
+    if (!packed) {
+        if (left!=std::uintmax_t(16*n*n) || !in.read(reinterpret_cast<char*>(atlas.data()),16*n*n)) return false;
+    } else {
+        // Check IHDR before asking SDL to allocate. Preserve all bytes of
+        // RGBA including the discrete ID stored in emission alpha.
+        if (left<45 || left>std::uintmax_t(17*n*n+65536)) return false;
+        std::vector<Uint8> raw(static_cast<std::size_t>(left));
+        if (!in.read(reinterpret_cast<char*>(raw.data()),std::streamsize(left)) ||
+            std::memcmp(raw.data(),"\x89PNG\r\n\x1a\n\0\0\0\rIHDR",16)!=0) return false;
+        auto sizeAt=[&](int i) { return !raw[i] && !raw[i+1] && raw[i+2]*256+raw[i+3]==2*n; };
+        if (!sizeAt(16) || !sizeAt(20) || raw[24]!=8 || raw[25]!=6) return false;
+        auto* io=SDL_IOFromConstMem(raw.data(),raw.size());
+        using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+        Surface image(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
+        if (!image || image->w!=2*n || image->h!=2*n) return false;
+        if (image->format!=SDL_PIXELFORMAT_RGBA32)
+            image.reset(SDL_ConvertSurface(image.get(),SDL_PIXELFORMAT_RGBA32));
+        if (!image) return false;
+        for (int y=0;y<2*n;++y)
+            std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(image->pixels)+image->pitch*y,8*n);
+    }
     bool visible=false;
     for (int j=0;j<n;++j) for (int i=0;i<n;++i) {
         const int at=j*2*n+i;
-        if (atlas[at+2*n*n+n].a>7) return false;
+        if (atlas[at+2*n*n+n].a>=8+controls) return false;
         if (atlas[at].a) visible=true;
     }
     return visible;
@@ -211,33 +259,49 @@ void Materials::scan(const fs::path& base) {
     std::error_code ec;
     for (int k:{generator,hq,hrc,vts}) mounted[k]=fs::is_directory(root/slotName(k),ec);
 }
-SurfaceFrame* Materials::get(int kind,int state,const std::string& pose,int tier) {
+Materials::Frame Materials::get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part) {
     if (kind<0 || kind>=count || !mounted[kind]) return nullptr;
     const char* condition=state==0?"normal":state==1?"damaged":"ruin";
-    const std::string file=std::string(slotName(kind))+"/"+condition+"/"+pose;
+    const std::string folder=std::string(slotName(kind))+"/"+
+        (facing>0?"angle-"+std::to_string(90*facing)+"/":"")+condition+"/"+
+        (part.empty()?"":"parts/"+part+"/");
+    const std::string file=folder+pose;
     for (int quality:{tier,1,0,2}) {
-        const auto name=file+"-"+std::to_string(quality)+".wi7";
-        if (unavailable.contains(name)) continue;
-        for (auto it=cache.begin();it!=cache.end();++it) if (it->name==name) {
-            cache.splice(cache.begin(),cache,it);return &cache.front();
-        }
-        const auto path=root/name;
-        std::error_code ec;
-        if (fs::is_regular_file(path,ec)) {
-            SurfaceFrame item;
-            // Art cannot silently change a live footprint or its exit rule.
-            if (item.read(path) && item.cols==spec[kind].w && item.rows==spec[kind].h) {
-                auto cost=[](const SurfaceFrame& s){return s.atlas.size()*sizeof(SDL_Color)*3;};
+        const std::string request=file+"-"+std::to_string(quality)+".wi7";
+        if (unavailable.contains(request)) continue;
+        auto name=request;
+        // WI7R is one local hop, never a path or a recursive reference.
+        for (int hop=0;hop<2;++hop) {
+            for (auto it=cache.begin();it!=cache.end();++it) if ((*it)->name==name) {
+                cache.splice(cache.begin(),cache,it);return cache.front();
+            }
+            const auto path=root/name;
+            std::error_code ec;
+            if (!fs::is_regular_file(path,ec)) { if (hop) ++errors; break; }
+            if (!hop && fs::file_size(path,ec)<80) {
+                std::ifstream ref(path,std::ios::binary);
+                std::string label,target;
+                if ((ref>>label>>target) && label=="WI7R" && target.size()<=40 &&
+                    target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos &&
+                    target.ends_with("-"+std::to_string(quality)) && ref.get()=='\n' && ref.peek()==EOF) {
+                    name=folder+target+".wi7"; continue;
+                }
+            }
+            auto item=std::make_shared<SurfaceFrame>();
+            const auto& d=footprint(kind,facing);
+            if (item->read(path) && item->cols==d.w && item->rows==d.h) {
+                auto cost=[](const Frame& s){return s->atlas.size()*sizeof(SDL_Color)*3;};
                 while (!cache.empty() && bytes+cost(item)>budget) {
                     bytes-=cost(cache.back());cache.pop_back();
                 }
                 bytes+=cost(item);
-                item.name=name;
-                cache.push_front(std::move(item));return &cache.front();
+                item->name=name;
+                cache.push_front(item);return item;
             }
             ++errors;
+            break;
         }
-        unavailable.insert(name);
+        unavailable.insert(request);
     }
     return nullptr;
 }

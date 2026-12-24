@@ -55,7 +55,21 @@ int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
             Match copy;
-            check(decode(encode(m),copy) && copy==m,"battle save");
+            if (!decode(encode(m),copy) || copy!=m) {
+                World roundtrip;
+                const auto& field=m.world;
+                std::cerr<<"battle save map="<<map<<" seed="<<seed<<" tick="<<field.ticks
+                         <<" decoded="<<decode(encode(field),roundtrip)<<" actors="<<(roundtrip.all==field.all)
+                         <<" effects="<<(roundtrip.effects==field.effects)<<"\n";
+                for (const auto& actor:field.all) if (actor.id && (actor.dispatch || actor.exitFrom>=0 ||
+                    actor.facing>=0 || actor.exitFacing>=0)) {
+                    std::cerr<<"actor "<<actor.id<<" kind="<<actor.kind<<" face="<<actor.facing
+                             <<" exit="<<actor.exitFacing<<" source="<<actor.exitFrom<<" cell="<<actor.pos
+                             <<" next="<<actor.next<<" age="<<field.ticks-actor.born<<" recruit="<<actor.recruit
+                             <<" dispatch="<<actor.dispatch<<"\n";
+                }
+                check(false,"battle save");
+            }
         }
     }
     if (log) log->finish=m.world.ticks;

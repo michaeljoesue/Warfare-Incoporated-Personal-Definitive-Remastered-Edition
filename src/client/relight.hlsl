@@ -7,9 +7,9 @@ cbuffer Frame : register(b0,space3) {
     float4 sky;
     float4 team;
     float4 layout;  // atlas side, world span, height range, terrain flag
-    float4 gates[2];
-    float4 lamps[8];
-    float4 radiance[8];
+    float4 gates[8];
+    float4 lamps[34];
+    float4 radiance[34];
 };
 float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
 float3 film(float3 c) {
@@ -55,7 +55,7 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float4 normalH=atlas.Sample(linearClamp,tc+float2(.5,0));
     float4 orm=atlas.Sample(linearClamp,tc+float2(0,.5));
     float3 emit=atlas.Sample(linearClamp,tc+.5).rgb;
-    uint group=min(7u,(uint)round(atlas.Load(int3(int2(tc*(2*layout.x))+int2(layout.xx),0)).a*255));
+    uint group=min(31u,(uint)round(atlas.Load(int3(int2(tc*(2*layout.x))+int2(layout.xx),0)).a*255));
     float3 albedo=lerp(paint.rgb,team.rgb*(.34+1.25*luma(paint.rgb)),orm.w);
     albedo*=albedo;
     float3 n=normalize(normalH.xyz*2-1);
@@ -64,7 +64,8 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     p.y+=p.z*.61566;
     float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb+sky.w;
     hdr+=sun.w*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
-    [unroll] for(int i=0;i<8;++i) {
+    [loop] for(int i=0;i<34;++i) {
+        if(radiance[i].w<=0) break;
         float3 delta=lamps[i].xyz-p;
         float distance2=max(.001,dot(delta,delta));
         float gain=saturate(1-distance2*lamps[i].w);

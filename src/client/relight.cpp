@@ -248,7 +248,8 @@ void Relight::sparks(SDL_Renderer* r,const View& v) const {
         }
     }
 }
-bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y,bool preview) const {
+bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y,bool preview,
+                     const std::function<void()>& crossing) const {
     if (!active() || !scene || !scene->bank.mounted[a.kind]) return false;
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
@@ -266,9 +267,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     auto& gate=args.gates;
     gate[0]=powered?1.f:0.f;
     gate[1]=powered?night:0;
-    if (!ruin && a.kind!=hrc) {
+    constexpr float pulse[]{.16f,1,1,.93f,.52f,.1f};
+    const float doorPulse=clock.cool<GeneratorClock::coolPulse?pulse[clock.cool]:0;
+    bool stalled=false;
+    if (!ruin && a.kind!=hrc && a.kind!=vts) {
         gate[2]=clock.blink<15?night*(.5f+.5f*std::cos(clock.blink*.39269908f)):0;
-        constexpr float pulse[]{.16f,1,1,.93f,.52f,.1f};
         if (powered && (a.kind!=generator || !state) && clock.cool<GeneratorClock::coolPulse)
             gate[3]=pulse[clock.cool];
     }
@@ -278,9 +281,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const auto yc=YardClock::at(w,a,v.subTick);
         const bool work=a.yard.ready>=0 || (a.n && a.work<duration(a.queue[0])*100);
         pose=work?"work-"+std::to_string(yc.work*2+yc.half):"idle-"+std::to_string(sample%60);
+        stalled=work && yc.stalled;
         gate[4]=yc.welding()?1.f:0.f;
         gate[7]=powered && work && !yc.stalled?1.f:0.f;
     }
+    if (!ruin && factory(a.kind) && a.n)
+        stalled=!a.enabled || !a.canPayTraining(w.team[a.side].credits);
     if (!ruin && a.kind==hrc) {
         const auto bc=BarracksClock::at(w,a,v.subTick);
         gate[5]=bc.reader();
@@ -292,21 +298,73 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             gate[7]=powered?bc.opening():0.f;
         }
     }
-    if (!ruin && a.kind==vts && a.n) {
-        pose="production-"+std::to_string(int(std::fmod(double(a.work)*4.8,120.)));
-        gate[7]=powered?1.f:0.f;
+    if (!ruin && a.kind==vts) {
+        pose="idle-"+std::to_string(sample%60);
+        if (a.dispatch) {
+            const double frameTime=a.dispatch-1+(a.exitBlocked()?0.:double(v.subTick));
+            const int frameIndex=std::min(203,int(frameTime*4.8+2e-6));
+            pose=std::string(a.n?"queued-":"dispatch-")+std::to_string(frameIndex);
+        } else if (a.n) {
+            const double paid=a.work+(stalled?0.:(v.art.shortage[a.side]?
+                ((w.ticks&1)+double(v.subTick))*.5:v.subTick));
+            const int index=int(paid*4.8+2e-6);
+            pose=index<48?"startup-"+std::to_string(index):"production-"+std::to_string((index-48)%72);
+        } else if (a.cancelTick>=0) {
+            const int index=int((w.ticks-a.cancelTick+double(v.subTick))*4.8+2e-6);
+            if (index<18) pose="cancel-"+std::to_string(index);
+        }
+        gate[7]=powered && (a.dispatch || (a.n && !stalled))?1.f:0.f;
     }
     const int tier=v.scale()>=2.25f?2:v.scale()>=1.35f?1:0;
-    auto* frame=scene->bank.get(a.kind,state,pose,tier);
-    if (!frame && pose!="idle") frame=scene->bank.get(a.kind,state,"idle",tier);
+    auto get=[&](const std::string& action,const std::string& part,int quality) {
+        auto layer=scene->bank.get(a.kind,state,action,quality,a.facing,part);
+        if (!layer && action!="idle") layer=scene->bank.get(a.kind,state,"idle",quality,a.facing,part);
+        return layer;
+    };
+    auto frame=get(pose,"",tier);
     if (!frame) return false;
+    // Hold all decoded layers until the pass finishes, even across LRU eviction.
+    std::vector<Materials::Frame> body{frame},front;
+    const int size=64*a.def().w;
+    const int loadedTier=frame->n==size?0:frame->n==size*2?1:tier;
+    for (const auto& part:frame->parts) {
+        std::string key=pose;
+        if (part.clock && !ruin) {
+            const auto sampleTime=std::int64_t(age*.08*part.fps+1e-6);
+            key="frame-"+std::to_string((sampleTime+part.phase)%part.count);
+        }
+        auto layer=get(key,part.name,loadedTier);
+        if (!layer || !layer->parts.empty() || layer->circuits!=frame->circuits ||
+            layer->span!=frame->span || layer->maxZ!=frame->maxZ ||
+            std::abs(layer->ax/layer->n-frame->ax/frame->n)>.00001f ||
+            std::abs(layer->ay/layer->n-frame->ay/frame->n)>.00001f) return false;
+        (part.front?front:body).push_back(std::move(layer));
+    }
+    // Preset 3 keeps the legacy broken-front rule. A named entrance can
+    // keep the same pulse in the damaged rear view via its own mask.
+    for (std::size_t i=0;i<frame->circuits.size() && !ruin;++i) {
+        const auto& c=frame->circuits[i];
+        if (!(c.mask&(1<<state)) || (!c.supply && !powered) || (c.supply==2 && powered)) continue;
+        float gain=0;
+        switch (c.trigger) {
+        case 3: gain=doorPulse; break;
+        case 8: gain=1; break;
+        case 9: gain=night; break;
+        case 10: gain=a.dispatch?1.f:0.f; break;
+        case 11: gain=a.n && !stalled?1.f:0.f; break;
+        case 12: gain=stalled?1.f:0.f; break;
+        default: gain=gate[c.trigger]; break;
+        }
+        const auto t=(std::int64_t(age*4.8+2e-6)+c.phase)%c.period;
+        gate[8+i]=gain*c.curve[std::size_t(t)*c.curve.size()/c.period];
+    }
     const float cx=x+a.def().w*16,cy=y+a.def().h*16;
     const float pixel=frame->span/frame->n;
     const SDL_FRect dest{cx-frame->ax*pixel,cy-frame->ay*pixel,frame->span,frame->span};
     args.layout[0]=float(frame->n);args.layout[1]=frame->span;args.layout[2]=frame->maxZ;
     int used=0;
     auto add=[&](const Beam& b) {
-        if (b.gain<=0 || b.radius<.1f || used>=8) return;
+        if (b.gain<=0 || b.radius<.1f || used>=34) return;
         auto& p=args.lamps[used];auto& q=args.radiance[used++];
         p[0]=b.x+v.base().x-dest.x;p[1]=b.y+v.base().y-dest.y+b.z*.61566f;
         p[2]=b.z;p[3]=1/square(b.radius);
@@ -319,7 +377,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             std::abs(cy-v.base().y-b.y)<b.radius+frame->span*.5f) add(b);
     }
     const auto first=scene->fixtures.size();
-    for (const auto& socket:frame->sockets) {
+    for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
+    for (const auto& socket:layer->sockets) {
         const float gain=socket.gain*gate[socket.group];
         if (gain<=0) continue;
         Beam b{cx-v.base().x+socket.x,cy-v.base().y+socket.y,socket.z,socket.radius,
@@ -327,7 +386,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         b.radius=clearance(v,b.x,b.y,b.radius);
         add(b);
         // Entrance light belongs to the material, not to the surrounding lawn.
-        if (socket.ground && socket.group!=3 && b.radius>0) {
+        if (socket.ground && socket.group!=3 &&
+            (socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {
             b.radius*=.72f;b.gain=std::min(1.f,gain)*buildFade;
             scene->fixtures.push_back(b);
         }
@@ -335,14 +395,26 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Preserve the hit cue on structures that no longer pass through Art::draw.
     if (!preview && a.id==v.struck && SDL_GetTicks()<v.struckUntil)
         args.sky[3]=.36f;
-    const bool bound=scene->pipeline.bind(r,args);
-    bool ok=false;
-    try { ok=frame->draw(r,dest,args,bound,preview?.55f:buildFade); }
-    catch (const std::runtime_error&) { ++scene->bank.errors; }
-    catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
-    if (bound) SDL_SetGPURenderState(r,nullptr);
-    if (!ok || preview) {scene->fixtures.resize(first);return ok;}
-    v.art.nightMasks.push_back({frame->silhouette,dest,buildFade,true});
+    const float opacity=preview?.55f:buildFade;
+    bool drew=false;
+    auto paint=[&](const Materials::Frame& layer) {
+        args.layout[0]=float(layer->n);
+        const bool bound=scene->pipeline.bind(r,args);
+        bool ok=false;
+        try { ok=layer->draw(r,dest,args,bound,opacity); }
+        catch (const std::runtime_error&) { ++scene->bank.errors; }
+        catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
+        if (bound) SDL_SetGPURenderState(r,nullptr);
+        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,dest,opacity,true});
+        return ok;
+    };
+    for (const auto& layer:body) {
+        if (!paint(layer)) { if (!drew) scene->fixtures.resize(first); return drew; }
+        drew=true;
+    }
+    if (crossing) crossing();
+    for (const auto& layer:front) if (!paint(layer)) ++scene->bank.errors;
+    if (preview) { scene->fixtures.resize(first); return true; }
     if (!ruin) scene->painted.insert(a.id);
     return true;
 }

@@ -31,11 +31,36 @@ Sockets use projected XY offsets from the footprint centre, plus height
 above the ground, all in game pixels. Evaluate moving parents on export.
 0 powered, 1 grid at night, 2 emergency beacon, 3 entrance on the body,
 4 active weld, 5 independent reader, 6 occupied dormitory, 7 working.
-All animation indices are zero-based. Nonzero angles are staged outside
-the active slot. War Factory stays unmounted until its simulation fits.
+T07.1: all four slots accept 0/90/180/270 clockwise. Each direction is
+an independent manifest. Default WI7B stores a lossless PNG atlas and a
+WI7R sibling reference for repeated frames. "format":"WI7A" opts out and
+supports the original eight groups and flattened poses only.
+
+Optional root fields (same camera for all parts, states and poses):
+ "circuits":[{"name":"rearDoor","trigger":"always","supply":"grid",
+    "states":["normal","damaged"],"angles":[90,180,270],
+    "period":76,"phase":0,"curve":[0.16,1,1,0.93,0.52,0.1,0]}],
+ "fixtures":[{"group":"rearDoor","xyz":[0,-14,8],"radius":16,
+              "color":[0.5,0.7,1],"gain":1.2,"ground":false}],
+ "parts":[{"name":"fans","clock":"age","fps":30,"count":30,
+           "frames":[{"state":"normal","pose":"frame-0","layers":[...]}]},
+          {"name":"lintel","clock":"pose","plane":"front",
+           "frames":[{"state":"normal","pose":"idle","layers":[...]}]}]
+Custom names map to LightGroup 8..31 in declaration order. A trigger is
+a preset name, always, night, dispatch, production, or stalled. Supply
+is grid, backup, or outage. Curve samples divide a period of 60 Hz ticks
+evenly (the example is illustrative). For exact door timing use trigger
+"entrance" with supply "grid": custom doors use their own damage masks.
+Age tracks loop on simulation time, pose tracks follow the producer and
+both can fall back to idle. A part only appears in states it supplies.
+List moving sockets on the corresponding part frame. Plain parts draw
+over the base in order, then the exiting unit, then all front parts.
+Keep each state, part and its references together when staging.
 """
 import argparse
 import hashlib
+import io
+import re
 import json
 import math
 from pathlib import Path
@@ -96,7 +121,7 @@ def read_pass(folder, spec, key, cache):
     return a
 
 
-def stack_layers(folder, layers, cam):
+def stack_layers(folder, layers, cam, groups=8):
     cache = {}
     result = None
     for layer in layers:
@@ -121,7 +146,7 @@ def stack_layers(folder, layers, cam):
         paint = channel("TeamColor", 1)
         emit = channel("Emission", 3)
         group = channel("LightGroup", 1)
-        require(np.all((group >= 0) & (group < 8) & (group == np.floor(group))), "unknown circuit")
+        require(np.all((group >= 0) & (group < groups) & (group == np.floor(group))), "unknown circuit")
         require(np.all((alpha >= 0) & (alpha <= 1)), "invalid coverage")
         valid = alpha[:, :, 0] > .001
         require(np.all(np.linalg.norm(normal[valid], axis=1) > .25), "missing visible normal")
@@ -173,20 +198,85 @@ def convert(data, tier):
     atlas = np.vstack([np.hstack([base, nh]), np.hstack([orm, emission])])
     return np.rint(255*atlas.clip(0, 1)).astype(np.uint8).tobytes()
 
-def sockets_for(frame, span):
+def sockets_for(frame, span, groups=GROUPS, extended=False):
     sockets = []
     for lamp in frame.get("sockets", []):
-        group = GROUPS.index(lamp["group"])
+        group = groups.index(lamp["group"])
         x, y, z = lamp["xyz"]
         r, g, b = lamp["color"]
         ground = lamp.get("ground", False)
         require(type(ground) is bool, "ground must be boolean")
-        sockets.append([group + (8 if ground and group != 3 else 0),
+        sockets.append([group + ((32 if extended else 8) if ground and group != 3 else 0),
                         number(x, -span, span), number(y, -span, span), number(z, 0, 256),
                         number(lamp["radius"], .1, 256), *[number(c, 0, 1) for c in (r, g, b)],
                         number(lamp["gain"], 0, 16)])
     require(len(sockets) <= 32, "at most 32 fixtures per pose")
     return sockets
+
+
+def integer(v, low, high):
+    require(type(v) is int and low <= v <= high, "expected bounded integer")
+    return v
+
+
+def label(v):
+    require(isinstance(v, str) and re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,31}", v), "bad part or circuit name")
+    return v
+
+
+def controls(config):
+    names = list(GROUPS)
+    rows = []
+    triggers = GROUPS + ("always", "night", "dispatch", "production", "stalled")
+    for lamp in config.get("circuits", []):
+        name = label(lamp["name"])
+        require(name not in names and len(names) < 32, "duplicate or excess circuit")
+        names.append(name)
+        states = lamp.get("states", ["normal", "damaged"])
+        angles = lamp.get("angles", [0, 90, 180, 270])
+        require(all(s in ("normal", "damaged") for s in states) and
+                all(type(a) is int and a in (0, 90, 180, 270) for a in angles), "bad circuit mask")
+        mask = sum(1 << i for i, s in enumerate(("normal", "damaged")) if s in states)
+        trigger = triggers.index(lamp.get("trigger", "always"))
+        supply = ("grid", "backup", "outage").index(lamp.get("supply", "grid"))
+        curve = lamp.get("curve", [1])
+        require(1 <= len(curve) <= 128, "bad intensity curve")
+        period = integer(lamp.get("period", 60), 1, 36000)
+        phase = integer(lamp.get("phase", 0), 0, period-1)
+        rows.append([trigger, supply, mask if config["angle"] in angles else 0, period, phase,
+                     len(curve), *[number(x, 0, 4) for x in curve]])
+    return names, rows
+
+
+def components(config):
+    records = {}
+    for part in config.get("parts", []):
+        name = label(part["name"])
+        require(name.lower() not in records and len(records) < 12 and part["frames"], "invalid part")
+        clock = ("pose", "age").index(part.get("clock", "pose"))
+        count = integer(part.get("count", 1), 1, 720)
+        fps = integer(part.get("fps", 60), 1, 60)
+        phase = integer(part.get("phase", 0), 0, count-1)
+        front = ("body", "front").index(part.get("plane", "body"))
+        require(clock or (count, fps, phase) == (1, 60, 0), "pose follows producer clock")
+        states = {frame["state"] for frame in part["frames"]}
+        require(states <= {f["state"] for f in config["frames"]}, "orphan component state")
+        for state in states:
+            poses = {f["pose"] for f in part["frames"] if f["state"] == state}
+            if clock and "idle" not in poses:
+                require(all("frame-"+str(i) in poses for i in range(count)), "incomplete age loop")
+        records[name.lower()] = ([name, front, clock, fps, count, phase], states, part["frames"])
+    return list(records.values())
+
+
+def pack_frame(rows, raw, size, extended):
+    lead = "".join(" ".join(map(str, row))+"\n" for row in rows).encode("ascii")
+    require(len(lead) <= (65536 if extended else 4096), "oversize header")
+    if not extended:
+        return lead + raw
+    buf = io.BytesIO()
+    Image.frombytes("RGBA", (2*size, 2*size), raw).save(buf, "PNG", compress_level=3)
+    return lead + buf.getvalue()
 
 
 def build(manifest, output):
@@ -195,8 +285,13 @@ def build(manifest, output):
     slot = config["slot"]
     grid, tracks = TRACKS[slot]
     angle = config["angle"]
-    require(type(angle) is int and (angle == 0 or (angle in (90, 180, 270) and slot in ("warfactory", "barracks"))),
-            "angle must be a supported quarter turn")
+    require(type(angle) is int and angle in (0, 90, 180, 270), "unsupported quarter turn")
+    fmt = config.get("format", "WI7B")
+    require(fmt in ("WI7A", "WI7B"), "unsupported format")
+    extended = fmt == "WI7B"
+    groups, circuits = controls(config)
+    parts = components(config)
+    require(extended or not (parts or circuits), "WI7A cannot store parts or circuits")
     require(config["grid"] == [grid, grid] and config["fps"] == 60, "footprint or animation rate")
     cam = config["camera"]
     require(cam["elevation"] == 52 and cam["roll"] == 0, "expected orthographic 52-degree view")
@@ -209,15 +304,19 @@ def build(manifest, output):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp)/"assets"
         dims = None
-        for frame in config["frames"]:
+        seen = {}
+        jobs = [(None, frame) for frame in config["frames"]]
+        jobs.extend((record, frame) for record, _, frames in parts for frame in frames)
+        for record, frame in jobs:
             pose, state = frame["pose"], frame["state"]
             require(state in ("normal", "damaged", "ruin"), "unknown structure state")
             if pose != "idle":
                 name, _, index = pose.partition("-")
-                require(name in tracks and index.isascii() and index.isdigit() and
-                        str(int(index)) == index and int(index) < tracks[name], "invalid pose")
+                allowed = {"frame": record[4]} if record and record[2] else tracks
+                require(name in allowed and index.isascii() and index.isdigit() and
+                        str(int(index)) == index and int(index) < allowed[name], "invalid pose")
             require(state != "ruin" or pose == "idle", "ruins are static")
-            data = stack_layers(manifest.parent, frame["layers"], cam)
+            data = stack_layers(manifest.parent, frame["layers"], cam, len(groups))
             h, w = data[0].shape[:2]
             if dims is None:
                 dims = (h, w)
@@ -230,15 +329,34 @@ def build(manifest, output):
             if angle:
                 folder = folder/f"angle-{angle}"
             folder = folder/state
+            if record:
+                folder = folder/"parts"/record[0]
             folder.mkdir(parents=True, exist_ok=True)
-            sockets = sockets_for(frame, span)
+            components_here = [] if record else [r for r, states, _ in parts if state in states]
+            lamps = frame.get("sockets", [])
+            if not record:
+                lamps = config.get("fixtures", []) + lamps
+            sockets = sockets_for({"sockets": lamps}, span, groups, extended)
+            if extended:
+                for lamp in sockets:
+                    idx = lamp[0] % 32
+                    if idx >= 8 and circuits[idx-8][0] == 3:
+                        lamp[0] = idx
             for quality in range(3):
                 size = (64*grid) << quality
-                header = ["WI7A", size, grid, grid, span, u*size, v*size, z, len(sockets)]
-                lead = "".join(" ".join(map(str, row))+"\n" for row in [header, *sockets]).encode("ascii")
-                require(len(lead) <= 4096, "oversize header")
-                blob = lead + convert(data, size)
+                header = [fmt, size, grid, grid, span, u*size, v*size, z, len(sockets)]
+                if extended:
+                    header.extend([len(circuits), len(components_here)])
+                blob = pack_frame([header, *sockets, *circuits, *components_here],
+                                  convert(data, size), size, extended)
                 file = folder/f"{pose}-{quality}.wi7"
+                if extended:
+                    key = (folder, quality, hashlib.sha256(blob).digest())
+                    if key in seen:
+                        blob = f"WI7R {seen[key]}\n".encode("ascii")
+                    else:
+                        seen[key] = file.stem
+                require(not file.exists(), "duplicate pose")
                 with file.open("xb") as stream:
                     stream.write(blob)
                 hashes.append(hashlib.sha256(blob).hexdigest()+"  "+file.relative_to(stage).as_posix())

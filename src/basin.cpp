@@ -963,6 +963,8 @@ void World::regrow() {
         }
         if (near) grow.push_back(p);
     }
+    for (const auto& a:all) if (a.alive() && a.facing>=0 && factory(a.kind))
+        for (int q:apron(a.kind,a.pos,a.facing)) std::erase(grow,q);
     for (int p:grow) ore[p]+=10;
 }
 void World::step(Rules rules) {

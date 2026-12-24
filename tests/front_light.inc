@@ -88,7 +88,77 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     for (int i=0;i<10;++i) v.step();
     check(!fx.marks.empty(),"T07 wheel tracks");
     v.reset(2);check(fx.marks.empty(),"T07 no stale tracks");
-    // Only the four known fixture files were created by this test.
+    // Synthetic packed frames exercise the actual PNG loader, independent
+    // age clock, directional fallback, custom gate and the front layer.
+    std::vector<fs::path> created;
+    auto packed=[&](const fs::path& file,int cells,int red,int emission,const std::string& parts) {
+        fs::create_directories(file.parent_path());
+        const auto png=assets/"fixture.png";
+        std::vector<SDL_Color> pixels(64*64);
+        for (int y=0;y<32;++y) for (int x=0;x<32;++x) {
+            const int index=64*y+x;
+            pixels[index]={Uint8(red),25,25,255};
+            pixels[index+32]={128,128,255,0};
+            pixels[index+2048]={255,128,0,0};
+            pixels[index+2080]={Uint8(emission),0,0,8};
+        }
+        auto* img=SDL_CreateSurfaceFrom(64,64,SDL_PIXELFORMAT_RGBA32,pixels.data(),256);
+        check(img && SDL_SavePNG(img,png.string().c_str()),"T07.1 encode atlas");
+        SDL_DestroySurface(img);
+        std::ofstream out(file,std::ios::binary);
+        out<<"WI7B 32 "<<cells<<" "<<cells<<" 64 16 16 32 0 1 "<<int(!parts.empty())<<"\n"
+           <<"3 0 2 60 0 1 1\n"<<parts;
+        std::ifstream input(png,std::ios::binary);
+        out<<input.rdbuf();
+        check(bool(out),"T07.1 fixture write");
+        input.close(); fs::remove(png);
+        created.push_back(file);
+    };
+    auto putRef=[&](const fs::path& file,const char* stem) {
+        std::ofstream(file,std::ios::binary)<<"WI7R "<<stem<<"\n";
+        created.push_back(file);
+    };
+    const auto yard=assets/"relight/yard/angle-90/normal";
+    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\n");
+    packed(yard/"parts/fans/frame-0-0.wi7",4,24,0,"");
+    packed(yard/"parts/fans/frame-1-0.wi7",4,235,0,"");
+    putRef(yard/"work-0-0.wi7","idle-0");
+    const auto door=assets/"relight/barracks/angle-270/normal";
+    packed(door/"idle-0.wi7",3,15,0,"lintel 1 0 60 1 0\n");
+    packed(door/"parts/lintel/idle-0.wi7",3,200,0,"");
+    const auto rear=assets/"relight/generator/angle-180/damaged";
+    packed(rear/"idle-0.wi7",2,10,255,"");
+    w.fog=0;w.light={1,0};w.team[0].credits=0;
+    const int id=w.spawn(0,b::hq,b::cell(3,3),1);
+    check(id && !w.order(id,b::generator),"T07.1 stalled order");
+    auto& crane=*w.get(id);
+    // A fresh view re-scans the synthetic directory after reset.
+    v.art.tried=true;v.art.audio=assets/"sounds";v.showArt=true;v.subTick=0;
+    f.draw(r);
+    auto swatch=[&](b::Actor& actor,float sub) {
+        v.subTick=sub;
+        check(fx.object(r,v,actor,160,160),"T07.1 packed material");
+        int mid=160+actor.def().w*16;
+        return sample({mid-4,mid-4,8,8});
+    };
+    auto fan0=swatch(crane,0),fan1=swatch(crane,.5f);
+    check(fan1>fan0 && !crane.work && fan0==swatch(crane,0),"fan advances while crane is frozen");
+    b::Actor lamp{};lamp.id=100;lamp.kind=b::generator;lamp.hp=25;lamp.facing=2;
+    w.ticks=1;
+    const auto on=swatch(lamp,0);
+    w.ticks=4;
+    check(on>swatch(lamp,0),"damaged rear entry has a separate pulse");
+    lamp.facing=1;
+    check(!fx.object(r,v,lamp,160,160),"do not borrow another facing");
+    b::Actor entry{};entry.id=101;entry.kind=b::hrc;entry.hp=250;entry.facing=3;
+    unsigned under=0;
+    check(fx.object(r,v,entry,160,160,false,[&]{under=sample({204,204,8,8});}) &&
+          under && sample({204,204,8,8})>under,"threshold precedes foreground");
+    for (const auto& path:created) fs::remove(path);
+    for (const auto& folder:{yard/"parts/fans",door/"parts/lintel",rear})
+        for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);
+    std::printf("T07.1 WI7B packed=ok WI7R=ok mechanical=ok foreground=ok rear=ok\n");
+    // Only the four known fixture files remain.
     for (const char* name:{"generator","yard","barracks","warfactory"}) {
         const auto folder=assets/"relight"/name;
         fs::remove(folder/"normal"/"idle-0.wi7");

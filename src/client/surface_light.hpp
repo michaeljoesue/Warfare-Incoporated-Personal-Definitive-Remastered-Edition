@@ -13,14 +13,25 @@ struct alignas(16) LightArgs {
     float sky[4];
     float team[4];
     float layout[4];
-    float gates[8];
-    float lamps[8][4];
-    float radiance[8][4];
+    float gates[32];
+    float lamps[34][4];
+    float radiance[34][4];
 };
-static_assert(sizeof(LightArgs)==352);
+static_assert(sizeof(LightArgs)==1280);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
+    struct Circuit {
+        int trigger,supply,mask,period,phase;
+        std::vector<float> curve;
+        bool operator==(const Circuit&) const=default;
+    };
+    struct Part {
+        std::string name;
+        int front,clock,fps,count,phase;
+    };
+    std::vector<Circuit> circuits;
+    std::vector<Part> parts;
     std::string name;
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;
@@ -31,14 +42,15 @@ struct SurfaceFrame {
     bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity);
 };
 struct Materials {
-    std::list<SurfaceFrame> cache;
+    using Frame=std::shared_ptr<SurfaceFrame>;
+    std::list<Frame> cache;
     std::unordered_set<std::string> unavailable;
     std::size_t bytes=0;
     int errors=0;
     std::filesystem::path root;
     std::array<bool,count> mounted{};
     void scan(const std::filesystem::path&);
-    SurfaceFrame* get(int kind,int state,const std::string& pose,int tier);
+    Frame get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part={});
 };
 struct Pipeline {
     SDL_GPUDevice* device=nullptr;

@@ -257,7 +257,7 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
         }
     }
 }
-bool drawBody(Canvas& c,const View& v,const Actor& a) {
+bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
@@ -268,7 +268,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     v.art.beat=v.subTick;
     buildFade=portable(a.kind)?1:placement(w,a,v.subTick);
     c.opacity=buildFade;
-    const bool relit=v.showArt && v.lighting7.object(c.r,v,a,x,y);
+    const bool relit=v.showArt && v.lighting7.object(c.r,v,a,x,y,false,crossing);
     const bool local=relit || (v.showArt && !(a.kind==vts && a.facing>=0) && v.art.draw(c.r,a,w,x,y));
     if (local && !relit && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
@@ -853,7 +853,35 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         }
     std::stable_sort(order.begin(),order.end(),[](auto& one,auto& other){return one.first<other.first;});
     std::array<bool,limit> painted{};
-    for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
+    // Draw just the unit crossing this factory's threshold between its
+    // surface layers. Do not promote every lintel over unrelated actors.
+    std::array<int,tiles> bay{};
+    std::array<int,limit> paired{};
+    std::array<bool,limit> deferred{};
+    for (int i=0;i<int(order.size());++i) {
+        const auto& b=*order[i].second;
+        if (factory(b.kind) && b.facing>=0) bay[b.pos]=i+1;
+    }
+    for (int i=0;i<int(order.size());++i) {
+        const auto& b=*order[i].second;
+        if (!valid(b.exitFrom) || b.exitFacing<0 || !bay[b.exitFrom]) continue;
+        const int owner=bay[b.exitFrom]-1;
+        const auto& factoryActor=*order[owner].second;
+        if (factoryActor.facing!=b.exitFacing || factoryActor.kind!=(b.kind<eagle?hrc:vts) ||
+            factoryActor.born>b.born || factoryActor.side!=b.side) continue;
+        paired[owner]=i+1; deferred[i]=true;
+    }
+    for (std::size_t i=0;i<order.size();++i) if (!deferred[i]) {
+        if (!paired[i]) { painted[i]=drawBody(c,*this,*order[i].second); continue; }
+        const int j=paired[i]-1;
+        bool rendered=false;
+        auto cross=[&] {
+            painted[j]=drawBody(c,*this,*order[j].second);
+            rendered=true;
+        };
+        painted[i]=drawBody(c,*this,*order[i].second,cross);
+        if (!rendered) cross();
+    }
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
     if (world.effects.empty()) lighting.paint(r,*this,skyNow);

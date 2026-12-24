@@ -374,10 +374,16 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(w.finished(0) && w.first(0,b::guard),"building ready");
     item(3); check(v.tool==b::vts && !v.brush,"placing");
     int spot=-1;
-    for (int p=0;p<b::tiles && spot<0;++p) if (w.fits(b::vts,p) && w.near(0,p,b::vts)) spot=p;
+    for (int quarter=1;quarter<=4;++quarter) {
+        key(f,SDLK_R);
+        check(v.placementFacing()==quarter%4,"rotate factory placement");
+    }
+    for (int p=0;p<b::tiles && spot<0;++p)
+        if (w.fits(b::vts,p,0,v.placementFacing()) && w.near(0,p,b::vts,v.placementFacing())) spot=p;
     check(spot>=0,"room for the VTS");
     point(25,5); check(w.finished(0) && v.tool==b::vts,"far from base refused");
-    point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts && v.tool<0,"placed");
+    point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts &&
+        w.get(w.at(spot))->def().w==4 && w.get(w.at(spot))->facing==0 && v.tool<0,"placed");
     {
         auto scene=w;
         auto& placed=*scene.get(scene.at(spot));
@@ -594,6 +600,8 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     build(3,b::vts,4,13);
     build(0,b::generator,1,13);
     afford(b::cyclops); panelTab(1); item(7); advanceBy(b::duration(b::cyclops));
+    check(!w.first(0,b::cyclops) && w.get(w.first(0,b::vts))->recruit==b::cyclops,"artillery waiting for gate");
+    advanceBy(w.get(w.first(0,b::vts))->openAt()+13);
     check(w.first(0,b::cyclops)!=0,"artillery in match");
     const int gun=w.get(w.first(0,b::cyclops))->pos;
     point(b::col(gun),b::row(gun)); key(f,SDLK_F);

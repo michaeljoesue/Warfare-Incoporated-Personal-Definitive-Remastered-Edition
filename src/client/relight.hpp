@@ -2,6 +2,7 @@
 #include "daylight.hpp"
 #include <deque>
 #include <filesystem>
+#include <functional>
 
 namespace wi::basin::ui {
 struct View;
@@ -36,7 +37,8 @@ struct Relight {
     void ground(SDL_Renderer*,const View&) const;
     void sparks(SDL_Renderer*,const View&) const;
     void spill(SDL_Renderer*,const View&) const;
-    bool object(SDL_Renderer*,const View&,const Actor&,float x,float y,bool preview=false) const;
+    bool object(SDL_Renderer*,const View&,const Actor&,float x,float y,bool preview=false,
+                const std::function<void()>& crossing={}) const;
     bool gpu() const;
     int surfaces() const;
     int rejected() const;
