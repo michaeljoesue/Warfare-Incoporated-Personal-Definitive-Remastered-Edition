@@ -17,7 +17,7 @@ BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
         const int frameIndex=int(age*2.4+1e-6);
         // Orders can be added or cancelled while a paid recruit is
         // walking out. Switch tracks without restarting the shutters.
-        if (frameIndex<dispatchFrames) return {(a.n?queued:last)+frameIndex};
+        if (frameIndex<dispatchFrames) return {(a.n?queued:last)+frameIndex,int(age*4.8+2e-6)%2};
     }
     if (!a.n) return {};
     const bool canPay=a.canPayTraining(w.team[a.side].credits);
@@ -25,7 +25,7 @@ BarracksClock BarracksClock::at(const World& w,const Actor& a,float fraction) {
     if (w.powered(a) && canPay && a.enabled) {
         progress+=w.grid(a.side).brownout()?((w.ticks&1)+double(fraction))*.5:fraction;
     }
-    return {int(progress*2.4+1e-6)%productionFrames};
+    return {int(progress*2.4+1e-6)%productionFrames,int(progress*4.8+2e-6)%2};
 }
 
 // Only the built-in art needs scalar poses. Both renderers use at() above.

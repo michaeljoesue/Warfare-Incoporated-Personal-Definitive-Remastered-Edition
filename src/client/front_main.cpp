@@ -6,18 +6,19 @@
 #include <memory>
 #include <string_view>
 namespace wi::ui {
-int run(bool test,bool audit,bool review,bool rendering,bool accelerated) {
+int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool lightTest) {
     if (test) std::setvbuf(stdout,nullptr,_IONBF,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T06.8",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T07",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
-        SDL_CreateRenderer(window.get(),test && !accelerated?"software":nullptr),SDL_DestroyRenderer);
+        basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);
     require(bool(r));
     require(SDL_SetRenderLogicalPresentation(r.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH));
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
 #ifdef WI_FRONT_TEST
+    if (lightTest) {reviewLight(r.get(),accelerated);return 0;}
     if (rendering) {
         reviewRendering(window.get(),r.get(),accelerated);
         return 0;
@@ -171,10 +172,12 @@ int main(int argc,char** argv) {
 #endif
         const bool review=argc==2 && std::string_view(argv[1])=="--review-library";
         const bool audit=review || (argc==2 && std::string_view(argv[1])=="--check-library");
-        const bool gpu=argc==2 && std::string_view(argv[1])=="--review-gpu";
+        const std::string_view arg=argc==2?argv[1]:"";
+        const bool lightTest=arg=="--t07-gpu" || arg=="--t07-software";
+        const bool gpu=arg=="--review-gpu" || arg=="--t07-gpu";
         const bool rendering=gpu || (argc==2 && std::string_view(argv[1])=="--review-software");
-        code=wi::ui::run(audit || rendering || (argc==2 && std::string_view(argv[1])=="--smoke"),
-                         audit,review,rendering,gpu);
+        code=wi::ui::run(lightTest || audit || rendering || (argc==2 && std::string_view(argv[1])=="--smoke"),
+                         audit,review,rendering,gpu,lightTest);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"GAME error %s\n",e.what());
         if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);

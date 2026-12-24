@@ -46,6 +46,7 @@ struct NightMask {
     std::shared_ptr<SDL_Texture> texture;
     SDL_FRect bounds;
     float opacity=1;
+    bool shaded=false;
 };
 class GeneratorArt {
     struct Pack;

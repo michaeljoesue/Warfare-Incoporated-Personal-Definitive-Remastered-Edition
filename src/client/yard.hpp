@@ -3,7 +3,7 @@
 
 namespace wi::basin::ui {
 struct YardClock {
-    int work,fan,blink,cool;
+    int work,fan,blink,cool,half=0;
     bool stalled=false,lift=false;
     bool suppressArc() const { return stalled || lift; }
     YardClock(double age=0,double progress=0);

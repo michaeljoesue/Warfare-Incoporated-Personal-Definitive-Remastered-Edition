@@ -414,7 +414,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
                 const int age=w.ticks-a.born;
                 // Reveal the walking sprite below the lintel, without
                 // scaling the soldier or touching the camera's outer clip.
-                if (age<4 && SDL_RenderClipEnabled(r)) {
+                if (a.exitFacing<0 && age<4 && SDL_RenderClipEnabled(r)) {
                     SDL_Rect clip{};
                     wi::ui::require(SDL_GetRenderClipRect(r,&clip));
                     const auto p=a.display(w.ticks,beat);

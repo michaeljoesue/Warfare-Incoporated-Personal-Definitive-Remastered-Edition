@@ -46,7 +46,10 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
-    wi::ui::require(v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y}));
+    const bool wet=v.lighting7.terrain(c.r,int(v.biome),true);
+    const bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y},wet);
+    v.lighting7.terrain(c.r,int(v.biome),false);
+    wi::ui::require(ok);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
     for (int j0=y0;j0<=y1;++j0) for (int i0=x0;i0<=x1;++i0) {
@@ -226,30 +229,36 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
     }
 }
 // Ruins and placement previews take the same route, including Dominion deployment.
-void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool ghost) {
+void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool ghost,int facing=-1) {
     const auto& art=v.art;
     const int state=ghost?0:2;
     const bool power=ghost && !art.shortage[side];
     auto* masks=ghost?nullptr:&art.nightMasks;
     if (v.showArt) {
+        if (ghost) {
+            Actor site{};
+            site.id=1; site.kind=k; site.facing=v.placementFacing(); site.hp=spec[k].hp; site.side=side; site.born=v.world.ticks;
+            if (v.lighting7.object(c.r,v,site,x,y,true)) return;
+        }
         if (k==generator && art.reactor.draw(c.r,x,y,v.world.banner[side],state,0,art.darkness,power,false,ghost,masks)) return;
         if (k==hq && art.yard.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
         if (k==hrc && art.barracks.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
     }
     if (ghost) {
         Actor preview;
-        preview.kind=k; preview.side=side;
+        preview.kind=k; preview.side=side; preview.facing=v.placementFacing();
         fallback(c,v,preview,x,y,factionColor[v.world.banner[side]]);
     } else {
-        const float w=32.f*spec[k].w,h=32.f*spec[k].h;
+        const auto& shape=footprint(k,facing);
+        const float w=32.f*shape.w,h=32.f*shape.h;
         c.box(x+5,y+9,w-10,h-17,0x373737);
-        for (int i=0;i<spec[k].w;++i) {
+        for (int i=0;i<shape.w;++i) {
             c.box(x+8+32*i,y+12+7*(i%2),16,h-38,0x555452);
             c.box(x+10+32*i,y+h-22,12,8,0x25292c);
         }
     }
 }
-bool drawBody(Canvas& c,const View& v,const Actor& a) {
+bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
@@ -260,11 +269,19 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
     v.art.beat=v.subTick;
     buildFade=portable(a.kind)?1:placement(w,a,v.subTick);
     c.opacity=buildFade;
-    const bool local=v.showArt && v.art.draw(c.r,a,w,x,y);
-    if (local && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
+    const bool relit=v.showArt && v.lighting7.object(c.r,v,a,x,y,false,crossing);
+    const bool local=relit || (v.showArt && !(a.kind==vts && a.facing>=0) && v.art.draw(c.r,a,w,x,y));
+    if (local && !relit && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
     }
     if (!local) fallback(c,v,a,x,y,color);
+    if (!relit && a.facing>=0 && rotatable(a.kind)) {
+        // The retained flat sprites have one view. Mark the actual door
+        // even if no directional material has been installed yet.
+        const int dx[]{1,-1,-1,1},dy[]{1,1,-1,-1};
+        c.box(mid+dx[a.facing]*(widthPx*.5f-8)-4,
+              y+widthPx*.5f+dy[a.facing]*(widthPx*.5f-8)-4,8,8,gold);
+    }
     buildFade=1; c.opacity=1;
     if (a.kind==processor && a.ready() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
@@ -284,7 +301,7 @@ bool drawBody(Canvas& c,const View& v,const Actor& a) {
         const float v0=float(a.timer)/8;
         c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
     }
-    if (a.kind==vts && a.n && w.powered(a)) {
+    if (!relit && a.kind==vts && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
     if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
@@ -349,7 +366,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
 }
 // Smoke, remains and blasts run at the pace their strips were drawn for.
 void smoke(Canvas& c,const View& v,const Effect& e,float x,float y,int puffs) {
-    const auto& d=spec[e.kind];
+    const auto& d=footprint(e.kind,e.facing);
     unsigned roll=unsigned(e.origin)*2654435761u^unsigned(e.start)*40503u;
     auto dice=[&](int n){ roll=roll*1664525u+1013904223u; return int((roll>>9)%unsigned(n)); };
     const int rise=std::max(1,v.art.length(plume,0)),loop=std::max(1,v.art.length(plume,1));
@@ -377,7 +394,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
         if (pass==Pass::signals && e.damage<built) continue;
         if (e.damage==wounded) {
             if (!ground && v.world.visible(v.side,e.origin))
-                smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(spec[e.kind].w==1?2:1)));
+                smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(footprint(e.kind,e.facing).w==1?2:1)));
             continue;
         }
         if (e.damage>=built) {
@@ -385,7 +402,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
             // A placed building fades in instead. The yard's finished
             // building and infantry show no READY box, only the audio cue.
             if (e.damage==placed || (e.damage==built && (e.kind<=raider || !portable(e.kind)))) continue;
-            const auto& d=spec[e.kind];
+            const auto& d=footprint(e.kind,e.facing);
             const float pulse=float(time-e.start)+v.subTick;
             const float pad=2+pulse*.7f;
             const Color tint=e.damage==salvaged?gold:factionColor[v.world.banner[e.side]];
@@ -398,12 +415,15 @@ void effects(Canvas& c,const View& v,Pass pass) {
         if (e.damage==destroyed) {
             if (!v.world.visible(v.side,e.dest)) continue;
             const bool person=e.kind<eagle,building=!portable(e.kind);
-            const float cx=u+(spec[e.kind].w-1)*16,cy=t+(spec[e.kind].h-1)*16;
+            const float cx=u+(footprint(e.kind,e.facing).w-1)*16,cy=t+(footprint(e.kind,e.facing).h-1)*16;
             if (ground) {
                 // Bodies and ruins lie under everything that still moves.
                 if (v.showArt && person) v.art.once(c.r,e.kind,24,u,t,v.world.banner[e.side],age,true);
-                if (e.kind==hq || e.kind==generator || e.kind==hrc) {
-                    structurePose(c,v,e.kind,u-16,t-16,e.side,false);
+                Actor ruin{};
+                ruin.kind=e.kind; ruin.facing=e.facing; ruin.side=e.side; ruin.pos=e.dest;
+                if (building && v.showArt && v.lighting7.object(c.r,v,ruin,u-16,t-16)) continue;
+                if (e.kind==hq || e.kind==generator || e.kind==hrc || (e.kind==vts && e.facing>=0)) {
+                    structurePose(c,v,e.kind,u-16,t-16,e.side,false,e.facing);
                 } else if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
                     v.art.show(c.r,e.kind,2,0,u-16,t-16,v.world.banner[e.side]);
@@ -592,7 +612,7 @@ void control(Canvas& c,View& v,Actor* a) {
     if (review) { c.move(0,0); return; }
     if (free && v.tab==3) button(c,1220,477,194,50,v.page?"< TOOLS":"F11  MAPS >",edge,gold,2);
     else {
-        c.label(1223,476,"WHEEL TO ZOOM",paper);
+        c.label(1223,476,v.placementFacing()>=0?"WHEEL ROTATES":v.placingBuilding()?"PLACE BUILDING":"WHEEL TO ZOOM",paper);
         c.label(1223,496,"MIDDLE DRAG TO PAN",muted);
         c.label(1223,516,free?"F11   MAP EDITOR":a && factory(a->kind)?v.hint(wi::ui::loopKey)+" LOOP "+v.hint(wi::ui::repeatKey)+" AGAIN":"G GUARD   P PATROL",muted);
     }
@@ -700,15 +720,15 @@ void overlay(Canvas& c,const View& v) {
                 (free?"F2 SWITCH TEAM":"ESC BATTLE MENU"),
             "DRAG SELECT   SHIFT ADD   "+v.hint(wi::ui::selectAll)+" ALL   CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT ADD WAYPOINT",
-            "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
-            "M MINE   D DEPLOY YARD   H HOLD FIRE   R REPAIR",
+            "YARD BUILDS   WHEEL ROTATES SITE   FACTORIES TRAIN",
+            "R REPAIR   D DEPLOY   M MINE   H HOLD FIRE",
             v.hint(wi::ui::attack)+" ADVANCE   G GUARD OR ESCORT   P PATROL",
             "RIGHT CLICK JOB TO HOLD, AGAIN TO CANCEL ONE",
             "SELECT A FACTORY THEN RIGHT CLICK FOR RALLY",
             v.hint(wi::ui::replayKey)+" REPLAY  "+v.hint(wi::ui::saveKey)+" SAVE  "+v.hint(wi::ui::loadKey)+
                 " LOAD  SHIFT+"+v.hint(wi::ui::loadKey)+" BACKUP",
             "SHIFT+"+v.hint(wi::ui::replayKey)+" SAVE REPLAY    MIDDLE PAN    WHEEL ZOOM",
-            "F7 REPORT   F10 TERRAIN   F12 LIGHT   SHIFT F12 CYCLE",
+            "F7 REPORT  SHIFT F8 LIGHTING  F10 TERRAIN  F12 LIGHT  SHIFT F12 CYCLE",
             free?"SPAWN FREE UNITS   TOOLS EDIT   F11 MAP FILES":"DESTROY ENEMY YARDS AND DOMINIONS TO WIN",
             free?"ESC LEAVE   SANDBOX HAS ITS OWN SAVE":"TEAMS SHARE VISION   ESC FOR SAVE SLOTS"};
         for (int j=0;j<int(std::size(lines));++j)
@@ -796,6 +816,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
                 View& view; int side,fog;
                 ~Restore(){ view.side=side; view.world.fog=fog; }
             } restore{*playback,playback->side,playback->world.fog};
+            playback->lighting7.mode=lighting7.mode;
             playback->side=watching();
             if (fullVision) playback->world.fog=0;
             playback->draw(r,alwaysBars);
@@ -818,7 +839,9 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
+    lighting7.begin(r,*this,world.light.position(world.ticks,subTick));
     const auto shroud=terrain(c,*this);
+    lighting7.ground(r,*this);
     scars(c,*this);
     effects(c,*this,Pass::ground);
     // Whatever stands further south covers what is behind it.
@@ -831,11 +854,41 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         }
     std::stable_sort(order.begin(),order.end(),[](auto& one,auto& other){return one.first<other.first;});
     std::array<bool,limit> painted{};
-    for (std::size_t i=0;i<order.size();++i) painted[i]=drawBody(c,*this,*order[i].second);
+    // Draw just the unit crossing this factory's threshold between its
+    // surface layers. Do not promote every lintel over unrelated actors.
+    std::array<int,tiles> bay{};
+    std::array<int,limit> paired{};
+    std::array<bool,limit> deferred{};
+    for (int i=0;i<int(order.size());++i) {
+        const auto& b=*order[i].second;
+        if (factory(b.kind) && b.facing>=0) bay[b.pos]=i+1;
+    }
+    for (int i=0;i<int(order.size());++i) {
+        const auto& b=*order[i].second;
+        if (!valid(b.exitFrom) || b.exitFacing<0 || !bay[b.exitFrom]) continue;
+        const int owner=bay[b.exitFrom]-1;
+        const auto& factoryActor=*order[owner].second;
+        if (factoryActor.facing!=b.exitFacing || factoryActor.kind!=(b.kind<eagle?hrc:vts) ||
+            factoryActor.born>b.born || factoryActor.side!=b.side) continue;
+        paired[owner]=i+1; deferred[i]=true;
+    }
+    for (std::size_t i=0;i<order.size();++i) if (!deferred[i]) {
+        if (!paired[i]) { painted[i]=drawBody(c,*this,*order[i].second); continue; }
+        const int j=paired[i]-1;
+        bool rendered=false;
+        auto cross=[&] {
+            painted[j]=drawBody(c,*this,*order[j].second);
+            rendered=true;
+        };
+        painted[i]=drawBody(c,*this,*order[i].second,cross);
+        if (!rendered) cross();
+    }
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
     if (world.effects.empty()) lighting.paint(r,*this,skyNow);
     else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,Pass::lit); });
+    lighting7.spill(r,*this);
+    lighting7.sparks(r,*this);
     effects(c,*this,Pass::signals);
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
@@ -852,13 +905,18 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const auto& v=*this;
     if (!spectator && valid(p)) {
         if (tool>=0 && tool<count) {
-            const auto& d=spec[tool];
-            const bool ok=world.fits(tool,p) && (brush || world.near(side,p,tool));
+            const int facing=placementFacing();
+            const auto& d=footprint(tool,facing);
+            const bool ok=world.fits(tool,p,0,facing) && (brush || world.near(side,p,tool,facing));
             const auto color=ok?blue:red;
-            if (tool==generator || tool==hrc || tool==hq)
+            if (rotatable(tool))
                 structurePose(c,v,tool,v.px(p),v.py(p),side,true);
             outline(c,float(v.px(p)),float(v.py(p)),32.f*d.w-1,32.f*d.h-1,color);
-            if (factory(tool) || tool==processor) outline(c,float(v.px(p)),v.py(p)+32.f*d.h,32.f*d.w-1,31,gold);
+            int lane=0;
+            for (int q:apron(tool,p,facing)) {
+                if (valid(q)) outline(c,v.px(q),v.py(q),31,31,tool==vts && facing>=0 && lane?paper:gold);
+                ++lane;
+            }
         } else if (tool==unfold) {
             const bool ok=a && world.canSettle(a->id,p);
             structurePose(c,v,hq,v.px(p),v.py(p),side,true);
@@ -884,12 +942,14 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (tool>=0) tip=(brush?"FREE TOOL   /   ":"BUILD   /   ")+std::string(tool<count?spec[tool].name:
         tool==waterBrush?"RIVER":tool==bridgeBrush?"BRIDGE":tool==roadBrush?"ROAD":
         tool==unfold?"CONSTRUCTION YARD":tool==addOre?"ORE":tool==addRock?"ROCK":tool==damage?"DAMAGE":"ERASE")+"   /   RIGHT CLICK TO CANCEL";
+    if (placementFacing()>=0) tip=std::string(footprint(tool==unfold?hq:tool,rotation).name)+
+        "   /   "+to_string(rotation*90)+" DEG   /   WHEEL ROTATE   /   RIGHT CLICK CANCEL";
     if (const float rx=x-shift();rx>=panel && rx<1416 && y>=144 && y<434) {
         const int hover=2*(int(y-144)/58)+int(rx-panel)/172;
         const auto list=items();
         if (hover<int(list.size()) && list[hover].k<count) {
             const auto& item=list[hover];
-            const auto& d=spec[item.k];
+            const auto& d=footprint(item.k,rules>=Rules::facings?0:-1);
             tip=std::string(d.name)+"   "+to_string(d.price)+" CR   HP "+to_string(d.hp)+
                 (d.speed?"   MOVE "+to_string(d.speed):"   POWER "+to_string(d.watts))+
                 (d.range?"   RANGE "+to_string(d.range):"");

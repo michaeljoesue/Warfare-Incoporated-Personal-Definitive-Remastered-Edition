@@ -7,6 +7,7 @@
 #include "hd_library.hpp"
 #include "terrain.hpp"
 #include "daylight.hpp"
+#include "relight.hpp"
 #include "yard.hpp"
 #include "barracks.hpp"
 #include <array>
@@ -164,12 +165,13 @@ struct View {
     void present(float fraction);
     SDL_FPoint point(const Actor& a) const;
     SDL_FPoint radarPoint(const Actor& a) const {
-        const auto p=a.display(world.ticks,subTick);
+        const auto p=lighting7.display(a,world.ticks,subTick);
         constexpr float ratio=float(miniScale)/tile;
         return {miniX+float(p.x)*ratio,miniY+float(p.y)*ratio};
     }
     Art art;
     Lighting lighting;
+    Relight lighting7;
     Terrain ground;
     Biome biome=Biome::grass;
     std::filesystem::path folder;
@@ -224,6 +226,12 @@ struct View {
     bool paused=true,drag=false,brush=false,assault=false,help=false,leave=false,showArt=true;
     bool report=false;
     int directive=0;
+    int rotation=0;
+    float wheelRemainder=0; // Live device input. Replays store only whole quarter turns.
+    bool placingBuilding() const { return tool==unfold || (tool>=hrc && tool<count); }
+    int placementFacing() const {
+        return rules>=Rules::facings && (tool==unfold || rotatable(tool))?rotation:-1;
+    }
     int pressed=0,side=0,tab=0,page=0,speed=1,phase=0,tool=-1,preset=1,confirm=0;
     float x=-1,y=-1,startX=0,startY=0;
     std::string message;

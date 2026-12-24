@@ -14,6 +14,11 @@ void check(bool ok,const char* reason) { if (!ok) throw std::runtime_error(reaso
 void key(Front& f,SDL_Keycode k,SDL_Keymod mod=SDL_KMOD_NONE) {
     SDL_Event e{}; e.type=SDL_EVENT_KEY_DOWN; e.key.key=k; e.key.mod=mod; f.event(e);
 }
+void turnWheel(Front& f,float steps,bool flipped=false) {
+    SDL_Event e{}; e.type=SDL_EVENT_MOUSE_WHEEL; e.wheel.y=steps;
+    e.wheel.direction=flipped?SDL_MOUSEWHEEL_FLIPPED:SDL_MOUSEWHEEL_NORMAL;
+    f.event(e);
+}
 void click(Front& f,float u,float v,bool right=false) {
     SDL_Event e{}; e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
     e.button.button=right?SDL_BUTTON_RIGHT:SDL_BUTTON_LEFT;
@@ -374,10 +379,24 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(w.finished(0) && w.first(0,b::guard),"building ready");
     item(3); check(v.tool==b::vts && !v.brush,"placing");
     int spot=-1;
-    for (int p=0;p<b::tiles && spot<0;++p) if (w.fits(b::vts,p) && w.near(0,p,b::vts)) spot=p;
+    const auto zoomBefore=v.cam.zoom;
+    key(f,SDLK_R); check(v.placementFacing()==0 && !w.get(yard)->repair,"R ignored during placement");
+    key(f,SDLK_R,SDL_KMOD_SHIFT); check(v.placementFacing()==0,"shift R ignored during placement");
+    turnWheel(f,.25f); check(v.placementFacing()==0,"partial wheel");
+    turnWheel(f,.75f); check(v.placementFacing()==1,"accumulated quarter turn");
+    turnWheel(f,1,true); check(v.placementFacing()==0,"flipped wheel");
+    turnWheel(f,-1); check(v.placementFacing()==3,"counterclockwise");
+    turnWheel(f,-3); check(v.placementFacing()==0,"coalesced steps");
+    for (int quarter=1;quarter<=4;++quarter) {
+        turnWheel(f,1);
+        check(v.placementFacing()==quarter%4 && v.cam.zoom==zoomBefore,"turn without zoom");
+    }
+    for (int p=0;p<b::tiles && spot<0;++p)
+        if (w.fits(b::vts,p,0,v.placementFacing()) && w.near(0,p,b::vts,v.placementFacing())) spot=p;
     check(spot>=0,"room for the VTS");
     point(25,5); check(w.finished(0) && v.tool==b::vts,"far from base refused");
-    point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts && v.tool<0,"placed");
+    point(b::col(spot),b::row(spot)); check(!w.building(0) && w.at(spot) && w.get(w.at(spot))->kind==b::vts &&
+        w.get(w.at(spot))->def().w==4 && w.get(w.at(spot))->facing==0 && v.tool<0,"placed");
     {
         auto scene=w;
         auto& placed=*scene.get(scene.at(spot));
@@ -581,9 +600,18 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         check(w.building(0) && !w.at(b::cell(x0,y0)),"building in match");
         advanceBy(b::duration(kind));
         check(w.finished(0),"complete in match");
-        item(pageIndex); point(x0,y0);
+        item(pageIndex);
+        if (kind==b::vts) {
+            // The old 3x2 test site now faces an ore field to the south-east.
+            // Reject that blocked apron, then rotate to the open south-west bay.
+            point(x0,y0);
+            check(w.finished(0) && !w.at(b::cell(x0,y0)) && v.tool==b::vts,"ore blocks vehicle exit");
+        }
+        if (b::factory(kind)) turnWheel(f,1);
+        point(x0,y0);
         const int placed=w.at(b::cell(x0,y0));
         check(placed && w.get(placed)->kind==kind && !w.building(0),"placed in match");
+        if (b::factory(kind)) check(w.get(placed)->facing==1,"quarter turn before replay");
     };
     build(0,b::generator,1,6);
     build(1,b::processor,4,6);
@@ -594,6 +622,8 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     build(3,b::vts,4,13);
     build(0,b::generator,1,13);
     afford(b::cyclops); panelTab(1); item(7); advanceBy(b::duration(b::cyclops));
+    check(!w.first(0,b::cyclops) && w.get(w.first(0,b::vts))->recruit==b::cyclops,"artillery waiting for gate");
+    advanceBy(w.get(w.first(0,b::vts))->openAt()+13);
     check(w.first(0,b::cyclops)!=0,"artillery in match");
     const int gun=w.get(w.first(0,b::cyclops))->pos;
     point(b::col(gun),b::row(gun)); key(f,SDLK_F);
@@ -620,6 +650,20 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     check(bool(v.playback),"full match replay start");
     for (int n=0;n<(w.ticks+2)*5 && v.playback;++n) f.tick();
     check(v.replayOk && !v.playback && w==victory,"full match replay");
+    {
+        check(v.saveReplay(),"archive wheel placement");
+        auto copy=std::make_unique<b::ui::View>(v.folder);
+        bool found=false;
+        for (const auto& file:b::ui::listReplays(v.folder))
+            if (copy->loadReplay(file.file) && copy->match==v.match) { found=true; break; }
+        check(found && std::count_if(copy->tape.begin(),copy->tape.end(),[](const auto& cmd){
+            return cmd.event.type==SDL_EVENT_MOUSE_WHEEL && cmd.event.wheel.y==1;
+        })==2,"two placement turns survive disk encoding");
+        check(copy->beginReplay(),"reopen wheel placement");
+        for (int n=0;n<=w.ticks+1 && copy->playback;++n) copy->replayTick();
+        check(copy->replayOk,"archived placement matches victory");
+        std::printf("T07.2 wheel=both flipped=ok fractional=ok keys=off rotation-file=ok victory=verified\n");
+    }
     key(f,SDLK_F6); key(f,SDLK_F9);
     check(w==victory && v.paused,"save victory and stats");
     std::printf("PLAY match=west buildings=6 trained=2 credits=%d ticks=%d replay=ok restore=ok\n",
@@ -1424,7 +1468,11 @@ static void barracksReview(Front& f,SDL_Renderer* r,const std::filesystem::path&
         v.reset(2); v.tab=1;
         const int bar=w.spawn(0,b::hrc,b::cell(10,10));
         check(bar && w.spawn(0,b::generator,b::cell(20,20)),"training panel");
-        for (int x=10;x<=12;++x) check(w.spawn(0,b::guard,b::cell(x,13))!=0,"panel blockers");
+        for (int x=10;x<=12;++x) {
+            const int block=w.spawn(0,b::guard,b::cell(x,13));
+            check(block!=0,"panel blockers");
+            w.get(block)->action=b::guarding;
+        }
         v.selected={bar};
         w.team[0].credits=b::cost(b::guard);
         v.choose(b::guard); v.choose(b::trooper);
@@ -1465,6 +1513,16 @@ static void cleanTrialReplays(const std::filesystem::path& dir) {
 static void legacyReplayCheck(const std::filesystem::path& root) {
     namespace b=wi::basin;
     const auto path=root/"legacy.wir";
+    {
+        b::ui::View old(root);
+        old.spectator=true; old.rules=b::Rules::facings; old.tool=b::vts;
+        SDL_Event e{}; e.type=SDL_EVENT_KEY_DOWN; e.key.key=SDLK_R;
+        old.process(e,SDL_KMOD_NONE);
+        check(old.placementFacing()==1,"v6 recorded R");
+        e.key.mod=SDL_KMOD_SHIFT;
+        old.process(e,SDL_KMOD_SHIFT);
+        check(old.placementFacing()==0,"v6 recorded shift R");
+    }
     auto start=b::Match::begin({b::Mode::skirmish,1,2,5000,2,7},Front::installedMaps());
     const int yard=start.world.first(1,b::hq);
     check(yard && !start.world.order(yard,b::generator),"old AI queue");
@@ -3271,9 +3329,14 @@ static void nightSignalCheck(SDL_Renderer* r,const std::filesystem::path& root) 
     check(day>40 && night==day,"signal darkened at night");
     std::printf("SIGNALS day=%d night=%d\n",day,night);
 }
+#include "front_light.inc"
 void smoke(SDL_Renderer* r) {
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
+    materialCheck(r,root/"relight",false);
+    cleanTrialReplays(root/"relight");
+    std::filesystem::remove(root/"relight"/"front.ini");
+    std::filesystem::remove(root/"relight");
     stabilityCheck(root);
     legacyReplayCheck(root);
     fieldCommandCheck(r,root,false);

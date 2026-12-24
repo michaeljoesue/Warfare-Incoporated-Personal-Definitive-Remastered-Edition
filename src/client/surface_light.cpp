@@ -1,0 +1,320 @@
+#include "surface_light.hpp"
+#include "structure_art.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <cstring>
+#include <sstream>
+#include <locale>
+#include <string_view>
+#ifdef WI_LIGHT_DXIL
+#include "wi_light_dxil.h"
+#endif
+
+namespace wi::basin::ui {
+namespace fs=std::filesystem;
+SDL_Renderer* fieldRenderer(SDL_Window* w,bool software) {
+    if (software) return SDL_CreateRenderer(w,"software");
+#ifdef WI_LIGHT_DXIL
+    if (!SDL_getenv("SDL_RENDER_DRIVER")) {
+        SDL_PropertiesID props=SDL_CreateProperties();
+        SDL_SetStringProperty(props,SDL_PROP_RENDERER_CREATE_NAME_STRING,"gpu");
+        SDL_SetPointerProperty(props,SDL_PROP_RENDERER_CREATE_WINDOW_POINTER,w);
+        SDL_SetStringProperty(props,SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING,"direct3d12");
+        SDL_Renderer* r=SDL_CreateRendererWithProperties(props);
+        SDL_DestroyProperties(props);
+        if (r) return r;
+        SDL_ClearError();
+    }
+#endif
+    return SDL_CreateRenderer(w,nullptr);
+}
+#ifdef WI_LIGHT_DXIL
+// D3D can accept a shader object yet fail when the full graphics pipeline
+// links it to SDL's vertex stage. Verify both texture and uniform reads on
+// a private target once, before opting into the wet-mask terrain atlas.
+static bool checkPass(SDL_Renderer* r,const Pipeline& p) {
+    Tex7 dst(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,4,4),SDL_DestroyTexture);
+    Tex7 src(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,2,2),SDL_DestroyTexture);
+    const SDL_Color value{43,151,204,255};
+    const SDL_Color pixels[]{value,value,value,value};
+    auto* prior=SDL_GetRenderTarget(r);
+    SDL_Color color{};
+    SDL_GetRenderDrawColor(r,&color.r,&color.g,&color.b,&color.a);
+    if (!dst || !src || !SDL_UpdateTexture(src.get(),nullptr,pixels,8) || !SDL_SetRenderTarget(r,dst.get())) return false;
+    LightArgs args{};
+    args.layout[3]=1;args.sun.z=1;
+    bool ok=SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) && p.bind(r,args) &&
+        SDL_RenderTexture(r,src.get(),nullptr,nullptr);
+    SDL_SetGPURenderState(r,nullptr);
+    auto* read=ok?SDL_RenderReadPixels(r,nullptr):nullptr;
+    SDL_Color sample{};
+    ok=read && SDL_ReadSurfacePixel(read,1,1,&sample.r,&sample.g,&sample.b,&sample.a) &&
+        std::abs(int(sample.r)-value.r)<3 && std::abs(int(sample.g)-value.g)<3 && std::abs(int(sample.b)-value.b)<3;
+    SDL_DestroySurface(read);
+    SDL_SetRenderTarget(r,prior);
+    SDL_SetRenderDrawColor(r,color.r,color.g,color.b,color.a);
+    return ok;
+}
+#endif
+Pipeline::Pipeline(SDL_Renderer* r) {
+#ifdef WI_LIGHT_DXIL
+    if (std::string_view(SDL_GetRendererName(r))!="gpu") return;
+    device=SDL_GetGPURendererDevice(r);
+    if (!device || !(SDL_GetGPUShaderFormats(device)&SDL_GPU_SHADERFORMAT_DXIL)) return;
+    SDL_GPUShaderCreateInfo info{};
+    info.code=wi_light_dxil;
+    info.code_size=sizeof(wi_light_dxil);
+    info.entrypoint="main"; info.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;
+    info.format=SDL_GPU_SHADERFORMAT_DXIL;
+    info.num_samplers=1;
+    info.num_uniform_buffers=1;
+    shader=SDL_CreateGPUShader(device,&info);
+    if (shader) {
+        SDL_GPURenderStateCreateInfo state{};
+        state.fragment_shader=shader;
+        pass=SDL_CreateGPURenderState(r,&state);
+    }
+    if (pass && !checkPass(r,*this)) {
+        SDL_DestroyGPURenderState(pass);
+        pass=nullptr;
+    }
+    if (!pass) SDL_Log("Material fallback: %s",SDL_GetError());
+#else
+    (void)r;
+#endif
+}
+Pipeline::~Pipeline() {
+    if (pass) SDL_DestroyGPURenderState(pass);
+    if (shader) SDL_ReleaseGPUShader(device,shader);
+}
+bool Pipeline::bind(SDL_Renderer* r,const LightArgs& args) const {
+    return pass && SDL_SetGPURenderStateFragmentUniforms(pass,0,&args,sizeof(args)) &&
+           SDL_SetGPURenderState(r,pass);
+}
+namespace {
+constexpr std::size_t budget=96*1024*1024;
+const char* slotName(int k) {
+    switch (k) {
+    case generator:return "generator";
+    case hq:return "yard";
+    case hrc:return "barracks";
+    case vts:return "warfactory";
+    default:return "";
+    }
+}
+float unit(float v) { return std::clamp(v,0.f,1.f); }
+float sq(float v) { return v*v; }
+Uint8 film(float x) {
+    const float d=std::max(0.f,x-.65f);
+    return Uint8(255*std::sqrt(unit(std::min(x,.65f)+.35f*d/(d+.35f)))+.5f);
+}
+// Reduced-cost CPU lighting for software output and drivers without DXIL.
+SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
+    if (!p->a) return {};
+    const auto ns=p[n],orm=p[2*n*n],em=p[2*n*n+n];
+    float nx=ns.r/127.5f-1,ny=ns.g/127.5f-1,nz=ns.b/127.5f-1;
+    const float norm=1/std::sqrt(nx*nx+ny*ny+nz*nz);
+    nx*=norm;ny*=norm;nz*=norm;
+    const float z=ns.a*f.layout[2]/255;
+    y+=z*.61566f;
+    float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
+    const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
+    const float rough=orm.g/255.f,metal=orm.b/255.f;
+    float rgb[3]{};
+    for (int c=0;c<3;++c) {
+        base[c]=sq(base[c]+(f.team[c]*(.34f+1.25f*luma)-base[c])*(orm.a/255.f));
+        rgb[c]=base[c]*(.26f+.14f*unit(nz))*orm.r/255*f.sky[c]+f.sky[3];
+    }
+    auto light=[&](float u,float v,float w,float gain,const float* tint) {
+        const float diffuse=nx*u+ny*v+nz*w;
+        if (diffuse<=0 || gain<=0) return;
+        v+=.61566f;w+=.78801f;
+        const float cosine=unit((nx*u+ny*v+nz*w)/std::sqrt(std::max(.0001f,u*u+v*v+w*w)));
+        const float specular=sq(1/(1+(1-cosine)*(9+180*sq(1-rough))))*(2.2f-rough);
+        for (int c=0;c<3;++c)
+            rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+specular*(.04f*(1-metal)+base[c]*metal));
+    };
+    const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
+    light(f.sun.x,f.sun.y,f.sun.z,f.sun.power,tint);
+    for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
+        auto& q=f.lamps[i];
+        const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
+        if (d2*q[3]>=1) continue;
+        const float inv=1/std::sqrt(d2);
+        light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
+    }
+    const float gain=2.5f*f.gates[em.a];
+    return {film(rgb[0]+gain*sq(em.r/255.f)),film(rgb[1]+gain*sq(em.g/255.f)),
+            film(rgb[2]+gain*sq(em.b/255.f)),p->a};
+}
+}
+bool SurfaceFrame::read(const fs::path& path) {
+    std::error_code ec;
+    auto length=fs::file_size(path,ec);
+    if (ec || length>18*1024*1024) return false;
+    std::ifstream in(path,std::ios::binary);
+    in.imbue(std::locale::classic());
+    char id[4]{};
+    int total;
+    if (!in.read(id,4)) return false;
+    const bool packed=std::string_view(id,4)=="WI7B";
+    if ((!packed && std::string_view(id,4)!="WI7A") ||
+        !(in>>n>>cols>>rows>>span>>ax>>ay>>maxZ>>total) ||
+        n<2 || n>1024 || cols<1 || rows<1 || cols>8 || rows>8 ||
+        !(span>=8 && span<=320 && ax>=0 && ay>=0 && ax<=n && ay<=n && maxZ>0 && maxZ<=256) ||
+        total<0 || total>32) return false;
+    int controls=0,pieces=0;
+    if (packed && (!(in>>controls>>pieces) || controls<0 || controls>24 || pieces<0 || pieces>12)) return false;
+    for (int i=0;i<total;++i) {
+        Socket s{};
+        if (!(in>>s.group>>s.x>>s.y>>s.z>>s.radius>>s.r>>s.g>>s.b>>s.gain) ||
+            s.group<0 || s.group>=(packed?64:16) || !(s.x>=-span && s.x<=span && s.y>=-span && s.y<=span &&
+            s.z>=0 && s.z<=256 && s.radius>0 && s.radius<=256 &&
+            s.r>=0 && s.r<=1 && s.g>=0 && s.g<=1 && s.b>=0 && s.b<=1 && s.gain>=0 && s.gain<=16)) return false;
+        const int flag=packed?32:8;
+        s.ground=(s.group&flag)!=0; s.group&=flag-1;
+        if (s.group>=8+controls) return false;
+        sockets.push_back(s);
+    }
+    for (int i=0;i<controls;++i) {
+        Circuit c{};
+        int count=0;
+        if (!(in>>c.trigger>>c.supply>>c.mask>>c.period>>c.phase>>count) ||
+            c.trigger<0 || c.trigger>12 || c.supply<0 || c.supply>2 || c.mask<0 || c.mask>3 ||
+            c.period<1 || c.period>36000 || c.phase<0 || c.phase>=c.period || count<1 || count>128) return false;
+        c.curve.resize(count);
+        for (float& value:c.curve) if (!(in>>value) || !(value>=0 && value<=4)) return false;
+        circuits.push_back(std::move(c));
+    }
+    for (int i=0;i<pieces;++i) {
+        Part p{};
+        in.width(34);
+        if (!(in>>p.name>>p.front>>p.clock>>p.fps>>p.count>>p.phase) || p.name.empty() ||
+            p.name.size()>32 || p.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos ||
+            p.front<0 || p.front>1 || p.clock<0 || p.clock>1 || p.fps<1 || p.fps>60 ||
+            p.count<1 || p.count>720 || p.phase<0 || p.phase>=p.count) return false;
+        parts.push_back(std::move(p));
+    }
+    if (in.get()!='\n' || in.tellg()<0 || std::uintmax_t(in.tellg())>65536) return false;
+    if (packed && in.peek()=='E') {
+        std::string marker;
+        int lanes=0;
+        in.width(6);
+        if (!(in>>marker>>lanes) || marker!="EXIT" || lanes<1 || lanes>2) return false;
+        thresholds.resize(lanes);
+        for (auto& p:thresholds)
+            if (!(in>>p.x>>p.y) || !(std::abs(p.x)<=span && std::abs(p.y)<=span)) return false;
+        if (in.get()!='\n') return false;
+    }
+    const auto left=length-std::uintmax_t(in.tellg());
+    atlas.resize(4*n*n);
+    if (!packed) {
+        if (left!=std::uintmax_t(16*n*n) || !in.read(reinterpret_cast<char*>(atlas.data()),16*n*n)) return false;
+    } else {
+        // Check IHDR before asking SDL to allocate. Preserve all bytes of
+        // RGBA including the discrete ID stored in emission alpha.
+        if (left<45 || left>std::uintmax_t(17*n*n+65536)) return false;
+        std::vector<Uint8> raw(static_cast<std::size_t>(left));
+        if (!in.read(reinterpret_cast<char*>(raw.data()),std::streamsize(left)) ||
+            std::memcmp(raw.data(),"\x89PNG\r\n\x1a\n\0\0\0\rIHDR",16)!=0) return false;
+        auto sizeAt=[&](int i) { return !raw[i] && !raw[i+1] && raw[i+2]*256+raw[i+3]==2*n; };
+        if (!sizeAt(16) || !sizeAt(20) || raw[24]!=8 || raw[25]!=6) return false;
+        auto* io=SDL_IOFromConstMem(raw.data(),raw.size());
+        using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+        Surface image(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
+        if (!image || image->w!=2*n || image->h!=2*n) return false;
+        if (image->format!=SDL_PIXELFORMAT_RGBA32)
+            image.reset(SDL_ConvertSurface(image.get(),SDL_PIXELFORMAT_RGBA32));
+        if (!image) return false;
+        for (int y=0;y<2*n;++y)
+            std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(image->pixels)+image->pitch*y,8*n);
+    }
+    bool visible=false;
+    for (int j=0;j<n;++j) for (int i=0;i<n;++i) {
+        const int at=j*2*n+i;
+        if (atlas[at+2*n*n+n].a>=8+controls) return false;
+        if (atlas[at].a) visible=true;
+    }
+    return visible;
+}
+bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity) {
+    if (!silhouette) {
+        material::Image alpha(n*n);
+        for (int y=0;y<n;++y) std::copy_n(atlas.data()+2*y*n,n,alpha.data()+y*n);
+        silhouette=material::silhouette(r,alpha,n);
+    }
+    if (gpu) {
+        if (!image) image=material::texture(r,atlas,2*n);
+        const SDL_FRect src{0,0,float(n),float(n)};
+        return image && SDL_SetTextureAlphaModFloat(image.get(),opacity) &&
+               SDL_RenderTexture(r,image.get(),&src,&dst);
+    }
+    if (!software) {
+        software.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,n,n),SDL_DestroyTexture);
+        if (!software || !SDL_SetTextureBlendMode(software.get(),SDL_BLENDMODE_BLEND)) return false;
+    }
+    void* out=nullptr;
+    int pitch=0;
+    if (!SDL_LockTexture(software.get(),nullptr,&out,&pitch)) return false;
+    for (int y=0;y<n;++y) {
+        auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
+        for (int x=0;x<n;++x) row[x]=shade(args,atlas.data()+2*y*n+x,n,(x+.5f)*span/n,(y+.5f)*span/n);
+    }
+    SDL_UnlockTexture(software.get());
+    return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&dst);
+}
+void Materials::scan(const fs::path& base) {
+    root=base/"relight";
+    std::error_code ec;
+    for (int k:{generator,hq,hrc,vts}) mounted[k]=fs::is_directory(root/slotName(k),ec);
+}
+Materials::Frame Materials::get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part) {
+    if (kind<0 || kind>=count || !mounted[kind]) return nullptr;
+    const char* condition=state==0?"normal":state==1?"damaged":"ruin";
+    const std::string folder=std::string(slotName(kind))+"/"+
+        (facing>0?"angle-"+std::to_string(90*facing)+"/":"")+condition+"/"+
+        (part.empty()?"":"parts/"+part+"/");
+    const std::string file=folder+pose;
+    for (int quality:{tier,1,0,2}) {
+        const std::string request=file+"-"+std::to_string(quality)+".wi7";
+        if (unavailable.contains(request)) continue;
+        auto name=request;
+        // WI7R is one local hop, never a path or a recursive reference.
+        for (int hop=0;hop<2;++hop) {
+            for (auto it=cache.begin();it!=cache.end();++it) if ((*it)->name==name) {
+                cache.splice(cache.begin(),cache,it);return cache.front();
+            }
+            const auto path=root/name;
+            std::error_code ec;
+            if (!fs::is_regular_file(path,ec)) { if (hop) ++errors; break; }
+            if (!hop && fs::file_size(path,ec)<80) {
+                std::ifstream ref(path,std::ios::binary);
+                std::string label,target;
+                if ((ref>>label>>target) && label=="WI7R" && target.size()<=40 &&
+                    target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos &&
+                    target.ends_with("-"+std::to_string(quality)) && ref.get()=='\n' && ref.peek()==EOF) {
+                    name=folder+target+".wi7"; continue;
+                }
+            }
+            auto item=std::make_shared<SurfaceFrame>();
+            const auto& d=footprint(kind,facing);
+            if (item->read(path) && item->cols==d.w && item->rows==d.h &&
+                (item->thresholds.empty() || (part.empty() && factory(kind) &&
+                    item->thresholds.size()==std::size_t(kind==hrc?2:1)))) {
+                auto cost=[](const Frame& s){return s->atlas.size()*sizeof(SDL_Color)*3;};
+                while (!cache.empty() && bytes+cost(item)>budget) {
+                    bytes-=cost(cache.back());cache.pop_back();
+                }
+                bytes+=cost(item);
+                item->name=name;
+                cache.push_front(item);return item;
+            }
+            ++errors;
+            break;
+        }
+        unavailable.insert(request);
+    }
+    return nullptr;
+}
+}

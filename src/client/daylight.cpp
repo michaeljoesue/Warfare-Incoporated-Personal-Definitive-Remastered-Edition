@@ -139,7 +139,7 @@ struct Lighting::Buffer {
         const bool yard=v.showArt && v.art.yard.ready();
         for (const auto& a:world.all) {
             if (!a.ready() || a.kind<eagle || a.kind==wall || (a.kind==bullpup && a.service) ||
-                !world.seen(v.side,a)) continue;
+                !world.seen(v.side,a) || v.lighting7.painted(a.id)) continue;
             const auto p=a.place(v.subTick);
             const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
             const float opacity=portable(a.kind)?1.f:placement(world,a,v.subTick);
@@ -233,6 +233,7 @@ struct Lighting::Buffer {
                 for (float s:{-1.f,1.f}) glow(x+s*a.def().w*10,y+16,19,lamp,f*.73f);
             }
         }
+        if (v.lighting7.active()) return; // The same combat lights work at noon and at night.
         for (const auto& e:world.effects) {
             if (ticks<e.start || e.damage>forced) continue;
             const float age=float(ticks-e.due);
@@ -244,7 +245,7 @@ struct Lighting::Buffer {
             }
             if (age<0 || age>=9 || !world.visible(v.side,e.dest)) continue;
             const bool ruin=e.damage==destroyed;
-            const int w0=ruin?spec[e.kind].w:1,h0=ruin?spec[e.kind].h:1;
+            const int w0=ruin?footprint(e.kind,e.facing).w:1,h0=ruin?footprint(e.kind,e.facing).h:1;
             glow(col(e.dest)*32.f+16*w0,row(e.dest)*32.f+16*h0,ruin?75.f:37.f,amber,night*(1-age/9)*(ruin?1.5f:.9f));
         }
     }
@@ -322,7 +323,8 @@ struct Lighting::Buffer {
                     continue;
                 }
                 require(SDL_SetTextureAlphaModFloat(mask.texture.get(),mask.opacity));
-                require(SDL_SetTextureColorMod(mask.texture.get(),tint(s.red,moon.red),
+                if (mask.shaded) require(SDL_SetTextureColorMod(mask.texture.get(),neutral,neutral,neutral));
+                else require(SDL_SetTextureColorMod(mask.texture.get(),tint(s.red,moon.red),
                         tint(s.green,moon.green),tint(s.blue,moon.blue)));
                 require(SDL_RenderTexture(r,mask.texture.get(),nullptr,&mask.bounds));
             }

@@ -14,7 +14,7 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,F visit) {
+template<class W,class F> void fields(W& w,bool oriented,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.delivered,b.spent);
     for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured);
@@ -24,7 +24,10 @@ template<class W,class F> void fields(W& w,F visit) {
     visit(effects);
     if (effects<0 || effects>limit*8) return;
     if constexpr (!std::is_const_v<W>) w.effects.resize(effects);
-    for (auto& e:w.effects) visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage,e.from);
+    for (auto& e:w.effects) {
+        visit(e.kind,e.side,e.origin,e.dest,e.start,e.due,e.end,e.target,e.damage,e.from);
+        if (oriented) visit(e.facing);
+    }
     int marks=int(w.scars.size());
     visit(marks);
     if (marks<0 || marks>scarMax) return;
@@ -50,6 +53,7 @@ template<class W,class F> void fields(W& w,F visit) {
         // which is also the default cycle for an idle or working yard.
         if (a.kind==hq) visit(a.yard.delay,a.yard.pose,a.yard.ready);
         else visit(a.dispatch,a.recruit,a.exitFrom);
+        if (oriented) visit(a.facing,a.exitFacing,a.cancelTick);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
         visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
@@ -95,7 +99,8 @@ bool sane(const World& w) {
         for (int n:{b.trained,b.builtCount,b.kills,b.lost,b.captured})
             if (n<0 || n>10000000) return false;
     for (const auto& e:w.effects)
-        if (e.kind<0 || e.kind>=count || e.side<0 || e.side>=w.sides() || !valid(e.origin) ||
+        if (e.facing< -1 || e.facing>3 || (e.facing>=0 && !rotatable(e.kind)) ||
+            e.kind<0 || e.kind>=count || e.side<0 || e.side>=w.sides() || !valid(e.origin) ||
             !valid(e.dest) || e.start<0 || e.start>w.ticks+8 || e.due<e.start || e.due>e.start+32 ||
             e.end<=w.ticks || e.end>e.due+corpse || e.from<0 || e.from>=w.serial || e.target<0 || e.target>=w.serial ||
             (e.damage<destroyed || e.damage>placed)) return false;
@@ -110,13 +115,22 @@ bool sane(const World& w) {
             if (cycle.ready>=0 && (cycle.delay || cycle.ready<a.born || cycle.ready>w.ticks ||
                 w.ticks-cycle.ready>100 || !cycle.returning((w.ticks-cycle.ready)*12/5))) return false;
         }
-        if (a.dispatch<0 || a.dispatch>doorCycle || a.recruit< -1 || a.recruit>raider ||
-            (a.dispatch && a.kind!=hrc) ||
-            (a.recruit>=0 ? !a.dispatch || a.dispatch>doorOpen+1 : a.dispatch && a.dispatch<=doorOpen) ||
-            (a.exitFrom!=-1 && (!valid(a.exitFrom) || a.kind>raider || a.next>=0 ||
-              a.born<0 || w.ticks-a.born>=walkOut ||
-              !valid(a.pos) || row(a.pos)!=row(a.exitFrom)+spec[hrc].h ||
-              col(a.pos)<col(a.exitFrom) || col(a.pos)>=col(a.exitFrom)+spec[hrc].w))) return false;
+        if (a.kind<0 || a.kind>=count || a.facing< -1 || a.facing>3 ||
+            (a.facing>=0 && !rotatable(a.kind) && !(a.kind==dominion && a.action==settling)) ||
+            a.exitFacing< -1 || a.exitFacing>3 || (a.exitFacing>=0 && a.exitFrom<0) ||
+            a.cancelTick< -1 || (a.cancelTick>=0 && (a.kind!=vts || a.facing<0 ||
+                a.cancelTick>w.ticks || w.ticks-a.cancelTick>=4))) return false;
+        if (a.dispatch<0 || a.dispatch>a.cycleTicks() || a.recruit< -1 ||
+            (a.dispatch && a.kind!=hrc && !(a.kind==vts && a.facing>=0)) ||
+            (a.recruit>=0 && (a.kind==hrc?a.recruit>raider:a.recruit<eagle || a.recruit>dominion)) ||
+            (a.recruit>=0 ? !a.dispatch || a.dispatch>a.openAt()+1 : a.dispatch && a.dispatch<=a.openAt())) return false;
+        if (a.exitFrom!=-1) {
+            if (!valid(a.exitFrom) || !portable(a.kind) || a.next>=0 || !valid(a.pos) ||
+                a.born<0 || a.born>w.ticks || w.ticks-a.born>=a.crossing()) return false;
+            if (a.kind>=eagle) {
+                if (a.exitFacing<0 || a.pos!=apron(vts,a.exitFrom,a.exitFacing).cells[0]) return false;
+            } else if (!apron(hrc,a.exitFrom,a.exitFacing).contains(a.pos)) return false;
+        }
         if (a.id<1 || a.id>=w.serial || !ids.insert(a.id).second || a.kind<0 || a.kind>=count ||
             !w.active(a.side) || !valid(a.pos) || a.hp<1 || a.hp>a.def().hp ||
             a.dir<0 || a.dir>7 || a.action<idle || a.action>settling || a.n<0 || a.n>queueMax ||
@@ -177,6 +191,17 @@ bool sane(const World& w) {
             if (a.work<0 || a.work>full || a.paid!=int(std::int64_t(cost(k))*a.work/full)) return false;
         } else if (a.work || a.paid) return false;
     }
+    std::array<bool,tiles> buildings{},lanes{};
+    for (const auto& a:w.all) if (a.alive() && !portable(a.kind)) {
+        for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x)
+            buildings[offset(a.pos,x,y)]=true;
+    }
+    for (const auto& a:w.all) if (a.alive() && factory(a.kind) && a.facing>=0)
+        for (int p:apron(a.kind,a.pos,a.facing)) {
+            if (!valid(p) || buildings[p] || lanes[p] || w.rock[p] || w.ore[p] ||
+                (!w.land.empty() && w.land[p]=='=')) return false;
+            lanes[p]=true;
+        }
     // One building under way per side.
     for (int side=0;side<w.sides();++side) {
         int yards=0;
@@ -186,31 +211,34 @@ bool sane(const World& w) {
     return w.safe();
 }
 }
-// One layout for every world. Older saves held research, the Surveillance
-// Center, the two agents, the Command Center and the Replicator, and are no
-// longer read.
+// Preserve byte-for-byte BASIN-13 replay snapshots until a directional
+// actor or effect exists. BASIN-14 adds headings and the factory cancel clock.
 std::string encode(const World& w) {
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out<<w.sides()<<' ';
-    fields(w,[&](auto... x){ ((out<<x<<' '),...); });
+    const bool oriented=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a) {
+        return a.id && (a.facing>=0 || a.exitFacing>=0);
+    }) || std::any_of(w.effects.begin(),w.effects.end(),[](const Effect& e){return e.facing>=0;});
+    fields(w,oriented,[&](auto... x){ ((out<<x<<' '),...); });
     out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return "BASIN-13 "+std::to_string(digest(data))+"\n"+data;
+    return (oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
-    if (bytes.substr(0,pos)!="BASIN-13 "+std::to_string(digest(data))) return false;
+    const bool oriented=bytes.starts_with("BASIN-14 ");
+    if (bytes.substr(0,pos)!=(oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     int sides=0;
     if (!(in>>sides) || (sides<2 || sides>maxSides)) return false;
     w.team.resize(std::size_t(sides));
-    fields(w,[&](auto&... x){ ((in>>x),...); });
+    fields(w,oriented,[&](auto&... x){ ((in>>x),...); });
     bool hasLand=false;
     if (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) || !w.light.validAt(w.ticks)) return false;
     if (hasLand) {
@@ -228,7 +256,7 @@ bool incompatibleSave(const std::filesystem::path& file) {
     char header[17]{};
     if (!in.getline(header,sizeof(header),' ')) return false;
     const std::string version(header);
-    return (version.starts_with("BASIN-") && version!="BASIN-13") ||
+    return (version.starts_with("BASIN-") && version!="BASIN-13" && version!="BASIN-14") ||
            (version.starts_with("MATCH-") && version!="MATCH-4" && version!="MATCH-5");
 }
 bool read(const std::filesystem::path& file,World& w) {

@@ -184,7 +184,7 @@ Color cliff(Color ground,const Palette& p,const Contour& mass,float x,float y,in
     if (inward<.3f) c=blend(c,p.face,136);
     return blend(ground,shade(c,shard+grit/2),opacity);
 }
-Color channel(Color c,const Palette& p,float depth,int a,int b,int grit) {
+Color channel(Color c,const Palette& p,float depth,int a,int b,int grit,int& wet) {
     const float bend=std::sin(a*.15f+b*.18f)+.65f*std::cos(a*.31f-b*.27f);
     depth+=bend+grit*.09f;
     if (depth< -4) return c;
@@ -195,9 +195,10 @@ Color channel(Color c,const Palette& p,float depth,int a,int b,int grit) {
     if (crest>.83f && flow>.62f) pool=blend(pool,0xd2f3eb,68);
     auto bank=shade(p.bank,grit);
     if (depth>-.5f && depth<.9f) bank=blend(bank,0xf2fcff,134);
-    return blend(c,blend(bank,pool,int((depth+.7f)*108)),int((depth+4)*94));
+    wet=clamp(int((depth+.7f)*108));
+    return blend(c,blend(bank,pool,wet),int((depth+4)*94));
 }
-Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const std::vector<Color>& grain) {
+Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const std::vector<Color>& grain,bool wetMask) {
     const auto& p=palettes[int(b)];
     const char surface=world.surface(index);
     const Neighbours near(world,index);
@@ -209,11 +210,12 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
         const float x=i-15.5f,y=j-15.5f;
         auto c=grain[(t%swatch)*swatch+a%swatch];
         const int grit=int(seed(a,t)%25)-12;
-        if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit);
+        int wet=0;
+        if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit,wet);
         if (stone.any) c=cliff(c,p,stone,x,y,a,t,grit);
         if (surface=='+' || diagonal.count) c=road(c,p,near,diagonal,surface=='+',x,y,grit);
         if (surface=='=') c=bridge(c,a,t,near,horizontal,grit);
-        out[j*stride+i]=c;
+        out[j*stride+i]=wetMask && surface!='=' && wet?(c&0xffffffu)|(Uint32(255-wet)<<24):c;
     }
     // Flat, darker minimap colours keep the subpixel markers legible,
     // particularly against snow. No fine grain under moving markers.
@@ -229,13 +231,14 @@ struct Terrain::Layer {
     std::array<Uint32,tiles> mini{};
     std::array<char,tiles> last{};
     std::vector<Color> scratch;
-    bool refresh(SDL_Renderer* r,const World& world,Biome biome) {
+    bool masked=false;
+    bool refresh(SDL_Renderer* r,const World& world,Biome biome,bool wetMask) {
         std::array<char,tiles> next{};
         int x0=width,x1=-1,y0=height,y1=-1;
         for (int i=0;i<tiles;++i) {
             next[i]=world.surface(i);
             if (next[i]=='=' && world.horizontalBridge(i)) next[i]='H';
-            if (next[i]==last[i]) continue;
+            if (masked==wetMask && next[i]==last[i]) continue;
             x0=std::min(x0,col(i)); x1=std::max(x1,col(i));
             y0=std::min(y0,row(i)); y1=std::max(y1,row(i));
         }
@@ -255,7 +258,7 @@ struct Terrain::Layer {
         scratch.resize(region.w*region.h);
         for (int y=y0;y<=y1;++y) for (int x=x0;x<=x1;++x) {
             auto* start=scratch.data()+((y-y0)*region.w+x-x0)*edge;
-            mini[cell(x,y)]=paintTile(start,region.w,world,cell(x,y),biome,grain);
+            mini[cell(x,y)]=paintTile(start,region.w,world,cell(x,y),biome,grain,wetMask);
         }
         // Lock only the dirty rectangle. The returned pitch belongs to SDL,
         // which may keep the entire atlas behind a small updated rectangle.
@@ -269,14 +272,15 @@ struct Terrain::Layer {
         SDL_UnlockTexture(texture.get());
         if (!writable) return false;
         if (scratch.size()>256*1024) std::vector<Color>().swap(scratch);
+        masked=wetMask;
         last=next;
         return true;
     }
 };
-bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible) {
+bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible,bool wetMask) {
     auto& layer=layers.at(int(biome));
     if (!layer) layer=std::make_shared<Layer>();
-    if (!layer->refresh(r,world,biome)) return false;
+    if (!layer->refresh(r,world,biome,wetMask)) return false;
     // Software renderers can scale the entire map before clipping it. At
     // 300% that would be 6144 x 6144 even in a small window. Snap to whole
     // tiles so camera motion and rounding retain the same sample grid.

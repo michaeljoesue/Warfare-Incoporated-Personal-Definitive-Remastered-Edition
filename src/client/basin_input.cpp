@@ -34,7 +34,7 @@ void View::present(float fraction) {
     display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
-    const auto at=a.display(world.ticks,subTick);
+    const auto at=lighting7.display(a,world.ticks,subTick);
     const auto b=base();
     return {float(b.x+at.x),float(b.y+at.y)};
 }
@@ -165,6 +165,7 @@ void View::step() {
     subTick=0;
     const int prior=world.result;
     match.step(rules);
+    if (!probe && !world.all.empty()) lighting7.advance(world);
     watch();
     for (const auto& line:match.news) { tell(line); until+=3000; }
     if (!prior && world.result) {
@@ -216,6 +217,7 @@ bool View::restore(bool backup) {
     return true;
 }
 void View::recordFromHere() {
+    lighting7.marks.clear();
     // A load starts a new timeline. Do not reuse the previous alert cooldown.
     alerts={}; voices.clear();
     tape.clear(); checkpoints.clear(); overflow=replayOk=autoSaved=false;
@@ -298,7 +300,7 @@ std::vector<Item> View::items() {
                 if (queued>1) detail+="   X"+std::to_string(queued);
             }
         }
-        list.push_back({k,spec[k].name,detail,progress,held});
+        list.push_back({k,footprint(k,rules>=Rules::facings?0:-1).name,detail,progress,held});
     };
     if (!tab) {
         for (int k:{generator,processor,hrc,vts,warehouse,gatling,rocket}) add(k);
@@ -306,7 +308,7 @@ std::vector<Item> View::items() {
         for (int k:{guard,trooper,raider,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion}) add(k);
     } else if (tab==2) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
-            list.push_back({k,k==hq?"YARD":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
+            list.push_back({k,k==hq?"YARD":footprint(k,rules>=Rules::facings?0:-1).name,k<hrc?"UNIT":"STRUCTURE"});
     } else if (page && match.free()) {
         list={{waterBrush,"RIVER","BLOCKED"},{bridgeBrush,"BRIDGE","ON WATER"},
               {roadBrush,"ROAD","LINKS TO ROADS"},{addRock,"CLIFF","BLOCKED"},
@@ -324,6 +326,7 @@ std::vector<Item> View::items() {
     return list;
 }
 void View::clearTool() {
+    rotation=0; wheelRemainder=0;
     directive=0;
     tool=-1;
     brush=assault=drag=false;
@@ -346,7 +349,7 @@ void View::choose(int k) {
         // resumes it from hold.
         if (const int busy=world.building(side)) {
             const auto* yard=world.get(busy);
-            if (world.finished(side) && yard->queue[0]==k) { tool=k; selected={busy}; tell("CLICK WHERE IT GOES   /   RIGHT CLICK KEEPS IT"); return; }
+            if (world.finished(side) && yard->queue[0]==k) { tool=k; selected={busy}; tell(placementFacing()>=0?"WHEEL TO ROTATE   /   CLICK TO BUILD":"CLICK WHERE IT GOES   /   RIGHT CLICK KEEPS IT"); return; }
         }
         const int yard=world.producer(side,k,world.building(side));
         if (const auto* error=world.order(yard,k)) { tell(error); return; }
@@ -361,7 +364,7 @@ void View::choose(int k) {
     if (world.resume(side,k)) { tell("RESUMED   /   RIGHT CLICK HOLDS"); return; }
     if (const auto* lock=world.requirement(side,k)) { tell(lock); return; }
     auto* a=focus();
-    const int id=world.producer(side,k,a?a->id:0);
+    const int id=world.producer(side,k,a?a->id:0,rules);
     if (const auto* error=world.order(id,k)) tell(error);
     else { selected={id}; say(k<eagle?"HumanResourceCenterRecruit":"VehicleTransportStationManufacture"); tell("ORDER QUEUED   /   RIGHT CLICK HOLDS, AGAIN CANCELS ONE"); }
 }
@@ -369,16 +372,16 @@ void View::apply(int p) {
     if (!valid(p) || tool<0) return;
     if (tool==unfold) {
         auto* a=focus();
-        const auto* error=world.settleAt(a?a->id:0,p);
+        const auto* error=world.settleAt(a?a->id:0,p,placementFacing());
         if (error) { tell(error); return; }
         respond(*a,"Move"); tool=-1; tell("DEPLOYING THERE"); return;
     }
     if (!brush) {
-        if (const auto* error=world.place(side,p)) { tell(error); return; }
+        if (const auto* error=world.place(side,p,placementFacing())) { tell(error); return; }
         selected={world.at(p)}; tool=-1; tell("BUILDING PLACED"); return;
     }
     if (tool<count) {
-        const int id=world.spawn(side,tool,p);
+        const int id=world.spawn(side,tool,p,placementFacing());
         if (!id) { tell("CHECK SPACE, EXITS AND FIELD LIMIT"); return; }
         selected={id};
         if (tool==bullpup) world.get(id)->action=seek;
@@ -585,16 +588,28 @@ void View::event(const SDL_Event& e) {
         }
     }
     const auto modifiers=SDL_GetModState();
-    if (!report && !help && !leave && !confirm && look(e)) return;
+    const bool field=!report && !help && !leave && !confirm;
+    const bool rotate=e.type==SDL_EVENT_MOUSE_WHEEL && field && !reviewing() && placingBuilding();
+    SDL_Event input=e;
+    if (rotate) {
+        if (placementFacing()<0 || !std::isfinite(e.wheel.y)) return;
+        const float delta=e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-e.wheel.y:e.wheel.y;
+        wheelRemainder+=std::clamp(delta,-64.f,64.f);
+        const int steps=int(wheelRemainder);
+        wheelRemainder-=float(steps);
+        if (!(steps%4)) return;
+        input.wheel.y=float(steps%4);
+        input.wheel.direction=SDL_MOUSEWHEEL_NORMAL;
+    } else if (field && look(e)) return;
     // A repeated key that closes a modal panel must play back as well.
-    const bool record=key || (e.type==SDL_EVENT_KEY_DOWN && (help || report || leave || confirm)) ||
+    const bool record=rotate || key || (e.type==SDL_EVENT_KEY_DOWN && (help || report || leave || confirm)) ||
         e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
     if (record && !reviewing() && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
-        if (tape.size()<replayLimit) tape.push_back({world.ticks,e,modifiers,subTick,cam,screen});
+        if (tape.size()<replayLimit) tape.push_back({world.ticks,input,modifiers,subTick,cam,screen});
         else if (!overflow) { overflow=true; tell("REPLAY RECORDING LIMIT"); }
     }
-    process(e,modifiers);
+    process(input,modifiers);
 }
 void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
     if (e.type==SDL_EVENT_WINDOW_FOCUS_LOST) { paused=true; scrolling=grabbing=drag=false; return; }
@@ -620,6 +635,11 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
     if (reviewing()) {
         if (code==SDLK_ESCAPE || (left && (inside(x,y,24,18,40,50) || inside(rx,y,panel,20,192,48)))) wish=openMenu;
         if (code==SDLK_F7 || (left && inside(rx,y,panel,144,344,52))) report=true;
+        return;
+    }
+    if (e.type==SDL_EVENT_MOUSE_WHEEL && placementFacing()>=0 && rules>=Rules::clearance) {
+        rotation=(rotation+4+int(e.wheel.y))%4;
+        tell("FACING "+std::to_string(rotation*90)+" DEG   /   WHEEL TO ROTATE");
         return;
     }
     const bool sunlight=key && !e.key.repeat && code==SDLK_F12;
@@ -692,6 +712,11 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_F) command(advanceOrder);
         if (code==SDLK_D) command(deployOrder);
         if (code==SDLK_M) command(mineOrder);
+        if (code==SDLK_R && (rules>=Rules::clearance?placingBuilding():placementFacing()>=0)) {
+            // Only pre-wheel recordings use R to turn a placement.
+            if (spectator && rules==Rules::facings) rotation=(rotation+(shift?3:1))%4;
+            return;
+        }
         if (code==SDLK_R) command(repairOrder);
         if (code==SDLK_X) command(cancelOrder);
         if (code==SDLK_H) command(fireMode);

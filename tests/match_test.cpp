@@ -55,7 +55,33 @@ int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=
         if (m.world.ticks%1000==0) {
             check(m.world.safe(),"overlap in a battle");
             Match copy;
-            check(decode(encode(m),copy) && copy==m,"battle save");
+            if (!decode(encode(m),copy) || copy!=m) {
+                World roundtrip;
+                const auto& field=m.world;
+                std::cerr<<"battle save map="<<map<<" seed="<<seed<<" tick="<<field.ticks
+                         <<" decoded="<<decode(encode(field),roundtrip)<<" actors="<<(roundtrip.all==field.all)
+                         <<" effects="<<(roundtrip.effects==field.effects)<<"\n";
+                for (const auto& actor:field.all) if (actor.id && (actor.dispatch || actor.exitFrom>=0 ||
+                    actor.facing>=0 || actor.exitFacing>=0)) {
+                    std::cerr<<"actor "<<actor.id<<" kind="<<actor.kind<<" face="<<actor.facing
+                             <<" exit="<<actor.exitFacing<<" source="<<actor.exitFrom<<" cell="<<actor.pos
+                             <<" next="<<actor.next<<" age="<<field.ticks-actor.born<<" recruit="<<actor.recruit
+                             <<" dispatch="<<actor.dispatch<<"\n";
+                }
+                check(false,"battle save");
+            }
+        }
+    }
+    if (!m.world.result) {
+        const auto& field=m.world;
+        for (int side=0;side<field.sides();++side) {
+            const auto grid=field.grid(side);
+            std::cerr<<"timeout seed="<<seed<<" side="<<side<<" units="<<grid.mobiles
+                     <<" structures="<<grid.structures<<" credits="<<field.team[side].credits<<"\n";
+            for (const auto& u:field.all) if (u.alive() && u.side==side &&
+                 (factory(u.kind) || (portable(u.kind) && grid.mobiles<10)))
+                std::cerr<<"  "<<u.def().name<<" pos="<<u.pos<<" action="<<u.action<<" goal="<<u.goal
+                         <<" dispatch="<<u.dispatch<<" recruit="<<u.recruit<<" work="<<u.work<<" wait="<<u.wait<<"\n";
         }
     }
     if (log) log->finish=m.world.ticks;
