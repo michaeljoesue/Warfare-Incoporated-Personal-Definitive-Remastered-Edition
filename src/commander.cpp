@@ -103,7 +103,7 @@ void Commander::observe(const World& w) {
         if (std::none_of(known.begin(),known.end(),[&](auto& c){return c.id==a.id;})) known.push_back({a.pos,a.kind,a.id});
     }
 }
-int Commander::place(const World& w,int kind) const {
+int Commander::place(const World& w,int kind,int facing) const {
     const int at=home(w);
     if (at<0) return -1;
     // 1 blocks a footprint, 2 only spoils the lane we like to leave around it.
@@ -111,7 +111,8 @@ int Commander::place(const World& w,int kind) const {
     std::vector<const Actor*> base;
     for (int p=0;p<tiles;++p) map[p]=w.rock[p]?1:w.ore[p]?1:0;
     for (const auto& a:w.all) if (a.alive() && !portable(a.kind)) {
-        const int under=a.def().h+int(factory(a.kind) || a.kind==processor)+int(factory(a.kind) || a.kind==processor);
+        const int under=a.def().h+2*int((factory(a.kind) && a.facing<0) || a.kind==processor);
+        if (a.facing>=0) for (int p:apron(a.kind,a.pos,a.facing)) if (valid(p)) map[p]=1;
         for (int y=0;y<under;++y) for (int x=0;x<a.def().w;++x) if (const int p=offset(a.pos,x,y);valid(p)) map[p]=1;
         if (a.side==side && a.ready() && !tower(a.kind)) base.push_back(&a);
     }
@@ -132,14 +133,15 @@ int Commander::place(const World& w,int kind) const {
         const int slide=(count%2?1:-1)*((count+1)/2)*3;
         if (const int p=std::abs(col(to)-col(at))>std::abs(row(to)-row(at))?offset(anchor,0,slide):offset(anchor,slide,0);valid(p)) anchor=p;
     } else if (factory(kind)) anchor=front(w);
-    const int wide=spec[kind].w,high=spec[kind].h+int(factory(kind) || kind==processor),reach=buildReach(kind);
+    const auto& shape=footprint(kind,facing);
+    const int wide=shape.w,high=shape.h+int((factory(kind) && facing<0) || kind==processor),reach=buildReach(kind);
     std::vector<std::pair<int,int>> list;
     for (int p=0;p<tiles;++p) if (far(p,at)<24) {
         const int x=col(p),y=row(p);
         if (x<1 || y<1 || x+wide>=width || y+high+1>=height) continue;
         bool close=false;
         for (const auto* a:base) if (col(a->pos)<x+wide+reach && col(a->pos)+a->def().w>x-reach &&
-            row(a->pos)<y+spec[kind].h+reach && row(a->pos)+a->def().h>y-reach) { close=true; break; }
+            row(a->pos)<y+shape.h+reach && row(a->pos)+a->def().h>y-reach) { close=true; break; }
         if (!close) continue;
         bool open=true; int tight=0;
         for (int j=-1;j<=high && open;++j) for (int i=-1;i<=wide;++i) {
@@ -156,10 +158,10 @@ int Commander::place(const World& w,int kind) const {
     }
     std::sort(list.begin(),list.end());
     for (std::size_t i=0;i<list.size() && i<40;++i)
-        if (w.fits(kind,list[i].second) && w.near(side,list[i].second,kind)) return list[i].second;
+        if (w.fits(kind,list[i].second,0,facing) && w.near(side,list[i].second,kind,facing)) return list[i].second;
     return -1;
 }
-void Commander::build(World& w) {
+void Commander::build(World& w,Rules rules) {
     auto& s=w.team[side];
     for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall)
         if (!a.repair && a.hp*10<a.def().hp*8 && s.credits>300) a.repair=1;
@@ -197,8 +199,11 @@ void Commander::build(World& w) {
     // nowhere left to put it.
     if (busy) {
         if (w.finished(side)) {
-            const int p=place(w,w.get(busy)->queue[0]);
-            if (!valid(p) || w.place(side,p)) w.cancel(busy);
+            const int kind=w.get(busy)->queue[0];
+            int facing=rules>=Rules::facings && rotatable(kind)?0:-1;
+            int p=place(w,kind,facing);
+            while (factory(kind) && facing>=0 && facing<3 && !valid(p)) p=place(w,kind,++facing);
+            if (!valid(p) || w.place(side,p,facing)) w.cancel(busy);
         }
         return;
     }
@@ -233,7 +238,9 @@ void Commander::build(World& w) {
     const int reserve=want==processor && !plant?0:400;
     if (s.credits<(vital?cost(want)/2:cost(want)+reserve)) return;
     if (w.requirement(side,want)) return;
-    if (valid(place(w,want))) w.order(yard->id,want);
+    const int facing=rules>=Rules::facings && rotatable(want)?0:-1;
+    for (int f=facing;f<=(facing>=0 && factory(want)?3:facing);++f)
+        if (valid(place(w,want,f))) { w.order(yard->id,want); break; }
 }
 int Commander::choose(const World& w,int where) {
     const int men=200+infantry,cars=250+vehicles;
@@ -423,7 +430,7 @@ void Commander::think(World& w,Rules rules) {
         for (auto& a:w.all) if (a.ready() && a.side==side && a.n && !a.enabled && (a.kind==hq || factory(a.kind))) a.enabled=1;
     observe(w);
     if (builds) {
-        build(w); train(w,rules); guardBase(w);
+        build(w,rules); train(w,rules); guardBase(w);
         // Mined out: somebody goes to find the next field.
         if (w.ticks/style.pace%16==0) {
             if (dry(w)) for (auto& a:w.all) if (armed(a) && a.side==side && a.action==idle && a.id!=scout) {

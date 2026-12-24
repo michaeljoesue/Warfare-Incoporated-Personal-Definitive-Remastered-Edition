@@ -14,7 +14,6 @@ int dist(int a,int b) { return atlas::square(col(a)-col(b))+atlas::square(row(a)
 bool capturable(const Actor& a) {
     return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=gatling && a.kind!=rocket;
 }
-int reserved(int k) { return spec[k].h+int(factory(k)||k==processor); }
 int source(int k) {
     if (k<=raider) return hrc;
     if (k>=eagle && k<=dominion) return vts;
@@ -63,6 +62,7 @@ int YardCycle::returning(int frame) const {
     return frame<90?270+frame:0;
 }
 void Actor::clearOrders() {
+    if (kind==dominion) facing=-1;
     action=idle; target=0; goal=post=patch=-1; timer=wait=stops=service=ticket=0;
     route={}; orders={}; refs={};
 }
@@ -109,11 +109,13 @@ int World::producer(int side,int k,int preferred) const {
     for (const auto& a:all) if (a.ready() && a.side==side && a.kind==source(k)) {
         if (a.id==preferred) return a.id;
         int load=a.n;
-        if (a.kind==hrc) {
+        if (a.kind==hrc || (a.kind==vts && a.facing>=0)) {
             // Respect explicit selection. For automatic orders, prefer an
             // available queue with a clear bay over a shorter stalled queue.
             bool open=false;
-            for (int x=0;x<a.def().w && !open;++x) open=fits(k,offset(a.pos,x,a.def().h));
+            const auto pad=apron(a.kind,a.pos,a.facing);
+            if (a.kind==vts) open=fits(k,pad.cells[0]);
+            else for (int q:pad) if (fits(k,q)) { open=true; break; }
             const int rank=a.n>=queueMax?2:(!open || !a.enabled);
             load+=rank*(queueMax+2)+int(a.recruit>=0);
         }
@@ -147,34 +149,39 @@ const char* World::requirement(int side,int k) const {
     if ((k==warehouse || k==bullpup) && !first(side,processor)) return "PROCESSOR";
     return nullptr;
 }
-bool World::fits(int k,int p,int ignore) const {
-    if (k<0 || k>=count || !valid(p)) return false;
-    for (int y=0;y<reserved(k);++y) for (int x=0;x<spec[k].w;++x) {
-        const int q=offset(p,x,y);
+bool World::fits(int k,int p,int ignore,int facing) const {
+    if (k<0 || k>=count || !valid(p) || facing< -1 || facing>3 || (facing>=0 && !rotatable(k))) return false;
+    auto clear=[&](int q) {
         if (!valid(q) || rock[q] || (!portable(k) && (ore[q] || (!land.empty() && land[q]=='=')))) return false;
         if (protectedCell(q,ignore)) return false;
         for (const auto& a:all) if (a.alive() && a.id!=ignore) {
             if (a.covers(q)) return false;
-            if (!portable(k) && row(q)==row(a.pos)+a.def().h && reserved(a.kind)>a.def().h &&
-                col(q)>=col(a.pos) && col(q)<col(a.pos)+a.def().w) return false;
+            if (!portable(k) && apron(a.kind,a.pos,a.facing).contains(q)) return false;
         }
-    }
+        return true;
+    };
+    const auto& d=footprint(k,facing);
+    for (int y=0;y<d.h;++y) for (int x=0;x<d.w;++x)
+        if (!clear(offset(p,x,y))) return false;
+    for (int q:apron(k,p,facing)) if (!clear(q)) return false;
     return true;
 }
-bool World::near(int side,int pos,int k) const {
+bool World::near(int side,int pos,int k,int facing) const {
+    if (!valid(pos) || k<0 || k>=count) return false;
+    const auto& d=footprint(k,facing);
     // Towers may stand one tile further out, but never extend the base.
     const int r=buildReach(k);
     for (const auto& a:all) if (a.ready() && a.side==side && !portable(a.kind) && !tower(a.kind))
-        if (col(a.pos)<col(pos)+spec[k].w+r && col(a.pos)+a.def().w>col(pos)-r &&
-            row(a.pos)<row(pos)+spec[k].h+r && row(a.pos)+a.def().h>row(pos)-r) return true;
+        if (col(a.pos)<col(pos)+d.w+r && col(a.pos)+a.def().w>col(pos)-r &&
+            row(a.pos)<row(pos)+d.h+r && row(a.pos)+a.def().h>row(pos)-r) return true;
     return false;
 }
-int World::spawn(int side,int k,int pos) {
-    if (!active(side) || !fits(k,pos) || serial>=10000000) return 0;
+int World::spawn(int side,int k,int pos,int facing) {
+    if (!active(side) || !fits(k,pos,0,facing) || serial>=10000000) return 0;
     for (auto& a:all) if (!a.alive()) {
         // Allocate only at stable indices so route requests survive births.
         if (!requests.empty()) requests[&a-all.data()]={};
-        a={}; a.id=serial++; a.kind=k; a.side=side; a.pos=pos; a.hp=spec[k].hp;
+        a={}; a.id=serial++; a.kind=k; a.facing=facing; a.side=side; a.pos=pos; a.hp=spec[k].hp;
         a.oldDir=a.dir=(side==1 || side==2)?6:2; a.turret=a.dir*2; a.born=ticks;
         return a.id;
     }
@@ -183,8 +190,7 @@ int World::spawn(int side,int k,int pos) {
 bool World::paint(int p,int amount) {
     if (!valid(p) || amount< -1 || amount>50 || amount%10>0 || at(p) || protectedCell(p)) return false;
     for (const auto& a:all) if (a.alive() && (a.next==p ||
-        (reserved(a.kind)>a.def().h && row(p)==row(a.pos)+a.def().h &&
-         col(p)>=col(a.pos) && col(p)<col(a.pos)+a.def().w))) return false;
+        apron(a.kind,a.pos,a.facing).contains(p))) return false;
     if (!land.empty()) land[p]='.';
     rock[p]=int(amount<0); ore[p]=vein[p]=std::max(0,amount); return true;
 }
@@ -221,6 +227,7 @@ bool World::cancel(int id) {
     if (a->kind==hq && a->enabled && a->work<duration(a->queue[0])*100) { a->enabled=0; return true; }
     if (a->n>1) { a->queue[--a->n]=0; return true; }
     book(a->side,a->paid,true);
+    if (a->kind==vts && a->facing>=0 && a->work) a->cancelTick=ticks;
     finish(*a);
     a->enabled=1;
     return true;
@@ -237,6 +244,7 @@ int World::hold(int side,int k) {
         b.queue[--b.n]=0; b.repeat=-1; return 2;
     }
     for (auto& b:all) if (making(b) && b.queue[0]==k) {
+        if (b.kind==vts && b.facing>=0 && b.work) b.cancelTick=ticks;
         book(side,b.paid,true); finish(b); b.enabled=1; b.repeat=-1; return 2;
     }
     return 0;
@@ -256,24 +264,24 @@ bool World::finished(int side) const {
     const auto* a=get(building(side));
     return a && a->work>=duration(a->queue[0])*100;
 }
-const char* World::place(int side,int p) {
+const char* World::place(int side,int p,int facing) {
     auto* a=get(building(side));
     if (!a || !finished(side)) return "NOTHING TO PLACE";
     const int k=a->queue[0];
-    if (!fits(k,p)) return "BLOCKED FOOTPRINT";
-    if (!near(side,p,k)) return "BUILD NEAR BASE";
-    const int id=spawn(side,k,p);
+    if (!fits(k,p,0,facing)) return "BLOCKED FOOTPRINT";
+    if (!near(side,p,k,facing)) return "BUILD NEAR BASE";
+    const int id=spawn(side,k,p,facing);
     if (!id) return "FIELD FULL";
     auto* b=get(id);
     ++team[side].builtCount;
-    if (effects.size()<limit*3) effects.push_back({k,side,p,p,ticks,ticks,ticks+buildUp,0,placed});
+    if (effects.size()<limit*3) effects.push_back({k,side,p,p,ticks,ticks,ticks+buildUp,0,placed,0,facing});
     if (k==processor && !release(*b,bullpup)) b->freeMiner=1;
     finish(*a);
     return nullptr;
 }
 void World::signal(const Actor& a,int event) {
     if (effects.size()<limit*3)
-        effects.push_back({a.kind,a.side,a.pos,a.pos,ticks,ticks,ticks+12,0,event});
+        effects.push_back({a.kind,a.side,a.pos,a.pos,ticks,ticks,ticks+12,0,event,0,rotatable(a.kind)?a.facing:-1});
 }
 void World::retire(Actor& a,bool take,int owner) {
     const int prev=a.side;
@@ -289,7 +297,7 @@ void World::retire(Actor& a,bool take,int owner) {
         b.home=b.service=b.ticket=0;
     }
     if (take) {
-        a.dispatch=0; a.recruit=-1; a.yard={};
+        a.dispatch=0; a.recruit=-1; a.yard={}; a.cancelTick=-1;
         a.side=owner; a.repair=a.n=a.paid=a.work=a.freeMiner=0; a.enabled=1;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
         ++team[owner].captured; ++team[prev].lost; ++team[owner].kills; signal(a,taken);
@@ -322,38 +330,46 @@ bool World::deploy(int id,int at) {
     if (!canSettle(id,p)) return false;
     const int side=a->side;
     const int health=std::max(1,a->hp*spec[hq].hp/a->def().hp);
-    *a={}; a->id=id; a->side=side; a->kind=hq; a->pos=p; a->hp=health; a->born=ticks;
+    const int facing=a->facing;
+    *a={}; a->id=id; a->side=side; a->kind=hq; a->facing=facing; a->pos=p; a->hp=health; a->born=ticks;
     signal(*a,expanded);
     return true;
 }
-const char* World::settleAt(int id,int p) {
+const char* World::settleAt(int id,int p,int facing) {
+    if (facing< -1 || facing>3) return "INVALID FACING";
     auto* a=get(id);
     if (!a || a->kind!=dominion) return "SELECT A DOMINION";
     if (!canSettle(id,p)) return "CANNOT DEPLOY THERE";
     stop(*a);
-    a->action=settling; a->post=p; a->goal=offset(p,1,1);
+    a->action=settling; a->facing=facing; a->post=p; a->goal=offset(p,1,1);
     return nullptr;
 }
 int World::release(Actor& a,int k) {
-    for (int i:{1,0,2}) {
-        if (i>=a.def().w) continue;
-        const int id=spawn(a.side,k,offset(a.pos,i,a.def().h));
+    const bool oriented=a.facing>=0 && factory(a.kind);
+    const auto pads=apron(a.kind,a.pos,a.facing);
+    constexpr int priority[]{1,0,2};
+    const int bays=oriented?(a.kind==hrc?2:1):3;
+    for (int lane=0;lane<bays;++lane) {
+        const int i=oriented?lane:priority[lane];
+        const int id=spawn(a.side,k,pads.cells[i]);
         if (!id) continue;
         auto* b=get(id);
         b->dir=b->oldDir=4; b->turret=8;
-        if (a.kind==hrc) {
-            b->exitFrom=a.pos;
-            b->dir=b->oldDir=i==1?4:i==0?5:3;
+        if (a.kind==hrc || oriented) {
+            b->exitFrom=a.pos; b->exitFacing=a.facing;
+            b->dir=b->oldDir=oriented?((a.kind==vts?3:i==0?4:2)+2*a.facing)%8:i==1?4:i==0?5:3;
             b->turret=b->dir*2;
         }
         if (k==bullpup) { b->action=seek; if (a.kind==processor) b->home=a.id; }
         const bool ordered=valid(a.rally) && !direct(id,a.rally);
-        if (a.kind==hrc && (!ordered || b->action==idle ||
+        if ((a.kind==hrc || (oriented && k!=bullpup)) && (!ordered || b->action==idle ||
             (b->action==travel && approach(b->pos,a.rally)!=a.rally))) {
             // A rally can become unusable between setting it and dispatch.
             // Keep the marker for later recruits. Only assign a destination
             // here; the existing walk-out and Atlas handle all movement.
-            const int ahead=offset(b->pos,0,1);
+            const int dx=oriented?int(b->dir>=1 && b->dir<=3)-int(b->dir>=5):0;
+            const int dy=oriented?int(b->dir>=3 && b->dir<=5)-int(b->dir==0 || b->dir==1 || b->dir==7):1;
+            const int ahead=offset(b->pos,dx,dy);
             const int p=approach(b->pos,valid(ahead)?ahead:b->pos,true);
             if (valid(p)) direct(id,p);
             else stop(*b);
@@ -372,15 +388,16 @@ void World::produce(Actor& a) {
     if (a.freeMiner && release(a,bullpup)) a.freeMiner=0;
     // A paid recruit is independent of the next job. Finish the door
     // motion even during a power loss, research or cancellation of the tail.
+    if (a.cancelTick>=0 && ticks-a.cancelTick>=4) a.cancelTick=-1;
     if (a.dispatch) {
-        if (a.recruit>=0 && a.dispatch>=doorOpen) {
+        if (a.recruit>=0 && a.dispatch>=a.openAt()) {
             // Hold the first fully open simulation pose. When a bay
             // clears, the walk still gets the complete open interval.
-            if (!release(a,a.recruit)) { a.dispatch=doorOpen+1; return; }
-            a.dispatch=doorOpen;
+            if (!release(a,a.recruit)) { a.dispatch=a.openAt()+1; return; }
+            a.dispatch=a.openAt();
             a.recruit=-1;
         }
-        if (++a.dispatch>doorCycle) a.dispatch=0;
+        if (++a.dispatch>a.cycleTicks()) a.dispatch=0;
     }
     // The crane returns even after placement, without consuming funds or
     // blocking another order. Start its next pickup only when it is free.
@@ -416,7 +433,7 @@ void World::produce(Actor& a) {
         a.paid=payment;
         if (++a.work<time) return;
     }
-    if (a.kind==hrc) {
+    if (a.kind==hrc || (a.kind==vts && a.facing>=0)) {
         a.dispatch=1; a.recruit=k;
     } else if (!release(a,k)) return;
     finish(a);
@@ -424,7 +441,8 @@ void World::produce(Actor& a) {
 }
 
 bool World::blockedRally(const Actor& barracks,int dest) const {
-    if (barracks.kind!=hrc || !valid(dest)) return false;
+    if ((barracks.kind!=hrc && !(barracks.kind==vts && barracks.facing>=0)) || !valid(dest)) return false;
+    if (barracks.facing>=0 && apron(barracks.kind,barracks.pos,barracks.facing).contains(dest)) return true;
     if (rock[dest]) return true;
     const auto* b=get(at(dest));
     // Keep hostile targets legal and do not reveal hidden occupants.
@@ -514,8 +532,7 @@ int World::approach(int from,int goal,bool parking) const {
                 if (valid(a.next)) occupied[a.next]=1;
                 if (a.exitFrom>=0 && valid(a.goal)) occupied[a.goal]=1;
             }
-            for (int j=0;j<exitRows(a.kind);++j) for (int i=0;i<a.def().w;++i)
-                if (const int q=offset(a.pos,i,a.def().h+j);valid(q)) occupied[q]=1;
+            for (int q:apron(a.kind,a.pos,a.facing,true)) if (valid(q)) occupied[q]=1;
         }
     }
     const auto solid=shut;
@@ -832,7 +849,7 @@ void World::impacts() {
             ++team[a.side].lost;
             if (hostile[i]) ++team[attacker[i]].kills;
             effects.push_back({a.kind,a.side,a.pos,a.pos,ticks,ticks,
-                               ticks+(a.kind<eagle?corpse:portable(a.kind)?20:wreck),0,0});
+                               ticks+(a.kind<eagle?corpse:portable(a.kind)?20:wreck),0,0,0,rotatable(a.kind)?a.facing:-1});
             if (!portable(a.kind)) {
                 // One to four marks, sized to fit the ground it stood on.
                 unsigned roll=unsigned(a.id)*2654435761u^unsigned(ticks)*40503u;
@@ -976,8 +993,8 @@ void World::step(Rules rules) {
     for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a);
     for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) {
         if (a.exitFrom>=0) {
-            if (ticks-a.born<walkOut) continue;
-            a.exitFrom=-1;
+            if (ticks-a.born<a.crossing()) continue;
+            a.exitFrom=a.exitFacing=-1;
         }
         act(a);
     }

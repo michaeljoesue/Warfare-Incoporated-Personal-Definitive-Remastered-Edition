@@ -121,8 +121,7 @@ void World::route(const std::vector<atlas::Request>& intents,Rules rules) {
     atlas::Fleet fleet(ground(*this));
     // Trucks and new units come and go here.
     for (const auto& a:all) if (a.ready() && exitRows(a.kind))
-        for (int y=0;y<exitRows(a.kind);++y) for (int x=0;x<a.def().w;++x)
-            if (const int p=offset(a.pos,x,a.def().h+y);valid(p)) fleet.keepClear(col(p),row(p));
+        for (int p:apron(a.kind,a.pos,a.facing,true)) if (valid(p)) fleet.keepClear(col(p),row(p));
     std::vector<Actor*> units;
     std::vector<atlas::Request> batch;
     // Pullouts persist by serial, never by a roster index which may be

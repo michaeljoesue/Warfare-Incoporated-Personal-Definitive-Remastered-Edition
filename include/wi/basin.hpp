@@ -57,6 +57,39 @@ inline constexpr std::array<Spec,count> spec{{
 }};
 constexpr bool portable(int k) { return k<hrc; }
 constexpr bool factory(int k) { return k==hrc || k==vts; }
+// -1 is a legacy placement. Facing 0..3 is clockwise from the authored view.
+// Footprints and lanes belong to the simulation, never to optional artwork.
+constexpr bool rotatable(int k) { return k==hrc || k==vts || k==generator || k==hq; }
+inline constexpr Spec warFactory=[] {
+    Spec s=spec[vts]; s.w=s.h=4; s.name="WAR FACTORY"; return s;
+}();
+constexpr const Spec& footprint(int k,int facing) {
+    return k==vts && facing>=0?warFactory:spec[k];
+}
+struct Apron {
+    std::array<int,6> cells{};
+    int size=0;
+    auto begin() const { return cells.begin(); }
+    auto end() const { return begin()+size; }
+    bool contains(int p) const { return valid(p) && std::find(begin(),end(),p)!=end(); }
+};
+// Only the chosen direction reserves space. The first entries are landing
+// cells (near then far for infantry), the last two vehicle cells are lanes.
+inline Apron apron(int k,int pos,int facing,bool parking=false) {
+    Apron a;
+    if (!factory(k) && k!=processor) return a;
+    const auto& d=footprint(k,facing);
+    auto add=[&](int x,int y) {
+        for (int i=0;i<facing;++i) { int t=x; x=d.w-1-y; y=t; }
+        a.cells[a.size++]=offset(pos,x,y);
+    };
+    if (facing<0 || !factory(k)) {
+        for (int y=0;y<1+int(parking && k==processor);++y)
+            for (int x=0;x<d.w;++x) add(x,d.h+y);
+    } else if (k==hrc) { add(2,3); add(3,2); }
+    else { add(4,4); add(3,4); add(4,3); }
+    return a;
+}
 // Space for units walking out and for trucks docking at a processor.
 constexpr int exitRows(int k) { return k==processor?2:int(factory(k)); }
 constexpr bool constructible(int k) { return (k>=hrc && k<=warehouse && k!=hq) || k==gatling || k==rocket; }
@@ -94,7 +127,7 @@ enum Event { destroyed,shot,forced,built,taken,expanded,salvaged,wounded,placed 
 constexpr int buildUp=25;
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
-    int from=0;
+    int from=0,facing=-1;
     bool operator==(const Effect&) const=default;
 };
 // Dispatch is 63 samples at 30 Hz. A recruit enters the field during
@@ -120,7 +153,12 @@ struct Actor {
     int wait=0,stops=0,enabled=1;
     int last=-1;
     int dispatch=0,recruit=-1,exitFrom=-1;
-    bool exitBlocked() const { return recruit>=0 && dispatch>doorOpen; }
+    int facing=-1,exitFacing=-1; // Placement and walk-out headings are independent.
+    int cancelTick=-1;
+    int openAt() const { return kind==vts?16:doorOpen; }
+    int cycleTicks() const { return kind==vts?43:doorCycle; }
+    int crossing() const { return kind>=eagle?13:walkOut; }
+    bool exitBlocked() const { return recruit>=0 && dispatch>openAt(); }
     YardCycle yard;
     int credit=0,oldDir=2,ticket=0,service=0,receipt=0,repeat=-1,born=0;
     // pos is always the cell under the hull and next the one it will stop
@@ -133,7 +171,15 @@ struct Actor {
     Spot display(int ticks,double fraction) const {
         auto p=place(fraction);
         if (exitFrom<0) return p;
-        const double t=std::clamp((ticks-born+fraction)/walkOut,0.,1.);
+        const double t=std::clamp((ticks-born+fraction)/crossing(),0.,1.);
+        if (exitFacing>=0) {
+            // Start just inside the wall on the axis of the assigned bay.
+            const int widthPx=kind>=eagle?128:96;
+            const double x=col(exitFrom)*32.,y=row(exitFrom)*32.;
+            const double u=std::clamp(p.x-x,16.,double(widthPx-16));
+            const double v=std::clamp(p.y-y,16.,double(widthPx-16));
+            return {std::lerp(x+u,p.x,t),std::lerp(y+v,p.y,t)};
+        }
         // Near threshold on the centred 111 px canvas. Keep the reserved
         // landing cell stationary for Atlas while the sprite walks out.
         return {std::lerp(col(exitFrom)*32.+50,p.x,t),std::lerp(row(exitFrom)*32.+69,p.y,t)};
@@ -168,7 +214,7 @@ struct Actor {
     }
     bool alive() const { return id>0 && hp>0; }
     bool ready() const { return alive(); }
-    const Spec& def() const { return spec[kind]; }
+    const Spec& def() const { return footprint(kind,facing); }
     bool covers(int p) const;
     int range(int p) const;
     bool operator==(const Actor&) const=default;
@@ -217,8 +263,8 @@ struct Daylight {
 };
 // Playback chooses the rules of the recording. A normal game, including a
 // resumed save, always uses current rules. Values are stable on disk in V2.
-enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5 };
-inline constexpr Rules currentRules=Rules::flow;
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6 };
+inline constexpr Rules currentRules=Rules::facings;
 struct World {
     Daylight light;
     int ticks=0,serial=1,regrowth=0;
@@ -279,10 +325,10 @@ struct World {
     int constructionPace(int side) const;
     int building(int side) const;
     bool finished(int side) const;
-    const char* place(int side,int pos);
-    bool fits(int kind,int pos,int ignore=0) const;
-    bool near(int side,int pos,int kind) const;
-    int spawn(int side,int kind,int pos);
+    const char* place(int side,int pos,int facing=-1);
+    bool fits(int kind,int pos,int ignore=0,int facing=-1) const;
+    bool near(int side,int pos,int kind,int facing=-1) const;
+    int spawn(int side,int kind,int pos,int facing=-1);
     const char* order(int id,int kind,int pos=-1);
     const char* direct(int id,int dest,bool append=false,bool attackMove=false);
     bool cancel(int id);
@@ -295,7 +341,7 @@ struct World {
     bool sell(int id);
     bool deploy(int id,int at=-1);
     // Drive to a chosen site and unfold there. at is the HQ's north-west tile.
-    const char* settleAt(int id,int at);
+    const char* settleAt(int id,int at,int facing=-1);
     bool canSettle(int id,int at) const;
     bool erase(int id);
     bool paint(int pos,int amount);

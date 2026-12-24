@@ -326,6 +326,7 @@ std::vector<Item> View::items() {
     return list;
 }
 void View::clearTool() {
+    rotation=0;
     directive=0;
     tool=-1;
     brush=assault=drag=false;
@@ -371,16 +372,16 @@ void View::apply(int p) {
     if (!valid(p) || tool<0) return;
     if (tool==unfold) {
         auto* a=focus();
-        const auto* error=world.settleAt(a?a->id:0,p);
+        const auto* error=world.settleAt(a?a->id:0,p,placementFacing());
         if (error) { tell(error); return; }
         respond(*a,"Move"); tool=-1; tell("DEPLOYING THERE"); return;
     }
     if (!brush) {
-        if (const auto* error=world.place(side,p)) { tell(error); return; }
+        if (const auto* error=world.place(side,p,placementFacing())) { tell(error); return; }
         selected={world.at(p)}; tool=-1; tell("BUILDING PLACED"); return;
     }
     if (tool<count) {
-        const int id=world.spawn(side,tool,p);
+        const int id=world.spawn(side,tool,p,placementFacing());
         if (!id) { tell("CHECK SPACE, EXITS AND FIELD LIMIT"); return; }
         selected={id};
         if (tool==bullpup) world.get(id)->action=seek;
@@ -694,6 +695,11 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
         if (code==SDLK_F) command(advanceOrder);
         if (code==SDLK_D) command(deployOrder);
         if (code==SDLK_M) command(mineOrder);
+        if (code==SDLK_R && placementFacing()>=0) {
+            rotation=(rotation+(shift?3:1))%4;
+            tell("FACING "+std::to_string(rotation*90)+" DEG   /   R TO ROTATE");
+            return;
+        }
         if (code==SDLK_R) command(repairOrder);
         if (code==SDLK_X) command(cancelOrder);
         if (code==SDLK_H) command(fireMode);

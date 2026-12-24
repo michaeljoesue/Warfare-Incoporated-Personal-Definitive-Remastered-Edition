@@ -62,11 +62,11 @@ private:
     int roll(int n);
     bool dry(const World& w) const;
     void observe(const World& w);
-    void build(World& w);
+    void build(World& w,Rules rules);
     void train(World& w,Rules rules);
     void guardBase(World& w);
     void campaign(World& w,Rules rules);
-    int place(const World& w,int kind) const;
+    int place(const World& w,int kind,int facing=-1) const;
     int choose(const World& w,int factory);
     int home(const World& w) const;
     int front(const World& w) const;

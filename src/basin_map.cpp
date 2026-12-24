@@ -64,8 +64,11 @@ std::string layout(const World& w) {
     if (w.light!=Daylight{}) out<<"light "<<w.light.start<<' '<<w.light.minutes<<'\n';
     for (int p=0;p<tiles;++p) if (w.vein[p])
         out<<"ore "<<col(p)<<' '<<row(p)<<' '<<w.ore[p]<<' '<<w.vein[p]<<'\n';
-    for (const auto& a:w.all) if (a.ready())
-        out<<"unit "<<a.side<<' '<<a.def().image<<' '<<col(a.pos)<<' '<<row(a.pos)<<'\n';
+    for (const auto& a:w.all) if (a.ready()) {
+        out<<"unit "<<a.side<<' '<<a.def().image<<' '<<col(a.pos)<<' '<<row(a.pos);
+        if (rotatable(a.kind) && a.facing>=0) out<<" face "<<90*a.facing;
+        out<<'\n';
+    }
     return out.str();
 }
 bool parse(const std::string& bytes,World& out) {
@@ -134,7 +137,14 @@ bool parse(const std::string& bytes,World& out) {
             }
             started=true;
             if (kind<0) { if (fields>>extra) return false; continue; }
-            const int id=w.spawn(side,kind,cell(x,r));
+            int facing=-1;
+            if (fields>>extra) {
+                int angle=-1;
+                if (!rotatable(kind) || op!="unit" || extra!="face" || !(fields>>angle) ||
+                    angle<0 || angle>270 || angle%90) return false;
+                facing=angle/90;
+            }
+            const int id=w.spawn(side,kind,cell(x,r),facing);
             if (!id) return false;
             if (kind==bullpup) w.get(id)->action=seek;
         } else return false;

@@ -205,6 +205,52 @@ void building() {
     check(owed>0 && w.erase(id) && w.team[0].credits==before && !w.building(0),"a lost yard keeps nothing");
     std::cout<<"BASIN build=yard place=3tiles+tower4 hold=ok refund=ok pace=original towers=power\n";
 }
+void rotatedFactories() {
+    const int p=cell(18,18);
+    constexpr int nearBay[]{cell(20,21),cell(17,20),cell(18,17),cell(21,18)};
+    constexpr int vehicleBay[]{cell(22,22),cell(17,22),cell(17,17),cell(22,17)};
+    for (int f=0;f<4;++f) for (int kind:{hrc,vts}) {
+        World w;
+        const int unit=kind==hrc?guard:eagle;
+        const auto lanes=apron(kind,p,f);
+        check(lanes.cells[0]==(kind==hrc?nearBay[f]:vehicleBay[f]),"rotated landing");
+        check(!w.fits(kind,p,0,4) && !w.fits(kind,p,0,-2),"invalid angle");
+        check(w.spawn(0,generator,cell(4,4),f)!=0,"power");
+        const int id=w.spawn(0,kind,p,f);
+        check(id && w.get(id)->def().w==(kind==hrc?3:4),"oriented footprint");
+        for (int cellId:lanes)
+            check(!w.paint(cellId,-1) && !w.fits(wall,cellId) && w.fits(unit,cellId),"reserved apron");
+        auto file=std::filesystem::temp_directory_path()/"wi-rotated-factory.map";
+        World loaded;
+        check(writeMap(file,w) && readMap(file,loaded) &&
+              loaded.get(loaded.first(0,kind))->facing==f,"directional map");
+        std::filesystem::remove(file);
+        check(!w.order(id,unit) && !w.order(id,unit),"two orders");
+        w.team[0].credits=cost(unit);
+        run(w,duration(unit));
+        auto& b=*w.get(id);
+        check(b.recruit==unit && b.dispatch==1 && !w.team[0].credits,"paid at zero credits");
+        int block=w.spawn(0,guard,lanes.cells[0]);
+        int far=kind==hrc?w.spawn(0,guard,lanes.cells[1]):0;
+        run(w,b.openAt()+1);
+        check(block && b.exitBlocked() && !w.team[0].trained,"hold at open door");
+        resume(w,3);
+        check(w.erase(far?far:block),"unblock one bay");
+        w.step();
+        const int landing=lanes.cells[far?1:0];
+        const auto* a=w.get(w.at(landing));
+        check(a && a->kind==unit && a->exitFrom==p && a->exitFacing==f &&
+              b.recruit<0 && !b.work && w.team[0].trained==1,"single paid release");
+        check(encode(w).starts_with("BASIN-14 "),"extended encoding");
+        resume(w,16);
+        run(w,50);
+        check(w.safe() && !b.dispatch && w.team[0].trained==1 && !w.at(landing),"Atlas clears bay");
+    }
+    World w;
+    check(w.spawn(0,vts,p) && !w.at(offset(p,3,3)) && encode(w).starts_with("BASIN-13 "),"old factory");
+    check(!w.fits(hrc,cell(0,0),0,2) && w.fits(hrc,cell(0,0),0,0),"only selected side reserved");
+    std::cout<<"T07.1 facings=4 dual-exit=ok factory=4x4 map=ok saves=ok Atlas=ok\n";
+}
 void barracksDoor() {
     World w;
     const int power=w.spawn(0,generator,cell(3,3)),id=w.spawn(0,hrc,cell(6,3));
@@ -961,7 +1007,7 @@ void originalRules() {
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(rotatedFactories),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),CASE(layoutSymmetry),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)
