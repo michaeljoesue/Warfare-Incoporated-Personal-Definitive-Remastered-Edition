@@ -165,7 +165,7 @@ struct View {
     void present(float fraction);
     SDL_FPoint point(const Actor& a) const;
     SDL_FPoint radarPoint(const Actor& a) const {
-        const auto p=a.display(world.ticks,subTick);
+        const auto p=lighting7.display(a,world.ticks,subTick);
         constexpr float ratio=float(miniScale)/tile;
         return {miniX+float(p.x)*ratio,miniY+float(p.y)*ratio};
     }

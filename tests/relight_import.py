@@ -110,8 +110,20 @@ class ImportTest(unittest.TestCase):
         self.assertTrue((path/"parts/fan/frame-1-0.wi7").is_file())
         self.assertTrue((path/"parts/grille/idle-2.wi7").is_file())
 
+    def test_threshold_and_socket_override(self):
+        self.config.update(slot="barracks", grid=[3, 3], thresholds={"near": [32, 20], "far": [21, 31]})
+        self.config["fixtures"] = [dict(self.frame["sockets"][0], id="door")]
+        self.frame["sockets"] = [dict(id="door", xyz=[4, 5, 6])]
+        self.convert()
+        file = self.out/"relight/barracks/normal/idle-1.wi7"
+        header, socket, exit_points, _ = file.read_bytes().split(b"\n", 3)
+        self.assertEqual(header.split()[8], b"1")
+        self.assertEqual([float(v) for v in socket.split()[1:4]], [4, 5, 6])
+        self.assertEqual(exit_points.split()[:2], [b"EXIT", b"2"])
+        self.assertEqual([float(v) for v in exit_points.split()[2:]], [32, 20, 21, 31])
+
     def test_invalid_extensions(self):
-        for change in (dict(circuits=[dict(name="grid")]),
+        for change in (dict(thresholds={"near": [0, 0]}), dict(circuits=[dict(name="grid")]),
                        dict(circuits=[dict(name="test", period=0)]),
                        dict(parts=[dict(name="../x", frames=[self.frame])]),
                        dict(parts=[dict(name="fan", clock="age", count=2,

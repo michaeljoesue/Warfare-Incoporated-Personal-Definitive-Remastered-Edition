@@ -225,6 +225,20 @@ void rotatedFactories() {
         check(writeMap(file,w) && readMap(file,loaded) &&
               loaded.get(loaded.first(0,kind))->facing==f,"directional map");
         std::filesystem::remove(file);
+        // An exhausted vein under an exit must not grow back into it
+        // and turn a legal late-game save into a blocked placement.
+        const int bay=lanes.cells[0];
+        w.vein[bay]=50;
+        int neighbour=-1;
+        for (int x:{-1,1}) for (int y:{-1,1}) {
+            const int q=offset(bay,x,y);
+            if (!w.at(q) && !lanes.contains(q)) neighbour=q;
+        }
+        check(valid(neighbour) && w.paint(neighbour,50),"neighbouring ore");
+        w.regrow();
+        check(!w.ore[bay],"active apron remains clear of ore");
+        resume(w,1);
+        check(w.paint(neighbour,0),"ore cleanup");
         check(!w.order(id,unit) && !w.order(id,unit),"two orders");
         w.team[0].credits=cost(unit);
         run(w,duration(unit));

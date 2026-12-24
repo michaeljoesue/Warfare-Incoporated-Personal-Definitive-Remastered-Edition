@@ -229,7 +229,7 @@ void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color
     }
 }
 // Ruins and placement previews take the same route, including Dominion deployment.
-void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool ghost) {
+void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool ghost,int facing=-1) {
     const auto& art=v.art;
     const int state=ghost?0:2;
     const bool power=ghost && !art.shortage[side];
@@ -249,9 +249,10 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
         preview.kind=k; preview.side=side; preview.facing=v.placementFacing();
         fallback(c,v,preview,x,y,factionColor[v.world.banner[side]]);
     } else {
-        const float w=32.f*spec[k].w,h=32.f*spec[k].h;
+        const auto& shape=footprint(k,facing);
+        const float w=32.f*shape.w,h=32.f*shape.h;
         c.box(x+5,y+9,w-10,h-17,0x373737);
-        for (int i=0;i<spec[k].w;++i) {
+        for (int i=0;i<shape.w;++i) {
             c.box(x+8+32*i,y+12+7*(i%2),16,h-38,0x555452);
             c.box(x+10+32*i,y+h-22,12,8,0x25292c);
         }
@@ -421,8 +422,8 @@ void effects(Canvas& c,const View& v,Pass pass) {
                 Actor ruin{};
                 ruin.kind=e.kind; ruin.facing=e.facing; ruin.side=e.side; ruin.pos=e.dest;
                 if (building && v.showArt && v.lighting7.object(c.r,v,ruin,u-16,t-16)) continue;
-                if (e.kind==hq || e.kind==generator || e.kind==hrc) {
-                    structurePose(c,v,e.kind,u-16,t-16,e.side,false);
+                if (e.kind==hq || e.kind==generator || e.kind==hrc || (e.kind==vts && e.facing>=0)) {
+                    structurePose(c,v,e.kind,u-16,t-16,e.side,false,e.facing);
                 } else if (v.showArt && building && e.kind!=wall) {
                     v.art.harmed=v.art.closing=false;
                     v.art.show(c.r,e.kind,2,0,u-16,t-16,v.world.banner[e.side]);
@@ -720,7 +721,7 @@ void overlay(Canvas& c,const View& v) {
             "DRAG SELECT   SHIFT ADD   "+v.hint(wi::ui::selectAll)+" ALL   CTRL+0-9 GROUP",
             "RIGHT CLICK MOVE OR ATTACK    SHIFT ADD WAYPOINT",
             "YARD BUILDS, THEN PLACE   BARRACKS / VTS TRAIN",
-            "M MINE   D DEPLOY YARD   H HOLD FIRE   R REPAIR",
+            "R ROTATE SITE OR REPAIR   D DEPLOY   M MINE   H HOLD FIRE",
             v.hint(wi::ui::attack)+" ADVANCE   G GUARD OR ESCORT   P PATROL",
             "RIGHT CLICK JOB TO HOLD, AGAIN TO CANCEL ONE",
             "SELECT A FACTORY THEN RIGHT CLICK FOR RALLY",
@@ -948,7 +949,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const auto list=items();
         if (hover<int(list.size()) && list[hover].k<count) {
             const auto& item=list[hover];
-            const auto& d=spec[item.k];
+            const auto& d=footprint(item.k,rules>=Rules::facings?0:-1);
             tip=std::string(d.name)+"   "+to_string(d.price)+" CR   HP "+to_string(d.hp)+
                 (d.speed?"   MOVE "+to_string(d.speed):"   POWER "+to_string(d.watts))+
                 (d.range?"   RANGE "+to_string(d.range):"");

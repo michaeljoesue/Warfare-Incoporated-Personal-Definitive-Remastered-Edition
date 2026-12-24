@@ -43,6 +43,7 @@ struct Relight {
     int surfaces() const;
     int rejected() const;
     bool painted(int id) const;
+    Actor::Spot display(const Actor&,int ticks,double fraction) const;
     bool terrain(SDL_Renderer*,int biome,bool begin) const;
     bool active() const { return mode!=LightMode::classic; }
 };

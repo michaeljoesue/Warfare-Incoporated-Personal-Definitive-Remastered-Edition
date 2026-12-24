@@ -56,6 +56,13 @@ both can fall back to idle. A part only appears in states it supplies.
 List moving sockets on the corresponding part frame. Plain parts draw
 over the base in order, then the exiting unit, then all front parts.
 Keep each state, part and its references together when staging.
+
+Optional "thresholds":{"near":[32,21],"far":[21,32]} on barracks or
+"thresholds":{"vehicle":[48,48]} on warfactory gives projected offsets
+from the footprint centre (game pixels, +Y down) for the start of the
+walk. This is visual only. The rotated simulation owns landing cells.
+Give a static fixture an "id" and override xyz or gain in a frame socket
+of the same id. Put animated component sockets on that component only.
 """
 import argparse
 import hashlib
@@ -269,6 +276,37 @@ def components(config):
     return list(records.values())
 
 
+def fixtures(defaults, changes):
+    lamps = list(defaults)
+    known = {label(v["id"]): i for i, v in enumerate(lamps) if "id" in v}
+    require(len(known) == sum("id" in v for v in lamps), "duplicate fixture id")
+    updates = set()
+    for socket in changes:
+        if "id" in socket:
+            identifier = label(socket["id"])
+            require(identifier not in updates, "duplicate socket id")
+            updates.add(identifier)
+            if identifier in known:
+                index = known[identifier]
+                lamps[index] = dict(lamps[index], **socket)
+                continue
+        lamps.append(socket)
+    return lamps
+
+
+def thresholds(config, span):
+    if "thresholds" not in config:
+        return []
+    lanes = {"barracks": ("near", "far"), "warfactory": ("vehicle",)}.get(config["slot"])
+    table = config["thresholds"]
+    require(lanes and isinstance(table, dict) and set(table) == set(lanes), "invalid exit lanes")
+    points = []
+    for name in lanes:
+        x, y = table[name]
+        points.extend([number(x, -span, span), number(y, -span, span)])
+    return [["EXIT", len(lanes), *points]]
+
+
 def pack_frame(rows, raw, size, extended):
     lead = "".join(" ".join(map(str, row))+"\n" for row in rows).encode("ascii")
     require(len(lead) <= (65536 if extended else 4096), "oversize header")
@@ -296,6 +334,8 @@ def build(manifest, output):
     cam = config["camera"]
     require(cam["elevation"] == 52 and cam["roll"] == 0, "expected orthographic 52-degree view")
     span = number(cam["worldSpan"], 8, 320)
+    exits = thresholds(config, span)
+    require(extended or not exits, "WI7A has no thresholds")
     number(cam["unitsPerTile"], 1e-6, 1e6)
     number(cam["floorZ"], -1e6, 1e6)
     z = number(cam["maxZ"], .01, 256)
@@ -333,9 +373,8 @@ def build(manifest, output):
                 folder = folder/"parts"/record[0]
             folder.mkdir(parents=True, exist_ok=True)
             components_here = [] if record else [r for r, states, _ in parts if state in states]
-            lamps = frame.get("sockets", [])
-            if not record:
-                lamps = config.get("fixtures", []) + lamps
+            lamps = fixtures([] if record else config.get("fixtures", []), frame.get("sockets", []))
+            threshold = [] if record or state == "ruin" else exits
             sockets = sockets_for({"sockets": lamps}, span, groups, extended)
             if extended:
                 for lamp in sockets:
@@ -347,7 +386,7 @@ def build(manifest, output):
                 header = [fmt, size, grid, grid, span, u*size, v*size, z, len(sockets)]
                 if extended:
                     header.extend([len(circuits), len(components_here)])
-                blob = pack_frame([header, *sockets, *circuits, *components_here],
+                blob = pack_frame([header, *sockets, *circuits, *components_here, *threshold],
                                   convert(data, size), size, extended)
                 file = folder/f"{pose}-{quality}.wi7"
                 if extended:

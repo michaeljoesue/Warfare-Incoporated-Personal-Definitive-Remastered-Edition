@@ -245,7 +245,7 @@ struct Lighting::Buffer {
             }
             if (age<0 || age>=9 || !world.visible(v.side,e.dest)) continue;
             const bool ruin=e.damage==destroyed;
-            const int w0=ruin?spec[e.kind].w:1,h0=ruin?spec[e.kind].h:1;
+            const int w0=ruin?footprint(e.kind,e.facing).w:1,h0=ruin?footprint(e.kind,e.facing).h:1;
             glow(col(e.dest)*32.f+16*w0,row(e.dest)*32.f+16*h0,ruin?75.f:37.f,amber,night*(1-age/9)*(ruin?1.5f:.9f));
         }
     }

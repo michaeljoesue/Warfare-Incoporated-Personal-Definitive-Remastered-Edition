@@ -32,6 +32,7 @@ struct SurfaceFrame {
     };
     std::vector<Circuit> circuits;
     std::vector<Part> parts;
+    std::vector<SDL_FPoint> thresholds;
     std::string name;
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;

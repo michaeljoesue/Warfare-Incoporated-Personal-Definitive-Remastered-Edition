@@ -34,7 +34,7 @@ void View::present(float fraction) {
     display.subTick=std::clamp((phase+5.f*fraction)/24.f,display.subTick,1.f);
 }
 SDL_FPoint View::point(const Actor& a) const {
-    const auto at=a.display(world.ticks,subTick);
+    const auto at=lighting7.display(a,world.ticks,subTick);
     const auto b=base();
     return {float(b.x+at.x),float(b.y+at.y)};
 }
@@ -300,7 +300,7 @@ std::vector<Item> View::items() {
                 if (queued>1) detail+="   X"+std::to_string(queued);
             }
         }
-        list.push_back({k,spec[k].name,detail,progress,held});
+        list.push_back({k,footprint(k,rules>=Rules::facings?0:-1).name,detail,progress,held});
     };
     if (!tab) {
         for (int k:{generator,processor,hrc,vts,warehouse,gatling,rocket}) add(k);
@@ -308,7 +308,7 @@ std::vector<Item> View::items() {
         for (int k:{guard,trooper,raider,eagle,broadsword,hydra,liberator,cyclops,bullpup,dominion}) add(k);
     } else if (tab==2) {
         for (int k=page*10;k<std::min(int(count),page*10+10);++k)
-            list.push_back({k,k==hq?"YARD":spec[k].name,k<hrc?"UNIT":"STRUCTURE"});
+            list.push_back({k,k==hq?"YARD":footprint(k,rules>=Rules::facings?0:-1).name,k<hrc?"UNIT":"STRUCTURE"});
     } else if (page && match.free()) {
         list={{waterBrush,"RIVER","BLOCKED"},{bridgeBrush,"BRIDGE","ON WATER"},
               {roadBrush,"ROAD","LINKS TO ROADS"},{addRock,"CLIFF","BLOCKED"},
@@ -349,7 +349,7 @@ void View::choose(int k) {
         // resumes it from hold.
         if (const int busy=world.building(side)) {
             const auto* yard=world.get(busy);
-            if (world.finished(side) && yard->queue[0]==k) { tool=k; selected={busy}; tell("CLICK WHERE IT GOES   /   RIGHT CLICK KEEPS IT"); return; }
+            if (world.finished(side) && yard->queue[0]==k) { tool=k; selected={busy}; tell(placementFacing()>=0?"R TO ROTATE   /   CLICK TO BUILD":"CLICK WHERE IT GOES   /   RIGHT CLICK KEEPS IT"); return; }
         }
         const int yard=world.producer(side,k,world.building(side));
         if (const auto* error=world.order(yard,k)) { tell(error); return; }

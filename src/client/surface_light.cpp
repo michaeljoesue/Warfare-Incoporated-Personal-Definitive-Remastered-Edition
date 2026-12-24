@@ -197,6 +197,16 @@ bool SurfaceFrame::read(const fs::path& path) {
         parts.push_back(std::move(p));
     }
     if (in.get()!='\n' || in.tellg()<0 || std::uintmax_t(in.tellg())>65536) return false;
+    if (packed && in.peek()=='E') {
+        std::string marker;
+        int lanes=0;
+        in.width(6);
+        if (!(in>>marker>>lanes) || marker!="EXIT" || lanes<1 || lanes>2) return false;
+        thresholds.resize(lanes);
+        for (auto& p:thresholds)
+            if (!(in>>p.x>>p.y) || !(std::abs(p.x)<=span && std::abs(p.y)<=span)) return false;
+        if (in.get()!='\n') return false;
+    }
     const auto left=length-std::uintmax_t(in.tellg());
     atlas.resize(4*n*n);
     if (!packed) {
@@ -289,7 +299,9 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
             }
             auto item=std::make_shared<SurfaceFrame>();
             const auto& d=footprint(kind,facing);
-            if (item->read(path) && item->cols==d.w && item->rows==d.h) {
+            if (item->read(path) && item->cols==d.w && item->rows==d.h &&
+                (item->thresholds.empty() || (part.empty() && factory(kind) &&
+                    item->thresholds.size()==std::size_t(kind==hrc?2:1)))) {
                 auto cost=[](const Frame& s){return s->atlas.size()*sizeof(SDL_Color)*3;};
                 while (!cache.empty() && bytes+cost(item)>budget) {
                     bytes-=cost(cache.back());cache.pop_back();

@@ -65,9 +65,27 @@ struct Relight::Scene {
     std::unordered_set<int> painted;
     std::vector<Flash> flashes;
     std::vector<Beam> fixtures;
+    struct Door { int pos,facing,side,born; std::vector<SDL_FPoint> points; };
+    std::vector<Door> doors;
     explicit Scene(SDL_Renderer* r):pipeline(r),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)) {}
     void cast(SDL_Renderer*,const View&);
 };
+Actor::Spot Relight::display(const Actor& unit,int ticks,double fraction) const {
+    if (scene && active() && unit.exitFacing>=0 && valid(unit.exitFrom)) {
+        const int kind=unit.kind<eagle?hrc:vts;
+        for (const auto& d:scene->doors) if (d.pos==unit.exitFrom && d.facing==unit.exitFacing &&
+            d.side==unit.side && d.born<=unit.born && d.points.size()==std::size_t(kind==hrc?2:1)) {
+            const auto bay=apron(kind,d.pos,d.facing);
+            const auto& origin=d.points[unit.pos==bay.cells[0] || kind==vts?0:1];
+            const auto landing=unit.place(fraction);
+            const double t=std::clamp((ticks-unit.born+fraction)/unit.crossing(),0.,1.);
+            const double half=footprint(kind,d.facing).w*16.;
+            return {std::lerp(col(d.pos)*32.+half+origin.x,landing.x,t),
+                    std::lerp(row(d.pos)*32.+half+origin.y,landing.y,t)};
+        }
+    }
+    return unit.display(ticks,fraction);
+}
 bool Relight::gpu() const { return active() && scene && scene->pipeline.pass; }
 int Relight::surfaces() const { return active() && scene?int(scene->painted.size()):0; }
 int Relight::rejected() const { return scene?scene->bank.errors:0; }
@@ -100,7 +118,7 @@ void Relight::advance(const World& w) {
     }
     for (const auto& e:w.effects) if (e.damage<=forced && e.kind>=eagle && e.due==w.ticks) {
         const bool ruin=e.damage==destroyed;
-        record(col(e.dest)*32.f+16*(ruin?spec[e.kind].w:1),row(e.dest)*32.f+16*(ruin?spec[e.kind].h:1),0,0,true);
+        record(col(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).w:1),row(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).h:1),0,0,true);
     }
 }
 void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
@@ -110,7 +128,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     if (s.bank.root.empty() && !v.art.audio.empty()) s.bank.scan(v.art.audio.parent_path());
     s.sun=solarDirection(phase);
     s.night=lampLevel(v.art.darkness);
-    s.painted.clear(); s.flashes.clear(); s.fixtures.clear();
+    s.painted.clear(); s.flashes.clear(); s.fixtures.clear(); s.doors.clear();
     const double now=v.world.ticks+double(v.subTick);
     s.seconds=float(std::fmod(now/12.5,4096.));
     for (const auto& e:v.world.effects) {
@@ -118,8 +136,8 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
         const float age=float(now-e.due),elapsed=float(now-e.start);
         const bool ruin=e.damage==destroyed;
         const float x=col(e.origin)*32.f+16,y=row(e.origin)*32.f+16;
-        const float u=col(e.dest)*32.f+16*(ruin?spec[e.kind].w:1);
-        const float t=row(e.dest)*32.f+16*(ruin?spec[e.kind].h:1);
+        const float u=col(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).w:1);
+        const float t=row(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).h:1);
         if (!ruin && elapsed<3 && v.world.visible(v.side,e.origin)) {
             const float len=std::max(.01f,std::hypot(u-x,t-y));
             s.flashes.push_back({{x+13*(u-x)/len,y+13*(t-y)/len,12,30,1,.67f,.27f,.82f*(1-elapsed/3)},-1,e.origin});
@@ -412,6 +430,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         if (!paint(layer)) { if (!drew) scene->fixtures.resize(first); return drew; }
         drew=true;
     }
+    if (!preview && !ruin && a.facing>=0 && !frame->thresholds.empty())
+        scene->doors.push_back({a.pos,a.facing,a.side,a.born,frame->thresholds});
     if (crossing) crossing();
     for (const auto& layer:front) if (!paint(layer)) ++scene->bank.errors;
     if (preview) { scene->fixtures.resize(first); return true; }

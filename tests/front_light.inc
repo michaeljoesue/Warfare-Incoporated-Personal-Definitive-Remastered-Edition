@@ -124,7 +124,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     packed(yard/"parts/fans/frame-1-0.wi7",4,235,0,"");
     putRef(yard/"work-0-0.wi7","idle-0");
     const auto door=assets/"relight/barracks/angle-270/normal";
-    packed(door/"idle-0.wi7",3,15,0,"lintel 1 0 60 1 0\n");
+    packed(door/"idle-0.wi7",3,15,0,"lintel 1 0 60 1 0\nEXIT 2 30 -26 28 -31\n");
     packed(door/"parts/lintel/idle-0.wi7",3,200,0,"");
     const auto rear=assets/"relight/generator/angle-180/damaged";
     packed(rear/"idle-0.wi7",2,10,255,"");
@@ -150,10 +150,15 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     check(on>swatch(lamp,0),"damaged rear entry has a separate pulse");
     lamp.facing=1;
     check(!fx.object(r,v,lamp,160,160),"do not borrow another facing");
-    b::Actor entry{};entry.id=101;entry.kind=b::hrc;entry.hp=250;entry.facing=3;
+    b::Actor entry{};entry.id=101;entry.pos=b::cell(10,10);entry.kind=b::hrc;entry.hp=250;entry.facing=3;
     unsigned under=0;
     check(fx.object(r,v,entry,160,160,false,[&]{under=sample({204,204,8,8});}) &&
           under && sample({204,204,8,8})>under,"threshold precedes foreground");
+    b::Actor recruit{};
+    recruit.kind=b::guard;recruit.exitFrom=entry.pos;recruit.exitFacing=entry.facing;
+    recruit.pos=b::apron(b::hrc,entry.pos,entry.facing).cells[1];
+    const auto start=fx.display(recruit,0,0),land=fx.display(recruit,b::walkOut,0);
+    check(start.x==396 && start.y==337 && land.x==400 && land.y==304,"far threshold interpolates to its lane");
     for (const auto& path:created) fs::remove(path);
     for (const auto& folder:{yard/"parts/fans",door/"parts/lintel",rear})
         for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);

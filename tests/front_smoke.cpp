@@ -587,9 +587,18 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         check(w.building(0) && !w.at(b::cell(x0,y0)),"building in match");
         advanceBy(b::duration(kind));
         check(w.finished(0),"complete in match");
-        item(pageIndex); point(x0,y0);
+        item(pageIndex);
+        if (kind==b::vts) {
+            // The old 3x2 test site now faces an ore field to the south-east.
+            // Reject that blocked apron, then rotate to the open south-west bay.
+            point(x0,y0);
+            check(w.finished(0) && !w.at(b::cell(x0,y0)) && v.tool==b::vts,"ore blocks vehicle exit");
+        }
+        if (b::factory(kind)) key(f,SDLK_R);
+        point(x0,y0);
         const int placed=w.at(b::cell(x0,y0));
         check(placed && w.get(placed)->kind==kind && !w.building(0),"placed in match");
+        if (b::factory(kind)) check(w.get(placed)->facing==1,"quarter turn before replay");
     };
     build(0,b::generator,1,6);
     build(1,b::processor,4,6);
