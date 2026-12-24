@@ -10,7 +10,7 @@ namespace {
 float sat(float x) { return std::clamp(x,0.f,1.f); }
 int at(float x,float y) { return cell(int(std::floor(x/tile)),int(std::floor(y/tile))); }
 float square(float v) { return v*v; }
-struct Flash { Beam light; float age; int seed; };
+struct Flash { Beam light; float age; int seed; int otherOnly=0; };
 constexpr int lifetime=125;
 constexpr int resolution=2;
 Tex7 falloff(SDL_Renderer* r,SDL_BlendMode blend) {
@@ -310,8 +310,7 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
             if (cover>0) ++stats.shade;
         }
     }
-    if (v.lighting7.mode==LightMode::shadows)
-    for (const auto& a:v.world.all) {
+    if (v.lighting7.mode==LightMode::shadows) for (const auto& a:v.world.all) {
         if (indices.contains(a.id)) continue;
         if (!a.alive() || (a.kind==bullpup && a.service) || !v.world.seen(v.side,a)) continue;
         const auto p=a.display(v.world.ticks,v.subTick);
@@ -380,7 +379,7 @@ void Relight::spill(SDL_Renderer* r,const View& v) const {
         puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale);
         puff(r,scene->halo,v.base(),b.x,b.y,b.radius*.26f,c,b.gain*.48f);
     };
-    for (const auto& f:scene->flashes) glow(f.light,.34f+.34f*scene->night);
+    for (const auto& f:scene->flashes) if (!f.otherOnly) glow(f.light,.34f+.34f*scene->night);
     for (const auto& b:scene->fixtures) glow(b,.26f);
 }
 // Particle positions are functions of simulation time. A stopped emitter
@@ -407,7 +406,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     };
     auto plume=[&](const Source& src,int stop) {
         const auto& p=src.fx;
-        if (!w.visible(v.side,at(p.x,p.y))) return;
+        if (stats.particles>=budget || !w.visible(v.side,at(p.x,p.y))) return;
         const bool arc=p.type==4 || p.type==3;
         const bool dust=p.type==5;
         const float life=arc?6.f:dust?13.f:26.f;
@@ -442,23 +441,31 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     // an outlet. Destruction sockets come from the ruin frame if installed.
     for (const auto& e:w.effects) {
         if (e.start>w.ticks || !w.visible(v.side,e.origin)) continue;
-        const bool wreck=e.damage==destroyed;
-        if (!wreck && e.damage!=wounded) continue;
+        const bool ruin=e.damage==destroyed;
+        if (!ruin && e.damage!=wounded && e.damage!=salvaged) continue;
         if (portable(e.kind) || e.kind==wall) continue;
-        const int pos=wreck?e.dest:e.origin;
+        const int pos=ruin?e.dest:e.origin;
         const auto d=footprint(e.kind,e.facing);
         const float x=col(pos)*32.f+16*d.w,y=row(pos)*32.f+16*d.h;
         if (!w.visible(v.side,pos)) continue;
-        if (!wreck && std::any_of(sources.begin(),sources.end(),[&](const Source& s){
+        if (e.damage==salvaged) {
+            for (int j=0;j<4;++j) {
+                const float sx=j&1?1.f:-1.f,sy=j&2?1.f:-1.f;
+                plume({{5,x+sx*12*d.w,y+sy*12*d.h,1,sx*.5f,sy*.5f,.7f,1.4f},0,e.start,unsigned(pos*4+j)},e.start+4);
+            }
+            continue;
+        }
+        if (!ruin && std::any_of(sources.begin(),sources.end(),[&](const Source& s){
             const auto* a=w.get(s.owner);
             return s.fx.type==2 && a && a->pos==pos;
         })) continue;
-        if (wreck && std::any_of(sources.begin(),sources.end(),[&](const Source& s){
+        if (ruin && std::any_of(sources.begin(),sources.end(),[&](const Source& s){
             return s.fx.type==6 && s.owner==pos;
         })) continue;
         plume({{2,x,y-10,28,0,0,1,1},0,e.start,unsigned(pos)},e.start+20);
     }
     for (const auto& s:sources) {
+        if (stats.particles>=budget) break;
         if (s.fx.type==6) {
             auto smoke=s;smoke.fx.type=2;
             plume(smoke,s.born+20);
@@ -627,7 +634,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         auto& site=scene->sites.emplace_back();
         site.start(*frame,a.id,px,py,fade);
         std::size_t cost=0;
-        bool hasArc=false;
+        bool hasArc=false,litArc=false;
         unsigned which=0;
         auto emit=[&](SurfaceFrame::Emitter fx) {
             fx.x+=px;fx.y+=py;
@@ -640,10 +647,16 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             if ((fx.type==0 || fx.type==1) && (!powered || (a.kind!=generator && !gate[7]))) return;
             if ((fx.type==2 || fx.type==3) && !state) return;
             if (fx.type==2) fx.gain*=sat(1.5f-2.f*a.hp/a.def().hp);
-            if (fx.type==5 && fade>=1) return;
+            if (fx.type==5) {
+                if (fade>=1) return;
+                // The final deployment pulse can also signal frame removal.
+                fx.gain*=fade<.22f?1.f:fade>.8f?1.35f:.28f;
+            }
             if (fx.type==6) return; // resolved on the wreck, not on the live structure
             fx.gain*=fx.type==5?1.f:fade;
             scene->sources.push_back({fx,a.id,a.born,seed});
+            if (fx.type==3 && space::mix(seed^unsigned(w.ticks)*101u)%6==0)
+                scene->flashes.push_back({{fx.x,fx.y,fx.z,12,.26f,.62f,1,fx.gain*.63f},-1,a.id});
         };
         for (const auto* stack:{&body,&front}) for (const auto& layer:*stack) {
             site.add(*layer);
@@ -653,10 +666,24 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         site.perimeter();
         // An existing weld light can also locate the nozzle. Do not add
         // another light for it. An explicit moving emitter takes precedence.
-        if (gate[4] && !hasArc) for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
-            for (const auto& b:layer->sockets) if (!hasArc && gate[b.group]>0 &&
-                (b.group==4 || (b.group>=8 && frame->circuits[b.group-8].trigger==4)))
-                emit({4,b.x,b.y,b.z,0,0,1,1});
+        if (gate[4]) {
+            for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
+                for (const auto& b:layer->sockets) if (!litArc && gate[b.group]>0 &&
+                    (b.group==4 || (b.group>=8 && frame->circuits[b.group-8].trigger==4))) {
+                    if (!hasArc) emit({4,b.x,b.y,b.z,0,0,1,1});
+                    // The owner receives its own authored light exactly once.
+                    scene->flashes.push_back({{px+b.x,py+b.y,b.z,b.radius,b.r,b.g,b.b,
+                                              b.gain*gate[b.group]*fade},-1,a.id,a.id});
+                    litArc=true;
+                }
+            if (hasArc && !litArc) {
+                for (const auto& src:scene->sources) if (src.owner==a.id && src.fx.type==4) {
+                    const auto& p=src.fx;
+                    scene->flashes.push_back({{p.x,p.y,p.z,17,.31f,.78f,1,p.gain},-1,a.id});
+                    break;
+                }
+            }
+        }
         if (fade<1 && !site.edge.empty()) {
             for (int i=0;i<4;++i) {
                 const auto p=site.edge[site.edge.size()*i/4];
@@ -694,6 +721,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     for (const auto& flash:scene->flashes) {
         const auto& b=flash.light;
         if (used>=2) break;
+        if (flash.otherOnly && (flash.otherOnly==a.id || preview)) continue;
         if (std::abs(cx-v.base().x-b.x)<b.radius+frame->span*.5f &&
             std::abs(cy-v.base().y-b.y)<b.radius+frame->span*.5f) add(b);
     }

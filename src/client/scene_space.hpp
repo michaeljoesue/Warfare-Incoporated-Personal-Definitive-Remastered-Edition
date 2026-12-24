@@ -89,8 +89,8 @@ struct SunMap {
         const int i=int(std::floor((x+sx*z-left)*.5f)),j=int(std::floor((y+sy*z-top)*.5f));
         return i<0 || i>=w || j<0 || j>=h ? -1:j*w+i;
     }
-    void reset(int x,int y,int width,int height,Sun sun) {
-        left=x;top=y;w=width;h=height;
+    void reset(int x,int y,int cols,int rows,Sun sun) {
+        left=x;top=y;w=cols;h=rows;
         sx=-sun.x/(sun.z+.47f); sy=lift-sun.y*.78801f/(sun.z+.47f);
         data.assign(w*h,{});
     }
@@ -118,6 +118,7 @@ struct SunMap {
                 if (z<0) continue;
                 sum+=shade(s.id,x+.5f,y+.5f,float(z));total+=1;
             }
+            if (sum>0) args.team[3]=1; // enable filtered direct-light attenuation
             args.shade[by*2+bx/4][bx%4]=.76f*sum/std::max(1.f,total);
         }
     }

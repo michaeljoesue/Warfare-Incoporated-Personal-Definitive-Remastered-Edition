@@ -119,8 +119,8 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         created.push_back(file);
     };
     const auto yard=assets/"relight/yard/angle-90/normal";
-    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\nSITE 4 1\n"
-           "-32 -32\n32 -32\n32 32\n-32 32\n5 0 34 1 0 0 1 1\n");
+    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\nSITE 4 2\n"
+           "-32 -32\n32 -32\n32 32\n-32 32\n5 0 34 1 0 0 1 1\n4 0 0 32 0 0 1 1\n");
     packed(yard/"parts/fans/frame-0-0.wi7",4,24,0,"");
     packed(yard/"parts/fans/frame-1-0.wi7",4,235,0,"");
     putRef(yard/"work-0-0.wi7","idle-0");
@@ -166,6 +166,24 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     };
     auto fan0=swatch(crane,0),fan1=swatch(crane,.5f);
     check(fan1>fan0 && !crane.work && fan0==swatch(crane,0),"fan advances while crane is frozen");
+    // Paid tick 80 selects working pose 192. A loss of income suppresses
+    // the arc, but particles already airborne finish their short trajectory.
+    crane.work=8000;crane.paid=b::cost(b::generator)*80/b::duration(b::generator);
+    w.ticks=80;w.team[0].credits=500;
+    f.draw(r);
+    const int hot=fx.counts().particles;
+    check(hot>0,"T07.5 live weld");
+    w.team[0].credits=0;++w.ticks;f.draw(r);
+    check(fx.counts().particles>0,"T07.5 residual sparks");
+    w.ticks+=8;f.draw(r);
+    check(!fx.counts().particles,"T07.5 no new sparks on stall");
+    w.team[0].credits=500;w.fog=1;
+    std::fill(w.sight.begin(),w.sight.end(),0);
+    f.draw(r);
+    check(!fx.counts().particles && !fx.counts().contacts,"T07.5 hidden sources");
+    w.fog=0;crane.work=0;crane.paid=0;w.team[0].credits=0;w.ticks=0;f.draw(r);
+    check(!fx.counts().particles,"T07.5 rewind clears tails");
+    std::printf("T07.5 weld=%d stall=ok fog=ok rewind=ok\n",hot);
     b::Actor lamp{};lamp.id=100;lamp.kind=b::generator;lamp.hp=25;lamp.facing=2;
     w.ticks=1;
     const auto on=swatch(lamp,0);

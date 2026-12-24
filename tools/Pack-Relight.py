@@ -370,6 +370,21 @@ def build(manifest, output):
     require(cam["elevation"] == 52 and cam["roll"] == 0, "expected orthographic 52-degree view")
     span = number(cam["worldSpan"], 8, 320)
     exits = thresholds(config, span)
+    # A supplied contour always wins. Automatically derive one only from
+    # the matching tagged floor mesh in a complete, local master tree.
+    if extended and "foundation" not in config and manifest.parent.parent.name == "T07":
+        import runpy
+        import struct
+        import warnings
+        utility = Path(__file__).with_name("StructureSpace.py")
+        if utility.is_file():
+            try:
+                pad = runpy.run_path(str(utility))["foundation"](manifest, config)
+                if pad:
+                    site_rows({"foundation": pad}, {}, None, "normal", span, True)
+                    config["foundation"] = pad
+            except (OSError, ValueError, IndexError, KeyError, TypeError, StopIteration, OverflowError, struct.error) as exc:
+                warnings.warn(f"Optional apron unavailable, using material heights: {exc}")
     require(extended or not exits, "WI7A has no thresholds")
     number(cam["unitsPerTile"], 1e-6, 1e6)
     number(cam["floorZ"], -1e6, 1e6)

@@ -38,6 +38,45 @@ class ImportTest(unittest.TestCase):
         self.file.write_text(json.dumps(self.config), encoding="utf-8")
         build(self.file, self.out)
 
+    def test_space(self):
+        import struct
+        space = runpy.run_path(str(Path(__file__).resolve().parents[1]/"tools"/"StructureSpace.py"))
+        # A nested, translated apron and a low body. The suspended piece at
+        # Z=24 projects into a lane but is above the 18 px body probe.
+        def square(r, h):
+            return np.float32([[-r,h,-r],[r,h,-r],[r,h,r],[-r,h,-r],[r,h,r],[-r,h,r]])
+        mesh = np.concatenate((square(31, 0), square(28, 1), square(35, 24))).tobytes()
+        nodes = [dict(children=[1,2], translation=[1,0,0]),
+                 dict(mesh=0, extras=dict(T07_layer="apron")), dict(mesh=1)]
+        model = dict(scenes=[dict(nodes=[0])], nodes=nodes,
+                     meshes=[dict(primitives=[dict(attributes=dict(POSITION=i))]) for i in (0,1)],
+                     bufferViews=[dict(buffer=0, byteLength=len(mesh))],
+                     accessors=[dict(bufferView=0, byteOffset=k*72, componentType=5126,
+                                     type="VEC3", count=n) for k,n in [(0,6),(1,12)]])
+        desc = json.dumps(model).encode()
+        desc += b" "*(-len(desc)%4)
+        glb = struct.pack("<4s4I", b"glTF", 2, len(desc)+len(mesh)+28, len(desc), 0x4e4f534a)
+        path = self.folder/"Model3D"/"Occlusion"
+        path.mkdir(parents=True)
+        (path/"Normal.glb").write_bytes(glb+desc+struct.pack("<I4s",len(mesh),b"BIN\0")+mesh)
+        angles = []
+        for angle in (0,90,180,270):
+            cam = dict(self.config["camera"], floorZ=0, unitsPerTile=32)
+            manifest = self.folder/"T07"/str(angle)/"manifest.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps(dict(self.config, angle=angle, camera=cam)))
+            angles.append(dict(degrees=angle, camera=dict(matrix=np.eye(4).tolist()),
+                               bodyAnchor=cam["anchor"], worldSpan=80))
+        (self.folder/"Placement.json").write_text(json.dumps(dict(angles=angles)))
+        profiles = space["measure"](self.folder)
+        cases = list(space["compare"](profiles, profiles))
+        self.assertEqual(len(cases), 192)
+        self.assertEqual(cases[0]["crossSection"], dict(pad=2, base=8, body=8, roof=-6))
+        self.assertEqual(cases[1]["t03Width"], 32)
+        self.assertEqual(cases[1]["tooNarrowForRadii"], [])
+        self.assertEqual(cases[0]["tooNarrowForRadii"], [6,8,9,10])
+        self.assertEqual(len(space["foundation"](manifest, dict(self.config, angle=270, camera=cam))), 4)
+
     def test_environment(self):
         self.config.update(foundation=[[-10,-12],[10,-12],[0,10]],
                            emitters=[dict(type="vent", xyz=[1,2,3], direction=[0,0,.8])])

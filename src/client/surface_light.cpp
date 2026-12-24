@@ -136,9 +136,17 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
             rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+specular*(.04f*(1-metal)+base[c]*metal));
     };
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
-    const int sx=std::min(7,int(x*8/f.layout[1])),sy=std::min(7,int((y-z*.61566f)*8/f.layout[1]));
-    const int cell=std::max(0,sy)*8+std::max(0,sx);
-    light(f.sun.x,f.sun.y,f.sun.z,f.sun.power*(1-f.shade[cell/4][cell%4]),tint);
+    float direct=f.sun.power;
+    if (f.team[3]>0) {
+        const float u=std::clamp(x*8/f.layout[1]-.5f,0.f,7.f);
+        const float v=std::clamp((y-z*.61566f)*8/f.layout[1]-.5f,0.f,7.f);
+        const int l=int(u),r=std::min(l+1,7);
+        auto rowAt=[&](int j) {
+            return std::lerp(f.shade[j*2+l/4][l%4],f.shade[j*2+r/4][r%4],u-l);
+        };
+        direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,7)),v-int(v));
+    }
+    light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
     for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
         auto& q=f.lamps[i];
         const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
@@ -242,13 +250,13 @@ bool SurfaceFrame::read(const fs::path& path) {
         if (!sizeAt(16) || !sizeAt(20) || raw[24]!=8 || raw[25]!=6) return false;
         auto* io=SDL_IOFromConstMem(raw.data(),raw.size());
         using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
-        Surface image(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
-        if (!image || image->w!=2*n || image->h!=2*n) return false;
-        if (image->format!=SDL_PIXELFORMAT_RGBA32)
-            image.reset(SDL_ConvertSurface(image.get(),SDL_PIXELFORMAT_RGBA32));
-        if (!image) return false;
+        Surface decoded(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
+        if (!decoded || decoded->w!=2*n || decoded->h!=2*n) return false;
+        if (decoded->format!=SDL_PIXELFORMAT_RGBA32)
+            decoded.reset(SDL_ConvertSurface(decoded.get(),SDL_PIXELFORMAT_RGBA32));
+        if (!decoded) return false;
         for (int y=0;y<2*n;++y)
-            std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(image->pixels)+image->pitch*y,8*n);
+            std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(decoded->pixels)+decoded->pitch*y,8*n);
     }
     bool visible=false;
     for (int j=0;j<n;++j) for (int i=0;i<n;++i) {

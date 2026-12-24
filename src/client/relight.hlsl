@@ -12,6 +12,18 @@ cbuffer Frame : register(b0,space3) {
     float4 radiance[34];
     float4 shade[16];
 };
+float visibilityAt(uint2 pos) {
+    uint ix=pos.y*8+pos.x;
+    return 1-shade[ix/4][ix%4];
+}
+float sunlight(float2 tc) {
+    if (team.w<.5) return 1;
+    float2 q=clamp(tc*16-.5,0,7);
+    uint2 a=uint2(q),b=min(uint2(7,7),a+1);
+    float2 t=frac(q);
+    return lerp(lerp(visibilityAt(a),visibilityAt(uint2(b.x,a.y)),t.x),
+                lerp(visibilityAt(uint2(a.x,b.y)),visibilityAt(b),t.x),t.y);
+}
 float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
 float3 film(float3 c) {
     // A linear toe preserves midtones. Only compress the highlight shoulder.
@@ -64,9 +76,7 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 p=float3(tc*2*layout.y,normalH.a*layout.z);
     p.y+=p.z*.61566;
     float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb+sky.w;
-    uint2 shadeBin=min(uint2(7,7),uint2(tc*16));
-    uint ix=shadeBin.y*8+shadeBin.x;
-    hdr+=sun.w*(1-shade[ix/4][ix%4])*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
+    hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
     [loop] for(int i=0;i<34;++i) {
         if(radiance[i].w<=0) break;
         float3 delta=lamps[i].xyz-p;
