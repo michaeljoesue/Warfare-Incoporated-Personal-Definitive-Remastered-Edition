@@ -307,6 +307,41 @@ def thresholds(config, span):
     return [["EXIT", len(lanes), *points]]
 
 
+# Optional per-view, per-pose scenery. Coordinates use the same projected
+# anchor/units as sockets. No filename, model or gameplay data in this block.
+EMITTERS = ("exhaust", "vent", "damage", "electric", "weld", "dust", "destruction")
+
+
+def site_rows(config, frame, part, state, span, extended):
+    pad = [] if part else config.get("foundation", [])
+    if "foundation" in frame:
+        require(not part, "foundation belongs to the body")
+        pad = frame["foundation"]
+    fx = frame.get("emitters", None if part else config.get("emitters"))
+    require(isinstance(pad, list) and (not pad or 3 <= len(pad) <= 64), "foundation vertices")
+    if fx is None:
+        fx = []
+    require(isinstance(fx, list) and len(fx) <= 16, "emitter count")
+    if not pad and not fx:
+        return []
+    require(extended, "site data requires WI7B")
+    poly = [[number(x, -span, span), number(y, -span, span)] for x, y in pad]
+    if poly:
+        area = sum(a[0]*b[1]-a[1]*b[0] for a,b in zip(poly, poly[1:]+poly[:1]))
+        require(abs(area) > .01 and len(set(map(tuple, poly))) == len(poly), "degenerate foundation")
+    rows = []
+    for source in fx:
+        kind = source["type"]
+        require(kind in EMITTERS, "unknown emitter type")
+        x, y, z = source["xyz"]
+        dx, dy, dz = [number(v, -1, 1) for v in source.get("direction", [0, 0, 1])]
+        length = math.sqrt(dx*dx+dy*dy+dz*dz)
+        require(length > .001, "zero direction")
+        rows.append([EMITTERS.index(kind), number(x,-span,span), number(y,-span,span),
+                     number(z,0,256), dx/length, dy/length, dz/length, number(source.get("gain",1),0,2)])
+    return [["SITE",len(poly),len(rows)],*poly,*rows]
+
+
 def pack_frame(rows, raw, size, extended):
     lead = "".join(" ".join(map(str, row))+"\n" for row in rows).encode("ascii")
     require(len(lead) <= (65536 if extended else 4096), "oversize header")
@@ -335,6 +370,21 @@ def build(manifest, output):
     require(cam["elevation"] == 52 and cam["roll"] == 0, "expected orthographic 52-degree view")
     span = number(cam["worldSpan"], 8, 320)
     exits = thresholds(config, span)
+    # A supplied contour always wins. Automatically derive one only from
+    # the matching tagged floor mesh in a complete, local master tree.
+    if extended and "foundation" not in config and manifest.parent.parent.name == "T07":
+        import runpy
+        import struct
+        import warnings
+        utility = Path(__file__).with_name("StructureSpace.py")
+        if utility.is_file():
+            try:
+                pad = runpy.run_path(str(utility))["foundation"](manifest, config)
+                if pad:
+                    site_rows({"foundation": pad}, {}, None, "normal", span, True)
+                    config["foundation"] = pad
+            except (OSError, ValueError, IndexError, KeyError, TypeError, StopIteration, OverflowError, struct.error) as exc:
+                warnings.warn(f"Optional apron unavailable, using material heights: {exc}")
     require(extended or not exits, "WI7A has no thresholds")
     number(cam["unitsPerTile"], 1e-6, 1e6)
     number(cam["floorZ"], -1e6, 1e6)
@@ -374,6 +424,7 @@ def build(manifest, output):
             folder.mkdir(parents=True, exist_ok=True)
             components_here = [] if record else [r for r, states, _ in parts if state in states]
             lamps = fixtures([] if record else config.get("fixtures", []), frame.get("sockets", []))
+            site = site_rows(config, frame, record, state, span, extended)
             threshold = [] if record or state == "ruin" else exits
             sockets = sockets_for({"sockets": lamps}, span, groups, extended)
             if extended:
@@ -386,7 +437,7 @@ def build(manifest, output):
                 header = [fmt, size, grid, grid, span, u*size, v*size, z, len(sockets)]
                 if extended:
                     header.extend([len(circuits), len(components_here)])
-                blob = pack_frame([header, *sockets, *circuits, *components_here, *threshold],
+                blob = pack_frame([header, *sockets, *circuits, *components_here, *threshold, *site],
                                   convert(data, size), size, extended)
                 file = folder/f"{pose}-{quality}.wi7"
                 if extended:

@@ -112,10 +112,8 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
     const GeneratorClock gen(live?v.world.ticks-a.born+double(v.subTick):0.);
     const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
     const int blink=yard?crane.blink:gen.blink,cool=yard?crane.cool:gen.cool;
-    const float beacon=live && blink<15?night*(.5f+.5f*std::cos(blink*.39269908f)):0;
-    constexpr float pulse[]{.16f,1,1,.93f,.52f,.1f};
-    static_assert(std::size(pulse)==GeneratorClock::coolPulse);
-    const float door=power && (yard || a.hp*2>=a.def().hp) && cool<GeneratorClock::coolPulse?pulse[cool]:0;
+    const float beacon=live?night*GeneratorClock::beacon(blink):0;
+    const float door=power && (yard || a.hp*2>=a.def().hp)?GeneratorClock::entrance(cool):0;
     const float w=a.def().w*32.f,h=a.def().h*32.f;
     if (yard) {
         for (int i=0;i<3;++i) fan(c,x+29+i*35,y+24,10,-crane.fan*.20943951f);
@@ -240,8 +238,6 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
             site.id=1; site.kind=k; site.facing=v.placementFacing(); site.hp=spec[k].hp; site.side=side; site.born=v.world.ticks;
             if (v.lighting7.object(c.r,v,site,x,y,true)) return;
         }
-        if (k==generator && art.reactor.draw(c.r,x,y,v.world.banner[side],state,0,art.darkness,power,false,ghost,masks)) return;
-        if (k==hq && art.yard.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
         if (k==hrc && art.barracks.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
     }
     if (ghost) {
@@ -258,7 +254,7 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
         }
     }
 }
-bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
+bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
@@ -312,6 +308,10 @@ bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>
     }
     return local;
 }
+bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
+    if (!portable(a.kind) || a.exitFrom>=0) return drawBodyRaw(c,v,a,crossing);
+    return v.lighting7.unit(c.r,v,a,[&]{return drawBodyRaw(c,v,a,crossing);});
+}
 void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealth) {
     const auto center=v.point(a);
     float x=center.x-16,y=center.y-16;
@@ -364,22 +364,6 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         }
     }
 }
-// Smoke, remains and blasts run at the pace their strips were drawn for.
-void smoke(Canvas& c,const View& v,const Effect& e,float x,float y,int puffs) {
-    const auto& d=footprint(e.kind,e.facing);
-    unsigned roll=unsigned(e.origin)*2654435761u^unsigned(e.start)*40503u;
-    auto dice=[&](int n){ roll=roll*1664525u+1013904223u; return int((roll>>9)%unsigned(n)); };
-    const int rise=std::max(1,v.art.length(plume,0)),loop=std::max(1,v.art.length(plume,1));
-    for (;puffs>0;--puffs) {
-        const int late=dice(8),age=v.world.ticks-e.start-late,loops=4+dice(4);
-        const float u=x-16+dice(d.w*32),t=y-16+24+dice(std::max(1,d.h*32-16));
-        if (age<0) continue;
-        if (!v.showArt || !v.art.length(plume,0)) {
-            if (age<40) c.box(u+age*.2f,t-age*.8f,4+age*.2f,4+age*.2f,0x5c5450);
-        } else if (age<rise) v.art.show(c.r,plume,0,0,u,t,0,false,age);
-        else if (age<rise+loop*loops) v.art.show(c.r,plume,1,0,u,t,0,false,age-rise);
-    }
-}
 // Three passes: ground marks, lit foreground effects, and the signal
 // boxes and words, which come after the lighting so the night keeps them
 // readable.
@@ -392,11 +376,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
         const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
         const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
         if (pass==Pass::signals && e.damage<built) continue;
-        if (e.damage==wounded) {
-            if (!ground && v.world.visible(v.side,e.origin))
-                smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(footprint(e.kind,e.facing).w==1?2:1)));
-            continue;
-        }
+        if (e.damage==wounded) continue;
         if (e.damage>=built) {
             if (pass!=Pass::signals || !v.world.visible(v.side,e.dest)) continue;
             // A placed building fades in instead. The yard's finished
@@ -436,7 +416,6 @@ void effects(Canvas& c,const View& v,Pass pass) {
                 }
                 continue;
             }
-            if (building && e.kind!=wall) smoke(c,v,e,u,t,1+(e.origin+e.start)%3);
             if (person) continue;
             const int clip=building && e.kind!=wall?blast:burst;
             if (v.showArt && v.art.length(clip,0)) {
@@ -850,7 +829,9 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         if (b.alive() && world.seen(side,b) && !(b.kind==bullpup && b.service && world.docked(b.home)==b.id)) {
             const int lift=b.exitFrom>=0?10:b.kind<eagle?5:portable(b.kind)?7:b.kind==hrc?43:b.kind==processor?32:
                            b.kind==wall || tower(b.kind)?14:30;
-            order.push_back({point(b).y-(portable(b.kind)?0:16)+2.f*lift,&b});
+            // Resolve profiled buildings before clipping ordinary passers-by.
+            const float depth=point(b).y-(portable(b.kind)?0:16)+2.f*lift;
+            order.push_back({depth-(lighting7.mapped(b.id)?10000.f:0.f),&b});
         }
     std::stable_sort(order.begin(),order.end(),[](auto& one,auto& other){return one.first<other.first;});
     std::array<bool,limit> painted{};

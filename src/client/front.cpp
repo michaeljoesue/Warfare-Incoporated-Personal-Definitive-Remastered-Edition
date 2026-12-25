@@ -254,7 +254,7 @@ void Front::event(const SDL_Event& e) {
             if (e.key.key==SDLK_F8 && (e.key.mod&SDL_KMOD_SHIFT) && !field->report && !field->help &&
                 !field->leave && !field->confirm) {
                 if (!e.key.repeat) {
-                    prefs.lighting=basin::ui::LightMode((int(prefs.lighting)+1)%3);
+                    prefs.lighting=basin::ui::nextLighting(prefs.lighting);
                     storePrefs();
                     auto& viewer=field->playback?*field->playback:*field;
                     viewer.tell(std::string("LIGHTING   /   ")+basin::ui::modeLabel(prefs.lighting));

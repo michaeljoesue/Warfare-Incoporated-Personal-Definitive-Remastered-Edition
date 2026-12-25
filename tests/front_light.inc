@@ -7,7 +7,66 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     using Mode7=lens::LightMode;
     check(lens::solarDirection(.5).x>0 && lens::solarDirection(1.5).x<0 &&
           lens::solarDirection(3).power==0,"solar direction");
+    {
+        fs::create_directories(root);
+        std::ofstream old(root/"front.ini");
+        old<<"WI-FRONT-7 2 3 0 125 0 0";
+        for (auto k:defaults) old<<" "<<k;
+        old<<" 100 50 75 50 75 0\n"; old.close();
+        const auto p=Front(root).prefs;
+        check(p.lighting==Mode7::dynamic && p.speed==2 && p.video==3 && p.size==125 &&
+              !p.alwaysBars && p.gain[5]==0,"old lighting slot migrates without losing preferences");
+        fs::remove(root/"front.ini");
+    }
     Front f(root); choose(f,0); choose(f,3);
+    check(f.prefs.lighting==Mode7::shadows,"new profiles enable the sun caster");
+    f.prefs.lighting=Mode7::dynamic;
+    for (int i=0;i<1140;++i) {
+        const lens::GeneratorClock t(i*12.5/30);
+        int d=std::min(i%60,60-i%60);
+        const float warning=lens::GeneratorClock::beacon(t.blink);
+        const float ice=lens::GeneratorClock::entrance(t.cool);
+        check((warning>0)==(d<8) && (warning==1)==(d==0) && (ice>0)==(i%38<6),"independent lamp periods");
+    }
+    {
+        const auto bank=root/"bank";
+        fs::create_directory(bank);
+        std::string bytes="WI7C 2 2 2 16 1 1 16 0 0 0\nCAST -1 2 512\n";
+        bytes+=std::string(512,'\0');
+        bytes+="RECT 1 0 1 1\n";
+        bytes+=std::string(16,'\0');
+        bytes[bytes.size()-13]='\xff';
+        std::ofstream(bank/"frames.wi7c",std::ios::binary).write(bytes.data(),std::streamsize(bytes.size()));
+        std::ofstream(bank/"frames.idx")<<"WI7C 2\nnormal/idle-0.wi7 normal/idle-0.wi7 0 "<<bytes.size()
+            <<"\nnormal/work-0-0.wi7 normal/idle-0.wi7 0 "<<bytes.size()<<"\n";
+        {
+            lens::Materials::Bank data;
+            std::map<std::string,std::string> refs;
+            lens::SurfaceFrame surface;
+            check(data.load(bank,"yard/",refs) && refs.size()==1 && data.read(refs.begin()->second,surface) &&
+                  surface.atlas[1].a==255 && !surface.atlas[0].a && surface.shiftY==2 &&
+                  surface.columns.size()==256,"bank offsets, crop and aliases");
+            auto broken=bytes.substr(0,bytes.size()-1);
+            std::istringstream shortFrame(broken);
+            lens::SurfaceFrame invalid;
+            check(!invalid.parse(shortFrame,broken.size(),true),"truncated bank frame");
+            lens::space::Site caster;
+            surface.columns[136]={0,14};
+            caster.start(surface,4,30,30,1);
+            for (double phase:{.5,1.5}) {
+                lens::space::SunMap map;
+                map.reset(0,0,32,32,lens::solarDirection(phase));map.project(caster);
+                int left=0,right=0;
+                for (int j=0;j<1024;++j) if (map.data[j].opacity) {
+                    if (j%32<15) ++left;
+                    if (j%32>15) ++right;
+                }
+                check(phase<1?left>right:right>left,"project hidden column across noon");
+            }
+        }
+        fs::remove(bank/"frames.idx");fs::remove(bank/"frames.wi7c");fs::remove(bank);
+        std::printf("T07.14 lamp_samples=1140 bank=ok caster=ok\n");
+    }
     auto& v=*f.field; v.reset(2); v.cam={};
     auto& w=v.world; w.fog=0; w.light={1,0};
     auto& fx=v.lighting7;
@@ -66,11 +125,22 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     const SDL_Rect field{26,98,990,560};
     const auto shaded=sample(field);
     key(f,SDLK_F8,SDL_KMOD_SHIFT); render();
-    check(fx.surfaces()==0 && !fx.gpu(),"classic bypass");
-    key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    check(fx.surfaces()==2 && fx.gpu()==gpu && f.prefs.lighting==Mode7::dynamic &&
+          Front(root).prefs.lighting==Mode7::dynamic,"both settings retain T07");
     check(day==render() && shaded!=sample(field) && w==*before,"T07 mode round trip");
     w.light={3,0}; const auto dark=render();
     check(dark<day && dark>0,"T07 night response");
+    // Solid swatch interior is already shaded. The surrounding terrain
+    // responds to ambient light while the opaque material is untouched.
+    const auto point=v.toScreen(v.point(*w.get(gen)));
+    const SDL_Rect centre{int(point.x)+10,int(point.y)+10,12,12};
+    const SDL_Rect terrain{90,140,16,16};
+    const auto outside=sample(terrain);
+    v.art.nightMasks.clear();
+    v.art.nightMasks.push_back({{},SDL_FRect{float(centre.x-2),float(centre.y-2),16,16}});
+    v.lighting.paint(r,v,lens::sky(3));
+    check(sample(centre)==dark && sample(terrain)<outside,"no second ambient pass on shaded surface");
+    v.art.nightMasks.clear();
     w.fog=1; std::fill(w.sight.begin(),w.sight.end(),0);
     f.draw(r);
     const auto hidden=sample(field);
@@ -91,22 +161,22 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // Synthetic packed frames exercise the actual PNG loader, independent
     // age clock, directional fallback, custom gate and the front layer.
     std::vector<fs::path> created;
-    auto packed=[&](const fs::path& file,int cells,int red,int emission,const std::string& parts) {
+    auto packed=[&](const fs::path& file,int cells,int red,int emission,const std::string& parts,int n=32,int layers=1) {
         fs::create_directories(file.parent_path());
         const auto png=assets/"fixture.png";
-        std::vector<SDL_Color> pixels(64*64);
-        for (int y=0;y<32;++y) for (int x=0;x<32;++x) {
-            const int index=64*y+x;
+        std::vector<SDL_Color> pixels(4*n*n);
+        for (int y=0;y<n;++y) for (int x=0;x<n;++x) {
+            const int index=2*n*y+x;
             pixels[index]={Uint8(red),25,25,255};
-            pixels[index+32]={128,128,255,0};
-            pixels[index+2048]={255,128,0,0};
-            pixels[index+2080]={Uint8(emission),0,0,8};
+            pixels[index+n]={128,128,255,Uint8(cells==4?230:0)};
+            pixels[index+2*n*n]={255,128,0,0};
+            pixels[index+2*n*n+n]={Uint8(emission),0,0,8};
         }
-        auto* img=SDL_CreateSurfaceFrom(64,64,SDL_PIXELFORMAT_RGBA32,pixels.data(),256);
+        auto* img=SDL_CreateSurfaceFrom(2*n,2*n,SDL_PIXELFORMAT_RGBA32,pixels.data(),8*n);
         check(img && SDL_SavePNG(img,png.string().c_str()),"T07.1 encode atlas");
         SDL_DestroySurface(img);
         std::ofstream out(file,std::ios::binary);
-        out<<"WI7B 32 "<<cells<<" "<<cells<<" 64 16 16 32 0 1 "<<int(!parts.empty())<<"\n"
+        out<<"WI7B "<<n<<" "<<cells<<" "<<cells<<" 64 "<<n/2<<" "<<n/2<<" 32 0 1 "<<(parts.empty()?0:layers)<<"\n"
            <<"3 0 2 60 0 1 1\n"<<parts;
         std::ifstream input(png,std::ios::binary);
         out<<input.rdbuf();
@@ -119,7 +189,8 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         created.push_back(file);
     };
     const auto yard=assets/"relight/yard/angle-90/normal";
-    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\n");
+    packed(yard/"idle-0.wi7",4,20,0,"fans 0 1 30 2 0\nSITE 4 2\n"
+           "-32 -32\n32 -32\n32 32\n-32 32\n5 0 34 1 0 0 1 1\n4 0 0 32 0 0 1 1\n");
     packed(yard/"parts/fans/frame-0-0.wi7",4,24,0,"");
     packed(yard/"parts/fans/frame-1-0.wi7",4,235,0,"");
     putRef(yard/"work-0-0.wi7","idle-0");
@@ -135,6 +206,28 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // A fresh view re-scans the synthetic directory after reset.
     v.art.tried=true;v.art.audio=assets/"sounds";v.showArt=true;v.subTick=0;
     f.draw(r);
+    check(fx.mapped(id) && fx.counts().contacts>0 && !fx.counts().shade,"T07.3 contact without long shadows");
+    const auto snapshot=std::make_unique<b::World>(w);
+    key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    f.draw(r);
+    check(fx.counts().shade>0 && w==*snapshot,"T07.3 projected heights, visual only");
+    b::Actor passing{};
+    passing.kind=b::guard;passing.hp=1;passing.pos=b::cell(4,4);
+    int spans=0;
+    const bool clipped=SDL_RenderClipEnabled(r);
+    fx.unit(r,v,passing,[&]{++spans;return true;});
+    check(spans>0 && fx.counts().clipped==1 && SDL_RenderClipEnabled(r)==clipped,"T07.4 partial cover restores clip");
+    key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    w.effects.push_back({b::hq,0,crane.pos,crane.pos,0,0,b::buildUp,0,b::placed,0,1});
+    f.draw(r);
+    const auto dust=fx.counts().particles;
+    const auto pause=sample(field);
+    f.draw(r);
+    check(dust>0 && dust<=512 && fx.counts().particles==dust && sample(field)==pause,"T07.5 paused placement dust");
+    w.effects.pop_back();
+    f.draw(r);
+    check(w==*snapshot,"T07.6 rendering leaves all collision state untouched");
+    std::printf("T07.3-6 contacts=%d partial=%d dust=%d neutral=ok\n",fx.counts().contacts,spans,dust);
     auto swatch=[&](b::Actor& actor,float sub) {
         v.subTick=sub;
         check(fx.object(r,v,actor,160,160),"T07.1 packed material");
@@ -143,6 +236,24 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     };
     auto fan0=swatch(crane,0),fan1=swatch(crane,.5f);
     check(fan1>fan0 && !crane.work && fan0==swatch(crane,0),"fan advances while crane is frozen");
+    // Paid tick 80 selects working pose 192. A loss of income suppresses
+    // the arc, but particles already airborne finish their short trajectory.
+    crane.work=8000;crane.paid=b::cost(b::generator)*80/b::duration(b::generator);
+    w.ticks=80;w.team[0].credits=500;
+    f.draw(r);
+    const int hot=fx.counts().particles;
+    check(hot>0,"T07.5 live weld");
+    w.team[0].credits=0;++w.ticks;f.draw(r);
+    check(fx.counts().particles>0,"T07.5 residual sparks");
+    w.ticks+=8;f.draw(r);
+    check(!fx.counts().particles,"T07.5 no new sparks on stall");
+    w.team[0].credits=500;w.fog=1;
+    std::fill(w.sight.begin(),w.sight.end(),0);
+    f.draw(r);
+    check(!fx.counts().particles && !fx.counts().contacts,"T07.5 hidden sources");
+    w.fog=0;crane.work=0;crane.paid=0;w.team[0].credits=0;w.ticks=0;f.draw(r);
+    check(!fx.counts().particles,"T07.5 rewind clears tails");
+    std::printf("T07.5 weld=%d stall=ok fog=ok rewind=ok\n",hot);
     b::Actor lamp{};lamp.id=100;lamp.kind=b::generator;lamp.hp=25;lamp.facing=2;
     w.ticks=1;
     const auto on=swatch(lamp,0);
@@ -159,8 +270,28 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     recruit.pos=b::apron(b::hrc,entry.pos,entry.facing).cells[1];
     const auto start=fx.display(recruit,0,0),land=fx.display(recruit,b::walkOut,0);
     check(start.x==396 && start.y==337 && land.x==400 && land.y==304,"far threshold interpolates to its lane");
+    // The three largest layers must survive one trip through the cache.
+    // Disk rereads would be catastrophic even for a completely static pose.
+    packed(yard/"idle-2.wi7",4,24,0,"fans 0 1 30 1 0\narm 0 0 60 1 0\n",1024,2);
+    packed(yard/"parts/fans/frame-0-2.wi7",4,70,0,"",1024);
+    packed(yard/"parts/arm/idle-2.wi7",4,140,0,"",1024);
+    putRef(yard/"work-0-2.wi7","idle-2");
+    v.cam.zoom=3;
+    fx.scene.reset();
+    f.draw(r);
+    check(fx.mapped(id) && fx.counts().decodes==3,"T07.3 full resolution loading");
+    f.draw(r);
+    check(fx.mapped(id) && fx.counts().decodes==0,"T07.3 no repeated decoding at 3x");
+    std::printf("T07.3 tier2=3 layers warm_decodes=%d\n",fx.counts().decodes);
+    // Sandbox damage must carry the placed facing through to the wreck,
+    // just as combat does. Otherwise every ruined building turns to zero.
+    v.tab=3;v.choose(lens::damage);
+    const int site=crane.pos;
+    crane.hp=1;v.apply(site);v.clearTool();v.tab=0;
+    check(!w.at(site) && !w.effects.empty() && w.effects.back().damage==b::destroyed &&
+          w.effects.back().facing==1,"sandbox wreck orientation");
     for (const auto& path:created) fs::remove(path);
-    for (const auto& folder:{yard/"parts/fans",door/"parts/lintel",rear})
+    for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear})
         for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);
     std::printf("T07.1 WI7B packed=ok WI7R=ok mechanical=ok foreground=ok rear=ok\n");
     // Only the four known fixture files remain.
@@ -183,11 +314,10 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
     Front f(root);choose(f,0);choose(f,3);
     auto& v=*f.field;auto& w=v.world;
     v.art.load(r);
-    std::printf("T07 legacy generator=%d yard=%d barracks=%d bad=%d\n",int(v.art.reactor.ready()),int(v.art.yard.ready()),
-        int(v.art.barracks.ready()),v.art.badFiles());
+    std::printf("T07 barracks=%d bad=%d\n",int(v.art.barracks.ready()),v.art.badFiles());
     v.reset(2);v.cam={};w.fog=0;
     check(w.spawn(0,b::generator,b::cell(8,9)) && w.spawn(0,b::generator,b::cell(8,12)) &&
-          w.spawn(0,b::hq,b::cell(11,8)) && w.spawn(0,b::hrc,b::cell(16,9)),"T07 legacy scene");
+          w.spawn(0,b::hq,b::cell(11,8)) && w.spawn(0,b::hrc,b::cell(16,9)),"T07 mixed scene");
     for (int j=1;j<20;++j) check(w.landscape(b::cell(3+j/5,j),'~'),"T07 river");
     for (auto biome:lens::biomes) {
         v.biome=biome;
@@ -197,7 +327,158 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             frame(f,r,file.string().c_str());
         }
     }
-    for (int n:{0,500}) for (int mode:{0,1,2}) {
+    // Optional installed-art review, always outside the portable folder.
+    // Exercise the game clocks, not a separate animation preview.
+    if (!v.art.audio.empty() && std::filesystem::is_directory(v.art.audio.parent_path()/"relight"/"yard")) {
+        v.biome=lens::Biome::grass;
+        f.prefs.alwaysBars=false;
+        for (int face=0;face<4;++face) {
+            v.reset(2);v.cam={0,0,3};v.subTick=0;w.fog=0;
+            v.selected.clear();v.x=1050;v.y=99;
+            const int yard=w.spawn(0,b::hq,b::cell(2,2),face);
+            const int gen=w.spawn(0,b::generator,b::cell(7,3),face);
+            check(yard && gen,"review pair");
+            auto capture=[&](const std::string& state) {
+                const auto tag="pair-"+std::to_string(90*face)+"-"+state;
+                v.until=0;
+                frame(f,r,(root/(tag+".png")).string().c_str());
+                const auto& fx=v.lighting7;
+                const auto c=fx.counts();
+                const auto clock=lens::YardClock::at(w,*w.get(yard),v.subTick);
+                std::printf("PAIR %s surfaces=%d rejected=%d contacts=%d shadow=%d particles=%d clipped=%d "
+                            "work=%d weld=%d stalled=%d shortage=%d gpu=%d casters=%d arcs=%d\n",tag.c_str(),
+                            fx.surfaces(),fx.rejected(),c.contacts,c.shade,c.particles,c.clipped,
+                            clock.work,int(clock.welding()),int(clock.stalled),int(w.grid(0).brownout()),int(fx.gpu()),c.casters,c.arcs);
+                check(fx.painted(gen) && fx.painted(yard) && !fx.rejected(),"T07 pair used fallback");
+            };
+            w.light={1,0}; capture("day");
+            w.light={3,0}; capture("night");
+            if (!face) {
+                for (int slot:{0,1,3,4,5,7}) {
+                    w.light={0,4,w.ticks-375*slot};
+                    capture("sky-"+std::to_string(slot));
+                    if (slot==1 || slot==3) {
+                        f.prefs.lighting=lens::LightMode::dynamic;
+                        capture("flat-"+std::to_string(slot));
+                        f.prefs.lighting=lens::LightMode::shadows;
+                    }
+                }
+                w.light={3,0};
+                for (int sample:{1,5,8,13,24,38,53,59,60}) {
+                    const double ticks=sample*12.5/30;
+                    w.ticks=int(ticks);v.subTick=float(ticks-w.ticks);
+                    capture("pulse-"+std::to_string(sample));
+                }
+                w.ticks=0;v.subTick=0;
+                for (int scale:{1,2,3}) {
+                    v.cam.zoom=float(scale);
+                    capture("scale-"+std::to_string(scale));
+                }
+                std::vector<int> loads;
+                for (int i=0;i<5;++i) loads.push_back(w.spawn(0,b::gatling,b::cell(30+2*i,10)));
+                check(w.grid(0).brownout(),"review blackout");
+                capture("outage");
+                for (int id:loads) check(w.erase(id),"review grid restore");
+                check(!w.grid(0).brownout(),"review power");
+                capture("restored");
+            }
+            check(!w.order(yard,b::generator),"review construction");
+            for (int i=0;i<80;++i) v.step();
+            w.light={3,0};
+            check(lens::YardClock::at(w,*w.get(yard),0).welding(),"review active weld");
+            capture("weld");
+            if (!face) {
+                std::vector<int> loads;
+                for (int i=0;i<5;++i) loads.push_back(w.spawn(0,b::gatling,b::cell(30+2*i,10)));
+                check(w.grid(0).brownout(),"working outage");
+                capture("weld-outage");
+                for (int id:loads) check(w.erase(id),"working power restored");
+            }
+            const int credits=w.team[0].credits;
+            w.team[0].credits=0;
+            for (int i=0;i<9;++i) v.step();
+            check(lens::YardClock::at(w,*w.get(yard),0).stalled,"review stalled");
+            capture("stalled");
+            w.team[0].credits=credits;
+            capture("resumed");
+            w.get(gen)->hp=w.get(gen)->def().hp/3;
+            w.get(yard)->hp=w.get(yard)->def().hp/3;
+            capture("damaged");
+            if (!face) {
+                w.light={1,0};
+                capture("damage-day");
+                v.showArt=false;
+                frame(f,r,(root/"temporary.png").string().c_str());
+                check(!v.lighting7.surfaces(),"temporary graphics");
+                v.showArt=true;
+            }
+            w.light={1,0};
+            v.tab=3;v.choose(lens::damage);
+            for (const int id:{gen,yard}) {
+                auto* actor=w.get(id);
+                actor->hp=1;v.apply(actor->pos);
+                check(!w.get(id) && !w.effects.empty() && w.effects.back().damage==b::destroyed &&
+                      w.effects.back().facing==face,"T07 wreck direction");
+            }
+            v.clearTool();v.tab=0;
+            for (int tick=0;tick<15;++tick) v.step();
+            frame(f,r,(root/("wreck-"+std::to_string(face*90)+".png")).string().c_str());
+            check(!v.lighting7.rejected(),"T07 wreck material");
+        }
+        f.prefs.alwaysBars=true;
+        // Time one actual generator and one working yard through the weld
+        // interval. Separate warm frames from frames loading new layers.
+        for (int pass=0;pass<5;++pass) {
+            const int zoom=std::min(pass+1,3);
+            const bool sunlit=pass>=3;
+            f.prefs.lighting=pass==3?lens::LightMode::dynamic:lens::LightMode::shadows;
+            v.reset(2);v.cam={0,0,float(zoom)};v.subTick=0;w.fog=0;
+            w.light=sunlit?b::Daylight{0,4,-300}:b::Daylight{3,0};
+            const int yard=w.spawn(0,b::hq,b::cell(2,2),0);
+            check(yard && w.spawn(0,b::generator,b::cell(7,3),0) && !w.order(yard,b::generator),"pair load");
+            std::vector<double> ms,decoding,warm;
+            int decodes=0,preload=0;
+            for (int i=0;i<144;++i) {
+                const double tick=64+i*12.5/60;
+                while (w.ticks<int(tick)) v.step();
+                v.subTick=float(tick-int(tick));
+                const auto start=SDL_GetTicksNS();
+                f.draw(r);check(SDL_RenderPresent(r),"pair present");
+                const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
+                check(v.lighting7.surfaces()==2 && !v.lighting7.rejected(),"pair layers");
+                if (sunlit) check((v.lighting7.counts().shade>0)==(pass==4),"moving sun mode");
+                if (i<24) continue;
+                const int n=v.lighting7.counts().decodes;
+                ms.push_back(elapsed);decodes+=n;
+                preload+=v.lighting7.counts().prefetched;
+                (n?decoding:warm).push_back(elapsed);
+            }
+            auto median=[](std::vector<double>& samples) {
+                std::sort(samples.begin(),samples.end());
+                return samples.empty()?0.:samples[(samples.size()-1)/2];
+            };
+            const auto middle=median(ms);
+            std::printf("%s zoom=%d frames=120 median_ms=%.2f p95_ms=%.2f max_ms=%.2f "
+                        "decodes=%d loading=%d loading_ms=%.2f warm=%d warm_ms=%.2f preload=%d\n",
+                        !sunlit?"DUO":pass==3?"MORNING":"CAST",zoom,middle,ms[113],ms.back(),decodes,int(decoding.size()),median(decoding),
+                        int(warm.size()),median(warm),preload);
+            if (pass==2) {
+                f.prefs.alwaysBars=false;
+                for (int sample:{475,476,477,478,479}) {
+                    const double tick=sample*12.5/60;
+                    while (w.ticks<int(tick)) v.step();
+                    v.subTick=float(tick-int(tick));
+                    const auto clock=lens::YardClock::at(w,*w.get(yard),v.subTick);
+                    check(clock.work*2+clock.half==sample,"arc timing");
+                    frame(f,r,(root/("pair-0-end-"+std::to_string(sample)+".png")).string().c_str());
+                    std::printf("END sample=%d enabled=%d emitters=%d\n",sample,int(clock.welding()),
+                                v.lighting7.counts().arcs);
+                }
+                f.prefs.alwaysBars=true;
+            }
+        }
+    }
+    for (int n:{0,500}) for (int mode:{1,2}) {
         f.prefs.lighting=lens::LightMode(mode);
         v.reset(2);v.cam={};w.light={3,0};w.fog=0;
         if (n) {

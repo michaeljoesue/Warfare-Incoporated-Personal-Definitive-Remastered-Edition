@@ -218,6 +218,7 @@ bool View::restore(bool backup) {
 }
 void View::recordFromHere() {
     lighting7.marks.clear();
+    lighting7.scene.reset(); // discard cached positions and dying effects from another timeline
     // A load starts a new timeline. Do not reuse the previous alert cooldown.
     alerts={}; voices.clear();
     tape.clear(); checkpoints.clear(); overflow=replayOk=autoSaved=false;
@@ -395,7 +396,7 @@ void View::apply(int p) {
                 // map edit. Neither tool awards credit for a combat kill.
                 if (a->ready() && !portable(a->kind) && a->kind!=wall)
                     world.effects.push_back({a->kind,a->side,a->pos,a->pos,world.ticks,world.ticks,
-                                             world.ticks+wreck,0,destroyed});
+                                             world.ticks+wreck,0,destroyed,0,a->facing});
                 world.erase(a->id);
             } else a->hp-=50;
         }

@@ -31,7 +31,7 @@ bool parse(std::istream& file,Prefs& p) {
     else if (id=="WI-FRONT-7") {
         int lighting;
         if (!(file>>p.video>>p.full>>p.size>>p.alwaysBars>>lighting) || lighting<0 || lighting>2) return false;
-        p.lighting=basin::ui::LightMode(lighting);
+        p.lighting=lighting==2?basin::ui::LightMode::shadows:basin::ui::LightMode::dynamic;
         id="WI-FRONT-6"; // Same key and audio layout.
     } else if (id!="WI-FRONT-6" || !(file>>p.video>>p.full>>p.size>>p.alwaysBars)) return false;
     // Full screen used to be one more window size.
@@ -200,7 +200,7 @@ void Front::settings(int i) {
         if (i<3) { visit(i==0?Page::video:i==1?Page::sound:Page::keys); return; }
         prefs.speed=prefs.speed==8?1:prefs.speed*2;
     } else if (page==Page::video) {
-        if (i==4) prefs.lighting=basin::ui::LightMode((int(prefs.lighting)+1)%3);
+        if (i==4) prefs.lighting=basin::ui::nextLighting(prefs.lighting);
         else if (i==3) prefs.alwaysBars=!prefs.alwaysBars;
         else if (i==2) {
             // Only sizes that make a difference in this window.

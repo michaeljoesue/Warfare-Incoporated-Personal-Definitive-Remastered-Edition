@@ -82,8 +82,6 @@ struct Art {
     // Strip numbers by document and original strip name.
     std::map<int,std::map<std::string,int>> named;
     mutable HdLibrary hd;
-    GeneratorArt reactor;
-    YardArt yard;
     BarracksArt barracks;
     mutable std::vector<NightMask> nightMasks;
     float darkness=0;

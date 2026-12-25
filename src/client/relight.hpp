@@ -6,9 +6,13 @@
 
 namespace wi::basin::ui {
 struct View;
-enum class LightMode { classic, dynamic, shadows };
+// WI-FRONT-7 persists these numbers. Slot zero migrates to dynamic.
+enum class LightMode { dynamic=1, shadows=2 };
+constexpr LightMode nextLighting(LightMode m) {
+    return m==LightMode::dynamic?LightMode::shadows:LightMode::dynamic;
+}
 inline const char* modeLabel(LightMode m) {
-    return m==LightMode::classic?"CLASSIC":m==LightMode::shadows?"DYNAMIC + SHADOWS":"DYNAMIC";
+    return m==LightMode::shadows?"DYNAMIC + SHADOWS":"DYNAMIC";
 }
 // Render-only state. No resources, sounds or extra commands in a replay.
 struct TrackMark {
@@ -30,7 +34,7 @@ SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
 struct Relight {
     struct Scene;
     std::shared_ptr<Scene> scene;
-    LightMode mode=LightMode::classic;
+    LightMode mode=LightMode::dynamic;
     std::deque<TrackMark> marks;
     void advance(const World&);
     void begin(SDL_Renderer*,const View&,double phase);
@@ -39,12 +43,16 @@ struct Relight {
     void spill(SDL_Renderer*,const View&) const;
     bool object(SDL_Renderer*,const View&,const Actor&,float x,float y,bool preview=false,
                 const std::function<void()>& crossing={}) const;
+    // Rendering only: an ordinary moving actor may cross multiple surfaces.
+    bool mapped(int id) const;
+    bool unit(SDL_Renderer*,const View&,const Actor&,const std::function<bool()>& draw) const;
+    struct Counts { int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0,casters=0,prefetched=0,arcs=0; };
+    Counts counts() const;
     bool gpu() const;
     int surfaces() const;
     int rejected() const;
     bool painted(int id) const;
     Actor::Spot display(const Actor&,int ticks,double fraction) const;
     bool terrain(SDL_Renderer*,int biome,bool begin) const;
-    bool active() const { return mode!=LightMode::classic; }
 };
 }

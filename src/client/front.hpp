@@ -32,7 +32,7 @@ struct Prefs {
     // Layout units per real pixel in percent. Zero follows Windows.
     int size=0;
     bool alwaysBars=true;
-    basin::ui::LightMode lighting=basin::ui::LightMode::dynamic;
+    basin::ui::LightMode lighting=basin::ui::LightMode::shadows;
     std::array<SDL_Keycode,bindCount> key=defaults;
     std::array<int,6> gain{75,50,75,50,75,25};
     bool operator==(const Prefs&) const=default;

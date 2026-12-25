@@ -93,7 +93,6 @@ bool Pipeline::bind(SDL_Renderer* r,const LightArgs& args) const {
            SDL_SetGPURenderState(r,pass);
 }
 namespace {
-constexpr std::size_t budget=96*1024*1024;
 const char* slotName(int k) {
     switch (k) {
     case generator:return "generator";
@@ -121,10 +120,18 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
     const float rough=orm.g/255.f,metal=orm.b/255.f;
+    const float nv=unit(.61566f*ny+.78801f*nz);
+    const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
+    const float reflected[]{.74f,.86f,1};
+    const float rim=sq(sq(1-nv))*(1-nv)*(1-.7f*rough);
     float rgb[3]{};
     for (int c=0;c<3;++c) {
         base[c]=sq(base[c]+(f.team[c]*(.34f+1.25f*luma)-base[c])*(orm.a/255.f));
-        rgb[c]=base[c]*(.26f+.14f*unit(nz))*orm.r/255*f.sky[c]+f.sky[3];
+        const float env=std::lerp(f.bounce[c],reflected[c],horizon);
+        const float f0=std::lerp(.04f,base[c],metal);
+        const float fresnel=f0+(1-f0)*rim;
+        const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+env*fresnel*(.95f-.45f*rough);
+        rgb[c]=ambient*(.12f+.88f*orm.r/255)*f.sky[c]+f.sky[3];
     }
     auto light=[&](float u,float v,float w,float gain,const float* tint) {
         const float diffuse=nx*u+ny*v+nz*w;
@@ -136,10 +143,26 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
             rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+specular*(.04f*(1-metal)+base[c]*metal));
     };
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
-    light(f.sun.x,f.sun.y,f.sun.z,f.sun.power,tint);
+    float direct=f.sun.power;
+    if (f.team[3]>0) {
+        const float u=std::clamp(x*16/f.layout[1]-.5f,0.f,15.f);
+        const float v=std::clamp((y-z*.61566f)*16/f.layout[1]-.5f,0.f,15.f);
+        const int l=int(u),r=std::min(l+1,15);
+        auto rowAt=[&](int j) {
+            return std::lerp(f.shade[j*4+l/4][l%4],f.shade[j*4+r/4][r%4],u-l);
+        };
+        direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,15)),v-int(v));
+    }
+    light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
     for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
         auto& q=f.lamps[i];
         const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
+        const float lens=f.micro[i/4][i%4];
+        if (lens>0) {
+            const float core=unit(1-(sq(dx)+sq(dy-dz*.61566f))*lens);
+            const float glow=f.radiance[i][3]*(1.45f*sq(core)+.09f*sq(unit(1-d2*q[3])));
+            for (int c=0;c<3;++c) rgb[c]+=glow*f.radiance[i][c];
+        }
         if (d2*q[3]>=1) continue;
         const float inv=1/std::sqrt(d2);
         light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
@@ -154,11 +177,15 @@ bool SurfaceFrame::read(const fs::path& path) {
     auto length=fs::file_size(path,ec);
     if (ec || length>18*1024*1024) return false;
     std::ifstream in(path,std::ios::binary);
+    return parse(in,length,false);
+}
+bool SurfaceFrame::parse(std::istream& in,std::uintmax_t length,bool bank) {
     in.imbue(std::locale::classic());
     char id[4]{};
     int total;
     if (!in.read(id,4)) return false;
-    const bool packed=std::string_view(id,4)=="WI7B";
+    if ((std::string_view(id,4)=="WI7C")!=bank) return false;
+    const bool packed=bank || std::string_view(id,4)=="WI7B";
     if ((!packed && std::string_view(id,4)!="WI7A") ||
         !(in>>n>>cols>>rows>>span>>ax>>ay>>maxZ>>total) ||
         n<2 || n>1024 || cols<1 || rows<1 || cols>8 || rows>8 ||
@@ -207,9 +234,48 @@ bool SurfaceFrame::read(const fs::path& path) {
             if (!(in>>p.x>>p.y) || !(std::abs(p.x)<=span && std::abs(p.y)<=span)) return false;
         if (in.get()!='\n') return false;
     }
+    if (packed && in.peek()=='S') {
+        std::string marker;
+        int vertices=0,points=0;
+        in.width(6);
+        if (!(in>>marker>>vertices>>points) || marker!="SITE" ||
+            (vertices!=0 && (vertices<3 || vertices>64)) || points<0 || points>16) return false;
+        foundation.resize(vertices);
+        for (auto& p:foundation)
+            if (!(in>>p.x>>p.y) || !(std::abs(p.x)<=span && std::abs(p.y)<=span)) return false;
+        emitters.resize(points);
+        for (auto& p:emitters) {
+            if (!(in>>p.type>>p.x>>p.y>>p.z>>p.dx>>p.dy>>p.dz>>p.gain) ||
+                p.type<0 || p.type>6 || !(std::abs(p.x)<=span && std::abs(p.y)<=span &&
+                p.z>=0 && p.z<=256 && p.gain>=0 && p.gain<=2 &&
+                std::abs(p.dx*p.dx+p.dy*p.dy+p.dz*p.dz-1)<.002f)) return false;
+        }
+        if (in.get()!='\n' || in.tellg()<0 || std::uintmax_t(in.tellg())>65536) return false;
+    }
+    if (bank && in.peek()=='C') {
+        std::string marker;
+        int bytes=0;
+        const int extent=int(std::ceil(span));
+        in.width(6);
+        if (!(in>>marker>>shiftX>>shiftY>>bytes) || marker!="CAST" || in.get()!='\n' ||
+            !(std::abs(shiftX)<=cols*8 && std::abs(shiftY)<=rows*8) || bytes!=extent*extent*2) return false;
+        static_assert(sizeof(Caster)==2);
+        columns.resize(extent*extent);
+        if (!in.read(reinterpret_cast<char*>(columns.data()),bytes)) return false;
+    }
+    if (in.tellg()<0 || std::uintmax_t(in.tellg())>length) return false;
     const auto left=length-std::uintmax_t(in.tellg());
     atlas.resize(4*n*n);
-    if (!packed) {
+    if (bank) {
+        std::string marker;
+        int x=0,y=0,w=0,h=0;
+        in.width(6);
+        if (!(in>>marker>>x>>y>>w>>h) || marker!="RECT" || in.get()!='\n' ||
+            w<1 || h<1 || w>n || h>n || x<0 || y<0 || x>n-w || y>n-h ||
+            std::uintmax_t(in.tellg())+16*w*h!=length) return false;
+        for (int offset:{0,n,2*n*n,2*n*n+n}) for (int j=y;j<y+h;++j)
+            if (!in.read(reinterpret_cast<char*>(atlas.data()+offset+2*n*j+x),4*w)) return false;
+    } else if (!packed) {
         if (left!=std::uintmax_t(16*n*n) || !in.read(reinterpret_cast<char*>(atlas.data()),16*n*n)) return false;
     } else {
         // Check IHDR before asking SDL to allocate. Preserve all bytes of
@@ -222,13 +288,13 @@ bool SurfaceFrame::read(const fs::path& path) {
         if (!sizeAt(16) || !sizeAt(20) || raw[24]!=8 || raw[25]!=6) return false;
         auto* io=SDL_IOFromConstMem(raw.data(),raw.size());
         using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
-        Surface image(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
-        if (!image || image->w!=2*n || image->h!=2*n) return false;
-        if (image->format!=SDL_PIXELFORMAT_RGBA32)
-            image.reset(SDL_ConvertSurface(image.get(),SDL_PIXELFORMAT_RGBA32));
-        if (!image) return false;
+        Surface decoded(io?SDL_LoadPNG_IO(io,true):nullptr,SDL_DestroySurface);
+        if (!decoded || decoded->w!=2*n || decoded->h!=2*n) return false;
+        if (decoded->format!=SDL_PIXELFORMAT_RGBA32)
+            decoded.reset(SDL_ConvertSurface(decoded.get(),SDL_PIXELFORMAT_RGBA32));
+        if (!decoded) return false;
         for (int y=0;y<2*n;++y)
-            std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(image->pixels)+image->pitch*y,8*n);
+            std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(decoded->pixels)+decoded->pitch*y,8*n);
     }
     bool visible=false;
     for (int j=0;j<n;++j) for (int i=0;i<n;++i) {
@@ -238,14 +304,18 @@ bool SurfaceFrame::read(const fs::path& path) {
     }
     return visible;
 }
-bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity) {
+bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
+    if (gpu && !image) image=material::texture(r,atlas,2*n);
     if (!silhouette) {
         material::Image alpha(n*n);
         for (int y=0;y<n;++y) std::copy_n(atlas.data()+2*y*n,n,alpha.data()+y*n);
         silhouette=material::silhouette(r,alpha,n);
     }
+    return silhouette && (!gpu || image);
+}
+bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity) {
+    if (!prepare(r,gpu)) return false;
     if (gpu) {
-        if (!image) image=material::texture(r,atlas,2*n);
         const SDL_FRect src{0,0,float(n),float(n)};
         return image && SDL_SetTextureAlphaModFloat(image.get(),opacity) &&
                SDL_RenderTexture(r,image.get(),&src,&dst);
@@ -264,10 +334,56 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     SDL_UnlockTexture(software.get());
     return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&dst);
 }
+bool Materials::Bank::load(const fs::path& dir,const std::string& prefix,std::map<std::string,std::string>& aliases) {
+    std::ifstream index(dir/"frames.idx");
+    file.open(dir/"frames.wi7c",std::ios::binary|std::ios::ate);
+    std::string label;
+    int total=0;
+    const auto size=std::int64_t(file.tellg());
+    index.width(6);
+    if (size<1 || !(index>>label>>total) || label!="WI7C" || total<1 || total>150000) return false;
+    std::map<std::string,std::string> refs;
+    for (int j=0;j<total;++j) {
+        std::string key,target;
+        Range r{};
+        index.width(161);index>>key;index.width(161);
+        if (!(index>>target>>r.offset>>r.length) || r.length<32 || r.length>18*1024*1024 ||
+            r.offset<0 || r.offset>size-r.length) return false;
+        for (const auto* p:{&key,&target})
+            if (!p->ends_with(".wi7") || p->find("..")!=std::string::npos ||
+                p->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/." )!=std::string::npos)
+                return false;
+        if (key.substr(0,key.rfind('/'))!=target.substr(0,target.rfind('/'))) return false;
+        if (!refs.emplace(prefix+key,prefix+target).second) return false;
+        const auto [it,added]=ranges.emplace(prefix+target,r);
+        if (!added && (it->second.offset!=r.offset || it->second.length!=r.length)) return false;
+    }
+    for (const auto& [key,target]:refs) {
+        auto original=refs.find(target);
+        if (original==refs.end() || original->second!=target) return false;
+        if (key!=target) aliases[key]=target;
+    }
+    return true;
+}
+bool Materials::Bank::read(const std::string& name,SurfaceFrame& out) {
+    const auto& r=ranges.at(name);
+    file.clear();
+    std::string record(std::size_t(r.length),'\0');
+    if (!file.seekg(r.offset).read(record.data(),r.length)) return false;
+    std::istringstream stream(std::move(record),std::ios::binary|std::ios::in);
+    return out.parse(stream,r.length,true);
+}
 void Materials::scan(const fs::path& base) {
     root=base/"relight";
     std::error_code ec;
-    for (int k:{generator,hq,hrc,vts}) mounted[k]=fs::is_directory(root/slotName(k),ec);
+    for (int k:{generator,hq,hrc,vts}) {
+        const auto dir=root/slotName(k);
+        mounted[k]=fs::is_directory(dir,ec);
+        if (mounted[k] && fs::is_regular_file(dir/"frames.idx",ec) &&
+            !banks[k].load(dir,std::string(slotName(k))+"/",aliases)) {
+            ++errors;banks.erase(k);
+        }
+    }
 }
 Materials::Frame Materials::get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part) {
     if (kind<0 || kind>=count || !mounted[kind]) return nullptr;
@@ -281,28 +397,33 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
         if (unavailable.contains(request)) continue;
         auto name=request;
         // WI7R is one local hop, never a path or a recursive reference.
-        for (int hop=0;hop<2;++hop) {
+        const auto cached=aliases.find(request);
+        if (cached!=aliases.end()) name=cached->second;
+        for (int hop=int(cached!=aliases.end());hop<2;++hop) {
             for (auto it=cache.begin();it!=cache.end();++it) if ((*it)->name==name) {
                 cache.splice(cache.begin(),cache,it);return cache.front();
             }
             const auto path=root/name;
             std::error_code ec;
-            if (!fs::is_regular_file(path,ec)) { if (hop) ++errors; break; }
-            if (!hop && fs::file_size(path,ec)<80) {
+            const auto bank=banks.find(kind);
+            if (bank!=banks.end()) {
+                if (!bank->second.ranges.contains(name)) break;
+            } else if (!fs::is_regular_file(path,ec)) { if (hop) ++errors; break; }
+            else if (!hop && fs::file_size(path,ec)<80) {
                 std::ifstream ref(path,std::ios::binary);
                 std::string label,target;
                 if ((ref>>label>>target) && label=="WI7R" && target.size()<=40 &&
                     target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")==std::string::npos &&
                     target.ends_with("-"+std::to_string(quality)) && ref.get()=='\n' && ref.peek()==EOF) {
-                    name=folder+target+".wi7"; continue;
+                    name=folder+target+".wi7"; aliases[request]=name; continue;
                 }
             }
             auto item=std::make_shared<SurfaceFrame>();
             const auto& d=footprint(kind,facing);
-            if (item->read(path) && item->cols==d.w && item->rows==d.h &&
+            if ((bank==banks.end()?item->read(path):bank->second.read(name,*item)) && item->cols==d.w && item->rows==d.h &&
                 (item->thresholds.empty() || (part.empty() && factory(kind) &&
                     item->thresholds.size()==std::size_t(kind==hrc?2:1)))) {
-                auto cost=[](const Frame& s){return s->atlas.size()*sizeof(SDL_Color)*3;};
+                ++decodes;
                 while (!cache.empty() && bytes+cost(item)>budget) {
                     bytes-=cost(cache.back());cache.pop_back();
                 }

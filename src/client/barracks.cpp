@@ -139,87 +139,6 @@ struct Endpoint {
         if (change) (powered?change->on:change->battery).add(bytes,out.on);
     }
 };
-// Use the smallest authored tier for the same physical lenses at every zoom.
-// Only compare matching poses, so moving shutters and the blue livery cannot
-// act as light sources. Never feed the translucent apron back into the lamps.
-constexpr int lightSize=192;
-Pixel emission(const Surface& s,int i) {
-    const auto off=s.off[i],on=s.on[i];
-    if (off.a<245) return {};
-    auto gain=[](int delta){return Uint8(std::max(0,delta));};
-    return {gain(on.r-off.r),gain(on.g-off.g),gain(on.b-off.b),off.a};
-}
-struct LensSamples {
-    float weight=0,u=0,v=0;
-    Radiance tint{};
-    void add(int x,int y,Pixel p,float threshold) {
-        const float peak=std::max({p.r,p.g,p.b});
-        const float value=peak-threshold;
-        if (value<=0) return;
-        weight+=value;
-        u+=(x+.5f)*value; v+=(y+.5f)*value;
-        tint=tint+Radiance{float(p.r),float(p.g),float(p.b)}*(value/peak);
-    }
-    BarracksLamp lamp(float radius,float brightness,bool byBench=false) const {
-        auto offset=[&](float sum){return (sum/weight/lightSize-.5f)*spanPx;};
-        const auto color=tint*(brightness/weight);
-        return {offset(u),offset(v),radius,
-                {channel(color.r),channel(color.g),channel(color.b),255},byBench};
-    }
-};
-struct LightFrame {
-    int state,frame;
-    bool powered;
-    // A 48-cell field over the 111 px sprite gives the same reflection
-    // reach as the Yard's 64 cells over 144 px, independent of zoom.
-    Reflections<lightSize,4> local;
-    std::vector<BarracksLamp> lamps;
-
-    void collect(const Surface& surface,const Surface& idle,bool battery) {
-        // In the 192 px night sheet the bench light straddles two dorm
-        // windows. Isolate its warm texels before grouping the moving light.
-        // The three tower faces also cross block seams. Use the idle emission
-        // from the matching damage state for these fixed fixtures only.
-        LensSamples bench;
-        std::array<LensSamples,3> tower{};
-        // Collapse each small group of emitting texels to its weighted centre.
-        // The battery plane is much dimmer and contains only the card readers.
-        constexpr int block=16;
-        for (int y=0;y<lightSize;y+=block) for (int x=0;x<lightSize;x+=block) {
-            LensSamples group;
-            for (int j=y;j<y+block;++j) for (int i=x;i<x+block;++i) {
-                const int at=j*lightSize+i;
-                if (!battery && i>=70 && i<104 && j>=71 && j<84) {
-                    tower[i<82?0:i<95?1:2].add(i,j,emission(idle,at),75.f);
-                    continue;
-                }
-                if (!battery && i>=24 && i<40 && j>=104 && j<118) {
-                    const auto warm=emission(idle,at);
-                    if (warm.r>55 && warm.r>warm.b) {
-                        bench.add(i,j,warm,55.f);
-                        continue;
-                    }
-                }
-                group.add(i,j,emission(surface,at),battery?0.f:75.f);
-            }
-            const float weight=group.weight;
-            if (weight<(battery?12.f:60.f)) continue;
-            const float gain=weight/(weight+(battery?320.f:1350.f));
-            // A warm fixture can spread across its frame like the Yard's
-            // entrance. Keep neighbouring window segments more local and
-            // interpolate as the blue light inside replaces the door light.
-            const float warm=std::clamp(3.f*(group.tint.r-group.tint.b)/weight,0.f,1.f);
-            const float radius=battery?7.f:std::min(14.f,8.f+6.f*gain+2.5f*warm);
-            lamps.push_back(group.lamp(radius,(battery?85.f:72.f)*gain));
-        }
-        if (bench.weight>=60.f)
-            lamps.push_back(bench.lamp(14.f,82.f*bench.weight/(bench.weight+1050.f),true));
-        for (const auto& pane:tower) if (pane.weight>=60.f) {
-            const float gain=pane.weight/(pane.weight+1350.f);
-            lamps.push_back(pane.lamp(14.5f+2.5f*gain,72.f*gain));
-        }
-    }
-};
 struct Variant {
     Endpoint day,night;
     Texture mask;
@@ -230,13 +149,6 @@ struct Key {
     bool operator==(const Key&) const=default;
 };
 struct Entry { Key key; Texture tex; };
-Pixel color(const Surface& s,int i,int side) {
-    const auto base=s.off[i],lit=s.on[i];
-    if (side==0 || !lit.a || !s.mask[i] || (base.a<245 && lit.a!=base.a)) return lit;
-    auto p=paint(base,s.mask[i],side);
-    auto mix=[](int c){ return Uint8(std::clamp(c,0,255)); };
-    return {mix(p.r+lit.r-base.r),mix(p.g+lit.g-base.g),mix(p.b+lit.b-base.b),lit.a};
-}
 }
 struct BarracksArt::Pack {
     static constexpr int canvas=768;
@@ -244,27 +156,6 @@ struct BarracksArt::Pack {
     Surface day,night;
     Image result;
     std::list<Entry> cache;
-    Surface source;
-    std::list<LightFrame> lighting;
-    const LightFrame& lights(int state,int frame,bool powered) {
-        for (auto it=lighting.begin();it!=lighting.end();++it) {
-            if (it->state!=state || it->frame!=frame || it->powered!=powered) continue;
-            lighting.splice(lighting.begin(),lighting,it);
-            return lighting.front();
-        }
-        if (lighting.size()>=24) lighting.pop_back();
-        auto& light=lighting.emplace_front();
-        light.state=state; light.frame=frame; light.powered=powered;
-        const auto& sky=variants[2][state].night;
-        if (powered) {
-            sky.sample(source,frame,true);
-            light.local.build([&](int i){return emission(source,i);});
-            light.collect(source,sky.base,false);
-        }
-        sky.sample(source,frame,false);
-        light.collect(source,sky.base,true);
-        return light;
-    }
     SDL_Texture* get(SDL_Renderer* r,const Key& k) {
         for (auto it=cache.begin();it!=cache.end();++it) if (it->key==k) {
             cache.splice(cache.begin(),cache,it);
@@ -272,44 +163,26 @@ struct BarracksArt::Pack {
         }
         const int n=canvas>>k.level;
         auto& v=variants[k.level][k.state];
-        if (k.night<255 || k.powered) v.day.sample(day,k.frame,k.powered);
-        if (k.night>0) v.night.sample(night,k.frame,k.powered);
+        v.day.sample(day,k.frame,k.powered);
+        if (k.night) v.night.sample(night,k.frame,k.powered);
+        // T40 has no normals. Use its neutral day surface and only the
+        // on-minus-off signal of the active animation at each endpoint.
+        // Reject translucent apron pixels and never import baked moonlight.
+        const float t=k.night/255.f,lights=lampLevel(t);
+        const auto moon=sky(3);
         result.resize(n*n);
         for (int i=0;i<n*n;++i) {
-            if (k.night==0 || k.night==255) {
-                result[i]=color(k.night?night:day,i,k.side);
-                continue;
-            }
-            const auto a=color(day,i,k.side),b=color(night,i,k.side);
-            const int u=a.a*(255-k.night),w=b.a*k.night,total=u+w;
-            if (!total) { result[i]={}; continue; }
-            auto blend=[&](int x,int y){return Uint8((x*u+y*w+total/2)/total);};
-            result[i]={blend(a.r,b.r),blend(a.g,b.g),blend(a.b,b.b),Uint8((total+127)/255)};
-        }
-        if (k.night && k.state<2 && k.powered) {
-            const auto& light=lights(k.state,k.frame,true);
-            const float darkness=k.night/255.f,lamps=lampLevel(darkness);
-            for (int i=0;i<n*n;++i) {
-                auto& p=result[i];
-                if (p.a!=255 || night.off[i].a!=255) continue;
-                // Offset dilution in the wider filter only on opaque material.
-                // The authored lamp cores and translucent floor stay separate.
-                const auto incident=light.local.sample(i,n)*1.45f;
-                if (incident.level()<.1f) continue;
-                const auto response=illuminate(darkness,lamps,emission(night,i),incident);
-                // Preserve the authored window and door colours. Illuminate
-                // nearby metal with the local source, without a second sky tint.
-                const float fill=darkness-response.shade;
-                const float metal=reflectance(p);
-                const auto dayBase=paint(day.off[i],day.mask[i],k.side);
-                const auto base=paint(night.off[i],night.mask[i],k.side);
-                auto reflected=[&](int value,int sun,int moon,float bounce) {
-                    return channel(value+fill*std::clamp(sun-moon,0,100)+metal*bounce);
-                };
-                p.r=reflected(p.r,dayBase.r,base.r,response.bounce.r);
-                p.g=reflected(p.g,dayBase.g,base.g,response.bounce.g);
-                p.b=reflected(p.b,dayBase.b,base.b,response.bounce.b);
-            }
+            const auto base=paint(day.off[i],day.mask[i],k.side);
+            const auto a=day.off[i],b=day.on[i];
+            const auto c=k.night?night.off[i]:a,d=k.night?night.on[i]:b;
+            auto lit=[&](int value,int dayDelta,int nightDelta,float skyLevel,float haze) {
+                const float ambient=value*(1+t*(skyLevel/255.f-1))+t*haze;
+                if (a.a<245) return channel(ambient);
+                return channel(ambient+(1-lights)*std::max(dayDelta,0)+lights*std::max(nightDelta,0));
+            };
+            result[i]={lit(base.r,b.r-a.r,d.r-c.r,moon.red,moon.hazeR),
+                       lit(base.g,b.g-a.g,d.g-c.g,moon.green,moon.hazeG),
+                       lit(base.b,b.b-a.b,d.b-c.b,moon.blue,moon.hazeB),base.a};
         }
         cache.push_front({k,texture(r,result,n)});
         if (cache.size()>24) cache.pop_back();
@@ -336,11 +209,6 @@ void BarracksArt::load(const fs::path& dir) {
         }
         pack=std::move(p);
     } catch (const std::exception& error) { SDL_Log("Barracks: %s",error.what()); }
-}
-const std::vector<BarracksLamp>& BarracksArt::lamps(int state,BarracksClock clock,bool powered) const {
-    static const std::vector<BarracksLamp> none;
-    if (!pack || state<0 || state>1 || clock.frame< -1 || clock.frame>=BarracksClock::total) return none;
-    return pack->lights(state,clock.frame,powered).lamps;
 }
 bool BarracksArt::draw(SDL_Renderer* r,float x,float y,int side,int state,BarracksClock clock,
                        float darkness,bool powered,bool flash,bool ghost,std::vector<NightMask>* masks) const {

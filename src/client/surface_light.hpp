@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <list>
+#include <fstream>
+#include <map>
 #include <string>
 #include <unordered_set>
 namespace wi::basin::ui {
@@ -16,8 +18,11 @@ struct alignas(16) LightArgs {
     float gates[32];
     float lamps[34][4];
     float radiance[34][4];
+    float shade[64][4]; // 16x16 filtered visibility
+    float micro[9][4]; // projected point-source response, separate from area lighting
+    float bounce[4];
 };
-static_assert(sizeof(LightArgs)==1280);
+static_assert(sizeof(LightArgs)==2464);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -32,22 +37,42 @@ struct SurfaceFrame {
     };
     std::vector<Circuit> circuits;
     std::vector<Part> parts;
-    std::vector<SDL_FPoint> thresholds;
+    std::vector<SDL_FPoint> thresholds,foundation;
+    struct Emitter { int type; float x,y,z,dx,dy,dz,gain; };
+    std::vector<Emitter> emitters;
     std::string name;
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;
     std::vector<Socket> sockets;
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software;
+    struct Caster { Uint8 low,high; };
+    std::vector<Caster> columns;
+    float shiftX=0,shiftY=0;
     bool read(const std::filesystem::path&);
+    bool parse(std::istream&,std::uintmax_t,bool bank);
+    bool prepare(SDL_Renderer*,bool gpu);
     bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity);
 };
 struct Materials {
     using Frame=std::shared_ptr<SurfaceFrame>;
     std::list<Frame> cache;
     std::unordered_set<std::string> unavailable;
+    std::map<std::string,std::string> aliases;
+    struct Bank {
+        struct Range { std::int64_t offset; int length; };
+        std::map<std::string,Range> ranges;
+        std::ifstream file;
+        bool load(const std::filesystem::path&,const std::string&,std::map<std::string,std::string>&);
+        bool read(const std::string&,SurfaceFrame&);
+    };
+    std::map<int,Bank> banks;
     std::size_t bytes=0;
-    int errors=0;
+    // One full resolution base, two moving layers and one replacement.
+    // Count the CPU atlas, GPU texture and derived masks conservatively.
+    static constexpr std::size_t budget=4u*3*16*1024*1024;
+    static std::size_t cost(const Frame& f) { return f->atlas.size()*sizeof(SDL_Color)*3; }
+    int errors=0,decodes=0;
     std::filesystem::path root;
     std::array<bool,count> mounted{};
     void scan(const std::filesystem::path&);
