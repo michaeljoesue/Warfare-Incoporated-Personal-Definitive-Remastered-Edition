@@ -35,7 +35,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         bytes+=std::string(512,'\0');
         bytes+="RECT 1 0 1 1\n";
         bytes+=std::string(16,'\0');
-        bytes[bytes.size()-13]=char(255);
+        bytes[bytes.size()-13]='\xff';
         std::ofstream(bank/"frames.wi7c",std::ios::binary).write(bytes.data(),std::streamsize(bytes.size()));
         std::ofstream(bank/"frames.idx")<<"WI7C 2\nnormal/idle-0.wi7 normal/idle-0.wi7 0 "<<bytes.size()
             <<"\nnormal/work-0-0.wi7 normal/idle-0.wi7 0 "<<bytes.size()<<"\n";
@@ -428,8 +428,12 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
         f.prefs.alwaysBars=true;
         // Time one actual generator and one working yard through the weld
         // interval. Separate warm frames from frames loading new layers.
-        for (int zoom:{1,2,3}) {
-            v.reset(2);v.cam={0,0,float(zoom)};v.subTick=0;w.fog=0;w.light={3,0};
+        for (int pass=0;pass<5;++pass) {
+            const int zoom=std::min(pass+1,3);
+            const bool sunlit=pass>=3;
+            f.prefs.lighting=pass==3?lens::LightMode::dynamic:lens::LightMode::shadows;
+            v.reset(2);v.cam={0,0,float(zoom)};v.subTick=0;w.fog=0;
+            w.light=sunlit?b::Daylight{0,4,-300}:b::Daylight{3,0};
             const int yard=w.spawn(0,b::hq,b::cell(2,2),0);
             check(yard && w.spawn(0,b::generator,b::cell(7,3),0) && !w.order(yard,b::generator),"pair load");
             std::vector<double> ms,decoding,warm;
@@ -442,6 +446,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 f.draw(r);check(SDL_RenderPresent(r),"pair present");
                 const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
                 check(v.lighting7.surfaces()==2 && !v.lighting7.rejected(),"pair layers");
+                if (sunlit) check((v.lighting7.counts().shade>0)==(pass==4),"moving sun mode");
                 if (i<24) continue;
                 const int n=v.lighting7.counts().decodes;
                 ms.push_back(elapsed);decodes+=n;
@@ -453,10 +458,24 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 return samples.empty()?0.:samples[(samples.size()-1)/2];
             };
             const auto middle=median(ms);
-            std::printf("DUO zoom=%d frames=120 median_ms=%.2f p95_ms=%.2f max_ms=%.2f "
+            std::printf("%s zoom=%d frames=120 median_ms=%.2f p95_ms=%.2f max_ms=%.2f "
                         "decodes=%d loading=%d loading_ms=%.2f warm=%d warm_ms=%.2f preload=%d\n",
-                        zoom,middle,ms[113],ms.back(),decodes,int(decoding.size()),median(decoding),
+                        !sunlit?"DUO":pass==3?"MORNING":"CAST",zoom,middle,ms[113],ms.back(),decodes,int(decoding.size()),median(decoding),
                         int(warm.size()),median(warm),preload);
+            if (pass==2) {
+                f.prefs.alwaysBars=false;
+                for (int sample:{475,476,477,478,479}) {
+                    const double tick=sample*12.5/60;
+                    while (w.ticks<int(tick)) v.step();
+                    v.subTick=float(tick-int(tick));
+                    const auto clock=lens::YardClock::at(w,*w.get(yard),v.subTick);
+                    check(clock.work*2+clock.half==sample,"arc timing");
+                    frame(f,r,(root/("pair-0-end-"+std::to_string(sample)+".png")).string().c_str());
+                    std::printf("END sample=%d enabled=%d emitters=%d\n",sample,int(clock.welding()),
+                                v.lighting7.counts().arcs);
+                }
+                f.prefs.alwaysBars=true;
+            }
         }
     }
     for (int n:{0,500}) for (int mode:{1,2}) {

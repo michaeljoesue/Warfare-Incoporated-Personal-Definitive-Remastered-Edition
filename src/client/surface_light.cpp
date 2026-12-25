@@ -368,9 +368,9 @@ bool Materials::Bank::load(const fs::path& dir,const std::string& prefix,std::ma
 bool Materials::Bank::read(const std::string& name,SurfaceFrame& out) {
     const auto& r=ranges.at(name);
     file.clear();
-    std::string bytes(std::size_t(r.length),'\0');
-    if (!file.seekg(r.offset).read(bytes.data(),r.length)) return false;
-    std::istringstream stream(std::move(bytes),std::ios::binary|std::ios::in);
+    std::string record(std::size_t(r.length),'\0');
+    if (!file.seekg(r.offset).read(record.data(),r.length)) return false;
+    std::istringstream stream(std::move(record),std::ios::binary|std::ios::in);
     return out.parse(stream,r.length,true);
 }
 void Materials::scan(const fs::path& base) {

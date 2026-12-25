@@ -104,7 +104,7 @@ struct SunMap {
         // Stop at the real lower bound for raised decks. Keep the animated
         // visible layer below as a supplement for tools outside the proxy.
         if (!s.columns.empty()) {
-            const float ox=s.cx-s.size/2+.5f,oy=s.cy-s.size/2+.5f;
+            const float originX=s.cx-s.size/2+.5f,originY=s.cy-s.size/2+.5f;
             const float reach=std::max(std::abs(sx),std::abs(sy-lift));
             for (int y=0;y<s.size;++y) for (int x=0;x<s.size;++x) {
                 const auto c=s.columns[y*s.size+x];
@@ -112,7 +112,7 @@ struct SunMap {
                 const int steps=int(std::ceil((c.high-c.low)*reach));
                 for (int j=0;j<=steps;++j) {
                     float z=c.high-(c.high-c.low)*float(j)/std::max(1,steps);
-                    int k=index(ox+x,oy+y-lift*z,z);
+                    int k=index(originX+x,originY+y-lift*z,z);
                     if (k>=0 && z>data[k].z) data[k]={s.id,z,s.fade};
                 }
             }

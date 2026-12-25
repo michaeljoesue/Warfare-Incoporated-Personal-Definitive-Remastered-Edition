@@ -355,7 +355,8 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
         const bool mobile=portable(a.kind);
         const float rx=mobile?(a.kind<eagle?3.f:9.f):a.def().w*13.f,ry=mobile?rx*.65f:a.def().h*12.f;
         const float ht=mobile?7.f:std::min(41.f,ry+7);
-        const float dx=-ht*sun.x/(sun.z+.47f),dy=-ht*sun.y*.79f/(sun.z+.47f);
+        const float scale=ht/std::sqrt(sun.z*sun.z+.128f);
+        const float dx=-scale*sun.x,dy=-scale*sun.y*.78801f;
         const float inv=1/std::max(.01f,square(dx/rx)+square(dy/ry));
         const float fade=mobile?1.f:placement(v.world,a,v.subTick);
         const int i0=std::max(0,int((x-left+std::min(dx,0.f)-rx-10)/resolution));
@@ -490,7 +491,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             const float pulse=.77f+.23f*std::sin(seconds*78+float(src.seed%71));
             particle(p.x,p.y,p.z+2,9,{59,135,255,255},.66f*pulse*p.gain,true);
             particle(p.x,p.y,p.z+2,4,{174,226,255,255},p.gain,true);
-            particle(p.x,p.y,p.z+2,1.9f,{255,253,237,255},1,true);
+            particle(p.x,p.y,p.z+2,1.9f,{255,253,237,255},p.gain,true);
         }
         for (int tick=last-last%step;tick>=src.born && w.ticks-tick<life;tick-=step) {
             const float age=w.ticks-tick+v.subTick,u=age/life;
@@ -500,7 +501,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             const float drift=space::noise(hash)*2-1,spread=space::noise(hash+1)*2-1;
             const float speed=arc?2.7f:dust?.55f:1.f;
             const float dz=age*(speed*p.dz+(arc?1.4f*spread-.84f*age:0));
-            if (p.z+dz<0) continue;
+            if (!arc && p.z+dz<0) continue;
             const float dx=age*(windX+speed*(p.dx+drift*(arc?1.25f:.46f)));
             const float dy=age*(windY+speed*(p.dy+spread*.53f))-space::lift*dz;
             if (arc) {
@@ -509,14 +510,17 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
                 const auto tint=u<.13f || p.type==3?SDL_Color{166,231,255,255}:
                     u<.44f?SDL_Color{255,210,102,255}:SDL_Color{255,114,36,255};
                 for (int ray=0;ray<(far?1:3);++ray) {
-                    const float vx=windX+speed*(p.dx+1.3f*(2*space::noise(hash+5*ray)-1));
-                    const float vy=windY+speed*(p.dy+1.12f*(space::noise(hash+5*ray+1)-.5f));
+                    const float angle=6.2831853f*space::noise(hash+5*ray);
+                    const float launch=(p.type==4?5.9f:3.6f)*(.62f+.52f*space::noise(hash+5*ray+1));
+                    const float vx=windX+speed*p.dx+launch*std::cos(angle);
+                    const float vy=windY+speed*p.dy+.78801f*launch*std::sin(angle);
                     const float vz=speed*p.dz+2.2f*space::noise(hash+5*ray+2);
-                    for (int trail=0;trail<(far?1:4);++trail) {
-                        const float t=std::max(0.f,age-trail*.135f);
+                    for (int trail=0;trail<(far?1:5);++trail) {
+                        const float t=age-trail*.105f;
+                        if (t<0) break;
                         const float h=t*(vz-.95f*t);
                         if (p.z+h>=0) particle(p.x+vx*t,p.y+vy*t-space::lift*h,p.z+h+1,
-                            far?2.3f:1.25f,tint,p.gain*(1-u)*(1-.22f*trail),true);
+                            far?2.3f:1.45f,tint,p.gain*sat(1.65f*(1-u))*(1-.18f*trail),true);
                     }
                 }
                 if (p.type==4 && !far)
@@ -777,7 +781,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
                 for (const auto& b:layer->sockets) if (!litArc && gate[b.group]>0 &&
                     (b.group==4 || (b.group>=8 && frame->circuits[b.group-8].trigger==4))) {
-                    if (!hasArc) emit({4,b.x,b.y,b.z,0,0,1,1});
+                    // Respect authored fade-out samples. A socket may be
+                    // present throughout an animation with near-zero power.
+                    const float energy=b.gain*gate[b.group];
+                    if (energy<.005f) continue;
+                    if (!hasArc) emit({4,b.x,b.y,b.z,0,0,1,std::sqrt(sat(energy/6.f))});
                     // The owner receives its own authored light exactly once.
                     scene->flashes.push_back({{px+b.x,py+b.y,b.z,b.radius,b.r,b.g,b.b,
                                               b.gain*gate[b.group]*fade},-1,a.id,a.id});
