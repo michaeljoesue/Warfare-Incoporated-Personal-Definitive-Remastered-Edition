@@ -35,12 +35,15 @@ struct Site {
     void add(const SurfaceFrame& f) {
         moving.insert(moving.end(),f.moving.begin(),f.moving.end());
         for (int y=0;y<size;++y) {
-            const int line=2*f.n*std::min(f.n-1,int((y+.5f)*f.n/f.span));
+            const int row=std::min(f.n-1,int((y+.5f)*f.n/f.span))-f.rect.y;
+            if (row<0 || row>=f.rect.h) continue;
             for (int x=0;x<size;++x) {
-                const int i=line+std::min(f.n-1,int((x+.5f)*f.n/f.span));
+                const int col=std::min(f.n-1,int((x+.5f)*f.n/f.span))-f.rect.x;
+                if (col<0 || col>=f.rect.w) continue;
+                const int i=2*f.rect.w*row+col;
                 if (f.atlas[i].a<108) continue;
                 auto& h=height[y*size+x];
-                h=Uint8(1+std::min(254,int(.5f+f.atlas[i+f.n].a*f.maxZ/255)));
+                h=Uint8(1+std::min(254,int(.5f+f.atlas[i+f.rect.w].a*f.maxZ/255)));
             }
         }
     }

@@ -22,8 +22,10 @@ struct alignas(16) LightArgs {
     float micro[9][4]; // projected point-source response, separate from area lighting
     float bounce[4];
     float lod[4]; // lower tier side, high tier weight, display pixel footprint
+    float crop[4]; // upper atlas window, in canvas texels
+    float coarse[4]; // corresponding lower window, independently aligned
 };
-static_assert(sizeof(LightArgs)==2480);
+static_assert(sizeof(LightArgs)==2512);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -45,6 +47,10 @@ struct SurfaceFrame {
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;
     std::vector<Socket> sockets;
+    SDL_Rect rect{};
+    SDL_FRect window(const SDL_FRect& dst) const {
+        return {dst.x+rect.x*dst.w/n,dst.y+rect.y*dst.h/n,rect.w*dst.w/n,rect.h*dst.h/n};
+    }
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software,pair;
     std::string mate;
@@ -73,10 +79,10 @@ struct Materials {
     };
     std::map<int,Bank> banks;
     std::size_t bytes=0;
-    // One full resolution base, two moving layers and one replacement.
-    // Count the CPU atlas, GPU texture and derived masks conservatively.
+    // Charge the packed CPU and GPU atlases, paired texture (at most twice
+    // the primary), alpha mask and software buffer, plus per-record overhead.
     static constexpr std::size_t budget=4u*3*16*1024*1024;
-    static std::size_t cost(const Frame& f) { return f->atlas.size()*sizeof(SDL_Color)*4+
+    static std::size_t cost(const Frame& f) { return 4096+f->atlas.size()*sizeof(SDL_Color)*5+
         f->moving.size()*sizeof(SurfaceFrame::Interval)+f->columns.size()*sizeof(SurfaceFrame::Caster); }
     int errors=0,decodes=0;
     std::filesystem::path root;

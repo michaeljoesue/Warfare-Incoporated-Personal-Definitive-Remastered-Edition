@@ -14,6 +14,8 @@ cbuffer Frame : register(b0,space3) {
     float4 micro[9];
     float4 bounce;
     float4 lod;
+    float4 crop;
+    float4 coarse;
 };
 float visibilityAt(uint2 pos) {
     uint ix=pos.y*16+pos.x;
@@ -63,13 +65,13 @@ float4 soil(float2 uv) {
     return float4(saturate(c*(1+sun.w*clamp(grazing,-.22,.20))+sun.w*shine),1);
 }
 // Sample the circuit gate at the native level before mixing radiance.
-void layerAt(float2 q,float side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
-    float2 pos=clamp(q*side,.5,side-.5);
-    float2 texel=.5/float2(layout.x,layout.x+lod.x);
+void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
+    float2 pos=clamp(q,.5,side-.5);
+    float2 texel=.5/float2(crop.z,crop.w+coarse.w);
     float2 a=pos+float2(0,top);
     base=atlas.SampleLevel(linearClamp,a*texel,0);
-    nh=atlas.SampleLevel(linearClamp,(a+float2(side,0))*texel,0);
-    props=atlas.SampleLevel(linearClamp,(a+float2(0,side))*texel,0);
+    nh=atlas.SampleLevel(linearClamp,(a+float2(side.x,0))*texel,0);
+    props=atlas.SampleLevel(linearClamp,(a+float2(0,side.y))*texel,0);
     float3 e=atlas.SampleLevel(linearClamp,(a+side)*texel,0).rgb;
     uint g=min(31u,(uint)round(atlas.Load(int3(int2(a+side),0)).a*255));
     glow=e*e*gates[g/4][g%4];
@@ -78,14 +80,18 @@ void layerAt(float2 q,float side,float top,out float4 base,out float4 nh,out flo
 // (float4 colour) and TEXCOORD1 (float2 UV), regardless of HLSL source names.
 float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     if(layout.w>.5) return soil(uv)*vertex;
-    float2 tc=uv*float2(1,1+lod.x/layout.x);
+    // Reconstruct canvas coordinates for lights, shadows and the adjacent tier.
+    float2 local=uv*2*float2(crop.z,crop.w+coarse.w);
+    float2 tc=(local+crop.xy)*.5/layout.x;
     float4 paint,normalH,orm;
     float3 emit;
-    layerAt(tc*2,layout.x,0,paint,normalH,orm,emit);
+    layerAt(local,crop.zw,0,paint,normalH,orm,emit);
     if(lod.x>0) {
         float4 baseB,nhB,propsB;
         float3 glowB;
-        layerAt(tc*2,lod.x,2*layout.x,baseB,nhB,propsB,glowB);
+        float2 lower=tc*2*lod.x-coarse.xy;
+        layerAt(lower,coarse.zw,2*crop.w,baseB,nhB,propsB,glowB);
+        if (any(lower<0) || any(lower>=coarse.zw)) baseB.a=0;
         float alpha=lerp(baseB.a,paint.a,lod.y);
         float t=paint.a*lod.y/max(.00001,alpha);
         paint=float4(lerp(baseB.rgb,paint.rgb,t),alpha);

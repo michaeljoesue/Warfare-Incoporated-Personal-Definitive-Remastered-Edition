@@ -923,11 +923,17 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 }
             }
             lower=scene->bank.get(a.kind,state,action,tier-1,a.facing,partName);
-            if (lower && (lower->n>=layer->n || lower->span!=layer->span || lower->maxZ!=layer->maxZ ||
+            if (lower && (lower->n>=layer->n || lower->rect.w>layer->rect.w ||
+                lower->rect.h>layer->rect.h || lower->span!=layer->span || lower->maxZ!=layer->maxZ ||
                 lower->circuits!=layer->circuits || std::abs(lower->ax/lower->n-layer->ax/layer->n)>.00001f ||
                 std::abs(lower->ay/lower->n-layer->ay/layer->n)>.00001f)) lower.reset();
             if (lower) ++scene->stats.blends;
         }
+        auto setWindow=[](float* out,SDL_Rect box) {
+            out[0]=float(box.x);out[1]=float(box.y);out[2]=float(box.w);out[3]=float(box.h);
+        };
+        setWindow(args.crop,layer->rect);
+        setWindow(args.coarse,lower?lower->rect:SDL_Rect{});
         args.lod[0]=lower?float(lower->n):0.f;
         const bool bound=scene->pipeline.bind(r,args);
         bool ok=false;
@@ -935,7 +941,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
         if (bound) SDL_SetGPURenderState(r,nullptr);
-        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,dest,opacity});
+        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,layer->window(dest),opacity});
         return ok;
     };
     for (const auto& layer:body) {

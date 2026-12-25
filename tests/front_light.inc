@@ -44,8 +44,23 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             std::map<std::string,std::string> refs;
             lens::SurfaceFrame surface;
             check(data.load(bank,"yard/",refs) && refs.size()==1 && data.read(refs.begin()->second,surface) &&
-                  surface.atlas[1].a==255 && !surface.atlas[0].a && surface.shiftY==2 &&
+                  surface.atlas.size()==4 && surface.atlas[0].a==255 && surface.shiftY==2 &&
                   surface.columns.size()==256,"bank offsets, crop and aliases");
+            const auto window=surface.window({10,20,32,32});
+            check(window.x==26 && window.y==20 && window.w==16 && window.h==16,
+                  "packed subwindow retains placement");
+            auto strip=bytes.substr(0,bytes.find("RECT"))+"RECT 0 1 2 1\n"+std::string(32,'\0');
+            strip[strip.size()-25]='\xff';
+            strip[strip.size()-17]='\xff';
+            std::istringstream row(strip);
+            lens::SurfaceFrame fan;
+            check(fan.parse(row,strip.size(),true) && fan.atlas.size()==8,"rectangular bank frame");
+            lens::space::Site mount;
+            mount.start(fan,4,30,30,1);
+            mount.add(fan);
+            check(mount.at(mount.left+10,mount.top+10)==16 &&
+                  mount.at(mount.left+10,mount.top+2)<0 && mount.at(mount.left+2,mount.top+10)<0,
+                  "cropped height channel retains its canvas offset");
             auto motion=bytes;
             const auto at=motion.find("RECT");
             const lens::SurfaceFrame::Interval column{3,6,9,12};
