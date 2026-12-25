@@ -357,7 +357,7 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
         // texel pitch. Never alpha-over two partially transparent silhouettes.
         if (lower && (!pair || mate!=lower->name)) {
             Tex7 joined(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,
-                                          2*w,2*(h+lower->rect.h)),SDL_DestroyTexture);
+                                          2*std::max(w,lower->rect.w),2*(h+lower->rect.h)),SDL_DestroyTexture);
             const SDL_Rect top{0,0,2*w,2*h},bottom{0,2*h,2*lower->rect.w,2*lower->rect.h};
             if (!joined || !SDL_SetTextureScaleMode(joined.get(),SDL_SCALEMODE_LINEAR) ||
                 !SDL_SetTextureBlendMode(joined.get(),SDL_BLENDMODE_BLEND) ||
@@ -482,11 +482,13 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
                     name=folder+target+".wi7"; aliases[request]=name; continue;
                 }
             }
+            const auto started=SDL_GetTicksNS();
             auto item=std::make_shared<SurfaceFrame>();
             const auto& d=footprint(kind,facing);
             if ((bank==banks.end()?item->read(path):bank->second.read(name,*item)) && item->cols==d.w && item->rows==d.h &&
                 (item->thresholds.empty() || (part.empty() && factory(kind) &&
                     item->thresholds.size()==std::size_t(kind==hrc?2:1)))) {
+                decodeNS+=SDL_GetTicksNS()-started;
                 ++decodes;
                 while (!cache.empty() && bytes+cost(item)>budget) {
                     bytes-=cost(cache.back());cache.pop_back();

@@ -67,7 +67,7 @@ float4 soil(float2 uv) {
 // Sample the circuit gate at the native level before mixing radiance.
 void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
     float2 pos=clamp(q,.5,side-.5);
-    float2 texel=.5/float2(crop.z,crop.w+coarse.w);
+    float2 texel=.5/float2(max(crop.z,coarse.z),crop.w+coarse.w);
     float2 a=pos+float2(0,top);
     base=atlas.SampleLevel(linearClamp,a*texel,0);
     nh=atlas.SampleLevel(linearClamp,(a+float2(side.x,0))*texel,0);
@@ -81,7 +81,7 @@ void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out fl
 float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     if(layout.w>.5) return soil(uv)*vertex;
     // Reconstruct canvas coordinates for lights, shadows and the adjacent tier.
-    float2 local=uv*2*float2(crop.z,crop.w+coarse.w);
+    float2 local=uv*2*float2(max(crop.z,coarse.z),crop.w+coarse.w);
     float2 tc=(local+crop.xy)*.5/layout.x;
     float4 paint,normalH,orm;
     float3 emit;

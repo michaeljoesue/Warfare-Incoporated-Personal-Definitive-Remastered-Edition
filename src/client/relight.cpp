@@ -154,6 +154,7 @@ Relight::Counts Relight::counts() const {
     if (!scene) return {};
     auto data=scene->stats;
     data.decodes=scene->bank.decodes;
+    data.decodeNS=scene->bank.decodeNS;
     return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
@@ -275,7 +276,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
                 (1-age/9)*(ruin?1.48f:.92f)},age,e.dest+e.due});
     }
     s.sites.clear();s.indices.clear();s.stats={};s.projection.data.clear();
-    s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
+    s.bank.decodeNS=0;s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
     if (v.world.ticks<s.lastTick) s.cooling.clear();
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
@@ -385,7 +386,11 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
 }
 void Relight::ground(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
-    if (mode==LightMode::shadows || !scene->sites.empty()) scene->cast(r,v);
+    if (mode==LightMode::shadows || !scene->sites.empty()) {
+        const auto started=SDL_GetTicksNS();
+        scene->cast(r,v);
+        scene->stats.castNS+=SDL_GetTicksNS()-started;
+    }
     const auto base=v.base(),lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
     // Directional vehicle lights belong on the ground, behind sprites.
     // Do not synthesize light pools at buildings without authored sockets.
@@ -629,7 +634,9 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
 }
 void Relight::sparks(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
+    const auto started=SDL_GetTicksNS();
     scene->particles(r,v);
+    scene->stats.particleNS+=SDL_GetTicksNS()-started;
     for (const auto& f:scene->flashes) {
         if (f.age<0 || f.light.radius<4) continue;
         for (int i=0;i<7;++i) {
@@ -922,9 +929,13 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                     action="frame-"+std::to_string((step+p.phase)%p.count);
                 }
             }
-            lower=scene->bank.get(a.kind,state,action,tier-1,a.facing,partName);
-            if (lower && (lower->n>=layer->n || lower->rect.w>layer->rect.w ||
-                lower->rect.h>layer->rect.h || lower->span!=layer->span || lower->maxZ!=layer->maxZ ||
+            lower=get(action,partName,tier-1);
+            // Padding follows each tier's sampling lattice. A lower-resolution
+            // fan can be wider than the native window. Bound total allocation,
+            // not either individual dimension.
+            if (lower && (lower->n>=layer->n ||
+                2*std::max(lower->rect.w,layer->rect.w)*(lower->rect.h+layer->rect.h)>5*layer->rect.w*layer->rect.h ||
+                lower->span!=layer->span || lower->maxZ!=layer->maxZ ||
                 lower->circuits!=layer->circuits || std::abs(lower->ax/lower->n-layer->ax/layer->n)>.00001f ||
                 std::abs(lower->ay/lower->n-layer->ay/layer->n)>.00001f)) lower.reset();
             if (lower) ++scene->stats.blends;
@@ -937,7 +948,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         args.lod[0]=lower?float(lower->n):0.f;
         const bool bound=scene->pipeline.bind(r,args);
         bool ok=false;
-        try { ok=layer->draw(r,dest,args,bound,opacity,lower.get()); }
+        try {
+            if (bound && !layer->image) {
+                const auto started=SDL_GetTicksNS();
+                if (!layer->prepare(r,true)) { SDL_SetGPURenderState(r,nullptr); return false; }
+                scene->stats.uploadNS+=SDL_GetTicksNS()-started;
+            }
+            ok=layer->draw(r,dest,args,bound,opacity,lower.get());
+        }
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
         if (bound) SDL_SetGPURenderState(r,nullptr);
@@ -969,7 +987,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             else continue;
             auto warm=scene->bank.get(a.kind,state,next,tier,a.facing,part.name);
             if (warm && scene->bank.decodes) {
-                try { if (warm->prepare(r,gpu())) ++scene->stats.prefetched; }
+                try {
+                    const auto started=SDL_GetTicksNS();
+                    if (warm->prepare(r,gpu())) ++scene->stats.prefetched;
+                    scene->stats.uploadNS+=SDL_GetTicksNS()-started;
+                }
                 catch (const std::runtime_error&) { ++scene->bank.errors; }
                 break;
             }

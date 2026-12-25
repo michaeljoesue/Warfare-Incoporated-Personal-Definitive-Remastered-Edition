@@ -79,12 +79,13 @@ struct Materials {
     };
     std::map<int,Bank> banks;
     std::size_t bytes=0;
-    // Charge the packed CPU and GPU atlases, paired texture (at most twice
+    // Charge the packed CPU and GPU atlases, paired texture (at most 2.5x
     // the primary), alpha mask and software buffer, plus per-record overhead.
     static constexpr std::size_t budget=4u*3*16*1024*1024;
     static std::size_t cost(const Frame& f) { return 4096+f->atlas.size()*sizeof(SDL_Color)*5+
         f->moving.size()*sizeof(SurfaceFrame::Interval)+f->columns.size()*sizeof(SurfaceFrame::Caster); }
     int errors=0,decodes=0;
+    Uint64 decodeNS=0;
     std::filesystem::path root;
     std::array<bool,count> mounted{};
     void scan(const std::filesystem::path&);

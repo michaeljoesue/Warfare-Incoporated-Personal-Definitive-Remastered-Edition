@@ -441,6 +441,10 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                         if (scale==135 || scale==225) check(v.lighting7.counts().blends>0,"tiers blended");
                     }
                     v.cam.zoom=3;
+                    for (int dx=1;dx<=8;++dx) {
+                        v.cam.x=dx/3.f;capture("pan-"+std::to_string(dx));
+                    }
+                    v.cam.x=0;capture("pan-reset");
                     check(*frozen==w,"zoom is visual only");
                     for (auto biome:lens::biomes) {
                         v.biome=biome;capture("floor-"+std::string(lens::terrainName(biome)));
@@ -473,6 +477,14 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             w.get(gen)->hp=w.get(gen)->def().hp/3;
             w.get(yard)->hp=w.get(yard)->def().hp/3;
             capture("damaged");
+            if (v.lighting7.counts().intervals) {
+                for (int scale:{135,225}) {
+                    v.cam.zoom=scale*.01f;
+                    capture("damaged-lod-"+std::to_string(scale));
+                    check(v.lighting7.counts().blends>=3,"damaged mechanics and base transition");
+                }
+                v.cam.zoom=3;
+            }
             if (!face) {
                 w.light={1,0};
                 capture("damage-day");
@@ -568,18 +580,31 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
         }
         std::vector<double> ms;
         const int first=w.ticks;
+        Uint64 sim=0,decode=0,upload=0,cast=0,particles=0,present=0;
+        int layers=0;
         for (int i=0;i<264;++i) {
+            const auto before=SDL_GetTicksNS();
             const double tick=first+i*12.5/60;
             while (w.ticks<int(tick)) v.step();
             v.subTick=float(tick-int(tick));
             const auto start=SDL_GetTicksNS();
-            f.draw(r);check(SDL_RenderPresent(r),"staggered present");
-            const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
-            if (i>=24) ms.push_back(elapsed);
+            f.draw(r);
+            const auto drawn=SDL_GetTicksNS();
+            check(SDL_RenderPresent(r),"staggered present");
+            const auto end=SDL_GetTicksNS();
+            if (i>=24) {
+                ms.push_back((end-start)/1e6);
+                const auto c=v.lighting7.counts();
+                sim+=start-before;present+=end-drawn;decode+=c.decodeNS;layers+=c.decodes;
+                upload+=c.uploadNS;cast+=c.castNS;particles+=c.particleNS;
+            }
             if (i==263) frame(f,r,(root/"four-working.png").string().c_str());
             check(v.lighting7.surfaces()>=4 && !v.lighting7.rejected(),"staggered artwork");
         }
         std::sort(ms.begin(),ms.end());
+        const double ns=ms.size()*1e6;
+        std::printf("PROFILE mean_ms sim=%.3f read=%.3f upload=%.3f cast=%.3f particles=%.3f present=%.3f layers=%d\n",
+                    sim/ns,decode/ns,upload/ns,cast/ns,particles/ns,present/ns,layers);
         std::printf("STAGGERED yards=4 zoom=150 frames=240 median_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f\n",
                     ms[119],ms[227],ms[237],ms.back());
     }
