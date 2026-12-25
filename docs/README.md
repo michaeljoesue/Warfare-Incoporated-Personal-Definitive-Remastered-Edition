@@ -25,6 +25,7 @@
 | 首次接入 T01 | [双楼初评](t07-t01-in-game-review.md) | 高倍开销、灯位和投影缺口 |
 | T07.14 | [第一次完整双楼回归](t07-14-in-game-review.md) | 灯光时序、地坪居中与静态遮挡 |
 | T07.18 | [双楼实机报告](t07-18-in-game-review.md) | 刚体运动、材质过渡、焊接和错峰帧时 |
+| 光效倒退 | [建筑光效与粒子开发课题](t07-lighting-topics.md) | T06 光效为何消失、保留效果为何变差、L01–L10 课题 |
 | 后续方案 | [发电机与环境](t07-generator-and-environment.md) · [美术交接](t07-next-rendering-and-art.md) | 首次装配样件、累计验收和素材边界 |
 
 ## 维护记录
