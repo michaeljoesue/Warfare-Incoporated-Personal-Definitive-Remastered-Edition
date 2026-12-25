@@ -789,7 +789,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         std::size_t cost=0;
         bool hasArc=false,litArc=false;
         unsigned which=0;
-        auto emit=[&](SurfaceFrame::Emitter fx) {
+        enum class ArcSource { emitter, nozzle, light };
+        auto emit=[&](SurfaceFrame::Emitter fx,ArcSource source=ArcSource::emitter) {
             fx.x+=px;fx.y+=py;
             const unsigned seed=space::mix(unsigned(a.id)*37+which++);
             if (fx.gain<=0 || !w.visible(v.side,at(fx.x,fx.y))) return;
@@ -797,6 +798,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 if (!gate[4]) return;
                 hasArc=true;
                 ++scene->stats.arcs;
+                if (source==ArcSource::emitter) ++scene->stats.explicitArcs;
+                if (source==ArcSource::nozzle) ++scene->stats.steered;
             }
             if ((fx.type==0 || fx.type==1) && (!powered || (a.kind!=generator && !gate[7]))) return;
             if ((fx.type==2 || fx.type==3) && !state) return;
@@ -831,9 +834,10 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                     if (energy<.005f) continue;
                     if (!hasArc) {
                         auto dir=layer->nozzle;
-                        if (square(dir[0])+square(dir[1])+square(dir[2])>.5f) ++scene->stats.steered;
-                        else dir={0,0,1};
-                        emit({4,b.x,b.y,b.z,dir[0],dir[1],dir[2],std::sqrt(sat(energy/6.f))});
+                        const bool directed=square(dir[0])+square(dir[1])+square(dir[2])>.5f;
+                        if (!directed) dir={0,0,1};
+                        emit({4,b.x,b.y,b.z,dir[0],dir[1],dir[2],std::sqrt(sat(energy/6.f))},
+                             directed?ArcSource::nozzle:ArcSource::light);
                     }
                     // The owner receives its own authored light exactly once.
                     scene->flashes.push_back({{px+b.x,py+b.y,b.z,b.radius,b.r,b.g,b.b,
