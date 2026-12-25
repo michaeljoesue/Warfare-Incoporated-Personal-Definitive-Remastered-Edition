@@ -532,6 +532,34 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             }
         }
     }
+    // Keep all four footprints on screen at 150% and stagger queue starts.
+    // This prevents cache-friendly lockstep from hiding animation load.
+    if (gpu && !v.art.audio.empty() && std::filesystem::is_directory(v.art.audio.parent_path()/"relight"/"yard")) {
+        v.reset(2);v.cam={0,0,1.5f};v.subTick=0;w.fog=0;
+        f.prefs.lighting=lens::LightMode::shadows;
+        w.light={0,4,-300};
+        w.team[0].credits=10000;
+        for (int i=0;i<4;++i) {
+            const int id=w.spawn(0,b::hq,b::cell(1+i%2*5,1+i/2*5),i);
+            check(id && !w.order(id,b::generator),"staggered yard");
+            for (int j=0;j<7;++j) v.step();
+        }
+        std::vector<double> ms;
+        const int first=w.ticks;
+        for (int i=0;i<264;++i) {
+            const double tick=first+i*12.5/60;
+            while (w.ticks<int(tick)) v.step();
+            v.subTick=float(tick-int(tick));
+            const auto start=SDL_GetTicksNS();
+            f.draw(r);check(SDL_RenderPresent(r),"staggered present");
+            const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
+            if (i>=24) ms.push_back(elapsed);
+            check(v.lighting7.surfaces()>=4 && !v.lighting7.rejected(),"staggered artwork");
+        }
+        std::sort(ms.begin(),ms.end());
+        std::printf("STAGGERED yards=4 zoom=150 frames=240 median_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f\n",
+                    ms[119],ms[227],ms[237],ms.back());
+    }
     for (int n:{0,500}) for (int mode:{1,2}) {
         f.prefs.lighting=lens::LightMode(mode);
         v.reset(2);v.cam={};w.light={3,0};w.fog=0;

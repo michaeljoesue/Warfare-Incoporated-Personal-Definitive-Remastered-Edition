@@ -342,11 +342,14 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
         // One SDL sampler. Stack the lower atlas underneath, at its native
         // texel pitch. Never alpha-over two partially transparent silhouettes.
         if (lower && (!pair || mate!=lower->name)) {
-            material::Image both(4*n*(n+lower->n));
-            std::copy(atlas.begin(),atlas.end(),both.begin());
-            for (int j=0;j<2*lower->n;++j)
-                std::copy_n(lower->atlas.data()+2*lower->n*j,2*lower->n,both.data()+(2*n+j)*2*n);
-            pair=material::texture(r,both,2*n,2*(n+lower->n));
+            Tex7 joined(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,
+                                          2*n,2*(n+lower->n)),SDL_DestroyTexture);
+            const SDL_Rect top{0,0,2*n,2*n},bottom{0,2*n,2*lower->n,2*lower->n};
+            if (!joined || !SDL_SetTextureScaleMode(joined.get(),SDL_SCALEMODE_LINEAR) ||
+                !SDL_SetTextureBlendMode(joined.get(),SDL_BLENDMODE_BLEND) ||
+                !SDL_UpdateTexture(joined.get(),&top,atlas.data(),8*n) ||
+                !SDL_UpdateTexture(joined.get(),&bottom,lower->atlas.data(),8*lower->n)) return false;
+            pair=std::move(joined);
             mate=lower->name;
         }
         auto* target=lower?pair.get():image.get();

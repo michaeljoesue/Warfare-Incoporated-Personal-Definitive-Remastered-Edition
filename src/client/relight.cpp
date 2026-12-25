@@ -333,16 +333,16 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
             const char surface=v.world.surface(tileIndex);
             const bool dry=surface!='~' && surface!='=' && surface!='#';
             const float track=surface=='+'?.24f:1.f;
-            const float bank=dry?track*e.ridge*(v.biome==Biome::snow?.84f:v.biome==Biome::grass?.21f:.61f):0;
+            const float driftRidge=dry?track*e.ridge*(v.biome==Biome::snow?.84f:v.biome==Biome::grass?.21f:.61f):0;
             const float dust=dry?track*e.soil*(.20f+.39f*grain):0.f;
             const float contact=dry?e.contact*(1-.53f*night):0.f;
             const float shade=std::max(contact,cover*sun.power*136);
-            const float alpha=dust+bank+shade;
+            const float alpha=dust+driftRidge+shade;
             if (alpha<1) continue;
             const float pressure=v.biome==Biome::snow?.75f:v.biome==Biome::grass?.82f:.86f;
             auto channel=[&](float dirt,float black){
                 const float crest=std::min(255.f,dirt*(1.04f+.15f*grain));
-                return Uint8((pressure*dirt*dust+crest*bank+black*shade)/alpha);
+                return Uint8((pressure*dirt*dust+crest*driftRidge+black*shade)/alpha);
             };
             line(j)[i]={channel(tint.r,12),channel(tint.g,17),channel(tint.b,24),Uint8(std::min(235.f,alpha))};
             if (contact) ++stats.contacts;
@@ -543,12 +543,12 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
                         if (t<0) break;
                         const float after=std::max(0.f,t-impact);
                         const float distance=t-after*.57f;
-                        const float height=after>0?after*(rebound-.95f*after):p.z+t*(vz-.95f*t);
-                        if (height<0) continue;
-                        const float tx=p.x+vx*distance,ty=p.y+vy*distance-space::lift*(height-p.z);
+                        const float sparkZ=after>0?after*(rebound-.95f*after):p.z+t*(vz-.95f*t);
+                        if (sparkZ<0) continue;
+                        const float tx=p.x+vx*distance,ty=p.y+vy*distance-space::lift*(sparkZ-p.z);
                         const int tileIndex=at(tx,ty);
                         if (after>0 && (!valid(tileIndex) || w.surface(tileIndex)=='~')) continue;
-                        particle(tx,ty,height+1,far?2.3f:1.45f,after>0?SDL_Color{255,140,52,255}:tint,
+                        particle(tx,ty,sparkZ+1,far?2.3f:1.45f,after>0?SDL_Color{255,140,52,255}:tint,
                                  p.gain*sat(1.65f*(1-u))*(1-.18f*trail)*(after>0?.48f:1.f),true);
                     }
                 }

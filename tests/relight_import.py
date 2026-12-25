@@ -38,6 +38,27 @@ class ImportTest(unittest.TestCase):
         self.file.write_text(json.dumps(self.config), encoding="utf-8")
         build(self.file, self.out)
 
+    def test_rigid_motion(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
+        self.addCleanup(sys.path.pop, 0)
+        from RigidMotion import sample, Clip
+        t = np.array([0., 1.])
+        q = np.array([[0., 0., 0., 1.], [0., 0., 1., 0.]])
+        np.testing.assert_allclose(sample(t, q, np.array([-.2, .5, 1.2]), True),
+                                   [q[0], [0, 0, 2**-.5, 2**-.5], q[1]], atol=1e-6)
+        np.testing.assert_allclose(sample(t, np.array([q[0], -q[0]]), np.array([.5]), True), [q[0]])
+        for bad in ([0., 0.], [1., 0.], [1., np.nan]):
+            with self.assertRaises(ValueError):
+                sample(np.array(bad), q, t, True)
+        doc = {"nodes": [{"children": [1], "translation": [1, 0, 0]}, {"mesh": 0, "translation": [1, 0, 0]}],
+               "scenes": [{"nodes": [0]}], "meshes": [{"primitives": [{"attributes": {"POSITION": 2}}]}]}
+        arc = {"channels": [{"target": {"node": 0, "path": "rotation"}, "sampler": 0}],
+               "samplers": [{"input": 0, "output": 1}]}
+        clip = Clip(doc, lambda i, *args: [t, q, np.eye(3)][i], arc, {"idle": 0, "mid": 30, "end": 60}, 60)
+        self.assertEqual(clip.moving, {1})
+        np.testing.assert_allclose(clip.matrices[:, 0, :3, 3], [[2, 0, 0], [1, 1, 0], [0, 0, 0]], atol=1e-6)
+
     def test_space(self):
         import struct
         space = runpy.run_path(str(Path(__file__).resolve().parents[1]/"tools"/"StructureSpace.py"))
