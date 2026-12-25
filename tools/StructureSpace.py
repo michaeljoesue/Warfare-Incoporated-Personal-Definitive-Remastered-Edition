@@ -12,7 +12,7 @@ import struct
 import numpy as np
 
 
-def triangles(path, pad_only=False):
+def document(path):
     data = path.read_bytes()
     magic, version, length, size, chunk = struct.unpack_from("<4s4I", data)
     if (magic, version, length, chunk) != (b"glTF", 2, len(data), 0x4E4F534A):
@@ -22,21 +22,31 @@ def triangles(path, pad_only=False):
     if tag != 0x004E4942 or binary_size+28+size != length:
         raise ValueError("expected embedded BIN")
 
-    def read(index, position):
+    def read(index, position=None):
         a = doc["accessors"][index]
         view = doc["bufferViews"][a["bufferView"]]
         if "sparse" in a or view["buffer"] != 0:
             raise ValueError("only dense, embedded geometry is supported")
         dtype = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[a["componentType"]]
-        if (a["type"], dtype == "<f4") != (("VEC3", True) if position else ("SCALAR", False)):
+        if position is not None and (a["type"], dtype == "<f4") != (("VEC3", True) if position else ("SCALAR", False)):
             raise ValueError("unexpected position or index")
         offset = view.get("byteOffset", 0) + a.get("byteOffset", 0)
         count = a["count"]
-        stride = view.get("byteStride", 12 if position else np.dtype(dtype).itemsize)
-        if offset < 0 or stride <= 0 or not 0 < count <= 10000000:
+        channels = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[a["type"]]
+        if position is None and dtype != "<f4":
+            raise ValueError("expected float samples")
+        width = channels*np.dtype(dtype).itemsize
+        stride = view.get("byteStride", width)
+        if (offset < 0 or stride < width or not 0 < count <= 10000000
+                or offset + (count-1)*stride + width > binary_size):
             raise ValueError("invalid mesh bounds")
-        return np.ndarray((count, 3) if position else (count,), dtype, data, 28+size+offset,
-                          (stride, 4) if position else (stride,))
+        return np.ndarray((count, channels) if channels > 1 else (count,), dtype, data, 28+size+offset,
+                          (stride, 4) if channels > 1 else (stride,))
+    return doc, read
+
+
+def triangles(path, pad_only=False, exclude=()):
+    doc, read = document(path)
 
     todo = [(i, np.eye(4)) for i in doc["scenes"][doc.get("scene", 0)]["nodes"]]
     seen = set()
@@ -61,7 +71,7 @@ def triangles(path, pad_only=False):
             mat[:3, 3] = node.get("translation", (0, 0, 0))
         mat = parent @ mat
         todo.extend((i, mat) for i in node.get("children", []))
-        if "mesh" not in node or (pad_only and not apron):
+        if "mesh" not in node or (pad_only and not apron) or index in exclude:
             continue
         for item in doc["meshes"][node["mesh"]]["primitives"]:
             if item.get("mode", 4) != 4:
@@ -75,7 +85,7 @@ def triangles(path, pad_only=False):
             yield apron, xyz.reshape(-1, 3, 3)
 
 
-def project(root, config, pad_only=False, state="Normal"):
+def project(root, config, pad_only=False, state="Normal", exclude=()):
     placement = json.loads((root/"Placement.json").read_text(encoding="utf-8-sig"))
     info = next(p for p in placement["angles"] if p["degrees"] == config["angle"])
     camera = config["camera"]
@@ -92,7 +102,7 @@ def project(root, config, pad_only=False, state="Normal"):
     detailed = list(triangles(source, True)) if source.is_file() else []
     pieces = detailed.copy()
     if not (pad_only and detailed):
-        pieces.extend((a, t) for a, t in triangles(proxy, pad_only) if not (a and detailed))
+        pieces.extend((a, t) for a, t in triangles(proxy, pad_only, exclude) if not (a and detailed))
     for apron, xyz in pieces:
         xyz[:, :, :2] = xyz[:, :, :2] @ matrix
         xyz[:, :, 2] -= camera["floorZ"]

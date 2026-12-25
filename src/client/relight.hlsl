@@ -13,6 +13,9 @@ cbuffer Frame : register(b0,space3) {
     float4 shade[64];
     float4 micro[9];
     float4 bounce;
+    float4 lod;
+    float4 crop;
+    float4 coarse;
 };
 float visibilityAt(uint2 pos) {
     uint ix=pos.y*16+pos.x;
@@ -61,16 +64,41 @@ float4 soil(float2 uv) {
     float shine=wet*.17*pow(sparkle,42.)+(layout.x==1?.025:.006)*pow(sparkle,22.);
     return float4(saturate(c*(1+sun.w*clamp(grazing,-.22,.20))+sun.w*shine),1);
 }
+// Sample the circuit gate at the native level before mixing radiance.
+void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
+    float2 pos=clamp(q,.5,side-.5);
+    float2 texel=.5/float2(max(crop.z,coarse.z),crop.w+coarse.w);
+    float2 a=pos+float2(0,top);
+    base=atlas.SampleLevel(linearClamp,a*texel,0);
+    nh=atlas.SampleLevel(linearClamp,(a+float2(side.x,0))*texel,0);
+    props=atlas.SampleLevel(linearClamp,(a+float2(0,side.y))*texel,0);
+    float3 e=atlas.SampleLevel(linearClamp,(a+side)*texel,0).rgb;
+    uint g=min(31u,(uint)round(atlas.Load(int3(int2(a+side),0)).a*255));
+    glow=e*e*gates[g/4][g%4];
+}
 // SDL's shipped DXIL is cross-compiled. Its vertex outputs are TEXCOORD0
 // (float4 colour) and TEXCOORD1 (float2 UV), regardless of HLSL source names.
 float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     if(layout.w>.5) return soil(uv)*vertex;
-    float2 tc=clamp(uv,.25/layout.x,.5-.25/layout.x);
-    float4 paint=atlas.Sample(linearClamp,tc);
-    float4 normalH=atlas.Sample(linearClamp,tc+float2(.5,0));
-    float4 orm=atlas.Sample(linearClamp,tc+float2(0,.5));
-    float3 emit=atlas.Sample(linearClamp,tc+.5).rgb;
-    uint group=min(31u,(uint)round(atlas.Load(int3(int2(tc*(2*layout.x))+int2(layout.xx),0)).a*255));
+    // Reconstruct canvas coordinates for lights, shadows and the adjacent tier.
+    float2 local=uv*2*float2(max(crop.z,coarse.z),crop.w+coarse.w);
+    float2 tc=(local+crop.xy)*.5/layout.x;
+    float4 paint,normalH,orm;
+    float3 emit;
+    layerAt(local,crop.zw,0,paint,normalH,orm,emit);
+    if(lod.x>0) {
+        float4 baseB,nhB,propsB;
+        float3 glowB;
+        float2 lower=tc*2*lod.x-coarse.xy;
+        layerAt(lower,coarse.zw,2*crop.w,baseB,nhB,propsB,glowB);
+        if (any(lower<0) || any(lower>=coarse.zw)) baseB.a=0;
+        float alpha=lerp(baseB.a,paint.a,lod.y);
+        float t=paint.a*lod.y/max(.00001,alpha);
+        paint=float4(lerp(baseB.rgb,paint.rgb,t),alpha);
+        normalH=lerp(nhB,normalH,t);
+        orm=lerp(propsB,orm,t);
+        emit=lerp(glowB,emit,t);
+    }
     float3 albedo=lerp(paint.rgb,team.rgb*(.34+1.25*luma(paint.rgb)),orm.w);
     albedo*=albedo;
     float3 n=normalize(normalH.xyz*2-1);
@@ -80,8 +108,9 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     // Analytic sky/ground environment. Filter the reflected horizon by
     // the roughness cone; metals tint the reflection, not the diffuse sky.
     float nv=saturate(dot(n,v));
+    orm.g=saturate(sqrt(orm.g*orm.g+.045*lod.z*saturate(1.4-dot(n,v))));
     float horizon=saturate(.5+(2*nv*n.z-v.z)/(.42+1.65*orm.g));
-    float3 env=lerp(bounce.rgb,float3(.74,.86,1.),horizon);
+    float3 env=lerp(bounce.rgb,float3(.74,.86,1.),horizon)*(1+.18*(1-orm.g)*dot(n.xy,sun.xy)*sun.w);
     float3 f0=lerp(.04,albedo,orm.b);
     float3 fresnel=f0+(1-f0)*pow(saturate(1-nv),5.)*(1-.7*orm.g);
     float3 diffuse=albedo*(.28+.18*saturate(n.z))*(1-.66*orm.b);
@@ -102,6 +131,6 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
         if(gain>0 && radiance[i].w>0 && dot(n,delta)>0)
             hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
     }
-    hdr+=emit*emit*gates[group/4][group%4]*2.5;
+    hdr+=emit*2.5;
     return float4(film(hdr),paint.a)*vertex;
 }

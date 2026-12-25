@@ -205,10 +205,33 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
     const Contour water(world,index,true),stone(world,index,false);
     const DiagonalRoad diagonal(world,index,surface,near);
     const bool horizontal=surface=='=' && world.horizontalBridge(index);
+    const int wx=col(index)*edge,wy=row(index)*edge;
+    auto field=[](int x,int y) {
+        const auto ix=x/128,iy=y/128;
+        auto sample=[](int a,int b){return float(seed(a,b)&255);};
+        const float dx=(x%128)/128.f,dy=(y%128)/128.f;
+        return std::lerp(std::lerp(sample(ix,iy),sample(ix+1,iy),dx),
+                         std::lerp(sample(ix,iy+1),sample(ix+1,iy+1),dx),dy)*.74f+float(seed(x/32,y/32)>>24)*.26f;
+    };
+    const float p00=field(wx,wy),p10=field(wx+edge,wy),p01=field(wx,wy+edge),p11=field(wx+edge,wy+edge);
     for (int j=0;j<edge;++j) for (int i=0;i<edge;++i) {
         const int a=col(index)*edge+i,t=row(index)*edge+j;
         const float x=i-15.5f,y=j-15.5f;
         auto c=grain[(t%swatch)*swatch+a%swatch];
+        // Break the swatch repetition at field scale. Interpolate a
+        // world-locked, low-frequency patch through this tile.
+        const float u=i/32.f,v=j/32.f;
+        const float patch=std::lerp(std::lerp(p00,p10,u),std::lerp(p01,p11,u),v);
+        const int fleck=int(seed(a/2,t/2)%13)-6;
+        if (b==Biome::grass) {
+            const int bare=std::clamp(int((patch-158)*1.7f)+fleck*4,0,106);
+            c=blend(c,p.worn,bare);
+            c=shade(c,int((patch-130)*.063f)+fleck/2);
+        } else if (b==Biome::snow) {
+            c=shade(c,int((patch-128)*.064f)+fleck/3);
+        } else {
+            c=shade(c,int((patch-128)*.088f)+fleck/2);
+        }
         const int grit=int(seed(a,t)%25)-12;
         int wet=0;
         if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit,wet);

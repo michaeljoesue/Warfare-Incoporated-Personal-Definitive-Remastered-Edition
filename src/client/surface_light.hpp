@@ -21,8 +21,11 @@ struct alignas(16) LightArgs {
     float shade[64][4]; // 16x16 filtered visibility
     float micro[9][4]; // projected point-source response, separate from area lighting
     float bounce[4];
+    float lod[4]; // lower tier side, high tier weight, display pixel footprint
+    float crop[4]; // upper atlas window, in canvas texels
+    float coarse[4]; // corresponding lower window, independently aligned
 };
-static_assert(sizeof(LightArgs)==2464);
+static_assert(sizeof(LightArgs)==2512);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -44,15 +47,24 @@ struct SurfaceFrame {
     int n=0,cols=0,rows=0;
     float span=0,ax=0,ay=0,maxZ=0;
     std::vector<Socket> sockets;
+    SDL_Rect rect{};
+    SDL_FRect window(const SDL_FRect& dst) const {
+        return {dst.x+rect.x*dst.w/n,dst.y+rect.y*dst.h/n,rect.w*dst.w/n,rect.h*dst.h/n};
+    }
     std::vector<SDL_Color> atlas;
-    Tex7 image,silhouette,software;
+    Tex7 image,silhouette,software,pair;
+    std::string mate;
+    std::size_t pairBytes=0;
     struct Caster { Uint8 low,high; };
     std::vector<Caster> columns;
+    struct Interval { Uint16 x,y,low,high; };
+    std::vector<Interval> moving;
+    std::array<float,3> nozzle{};
     float shiftX=0,shiftY=0;
     bool read(const std::filesystem::path&);
     bool parse(std::istream&,std::uintmax_t,bool bank);
     bool prepare(SDL_Renderer*,bool gpu);
-    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity);
+    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity,const SurfaceFrame* lower=nullptr);
 };
 struct Materials {
     using Frame=std::shared_ptr<SurfaceFrame>;
@@ -68,11 +80,15 @@ struct Materials {
     };
     std::map<int,Bank> banks;
     std::size_t bytes=0;
-    // One full resolution base, two moving layers and one replacement.
-    // Count the CPU atlas, GPU texture and derived masks conservatively.
+    // Reserve both atlases plus a quarter each for the mask and software
+    // buffer. Only charge a paired texture when it actually exists: three
+    // 1024-square layers must fit together at single-tier zoom.
     static constexpr std::size_t budget=4u*3*16*1024*1024;
-    static std::size_t cost(const Frame& f) { return f->atlas.size()*sizeof(SDL_Color)*3; }
+    static std::size_t cost(const Frame& f) { return 4096+f->atlas.size()*sizeof(SDL_Color)*5/2+f->pairBytes+
+        f->moving.size()*sizeof(SurfaceFrame::Interval)+f->columns.size()*sizeof(SurfaceFrame::Caster); }
+    void accountPair(const Frame& frame,std::size_t oldSize);
     int errors=0,decodes=0;
+    Uint64 decodeNS=0;
     std::filesystem::path root;
     std::array<bool,count> mounted{};
     void scan(const std::filesystem::path&);

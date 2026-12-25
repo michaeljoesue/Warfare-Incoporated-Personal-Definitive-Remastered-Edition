@@ -154,6 +154,7 @@ Relight::Counts Relight::counts() const {
     if (!scene) return {};
     auto data=scene->stats;
     data.decodes=scene->bank.decodes;
+    data.decodeNS=scene->bank.decodeNS;
     return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
@@ -275,7 +276,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
                 (1-age/9)*(ruin?1.48f:.92f)},age,e.dest+e.due});
     }
     s.sites.clear();s.indices.clear();s.stats={};s.projection.data.clear();
-    s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
+    s.bank.decodeNS=0;s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
     if (v.world.ticks<s.lastTick) s.cooling.clear();
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
@@ -325,25 +326,27 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
         for (int j=0;j<h;++j) for (int i=0;i<w;++i) {
             const auto& e=edges[j*w+i];
             const int x=l+i*2+1,y=t0+j*2+1;
-            float cover=0;
-            if (longShadows) {
-                const int k=j*w+i;
-                cover=projection.data[k].opacity*.5f;
-                if (i && i+1<w && j && j+1<h)
-                    cover+=.125f*(projection.data[k-1].opacity+projection.data[k+1].opacity+
-                                 projection.data[k-w].opacity+projection.data[k+w].opacity);
-            }
+            const float cover=longShadows?projection.ground(i,j):0.f;
             if (!e.soil && !cover) continue;
             const int tileIndex=at(float(x),float(y));
             if (!valid(tileIndex) || !v.world.visible(v.side,tileIndex)) continue;
             const float grain=space::noise(unsigned(y)*31337u+unsigned(x));
-            const float dust=v.world.surface(tileIndex)=='~'?0.f:e.soil*(.30f+.52f*grain);
-            const float shade=std::max(e.contact*(1-.53f*night),cover*sun.power*136);
-            const float alpha=dust+shade;
+            const char surface=v.world.surface(tileIndex);
+            const bool dry=surface!='~' && surface!='=' && surface!='#';
+            const float track=surface=='+'?.24f:1.f;
+            const float driftRidge=dry?track*e.ridge*(v.biome==Biome::snow?.84f:v.biome==Biome::grass?.21f:.61f):0;
+            const float dust=dry?track*e.soil*(.20f+.39f*grain):0.f;
+            const float contact=dry?e.contact*(1-.53f*night):0.f;
+            const float shade=std::max(contact,cover*sun.power*136);
+            const float alpha=dust+driftRidge+shade;
             if (alpha<1) continue;
-            auto channel=[&](float dirt,float black){return Uint8((dirt*dust+black*shade)/alpha);};
-            line(j)[i]={channel(tint.r,12),channel(tint.g,17),channel(tint.b,24),Uint8(alpha)};
-            if (e.contact) ++stats.contacts;
+            const float pressure=v.biome==Biome::snow?.75f:v.biome==Biome::grass?.82f:.86f;
+            auto channel=[&](float dirt,float black){
+                const float crest=std::min(255.f,dirt*(1.04f+.15f*grain));
+                return Uint8((pressure*dirt*dust+crest*driftRidge+black*shade)/alpha);
+            };
+            line(j)[i]={channel(tint.r,12),channel(tint.g,17),channel(tint.b,24),Uint8(std::min(235.f,alpha))};
+            if (contact) ++stats.contacts;
             if (cover>0) ++stats.shade;
         }
     }
@@ -383,7 +386,11 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
 }
 void Relight::ground(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
-    if (mode==LightMode::shadows || !scene->sites.empty()) scene->cast(r,v);
+    if (mode==LightMode::shadows || !scene->sites.empty()) {
+        const auto started=SDL_GetTicksNS();
+        scene->cast(r,v);
+        scene->stats.castNS+=SDL_GetTicksNS()-started;
+    }
     const auto base=v.base(),lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
     // Directional vehicle lights belong on the ground, behind sprites.
     // Do not synthesize light pools at buildings without authored sockets.
@@ -459,16 +466,33 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     auto particle=[&](float x,float y,float z,float size,SDL_Color color,float alpha,bool hot=false) {
         if (stats.particles>=budget || alpha<.005f || x+base.x<lo.x-size || x+base.x>hi.x+size ||
             y+base.y<lo.y-size || y+base.y>hi.y+size) return;
-        for (const auto& s:sites) if (s.fade>.5f && s.at(int(std::floor(x)),int(std::floor(y)))>z+1) return;
+        for (const auto& s:sites) if (s.fade>.5f) {
+            const int depth=s.at(int(std::floor(x)),int(std::floor(y)));
+            if (depth<0) continue;
+            const float separation=z+1-depth;
+            if (separation<=0) return;
+            if (!hot) alpha*=sat(separation/(1+.27f*size));
+        }
         size=clearance(v,x,y,size);
         if (size<.5f) return;
         if (!hot) {
-            const float light=1-.56f*night;
+            float light=1-.56f*night;
+            if (!projection.data.empty()) {
+                const int k=projection.index(x,y,z);
+                if (k>=0 && projection.data[k].z>z+1)
+                    light*=1-.28f*sun.power*projection.data[k].opacity;
+            }
             float red=color.r*light,green=color.g*light,blue=color.b*(light+.12f*night);
             auto scatter=[&](const Beam& b) {
                 if (b.radius<=0) return;
                 const float u=(square(x-b.x)+square(y-b.y)+square(z-b.z))/square(b.radius);
-                const float f=72*sat(b.gain)*square(sat(1-u));
+                if (u>=1) return;
+                float f=81*sat(b.gain)*square(1-u);
+                // An intervening workpiece screens in-scattered light.
+                for (const auto& s:sites) {
+                    const int depth=s.at(int(std::floor((x+b.x)*.5f)),int(std::floor((y+b.y)*.5f)));
+                    if (depth>(z+b.z)*.5f+2) { f*=.18f; break; }
+                }
                 red+=f*b.r;green+=f*b.g;blue+=f*b.b;
             };
             for (const auto& flash:flashes) scatter(flash.light);
@@ -500,7 +524,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             if (p.type==3 && hash%6) continue;
             const float drift=space::noise(hash)*2-1,spread=space::noise(hash+1)*2-1;
             const float speed=arc?2.7f:dust?.55f:1.f;
-            const float dz=age*(speed*p.dz+(arc?1.4f*spread-.84f*age:0));
+            const float dz=age*(speed*p.dz+(arc?1.4f*spread-.84f*age:dust?0:.19f*(1-u)));
             if (!arc && p.z+dz<0) continue;
             const float dx=age*(windX+speed*(p.dx+drift*(arc?1.25f:.46f)));
             const float dy=age*(windY+speed*(p.dy+spread*.53f))-space::lift*dz;
@@ -515,16 +539,29 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
                     const float vx=windX+speed*p.dx+launch*std::cos(angle);
                     const float vy=windY+speed*p.dy+.78801f*launch*std::sin(angle);
                     const float vz=speed*p.dz+2.2f*space::noise(hash+5*ray+2);
+                    const float fall=std::sqrt(vz*vz+3.8f*p.z);
+                    const float impact=(vz+fall)/1.9f;
+                    const float rebound=.31f*fall;
+                    if (age>=impact && age<impact+rebound/.95f) ++stats.bounces;
                     for (int trail=0;trail<(far?1:5);++trail) {
                         const float t=age-trail*.105f;
                         if (t<0) break;
-                        const float h=t*(vz-.95f*t);
-                        if (p.z+h>=0) particle(p.x+vx*t,p.y+vy*t-space::lift*h,p.z+h+1,
-                            far?2.3f:1.45f,tint,p.gain*sat(1.65f*(1-u))*(1-.18f*trail),true);
+                        const float after=std::max(0.f,t-impact);
+                        const float distance=t-after*.57f;
+                        const float sparkZ=after>0?after*(rebound-.95f*after):p.z+t*(vz-.95f*t);
+                        if (sparkZ<0) continue;
+                        const float tx=p.x+vx*distance,ty=p.y+vy*distance-space::lift*(sparkZ-p.z);
+                        const int tileIndex=at(tx,ty);
+                        if (after>0 && (!valid(tileIndex) || w.surface(tileIndex)=='~')) continue;
+                        particle(tx,ty,sparkZ+1,far?2.3f:1.45f,after>0?SDL_Color{255,140,52,255}:tint,
+                                 p.gain*sat(1.65f*(1-u))*(1-.18f*trail)*(after>0?.48f:1.f),true);
                     }
                 }
-                if (p.type==4 && !far)
-                    particle(p.x+windX*age,p.y-age*.8f,p.z+age,4+age,{169,196,204,255},.23f*(1-u)*p.gain);
+                if (p.type==4 && !far) {
+                    const float rise=age*(.74f+.16f*age),curl=std::sin(3*u+drift)*age*.38f;
+                    particle(p.x+windX*age+curl,p.y-space::lift*rise,p.z+rise,
+                             3+1.4f*age,{175,201,219,255},.3f*(1-u)*p.gain);
+                }
             } else {
                 const SDL_Color tint=dust?space::dustColor(v.biome):p.type==2?SDL_Color{65,61,58,255}:
                     p.type==1?SDL_Color{217,230,232,255}:SDL_Color{158,153,147,255};
@@ -597,7 +634,9 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
 }
 void Relight::sparks(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
+    const auto started=SDL_GetTicksNS();
     scene->particles(r,v);
+    scene->stats.particleNS+=SDL_GetTicksNS()-started;
     for (const auto& f:scene->flashes) {
         if (f.age<0 || f.light.radius<4) continue;
         for (int i=0;i<7;++i) {
@@ -683,7 +722,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         }
         gate[7]=powered && (a.dispatch || (a.n && !stalled))?1.f:0.f;
     }
-    const int tier=v.scale()>=2.25f?2:v.scale()>=1.35f?1:0;
+    const float zoom=v.scale();
+    const int tier=zoom>=2.11f?2:zoom>=1.21f?1:0;
+    const float blend=sat((zoom-(tier==2?2.11f:1.21f))/.28f);
+    args.lod[1]=blend*blend*(3-2*blend);
+    args.lod[2]=sat(.94f/std::max(.5f,zoom)-.23f);
     auto get=[&](const std::string& action,const std::string& part,int quality) {
         auto layer=scene->bank.get(a.kind,state,action,quality,a.facing,part);
         if (!layer && action!="idle") layer=scene->bank.get(a.kind,state,"idle",quality,a.facing,part);
@@ -774,6 +817,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             if (!scene->pinned.contains(layer.get())) cost+=Materials::cost(layer);
             for (auto fx:layer->emitters) emit(fx);
         }
+        scene->stats.intervals+=int(site.moving.size());
         site.perimeter();
         // An existing weld light can also locate the nozzle. Do not add
         // another light for it. An explicit moving emitter takes precedence.
@@ -785,7 +829,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                     // present throughout an animation with near-zero power.
                     const float energy=b.gain*gate[b.group];
                     if (energy<.005f) continue;
-                    if (!hasArc) emit({4,b.x,b.y,b.z,0,0,1,std::sqrt(sat(energy/6.f))});
+                    if (!hasArc) {
+                        auto dir=layer->nozzle;
+                        if (square(dir[0])+square(dir[1])+square(dir[2])>.5f) ++scene->stats.steered;
+                        else dir={0,0,1};
+                        emit({4,b.x,b.y,b.z,dir[0],dir[1],dir[2],std::sqrt(sat(energy/6.f))});
+                    }
                     // The owner receives its own authored light exactly once.
                     scene->flashes.push_back({{px+b.x,py+b.y,b.z,b.radius,b.r,b.g,b.b,
                                               b.gain*gate[b.group]*fade},-1,a.id,a.id});
@@ -868,13 +917,51 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     bool drew=false;
     auto paint=[&](const Materials::Frame& layer) {
         args.layout[0]=float(layer->n);
+        Materials::Frame lower;
+        if (tier && blend<1 && layer->n<=1024) {
+            std::string partName,action=pose;
+            const auto pos=layer->name.find("/parts/");
+            if (pos!=std::string::npos) {
+                const auto end=layer->name.find('/',pos+7);
+                partName=layer->name.substr(pos+7,end-pos-7);
+                for (const auto& p:frame->parts) if (p.name==partName && p.clock && !ruin) {
+                    const auto step=std::int64_t(age*.08*p.fps+1e-6);
+                    action="frame-"+std::to_string((step+p.phase)%p.count);
+                }
+            }
+            lower=get(action,partName,tier-1);
+            // Padding follows each tier's sampling lattice. A lower-resolution
+            // fan can be wider than the native window. Bound total allocation,
+            // not either individual dimension.
+            if (lower && (lower->n>=layer->n ||
+                2*std::max(lower->rect.w,layer->rect.w)*(lower->rect.h+layer->rect.h)>5*layer->rect.w*layer->rect.h ||
+                lower->span!=layer->span || lower->maxZ!=layer->maxZ ||
+                lower->circuits!=layer->circuits || std::abs(lower->ax/lower->n-layer->ax/layer->n)>.00001f ||
+                std::abs(lower->ay/lower->n-layer->ay/layer->n)>.00001f)) lower.reset();
+            if (lower) ++scene->stats.blends;
+        }
+        auto setWindow=[](float* out,SDL_Rect box) {
+            out[0]=float(box.x);out[1]=float(box.y);out[2]=float(box.w);out[3]=float(box.h);
+        };
+        setWindow(args.crop,layer->rect);
+        setWindow(args.coarse,lower?lower->rect:SDL_Rect{});
+        args.lod[0]=lower?float(lower->n):0.f;
         const bool bound=scene->pipeline.bind(r,args);
         bool ok=false;
-        try { ok=layer->draw(r,dest,args,bound,opacity); }
+        try {
+            if (bound && !layer->image) {
+                const auto started=SDL_GetTicksNS();
+                if (!layer->prepare(r,true)) { SDL_SetGPURenderState(r,nullptr); return false; }
+                scene->stats.uploadNS+=SDL_GetTicksNS()-started;
+            }
+            const auto before=layer->pairBytes;
+            ok=layer->draw(r,dest,args,bound,opacity,lower.get());
+            if (lower) scene->bank.accountPair(layer,before);
+        }
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
         if (bound) SDL_SetGPURenderState(r,nullptr);
-        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,dest,opacity});
+        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,layer->window(dest),opacity});
         return ok;
     };
     for (const auto& layer:body) {
@@ -902,7 +989,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             else continue;
             auto warm=scene->bank.get(a.kind,state,next,tier,a.facing,part.name);
             if (warm && scene->bank.decodes) {
-                try { if (warm->prepare(r,gpu())) ++scene->stats.prefetched; }
+                try {
+                    const auto started=SDL_GetTicksNS();
+                    if (warm->prepare(r,gpu())) ++scene->stats.prefetched;
+                    scene->stats.uploadNS+=SDL_GetTicksNS()-started;
+                }
                 catch (const std::runtime_error&) { ++scene->bank.errors; }
                 break;
             }

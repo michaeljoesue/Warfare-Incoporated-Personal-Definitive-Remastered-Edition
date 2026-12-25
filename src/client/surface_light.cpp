@@ -7,6 +7,7 @@
 #include <sstream>
 #include <locale>
 #include <string_view>
+#include <stdexcept>
 #ifdef WI_LIGHT_DXIL
 #include "wi_light_dxil.h"
 #endif
@@ -109,9 +110,9 @@ Uint8 film(float x) {
     return Uint8(255*std::sqrt(unit(std::min(x,.65f)+.35f*d/(d+.35f)))+.5f);
 }
 // Reduced-cost CPU lighting for software output and drivers without DXIL.
-SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
+SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float y) {
     if (!p->a) return {};
-    const auto ns=p[n],orm=p[2*n*n],em=p[2*n*n+n];
+    const auto ns=p[w],orm=p[2*w*h],em=p[2*w*h+w];
     float nx=ns.r/127.5f-1,ny=ns.g/127.5f-1,nz=ns.b/127.5f-1;
     const float norm=1/std::sqrt(nx*nx+ny*ny+nz*nz);
     nx*=norm;ny*=norm;nz*=norm;
@@ -119,7 +120,9 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     y+=z*.61566f;
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
-    const float rough=orm.g/255.f,metal=orm.b/255.f;
+    const float metal=orm.b/255.f;
+    const float rough=std::min(1.f,std::sqrt(sq(orm.g/255.f)+
+        .045f*f.lod[2]*unit(1.4f-(.61566f*ny+.78801f*nz))));
     const float nv=unit(.61566f*ny+.78801f*nz);
     const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
     const float reflected[]{.74f,.86f,1};
@@ -127,7 +130,8 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     float rgb[3]{};
     for (int c=0;c<3;++c) {
         base[c]=sq(base[c]+(f.team[c]*(.34f+1.25f*luma)-base[c])*(orm.a/255.f));
-        const float env=std::lerp(f.bounce[c],reflected[c],horizon);
+        const float env=std::lerp(f.bounce[c],reflected[c],horizon)*
+            (1+.18f*(1-rough)*(nx*f.sun.x+ny*f.sun.y)*f.sun.power);
         const float f0=std::lerp(.04f,base[c],metal);
         const float fresnel=f0+(1-f0)*rim;
         const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+env*fresnel*(.95f-.45f*rough);
@@ -263,9 +267,29 @@ bool SurfaceFrame::parse(std::istream& in,std::uintmax_t length,bool bank) {
         columns.resize(extent*extent);
         if (!in.read(reinterpret_cast<char*>(columns.data()),bytes)) return false;
     }
+    if (bank && in.peek()=='M') {
+        std::string marker;
+        const int extent=int(std::ceil(span));
+        int cells=0;
+        in.width(6);
+        if (!(in>>marker>>cells>>nozzle[0]>>nozzle[1]>>nozzle[2]) || marker!="MOVE" ||
+            in.get()!='\n' || cells<1 || cells>extent*extent ||
+            !(sq(nozzle[0])+sq(nozzle[1])+sq(nozzle[2])<=1.001f)) return false;
+        static_assert(sizeof(Interval)==8);
+        moving.resize(cells);
+        if (!in.read(reinterpret_cast<char*>(moving.data()),cells*8)) return false;
+        int previous=-1;
+        for (const auto& c:moving) {
+            const int index=c.y*extent+c.x;
+            if (c.x>=extent || c.y>=extent || c.high>254 || c.high==0 ||
+                c.low>c.high || index<=previous) return false;
+            previous=index;
+        }
+    }
     if (in.tellg()<0 || std::uintmax_t(in.tellg())>length) return false;
     const auto left=length-std::uintmax_t(in.tellg());
-    atlas.resize(4*n*n);
+    rect={0,0,n,n};
+    if (!bank) atlas.resize(4*n*n);
     if (bank) {
         std::string marker;
         int x=0,y=0,w=0,h=0;
@@ -273,8 +297,10 @@ bool SurfaceFrame::parse(std::istream& in,std::uintmax_t length,bool bank) {
         if (!(in>>marker>>x>>y>>w>>h) || marker!="RECT" || in.get()!='\n' ||
             w<1 || h<1 || w>n || h>n || x<0 || y<0 || x>n-w || y>n-h ||
             std::uintmax_t(in.tellg())+16*w*h!=length) return false;
-        for (int offset:{0,n,2*n*n,2*n*n+n}) for (int j=y;j<y+h;++j)
-            if (!in.read(reinterpret_cast<char*>(atlas.data()+offset+2*n*j+x),4*w)) return false;
+        rect={x,y,w,h};
+        atlas.resize(4*w*h);
+        for (int offset:{0,w,2*w*h,2*w*h+w}) for (int j=0;j<h;++j)
+            if (!in.read(reinterpret_cast<char*>(atlas.data()+offset+2*w*j),4*w)) return false;
     } else if (!packed) {
         if (left!=std::uintmax_t(16*n*n) || !in.read(reinterpret_cast<char*>(atlas.data()),16*n*n)) return false;
     } else {
@@ -297,42 +323,82 @@ bool SurfaceFrame::parse(std::istream& in,std::uintmax_t length,bool bank) {
             std::memcpy(atlas.data()+2*n*y,static_cast<const Uint8*>(decoded->pixels)+decoded->pitch*y,8*n);
     }
     bool visible=false;
-    for (int j=0;j<n;++j) for (int i=0;i<n;++i) {
-        const int at=j*2*n+i;
-        if (atlas[at+2*n*n+n].a>=8+controls) return false;
+    for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
+        const int at=j*2*rect.w+i;
+        if (atlas[at+2*rect.w*rect.h+rect.w].a>=8+controls) return false;
         if (atlas[at].a) visible=true;
     }
     return visible;
 }
 bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
-    if (gpu && !image) image=material::texture(r,atlas,2*n);
+    const int w=rect.w,h=rect.h;
+    auto upload=[&](int colsPx,int rowsPx,const SDL_Color* pixels) {
+        Tex7 tex(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,colsPx,rowsPx),SDL_DestroyTexture);
+        if (!(tex && SDL_UpdateTexture(tex.get(),nullptr,pixels,4*colsPx) &&
+            SDL_SetTextureBlendMode(tex.get(),SDL_BLENDMODE_BLEND) && SDL_SetTextureScaleMode(tex.get(),SDL_SCALEMODE_LINEAR)))
+            throw std::runtime_error("material window upload failed");
+        return tex;
+    };
+    if (gpu && !image) image=upload(2*w,2*h,atlas.data());
     if (!silhouette) {
-        material::Image alpha(n*n);
-        for (int y=0;y<n;++y) std::copy_n(atlas.data()+2*y*n,n,alpha.data()+y*n);
-        silhouette=material::silhouette(r,alpha,n);
+        material::Image alpha(w*h);
+        for (int y=0;y<h;++y) for (int x=0;x<w;++x)
+            alpha[y*w+x]={255,255,255,atlas[2*y*w+x].a};
+        silhouette=upload(w,h,alpha.data());
     }
     return silhouette && (!gpu || image);
 }
-bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity) {
+bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity,const SurfaceFrame* lower) {
     if (!prepare(r,gpu)) return false;
+    const int w=rect.w,h=rect.h;
+    const SDL_FRect region=window(dst);
     if (gpu) {
-        const SDL_FRect src{0,0,float(n),float(n)};
-        return image && SDL_SetTextureAlphaModFloat(image.get(),opacity) &&
-               SDL_RenderTexture(r,image.get(),&src,&dst);
+        const SDL_FRect src{0,0,float(w),float(h)};
+        // One SDL sampler. Stack the lower atlas underneath, at its native
+        // texel pitch. Never alpha-over two partially transparent silhouettes.
+        if (lower && (!pair || mate!=lower->name)) {
+            Tex7 joined(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,
+                                          2*std::max(w,lower->rect.w),2*(h+lower->rect.h)),SDL_DestroyTexture);
+            const SDL_Rect top{0,0,2*w,2*h},bottom{0,2*h,2*lower->rect.w,2*lower->rect.h};
+            if (!joined || !SDL_SetTextureScaleMode(joined.get(),SDL_SCALEMODE_LINEAR) ||
+                !SDL_SetTextureBlendMode(joined.get(),SDL_BLENDMODE_BLEND) ||
+                !SDL_UpdateTexture(joined.get(),&top,atlas.data(),8*w) ||
+                !SDL_UpdateTexture(joined.get(),&bottom,lower->atlas.data(),8*lower->rect.w)) return false;
+            pairBytes=std::size_t(joined->w)*joined->h*sizeof(SDL_Color);
+            pair=std::move(joined);
+            mate=lower->name;
+        }
+        auto* target=lower?pair.get():image.get();
+        return target && SDL_SetTextureAlphaModFloat(target,opacity) &&
+               SDL_RenderTexture(r,target,&src,&region);
     }
     if (!software) {
-        software.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,n,n),SDL_DestroyTexture);
+        software.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,w,h),SDL_DestroyTexture);
         if (!software || !SDL_SetTextureBlendMode(software.get(),SDL_BLENDMODE_BLEND)) return false;
     }
     void* out=nullptr;
     int pitch=0;
     if (!SDL_LockTexture(software.get(),nullptr,&out,&pitch)) return false;
-    for (int y=0;y<n;++y) {
+    for (int y=0;y<h;++y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
-        for (int x=0;x<n;++x) row[x]=shade(args,atlas.data()+2*y*n+x,n,(x+.5f)*span/n,(y+.5f)*span/n);
+        for (int x=0;x<w;++x) {
+            const float u=(x+rect.x+.5f)/n,v=(y+rect.y+.5f)/n;
+            auto c=shade(args,atlas.data()+2*y*w+x,w,h,u*span,v*span);
+            if (lower) {
+                const auto& box=lower->rect;
+                const int i=int(u*lower->n)-box.x,j=int(v*lower->n)-box.y;
+                SDL_Color d{};
+                if (i>=0 && i<box.w && j>=0 && j<box.h)
+                    d=shade(args,lower->atlas.data()+2*box.w*j+i,box.w,box.h,u*span,v*span);
+                const float a=d.a*(1-args.lod[1]),b=c.a*args.lod[1];
+                const auto channel=[&](float p,float q){return Uint8((a*p+b*q)/std::max(.001f,a+b)+.5f);};
+                c={channel(d.r,c.r),channel(d.g,c.g),channel(d.b,c.b),Uint8(a+b+.5f)};
+            }
+            row[x]=c;
+        }
     }
     SDL_UnlockTexture(software.get());
-    return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&dst);
+    return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
 }
 bool Materials::Bank::load(const fs::path& dir,const std::string& prefix,std::map<std::string,std::string>& aliases) {
     std::ifstream index(dir/"frames.idx");
@@ -385,6 +451,15 @@ void Materials::scan(const fs::path& base) {
         }
     }
 }
+void Materials::accountPair(const Frame& frame,std::size_t oldSize) {
+    // Pending scene layers can outlive their entry in the LRU.
+    if (oldSize==frame->pairBytes || std::find(cache.begin(),cache.end(),frame)==cache.end()) return;
+    bytes=bytes-oldSize+frame->pairBytes;
+    while (!cache.empty() && bytes>budget) {
+        bytes-=cost(cache.back());
+        cache.pop_back();
+    }
+}
 Materials::Frame Materials::get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part) {
     if (kind<0 || kind>=count || !mounted[kind]) return nullptr;
     const char* condition=state==0?"normal":state==1?"damaged":"ruin";
@@ -418,11 +493,13 @@ Materials::Frame Materials::get(int kind,int state,const std::string& pose,int t
                     name=folder+target+".wi7"; aliases[request]=name; continue;
                 }
             }
+            const auto started=SDL_GetTicksNS();
             auto item=std::make_shared<SurfaceFrame>();
             const auto& d=footprint(kind,facing);
             if ((bank==banks.end()?item->read(path):bank->second.read(name,*item)) && item->cols==d.w && item->rows==d.h &&
                 (item->thresholds.empty() || (part.empty() && factory(kind) &&
                     item->thresholds.size()==std::size_t(kind==hrc?2:1)))) {
+                decodeNS+=SDL_GetTicksNS()-started;
                 ++decodes;
                 while (!cache.empty() && bytes+cost(item)>budget) {
                     bytes-=cost(cache.back());cache.pop_back();
