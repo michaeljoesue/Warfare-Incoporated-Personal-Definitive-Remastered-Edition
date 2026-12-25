@@ -1,6 +1,8 @@
 # Warfare Incoporated Personal Definitive Remastered Edition
 
-个人自用的 Windows 单人 2D 即时战略游戏，无公开发布或商业化计划。以《红色警戒》和《沙丘 2000》为传统 2D RTS 风格参考，规则移植自 HostileTakeover（Warfare Incorporated）。引擎独立实现，运行时不依赖旧版或参考游戏的数据。
+Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，以 HostileTakeover 的玩法为基础。公开程序可用内置画面运行。私人素材版从程序旁读取本机资源。
+
+**当前进度 · T07.18**　[文档目录](docs/README.md) · [立项至今的进度和待办](docs/roadmap.md) · [T07.18 测试报告](docs/t07-18-in-game-review.md) · [早期计划与验收档案](docs/archive/README.md)
 
 | 模式 | 入口 | 现状 |
 | --- | --- | --- |
@@ -21,7 +23,9 @@
 
 临时地形由游戏生成，草地、雪地和沙漠用 **F10** 切换。切换外观会保留当前地图的道路、矿区和通行规则，无需导入原游戏地形或植物。
 
-**T06.8** 进入 PLAY → SANDBOX。按两次 F12 查看夜景，空格运行，Shift+F12 选择快速昼夜循环。离线素材版包含精简版 Generator（2×2）和 Construction Yard（4×4），以及 Barracks（3×3）。在 TRAIN 中连续训练两名 GUARD 可以查看左侧宿舍、门卡脉冲与出兵动画。在 BUILD 选择建筑即可查看建造厂的工作动画，完成后再选址放下。建筑会在 1 倍速下用约两秒渐显。这三座建筑在经典画面中也使用定稿素材。单座素材缺失或格式错误时，内置画面沿用同一套建造和训练规则。地图仍用 `.map`，光照设置和旧地图兼容方式见[开发日志](docs/devlog.md)。
+**T07.18 试玩**　进入 PLAY → SANDBOX，按空格运行。选中支持四向的待放建筑后，用滚轮转动方向，退出选址再滚动即可缩放。兵营 3×3，车厂 4×4，发电机 2×2，建造厂 4×4。出口受阻时会请求空闲友军让路，已付清的单位可等待出口恢复。
+
+按 **Shift + F8** 切换 DYNAMIC 与 DYNAMIC + SHADOWS。日照循环中比较上午与下午。按 **F12** 切换时段，**Shift + F12** 改循环长度。F3 选择画面素材，F8 检查素材库。T01 双楼的独立机械投影、焊接和烟流测试使用配有运动库的本机包。首次装配尚未接入。
 
 在[云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/workflows/core.yml)里下载 **WI-Windows-x64**，完整解压，运行 **wi_front.exe**。各模式开局都是暂停，按 **空格** 运行。
 
@@ -39,4 +43,4 @@ cmake --build --preset win-release
 ctest --preset win-release
 ```
 
-早期的寻路试场和对应文档已在 2026-12-18 删除，需要时从 Git 历史中查看。旧版游戏继续在[原仓库](https://github.com/michaeljoesue/hostile-takeover-remake-ver.)维护。
+[历史档案](docs/archive/README.md)保留最初的设计、计划与各试场记录。旧试场的程序和图片仍在原提交中。旧版游戏继续在[原仓库](https://github.com/michaeljoesue/hostile-takeover-remake-ver.)维护。

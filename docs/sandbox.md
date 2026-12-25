@@ -83,13 +83,17 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)。
 5. 生产中途 F6，继续运行再次 F6。按 Shift+F9 返回上次备份，F9 读取最新现场。模型存储地形、矿量、时钟、资金、建造进度、队列、移动进度、攻击目标与计时。读档后暂停。选区、编组、界面倍率和面板属于临时控制状态，单独处理。
 
-## T07.14 主线回归
+## T07.18 主线回归
 
-[合并记录](devlog.md) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51710122333) · [渲染测试](../tests/front_light.inc)
+[合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) · [主线检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258) · [双楼报告](t07-18-in-game-review.md) · [上轮基线](t07-14-in-game-review.md)
 
 摆放时用滚轮转动发电机、建造厂、兵营和车厂，退出摆放后滚轮恢复缩放。发电机 2×2，建造厂 4×4。地坪中心、悬空结构、接触暗部和太阳投影只影响画面。按 Shift + F8 切换两档动态光照，新配置默认显示太阳投影。用 F12 回到循环，Shift + F12 切换时长，待游戏运行后比较上午与下午。
 
 专项检查可在独立工作目录运行 `--t07-gpu` 或 `--t07-software`。合成样本覆盖灯组、材质、遮挡、停工和损坏记录。两套本地材质齐备时再测双楼四向、通断电、停资恢复、收弧、昼夜和压力场景。公开构建不附带本地美术。
+
+在 T01 新运动库下，逐项检查草地、雪地、沙地的地坪接触，上午与下午投影换向，四向损坏时 135% 和 225% 的五层过渡。连续平移后回原位，不应出现累计偏移。缺资停焊、风扇独立运行，仅断电时保留焊接。旧运行库仅验证回退和原能力。地面光影不会改变 T03 路径、碰撞和预留格。
+
+专项覆盖没有取代实战。邻接、桥头、雾边、长局与多显卡仍需复查。当前最明确的性能残留为 1440×900 百车测试中的画面提交长帧。
 
 ## 本机画面与验证边界
 

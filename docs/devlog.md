@@ -1,5 +1,18 @@
 # 开发日志
 
+## 2026-12-25 · T07.15–T07.18 已合入 main
+
+[PR #75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 合并为 [6b2ebe5](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/6b2ebe5c33bf8365b4e63aee33dd2be1b5620456)。验收程序 `c7f9f322` 与合并提交的文件树一致。[分支检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51718366377)和[主线回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)的三组任务均通过。T01 数据已完成实测，玩家验收单独记录。T02 未接入。
+
+- T07.15 三地表的磨损、积雪和沙脊跟随地坪与地图坐标，接触暗部和太阳长影避免叠黑。
+- T07.16 在本机生成分层刚体遮挡区间，工作机构、风扇、转子分别跟随原有时钟。T07.17 三档材质相邻过渡，保留裁剪矩形到显卡上传，按实际分配计入缓存，恢复 1024 三层零重读。
+- T07.18 焊点方向、反弹火星、烟流和近光响应接入生产状态。四向、损坏、残骸、缺资、断电、复工、旧包和重放均有记录。
+- 300% 夜间双楼硬件 P95 为 5.13 毫秒，四厂错峰两轮为 15.39、14.00。保留百车第 116 帧提交偏慢、软件建造厂近一像素差异、细桁架软影偏厚和高倍软件性能。不以短测承诺全程 60 帧。
+
+[T07.18 实机报告](t07-18-in-game-review.md) · [进度总表](roadmap.md) · [早期设计档案](archive/README.md) · [文档排查](documentation-audit-pr75.md)
+
+**文档整理**　恢复 17 份早期设计与阶段记录。整理六份 T07 公开版，更新操作手册、随包说明和 A05 跟踪表。加入文档检查和随包文件核对。原始实机附件留在本机。T07.19 拟验证单向六姿态装配。
+
 ## 2026-12-25 · T07.3–T07.14 合入 main
 
 [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 合并为 [d6e43d8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/d6e43d876bf640effdd77792574f4a17f9b22d08)。与[验收提交 c4b63e44](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c4b63e44284390b59fd9c3972bd7696a9fce3ba0) 的文件树相同。[合并前检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51708144357)通过，合并后另跑[主线回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51710122333)。此前 T07.2 的三档显示说明止于 #73。
@@ -10,9 +23,43 @@
 - **T07.7–T07.10**　修复红灯一次周期内的二次闪动。入口冷灯与机械时钟分离。支持本地生成的 WI7C 运行库、重复帧共享、局部裁切、预取、地坪居中及遮挡模型投影。旧 WI7A、WI7B 与 WI7R 仍可读取。
 - **T07.11–T07.14**　按材质与方向计算天空、地表反射及夜间间接光，三档预过滤并按灯位显示小光源。焊点按工作进度和灯强驱动，停工不再发射新火星。显示设置保留两档动态光照，新建配置默认开启太阳投影。F3 素材选择和迷雾选项独立。
 - **回归**　窗口测试覆盖 1,140 个灯光采样、索引和别名、截断记录拒载、太阳换向、停资、迷雾与回放。主线车队固定 84/84、随机 60/60 全员到达，仍有五个场景的相对独行损失高于 Modern。数据见[同场对照](modern.md)。
-- **后续**　先用现有三种程序地表验证接地、动态遮挡、材质稳定性和烟火。Generator 落地仍是 25 刻过渡。分段装配、移动构件的独立投影和正式地形材质均待开发。继续定位偶发长帧和软件高倍率开销。新阶段不更改既有计费、供电、占格、存档与回放规则。
+- **当时的后续计划，机械投影已在 #75 接入**　先用现有三种程序地表验证接地、动态遮挡、材质稳定性和烟火。Generator 落地仍是 25 刻过渡。分段装配、移动构件的独立投影和正式地形材质均待开发。继续定位偶发长帧和软件高倍率开销。新阶段不更改既有计费、供电、占格、存档与回放规则。
 
 [操作手册](player-guide.md) · [沙盒验收](sandbox.md) · [历史总结](midterm-T06.8.md) · [规则对照](rules.md) · [导入](../tools/Pack-Relight.py) · [运行库转换](../tools/Prepare-Relight.py) · [实机检查入口](../tests/front_light.inc)
+
+### #74 实测与交接记录
+
+[T07.14 实测](t07-14-in-game-review.md) · [下一阶段与五份规范修订清单](t07-next-rendering-and-art.md) · [Generator 装配方案](t07-generator-and-environment.md) · [主线文档更新 1bec5339](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/1bec5339afb6358124348e6e66da4f5400c492cc) · [文档提交回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51710806871)
+
+- 引擎合并与文档更新后的两轮 `main` 检查均通过。当时的提交 `1bec5339` 的 Windows、Modern、规则三项为绿色，Windows 内部 sandbox、match、window 全部通过，灯光采样 1,140 项，运行库和投影检查均正常。
+- 复核两栋 T01 的遮挡模型。完好与受损建造厂已有五段机械动画，发电机有转子轨道，残骸静态。转换端当时只读基准姿态。撤回整套重做吊臂低模的建议，先对齐已有动画与精灵。
+- T07.14 夜间双楼 300% 硬件 P95 为 8.21 毫秒。原包的实测条件与历史数据见 [T07.14 报告](t07-14-in-game-review.md)。
+- 后续的接地、投影、材质与烟流已在 #75 接入。高清地表仍暂缓。以下为各次试验的历史读数。
+
+## 2026-12-25 · T07.7–T07.14 双建筑验收候选 c4b63e44
+
+[完整报告](t07-14-in-game-review.md) · [云端回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51708144357) · [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74)。对应代码已随 #74 合入 main。
+
+- 修正警示灯二次闪动与入口冷光丢失。发电机保留 2×2，建造厂保留 4×4，建造厂四向地坪重新居中。两栋 T01 共用新材质、太阳遮挡、地表接触与环境反射，焊点和受光烟尘按工序变化。收弧按实际灯强停止新火星。
+- 本地新增 WI7C 运行数据，由原 WI7B、别名和母版 GLB 生成，包含三档预过滤材质。新建配置默认开启太阳投影，已保存选择保持原值。寻路、碰撞和生产规则未改动。
+- 云端三项通过。硬件与软件共 140 张主测试实机截图。双楼夜间硬件 100%、200%、300% 的 P95 分别为 4.07、5.91、8.21 毫秒。四个施工姿态的缩放往返一致。后续重点为正式地表、移动吊臂背面投影、软件高倍显示及烟流细节。
+
+## 2026-12-25 · T07 双楼实机评审 c5169c79
+
+[实测报告](t07-t01-in-game-review.md) · [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) · [云端任务](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51701232978)。本次结果属于合并前的历史版本。
+
+- 撤下 Classic 固定光照、旧灯光合成与旧版建筑绘制。Shift + F8 切换动态光照和动态光照加太阳投影。旧设置自动迁移，迷雾和 F3 画面选项保留。修复 Sandbox 残骸朝向，缓存软件车灯。
+- 本轮离线包 包含完整两套 T01。硬件与软件两条渲染路径共 100 张画面记录，四向、停工、复工、断电、复电、损坏与坍塌已抽测。云端三项通过。
+- 双楼硬件 100%、200%、300% 缩放的 P95 依次为 8.26、21.44、65.14 毫秒。优先解决高档动画素材取帧时的长帧，再优化地坪接触、夜间反射、局部遮挡与烟尘受光。分阶段真实装配仍待开发。
+
+## 2026-12-25 · T07.3–7.6 引擎候选版 c3110cd5
+
+[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) · [验收记录、轮廓评估与装包顺序](t07-3-6-acceptance.md) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51644364001)。本次结果属于合并前的历史版本。
+
+- T07.3–7.5 已接入地坪提取、三地表接触效果、可选太阳投影、邻楼受光、普通单位局部遮挡和七类粒子挂点。缺资时停焊，已产生的火花短暂保留。读档和新时间线清除旧效果。原门区前后景、生产与放行逻辑继续使用。
+- T07.6 已检查 1,728 组相邻摆放和 576 组对角贴角。贴建地坪最多交叠约 5.61 游戏像素。隔一格时，低于重车直径的 6 组均涉及发电机坍塌残骸。保留 T03 矩形阻挡和 4×4、2×2 本体，暂不开放局部格通行。
+- 云端三项通过。T03 固定 84/84、随机 60/60，千单位 80 刻通过。导入工具 10/10。两栋 T01 的四向材质和全部 2,688 个 EXR 已只读检查，机身三档与部分动画完成内存转换。已更新母版目录的五份通用规则。正式全动画装包与画面验收待做。
+- 修复高档三层材质缓存循环淘汰，同一姿态暖缓存重复解码为 0。GPU 四厂合成场景动态档 P95 从 316.04 降至 2.08 ms。旧运行包实测四厂为 24.07 ms，500 辆车为 8.41 ms。旧四厂帧时、全动画解码与显存、残骸视觉越界仍需复核。T07.7 的分阶段装配尚未实施。
 
 ## 2026-12-25 · T07 至 T07.2 合入 main
 
@@ -257,7 +304,7 @@ GitHub 记录 69 项已合并，69 个对应提交均能从当前主线追溯。
 
 - #69 在正式地图上复跑 #68 的固定通行测试。Glacier Pass 两队共 36 个单位全部到达，单个单位最长等待 19.92 秒。Delta Reach 的 17 个单位全部离开基地死角并到达目标附近，最长等待 6.48 秒。两处都验证了排队中途存读档后连续 60 个周期的状态一致性。
 - 24 局跨难度对战全部结束，较高难度胜 23 局。固定的 3 局困难对战和这 24 局均要求最长等待少于 500 个周期（40 秒）。84 个固定车队场景、60 个随机场景和 35 组会车通过。**待优化**的项目是大规模会车时的整队通行时间，35 组里最慢一组从 2,586 增至 2,804 个周期，增加 8.4%。
-- #68 的本机完整试玩包为 `dist/WI-Traffic-4dcb923a08.zip`，未包含后续 #69 的改动。2,005 个素材文件解压校验通过。压缩包 SHA-256 为 `1DA3BC214B06BEC4B20E42E8795438AC7026A178A724E5A8DEF8B693C7DE4A69`。
+- #68 的本机完整试玩包为 `WI-Traffic-4dcb923a08.zip`，未包含后续 #69 的改动。2,005 个素材文件解压校验通过。压缩包 SHA-256 为 `1DA3BC214B06BEC4B20E42E8795438AC7026A178A724E5A8DEF8B693C7DE4A69`。
 
 ## 2026-12-23 · 规则对照更新到 66 条 [#67](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/67)
 
@@ -274,7 +321,7 @@ GitHub 记录 69 项已合并，69 个对应提交均能从当前主线追溯。
 - 寻路对照中，本项目完成 84/84 个固定场景和 60/60 个随机场景，OpenD2K Modern 分别完成 65/84 和 60/60。按车队相对单车的耗时比较，本项目仍有 5 个场景落后。实战中还需复查 Glacier Pass 的狭窄山口和 Delta Reach 的基地死角。
 - 从 ZIP 解压到空目录，逐项核对 9 个云端文件和 2,005 个素材文件，另附 1 份校验清单。三座定稿建筑均加载成功，16 个高清包可读，151 项声音全部解码。资源检查未发现缺件、拒载或绘制失败，矿车交矿测试到账 1,000。
 - 解压后的程序通过界面、存读档、回放和 Direct3D 11 检查。夜间 3840×2160、500 辆车、关闭垂直同步时，120 帧的绘制与提交耗时中位数为 3.81 毫秒，P95 为 5.51 毫秒。计时不含模拟更新。
-- 完整离线包保存在本机 `dist/WI-main-6e717a5902.zip`，共 754,351,515 字节。解压后运行 `wi_front.exe`。压缩包 SHA-256 为 `6817514EC7C65CECF40B407D2776DA8FB3C240CDFF8D2738366A22D3DDDA33FC`。
+- 完整离线包保存在本机 `WI-main-6e717a5902.zip`，共 754,351,515 字节。解压后运行 `wi_front.exe`。压缩包 SHA-256 为 `6817514EC7C65CECF40B407D2776DA8FB3C240CDFF8D2738366A22D3DDDA33FC`。
 
 ## 2026-12-22 · 电脑恢复生产、进攻集结与僵局处理 [#62](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/62)
 

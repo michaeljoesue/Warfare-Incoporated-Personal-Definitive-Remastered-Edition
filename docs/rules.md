@@ -1,6 +1,6 @@
 # 规则对照：HostileTakeover、OpenD2K Modern、C&C Remastered、OpenRA
 
-> **2026-12-25 版本说明**　下表保留 T06.8 的 66 条对照。后续四向摆放、按方向预留出口、已付订单的堵口等待和存档兼容见[沙盒验收](sandbox.md)。[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 的地坪轮廓和投影只用于显示，未按图像占用修改生产、碰撞或寻路判定。
+> **2026-12-25 版本说明**　下表保留 T06.8 的 66 条对照。后续四向摆放、按方向预留出口、已付订单的堵口等待和存档兼容见[沙盒验收](sandbox.md)。截至 [#75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75)，地坪、分层机械投影、焊接与缩放只影响显示，未改变占格、生产、碰撞和寻路。[当前进度](roadmap.md)另列未验证项。
 
 更新于 2026-12-23，共 66 条。“本项目现在”列记录 T06.8 的实装规则。其余游戏各列保留原作对照，末列和[规则取舍表](https://claude.ai/artifact/R8ANbx67qzm4pUkaciD5VW)记录设计建议。已移除的功能只保留历史对照。
 
