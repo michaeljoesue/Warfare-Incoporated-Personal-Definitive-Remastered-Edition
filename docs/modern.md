@@ -1,6 +1,8 @@
 # Atlas 车队与 OpenD2K Modern 的同场对照
 
-本表按 [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 合并后的 [main · d6e43d8 车队记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51710122333/job/159852033387) 更新。时间与等待按直行一格计，单步 P95 另用毫秒。此处不测渲染帧率。
+**T07.18 复验**　[#75 合并后同场运行](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258/job/159886237589)。Atlas 固定 84/84、3,046/3,046 到达，随机 60/60、1,802/1,802 到达。两组汇总与上一版相同。单独的帧时与显存测量见[实机报告](t07-18-in-game-review.md)。
+
+详细表保留 [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 合并后的 [main · d6e43d8 车队记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51710122333/job/159852033387) 的测量。时间与等待按直行一格计，单步 P95 另用毫秒。此处不测渲染帧率。
 
 对照版本是 [OpenD2K Modern 0.0.6](https://github.com/OpenD2K/opend2k/blob/b2c0208c63bb4ca3ebdc7d461674f93601dad513/src/game/modern_move.cpp)，只编译它的引擎核心，不含素材，也不复制代码。两边收到同一张 64 × 64 地图、同样的车和终点，速度都是 16 次更新走一格。[计分程序](../tools/modern/convoy.hpp)只读车的位置，两边共用一份。[场景](../tools/modern/convoy.py)分两组，一组是 84 个手工设计的空地、闸口、对冲、交叉、堵口、蛇形和废墟，另一组是 60 张随机地图，没有用来调参。每次云端构建都会重跑。
 

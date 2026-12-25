@@ -8,6 +8,10 @@ New-Item -ItemType Directory -Path game | Out-Null
 Copy-Item -LiteralPath "$build/Release/wi_front.exe","$build/Release/SDL3.dll" -Destination game
 Copy-Item -LiteralPath $license.FullName -Destination game/SDL-LICENSE.txt
 Copy-Item -LiteralPath docs/sandbox.txt,docs/skirmish.txt -Destination game
+$docCheck = @('tools/check_docs.py', '--package', 'game')
+if ($env:GITHUB_ACTIONS -eq 'true') { $docCheck += '--ci' }
+& python @docCheck
+if ($LASTEXITCODE -ne 0) { throw 'Documentation or staged guide check failed' }
 Copy-Item -LiteralPath maps/TwinFords.map -Destination game
 Copy-Item -LiteralPath maps/DeltaReach.map,maps/GlacierPass.map,maps/EmberBasin.map -Destination game
 

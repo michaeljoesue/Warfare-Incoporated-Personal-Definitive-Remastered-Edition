@@ -1,5 +1,5 @@
 遭遇战  /  SKIRMISH
-
+适用版本 T07.18。
 运行 wi_front.exe，选择 PLAY → SKIRMISH。先选战场，再点席位中要修改的项目，在下方选择具体选项。
 点 START BATTLE 进入游戏，按空格运行。所有参战方都从一座 4×4 的 Construction Yard 开始。
 开局可先建 GENERATOR，再建 PROCESSOR。加工厂南侧留出空间供采矿车通行。操作详见 sandbox.txt。
@@ -28,6 +28,12 @@ ORE REGROWTH   OFF 关闭，100 SEC 或 200 SEC 按游戏时间恢复。每次�
 失去所有建造厂和移动总部 DOMINION 的一方出局。还有同队基地时战斗继续，最后存活的队伍获胜。
 F2 无法接管电脑。F4 可切换迷雾。保留 SPAWN 和 TOOLS 调试工具，公平对局时不要使用。
 沙盒编辑器和预设地图从 PLAY → SANDBOX 进入。TwinFords.map 是沙盒编辑范例。
+
+选址与显示
+待放建筑支持四向时，滚轮每档旋转 90°，反向滚动可转回。右键退出选址并保留成品，退出后滚轮缩放。
+兵营 3×3，车厂 4×4。黄色是出口预留区。无法让路时，已付清的单位会等待通道恢复。
+Shift + F8 切换 DYNAMIC 与 DYNAMIC + SHADOWS。F12 切换时段，Shift + F12 调整循环长度。
+F3 切换可用画面素材，F8 查看素材加载情况。公开程序不附带私人 T01 运行库。
 
 存档与回放
 Esc 打开对局菜单。F6 快速保存，F9 快速读取，Shift + F9 读取上一份。F5 从开局或读档处回放。
