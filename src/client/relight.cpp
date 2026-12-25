@@ -954,7 +954,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 if (!layer->prepare(r,true)) { SDL_SetGPURenderState(r,nullptr); return false; }
                 scene->stats.uploadNS+=SDL_GetTicksNS()-started;
             }
+            const auto before=layer->pairBytes;
             ok=layer->draw(r,dest,args,bound,opacity,lower.get());
+            if (lower) scene->bank.accountPair(layer,before);
         }
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }

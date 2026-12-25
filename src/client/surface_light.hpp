@@ -54,6 +54,7 @@ struct SurfaceFrame {
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software,pair;
     std::string mate;
+    std::size_t pairBytes=0;
     struct Caster { Uint8 low,high; };
     std::vector<Caster> columns;
     struct Interval { Uint16 x,y,low,high; };
@@ -79,11 +80,13 @@ struct Materials {
     };
     std::map<int,Bank> banks;
     std::size_t bytes=0;
-    // Charge the packed CPU and GPU atlases, paired texture (at most 2.5x
-    // the primary), alpha mask and software buffer, plus per-record overhead.
+    // Reserve both atlases plus a quarter each for the mask and software
+    // buffer. Only charge a paired texture when it actually exists: three
+    // 1024-square layers must fit together at single-tier zoom.
     static constexpr std::size_t budget=4u*3*16*1024*1024;
-    static std::size_t cost(const Frame& f) { return 4096+f->atlas.size()*sizeof(SDL_Color)*5+
+    static std::size_t cost(const Frame& f) { return 4096+f->atlas.size()*sizeof(SDL_Color)*5/2+f->pairBytes+
         f->moving.size()*sizeof(SurfaceFrame::Interval)+f->columns.size()*sizeof(SurfaceFrame::Caster); }
+    void accountPair(const Frame& frame,std::size_t oldSize);
     int errors=0,decodes=0;
     Uint64 decodeNS=0;
     std::filesystem::path root;

@@ -61,6 +61,19 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             check(mount.at(mount.left+10,mount.top+10)==16 &&
                   mount.at(mount.left+10,mount.top+2)<0 && mount.at(mount.left+2,mount.top+10)<0,
                   "cropped height channel retains its canvas offset");
+            lens::Materials lru;
+            auto cached=std::make_shared<lens::SurfaceFrame>();
+            lru.cache.push_front(cached);
+            const auto single=lru.bytes=lens::Materials::cost(cached);
+            cached->pairBytes=32768;
+            lru.accountPair(cached,0);
+            check(lru.bytes==single+32768,"account paired texture once");
+            cached->pairBytes=lens::Materials::budget;
+            lru.accountPair(cached,32768);
+            check(!lru.bytes && lru.cache.empty(),"evict paired texture at budget");
+            cached->pairBytes=0;
+            lru.accountPair(cached,lens::Materials::budget);
+            check(!lru.bytes,"evicted scene references are not recharged");
             auto motion=bytes;
             const auto at=motion.find("RECT");
             const lens::SurfaceFrame::Interval column{3,6,9,12};

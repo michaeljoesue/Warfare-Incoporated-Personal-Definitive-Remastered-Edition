@@ -7,6 +7,7 @@
 #include <sstream>
 #include <locale>
 #include <string_view>
+#include <stdexcept>
 #ifdef WI_LIGHT_DXIL
 #include "wi_light_dxil.h"
 #endif
@@ -331,9 +332,9 @@ bool SurfaceFrame::parse(std::istream& in,std::uintmax_t length,bool bank) {
 }
 bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
     const int w=rect.w,h=rect.h;
-    auto upload=[&](int width,int height,const SDL_Color* pixels) {
-        Tex7 tex(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,width,height),SDL_DestroyTexture);
-        if (!(tex && SDL_UpdateTexture(tex.get(),nullptr,pixels,4*width) &&
+    auto upload=[&](int colsPx,int rowsPx,const SDL_Color* pixels) {
+        Tex7 tex(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,colsPx,rowsPx),SDL_DestroyTexture);
+        if (!(tex && SDL_UpdateTexture(tex.get(),nullptr,pixels,4*colsPx) &&
             SDL_SetTextureBlendMode(tex.get(),SDL_BLENDMODE_BLEND) && SDL_SetTextureScaleMode(tex.get(),SDL_SCALEMODE_LINEAR)))
             throw std::runtime_error("material window upload failed");
         return tex;
@@ -363,6 +364,7 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
                 !SDL_SetTextureBlendMode(joined.get(),SDL_BLENDMODE_BLEND) ||
                 !SDL_UpdateTexture(joined.get(),&top,atlas.data(),8*w) ||
                 !SDL_UpdateTexture(joined.get(),&bottom,lower->atlas.data(),8*lower->rect.w)) return false;
+            pairBytes=std::size_t(joined->w)*joined->h*sizeof(SDL_Color);
             pair=std::move(joined);
             mate=lower->name;
         }
@@ -447,6 +449,15 @@ void Materials::scan(const fs::path& base) {
             !banks[k].load(dir,std::string(slotName(k))+"/",aliases)) {
             ++errors;banks.erase(k);
         }
+    }
+}
+void Materials::accountPair(const Frame& frame,std::size_t oldSize) {
+    // Pending scene layers can outlive their entry in the LRU.
+    if (oldSize==frame->pairBytes || std::find(cache.begin(),cache.end(),frame)==cache.end()) return;
+    bytes=bytes-oldSize+frame->pairBytes;
+    while (!cache.empty() && bytes>budget) {
+        bytes-=cost(cache.back());
+        cache.pop_back();
     }
 }
 Materials::Frame Materials::get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part) {
