@@ -396,7 +396,7 @@ void View::apply(int p) {
                 // map edit. Neither tool awards credit for a combat kill.
                 if (a->ready() && !portable(a->kind) && a->kind!=wall)
                     world.effects.push_back({a->kind,a->side,a->pos,a->pos,world.ticks,world.ticks,
-                                             world.ticks+wreck,0,destroyed});
+                                             world.ticks+wreck,0,destroyed,0,a->facing});
                 world.erase(a->id);
             } else a->hp-=50;
         }

@@ -13,21 +13,62 @@ float square(float v) { return v*v; }
 struct Flash { Beam light; float age; int seed; int otherOnly=0; };
 constexpr int lifetime=125;
 constexpr int resolution=2;
+float beamProfile(float along,float across) {
+    if (along<0) return 0;
+    return square(sat(1-square(across/(.05f+.38f*along))));
+}
+float attenuation(float d) { return square(sat(1-d))/(1+4*d); }
 Tex7 falloff(SDL_Renderer* r,SDL_BlendMode blend,bool cone=false) {
     constexpr int size=64;
     Tex7 t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,size,size),SDL_DestroyTexture);
     SDL_Color pixels[size*size];
     for (int y=0;y<size;++y) for (int x=0;x<size;++x) {
-        const float d=square((x-31.5f)/32)+square((y-31.5f)/32);
-        const float spread=1.6f+.38f*std::max(0,x-32);
-        const float profile=cone?(x<32?0.f:square(sat(1-square((y-31.5f)/spread)))):1.f;
-        pixels[y*size+x]={255,255,255,Uint8(255*profile*square(sat(1-d))/(1+4*d))};
+        const float u=(x-31.5f)/32,v=(y-31.5f)/32;
+        const float profile=cone?beamProfile(u,v):1.f;
+        pixels[y*size+x]={255,255,255,Uint8(255*profile*attenuation(square(u)+square(v)))};
     }
     if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels,4*size) ||
         !SDL_SetTextureBlendMode(t.get(),blend)) return {};
     SDL_SetTextureScaleMode(t.get(),SDL_SCALEMODE_LINEAR);
     return t;
 }
+// SDL software rotation allocates and resamples a full square per vehicle.
+// Cache just the lit rectangle of each heading, at 1:1 gameplay scale.
+// This approximates the continuous angle within 1.41 degrees on the CPU.
+// Camera scale, sunlight and fog clearance still vary on every draw.
+struct BeamStamp {
+    Tex7 texture;
+    SDL_FRect bounds{};
+    static constexpr int headings=128,reach=65;
+    void draw(SDL_Renderer* r,int index,float x,float y,float radius,float gain) {
+        if (!texture) {
+            const float angle=index*(6.283185307f/headings);
+            const float dx=std::sin(angle),dy=-std::cos(angle);
+            constexpr int n=2*reach;
+            std::vector<SDL_Color> pixels(n*n);
+            int left=n,top=n,right=0,bottom=0;
+            for (int j=0;j<n;++j) for (int i=0;i<n;++i) {
+                const float u=(i+.5f-reach)/reach,v=(j+.5f-reach)/reach;
+                const float f=beamProfile(u*dx+v*dy,v*dx-u*dy)*attenuation(u*u+v*v);
+                if (f<1.f/255) continue;
+                pixels[j*n+i]={255,235,184,Uint8(255*f)};
+                left=std::min(left,i);right=std::max(right,i);
+                top=std::min(top,j);bottom=std::max(bottom,j);
+            }
+            const int w=right-left+1,h=bottom-top+1;
+            if (w<=0 || h<=0) return;
+            Tex7 t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,w,h),SDL_DestroyTexture);
+            if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels.data()+top*n+left,4*n) ||
+                !SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_ADD)) return;
+            bounds={float(left-reach),float(top-reach),float(w),float(h)};
+            texture=std::move(t);
+        }
+        const float z=radius/reach;
+        SDL_FRect dest{x+z*bounds.x,y+z*bounds.y,z*bounds.w,z*bounds.h};
+        SDL_SetTextureAlphaModFloat(texture.get(),gain);
+        SDL_RenderTexture(r,texture.get(),nullptr,&dest);
+    }
+};
 // Work in world pixels. Shrink soft lobes at the edge of visibility so a
 // light cannot brighten the boundary or leak out of the player's sight.
 float clearance(const View& v,float x,float y,float radius) {
@@ -64,6 +105,7 @@ struct Relight::Scene {
     Sun sun{};
     float night=0,seconds=0;
     Tex7 halo,soft,shadow,headlight;
+    std::array<BeamStamp,BeamStamp::headings> beams;
     int sw=0,sh=0;
     std::unordered_set<int> painted;
     std::vector<Flash> flashes;
@@ -359,6 +401,12 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
                 a.oldDir+turn*(a.motion.elapsed+v.subTick)/4.:a.dir;
             const float radius=clearance(v,float(p.x),float(p.y),65);
             if (radius<8) continue;
+            if (!scene->pipeline.pass) {
+                constexpr int n=BeamStamp::headings;
+                const int index=(int(std::round(face*n/8))+n)%n;
+                scene->beams[index].draw(r,index,x,y,radius,scene->night*.83f);
+                continue;
+            }
             const SDL_FRect dest{x-radius,y-radius,2*radius,2*radius};
             SDL_RenderTextureRotated(r,beam,nullptr,&dest,45*face-90,nullptr,SDL_FLIP_NONE);
         }

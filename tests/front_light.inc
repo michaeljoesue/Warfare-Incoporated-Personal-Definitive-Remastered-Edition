@@ -235,6 +235,13 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     f.draw(r);
     check(fx.mapped(id) && fx.counts().decodes==0,"T07.3 no repeated decoding at 3x");
     std::printf("T07.3 tier2=3 layers warm_decodes=%d\n",fx.counts().decodes);
+    // Sandbox damage must carry the placed facing through to the wreck,
+    // just as combat does. Otherwise every ruined building turns to zero.
+    v.tab=3;v.choose(lens::damage);
+    const int site=crane.pos;
+    crane.hp=1;v.apply(site);v.clearTool();v.tab=0;
+    check(!w.at(site) && !w.effects.empty() && w.effects.back().damage==b::destroyed &&
+          w.effects.back().facing==1,"sandbox wreck orientation");
     for (const auto& path:created) fs::remove(path);
     for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear})
         for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);
@@ -276,6 +283,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
     // Exercise the game clocks, not a separate animation preview.
     if (!v.art.audio.empty() && std::filesystem::is_directory(v.art.audio.parent_path()/"relight"/"yard")) {
         v.biome=lens::Biome::grass;
+        f.prefs.alwaysBars=false;
         for (int face=0;face<4;++face) {
             v.reset(2);v.cam={0,0,3};v.subTick=0;w.fog=0;
             v.selected.clear();v.x=1050;v.y=99;
@@ -334,6 +342,50 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 check(!v.lighting7.surfaces(),"temporary graphics");
                 v.showArt=true;
             }
+            w.light={1,0};
+            v.tab=3;v.choose(lens::damage);
+            for (const int id:{gen,yard}) {
+                auto* actor=w.get(id);
+                actor->hp=1;v.apply(actor->pos);
+                check(!w.get(id) && !w.effects.empty() && w.effects.back().damage==b::destroyed &&
+                      w.effects.back().facing==face,"T07 wreck direction");
+            }
+            v.clearTool();v.tab=0;
+            for (int tick=0;tick<15;++tick) v.step();
+            frame(f,r,(root/("wreck-"+std::to_string(face*90)+".png")).string().c_str());
+            check(!v.lighting7.rejected(),"T07 wreck material");
+        }
+        f.prefs.alwaysBars=true;
+        // Time one actual generator and one working yard through the weld
+        // interval. Separate warm frames from frames loading new layers.
+        for (int zoom:{1,2,3}) {
+            v.reset(2);v.cam={0,0,float(zoom)};v.subTick=0;w.fog=0;w.light={3,0};
+            const int yard=w.spawn(0,b::hq,b::cell(2,2),0);
+            check(yard && w.spawn(0,b::generator,b::cell(7,3),0) && !w.order(yard,b::generator),"pair load");
+            std::vector<double> ms,decoding,warm;
+            int decodes=0;
+            for (int i=0;i<144;++i) {
+                const double tick=64+i*12.5/60;
+                while (w.ticks<int(tick)) v.step();
+                v.subTick=float(tick-int(tick));
+                const auto start=SDL_GetTicksNS();
+                f.draw(r);check(SDL_RenderPresent(r),"pair present");
+                const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
+                check(v.lighting7.surfaces()==2 && !v.lighting7.rejected(),"pair layers");
+                if (i<24) continue;
+                const int n=v.lighting7.counts().decodes;
+                ms.push_back(elapsed);decodes+=n;
+                (n?decoding:warm).push_back(elapsed);
+            }
+            auto median=[](std::vector<double>& samples) {
+                std::sort(samples.begin(),samples.end());
+                return samples.empty()?0.:samples[(samples.size()-1)/2];
+            };
+            const auto middle=median(ms);
+            std::printf("DUO zoom=%d frames=120 median_ms=%.2f p95_ms=%.2f max_ms=%.2f "
+                        "decodes=%d loading=%d loading_ms=%.2f warm=%d warm_ms=%.2f\n",
+                        zoom,middle,ms[113],ms.back(),decodes,int(decoding.size()),median(decoding),
+                        int(warm.size()),median(warm));
         }
     }
     for (int n:{0,500}) for (int mode:{1,2}) {
