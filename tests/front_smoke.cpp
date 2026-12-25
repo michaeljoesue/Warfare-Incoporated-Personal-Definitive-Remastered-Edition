@@ -1501,15 +1501,22 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
                 v.subTick=float(tick-int(tick));
                 const auto start=SDL_GetTicksNS();
                 f.draw(r);
+                const auto submit=SDL_GetTicksNS();
                 check(SDL_RenderPresent(r),"night present");
-                if (i>=24) ms.push_back((SDL_GetTicksNS()-start)/1e6);
+                const auto end=SDL_GetTicksNS();
+                if (i>=24) {
+                    ms.push_back((end-start)/1e6);
+                    if (ms.back()>16.67)
+                        std::printf("LONG vehicles=%d frame=%d draw=%.3f present=%.3f decodes=%d\n",
+                                    n,i,(submit-start)/1e6,(end-submit)/1e6,v.lighting7.counts().decodes);
+                }
             }
             f.draw(r);
             if (n==0 || n==500) save("load-"+std::to_string(width)+"-"+std::to_string(n));
             check(w.safe() && (!n || w.legs),"night scene safety");
             std::sort(ms.begin(),ms.end());
-            std::printf("NIGHT LOAD %dx%d vehicles=%d frames=120 median_ms=%.3f p95_ms=%.3f max_ms=%.3f\n",
-                        width,height,n,(ms[59]+ms[60])/2,ms[113],ms.back());
+            std::printf("NIGHT LOAD %dx%d vehicles=%d frames=120 median_ms=%.3f p95_ms=%.3f max_ms=%.3f p99_ms=%.3f\n",
+                        width,height,n,(ms[59]+ms[60])/2,ms[113],ms.back(),ms[118]);
         }
     }
     std::printf("RENDER complete driver=%s\n",name);

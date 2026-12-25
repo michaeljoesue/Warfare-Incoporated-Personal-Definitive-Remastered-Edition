@@ -119,7 +119,9 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     y+=z*.61566f;
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
-    const float rough=orm.g/255.f,metal=orm.b/255.f;
+    const float metal=orm.b/255.f;
+    const float rough=std::min(1.f,std::sqrt(sq(orm.g/255.f)+
+        .045f*f.lod[2]*unit(1.4f-(.61566f*ny+.78801f*nz))));
     const float nv=unit(.61566f*ny+.78801f*nz);
     const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
     const float reflected[]{.74f,.86f,1};
@@ -127,7 +129,8 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int n,float x,float y) {
     float rgb[3]{};
     for (int c=0;c<3;++c) {
         base[c]=sq(base[c]+(f.team[c]*(.34f+1.25f*luma)-base[c])*(orm.a/255.f));
-        const float env=std::lerp(f.bounce[c],reflected[c],horizon);
+        const float env=std::lerp(f.bounce[c],reflected[c],horizon)*
+            (1+.18f*(1-rough)*(nx*f.sun.x+ny*f.sun.y)*f.sun.power);
         const float f0=std::lerp(.04f,base[c],metal);
         const float fresnel=f0+(1-f0)*rim;
         const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+env*fresnel*(.95f-.45f*rough);
@@ -263,6 +266,25 @@ bool SurfaceFrame::parse(std::istream& in,std::uintmax_t length,bool bank) {
         columns.resize(extent*extent);
         if (!in.read(reinterpret_cast<char*>(columns.data()),bytes)) return false;
     }
+    if (bank && in.peek()=='M') {
+        std::string marker;
+        const int extent=int(std::ceil(span));
+        int cells=0;
+        in.width(6);
+        if (!(in>>marker>>cells>>nozzle[0]>>nozzle[1]>>nozzle[2]) || marker!="MOVE" ||
+            in.get()!='\n' || cells<1 || cells>extent*extent ||
+            !(sq(nozzle[0])+sq(nozzle[1])+sq(nozzle[2])<=1.001f)) return false;
+        static_assert(sizeof(Interval)==8);
+        moving.resize(cells);
+        if (!in.read(reinterpret_cast<char*>(moving.data()),cells*8)) return false;
+        int previous=-1;
+        for (const auto& c:moving) {
+            const int index=c.y*extent+c.x;
+            if (c.x>=extent || c.y>=extent || c.high>254 || c.high==0 ||
+                c.low>c.high || index<=previous) return false;
+            previous=index;
+        }
+    }
     if (in.tellg()<0 || std::uintmax_t(in.tellg())>length) return false;
     const auto left=length-std::uintmax_t(in.tellg());
     atlas.resize(4*n*n);
@@ -313,12 +335,23 @@ bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
     }
     return silhouette && (!gpu || image);
 }
-bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity) {
+bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity,const SurfaceFrame* lower) {
     if (!prepare(r,gpu)) return false;
     if (gpu) {
         const SDL_FRect src{0,0,float(n),float(n)};
-        return image && SDL_SetTextureAlphaModFloat(image.get(),opacity) &&
-               SDL_RenderTexture(r,image.get(),&src,&dst);
+        // One SDL sampler. Stack the lower atlas underneath, at its native
+        // texel pitch. Never alpha-over two partially transparent silhouettes.
+        if (lower && (!pair || mate!=lower->name)) {
+            material::Image both(4*n*(n+lower->n));
+            std::copy(atlas.begin(),atlas.end(),both.begin());
+            for (int j=0;j<2*lower->n;++j)
+                std::copy_n(lower->atlas.data()+2*lower->n*j,2*lower->n,both.data()+(2*n+j)*2*n);
+            pair=material::texture(r,both,2*n,2*(n+lower->n));
+            mate=lower->name;
+        }
+        auto* target=lower?pair.get():image.get();
+        return target && SDL_SetTextureAlphaModFloat(target,opacity) &&
+               SDL_RenderTexture(r,target,&src,&dst);
     }
     if (!software) {
         software.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,n,n),SDL_DestroyTexture);
@@ -329,7 +362,18 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     if (!SDL_LockTexture(software.get(),nullptr,&out,&pitch)) return false;
     for (int y=0;y<n;++y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
-        for (int x=0;x<n;++x) row[x]=shade(args,atlas.data()+2*y*n+x,n,(x+.5f)*span/n,(y+.5f)*span/n);
+        for (int x=0;x<n;++x) {
+            const float u=(x+.5f)/n,v=(y+.5f)/n;
+            auto c=shade(args,atlas.data()+2*y*n+x,n,u*span,v*span);
+            if (lower) {
+                const int m=lower->n;
+                const auto d=shade(args,lower->atlas.data()+2*m*int(v*m)+int(u*m),m,u*span,v*span);
+                const float a=d.a*(1-args.lod[1]),b=c.a*args.lod[1];
+                const auto channel=[&](float p,float q){return Uint8((a*p+b*q)/std::max(.001f,a+b)+.5f);};
+                c={channel(d.r,c.r),channel(d.g,c.g),channel(d.b,c.b),Uint8(a+b+.5f)};
+            }
+            row[x]=c;
+        }
     }
     SDL_UnlockTexture(software.get());
     return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&dst);

@@ -21,8 +21,9 @@ struct alignas(16) LightArgs {
     float shade[64][4]; // 16x16 filtered visibility
     float micro[9][4]; // projected point-source response, separate from area lighting
     float bounce[4];
+    float lod[4]; // lower tier side, high tier weight, display pixel footprint
 };
-static_assert(sizeof(LightArgs)==2464);
+static_assert(sizeof(LightArgs)==2480);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -45,14 +46,18 @@ struct SurfaceFrame {
     float span=0,ax=0,ay=0,maxZ=0;
     std::vector<Socket> sockets;
     std::vector<SDL_Color> atlas;
-    Tex7 image,silhouette,software;
+    Tex7 image,silhouette,software,pair;
+    std::string mate;
     struct Caster { Uint8 low,high; };
     std::vector<Caster> columns;
+    struct Interval { Uint16 x,y,low,high; };
+    std::vector<Interval> moving;
+    std::array<float,3> nozzle{};
     float shiftX=0,shiftY=0;
     bool read(const std::filesystem::path&);
     bool parse(std::istream&,std::uintmax_t,bool bank);
     bool prepare(SDL_Renderer*,bool gpu);
-    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity);
+    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity,const SurfaceFrame* lower=nullptr);
 };
 struct Materials {
     using Frame=std::shared_ptr<SurfaceFrame>;
@@ -71,7 +76,8 @@ struct Materials {
     // One full resolution base, two moving layers and one replacement.
     // Count the CPU atlas, GPU texture and derived masks conservatively.
     static constexpr std::size_t budget=4u*3*16*1024*1024;
-    static std::size_t cost(const Frame& f) { return f->atlas.size()*sizeof(SDL_Color)*3; }
+    static std::size_t cost(const Frame& f) { return f->atlas.size()*sizeof(SDL_Color)*4+
+        f->moving.size()*sizeof(SurfaceFrame::Interval)+f->columns.size()*sizeof(SurfaceFrame::Caster); }
     int errors=0,decodes=0;
     std::filesystem::path root;
     std::array<bool,count> mounted{};

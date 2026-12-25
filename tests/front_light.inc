@@ -46,6 +46,30 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             check(data.load(bank,"yard/",refs) && refs.size()==1 && data.read(refs.begin()->second,surface) &&
                   surface.atlas[1].a==255 && !surface.atlas[0].a && surface.shiftY==2 &&
                   surface.columns.size()==256,"bank offsets, crop and aliases");
+            auto motion=bytes;
+            const auto at=motion.find("RECT");
+            const lens::SurfaceFrame::Interval column{3,6,9,12};
+            motion.insert(at,std::string("MOVE 1 0.6 0 -0.8\n")+
+                             std::string(reinterpret_cast<const char*>(&column),sizeof(column)));
+            std::istringstream moving(motion);
+            lens::SurfaceFrame tool;
+            check(tool.parse(moving,motion.size(),true) && tool.moving.size()==1 &&
+                  tool.moving[0].low==9 && tool.nozzle[2]<-.79f,"rigid layer ranges");
+            motion[motion.find("RECT")-8]=33;
+            std::istringstream bad(motion);
+            lens::SurfaceFrame outside;
+            check(!outside.parse(bad,motion.size(),true),"reject invalid moving cell");
+            lens::space::Site movingSite;
+            movingSite.start(tool,3,30,30,1);
+            movingSite.moving=tool.moving;
+            lens::space::SunMap shadow;
+            shadow.reset(0,0,32,32,lens::solarDirection(.5));shadow.project(movingSite);
+            check(std::any_of(shadow.data.begin(),shadow.data.end(),[](auto p){return p.z==12;}),
+                  "moving caster without visible height");
+            movingSite.moving.clear();
+            shadow.reset(0,0,32,32,lens::solarDirection(.5));shadow.project(movingSite);
+            check(std::none_of(shadow.data.begin(),shadow.data.end(),[](auto p){return p.z>0;}),
+                  "no ghost copy of removed caster");
             auto broken=bytes.substr(0,bytes.size()-1);
             std::istringstream shortFrame(broken);
             lens::SurfaceFrame invalid;
@@ -65,7 +89,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             }
         }
         fs::remove(bank/"frames.idx");fs::remove(bank/"frames.wi7c");fs::remove(bank);
-        std::printf("T07.14 lamp_samples=1140 bank=ok caster=ok\n");
+        std::printf("T07.18 lamp_samples=1140 bank=ok caster=ok motion=ok\n");
     }
     auto& v=*f.field; v.reset(2); v.cam={};
     auto& w=v.world; w.fog=0; w.light={1,0};
@@ -349,6 +373,8 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                             "work=%d weld=%d stalled=%d shortage=%d gpu=%d casters=%d arcs=%d\n",tag.c_str(),
                             fx.surfaces(),fx.rejected(),c.contacts,c.shade,c.particles,c.clipped,
                             clock.work,int(clock.welding()),int(clock.stalled),int(w.grid(0).brownout()),int(fx.gpu()),c.casters,c.arcs);
+                std::printf("DETAIL %s intervals=%d steered=%d bounces=%d blends=%d\n",tag.c_str(),
+                            c.intervals,c.steered,c.bounces,c.blends);
                 check(fx.painted(gen) && fx.painted(yard) && !fx.rejected(),"T07 pair used fallback");
             };
             w.light={1,0}; capture("day");
@@ -387,6 +413,26 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             w.light={3,0};
             check(lens::YardClock::at(w,*w.get(yard),0).welding(),"review active weld");
             capture("weld");
+            if (v.lighting7.counts().intervals) {
+                check(v.lighting7.counts().steered==1,"authored weld follows tool");
+                w.light={0,4,w.ticks-375};
+                capture("rig");
+                if (!face) {
+                    const auto frozen=std::make_unique<b::World>(w);
+                    for (int scale:{120,128,134,135,136,142,150,210,218,224,225,226,232,240,300}) {
+                        v.cam.zoom=scale*.01f;
+                        capture("lod-"+std::to_string(scale));
+                        if (scale==135 || scale==225) check(v.lighting7.counts().blends>0,"tiers blended");
+                    }
+                    v.cam.zoom=3;
+                    check(*frozen==w,"zoom is visual only");
+                    for (auto biome:lens::biomes) {
+                        v.biome=biome;capture("floor-"+std::string(lens::terrainName(biome)));
+                    }
+                    v.biome=lens::Biome::grass;
+                }
+                w.light={3,0};
+            }
             if (!face) {
                 std::vector<int> loads;
                 for (int i=0;i<5;++i) loads.push_back(w.spawn(0,b::gatling,b::cell(30+2*i,10)));
@@ -399,8 +445,15 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             for (int i=0;i<9;++i) v.step();
             check(lens::YardClock::at(w,*w.get(yard),0).stalled,"review stalled");
             capture("stalled");
+            check(!v.lighting7.counts().arcs,"no emission during credit stall");
             w.team[0].credits=credits;
             capture("resumed");
+            if (v.lighting7.counts().intervals) {
+                for (int i=0;i<7;++i) {
+                    v.step();
+                    capture("spark-"+std::to_string(i));
+                }
+            }
             w.get(gen)->hp=w.get(gen)->def().hp/3;
             w.get(yard)->hp=w.get(yard)->def().hp/3;
             capture("damaged");
@@ -458,6 +511,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 return samples.empty()?0.:samples[(samples.size()-1)/2];
             };
             const auto middle=median(ms);
+            std::printf("TIMING pass=%d p99_ms=%.3f\n",pass,ms[118]);
             std::printf("%s zoom=%d frames=120 median_ms=%.2f p95_ms=%.2f max_ms=%.2f "
                         "decodes=%d loading=%d loading_ms=%.2f warm=%d warm_ms=%.2f preload=%d\n",
                         !sunlit?"DUO":pass==3?"MORNING":"CAST",zoom,middle,ms[113],ms.back(),decodes,int(decoding.size()),median(decoding),

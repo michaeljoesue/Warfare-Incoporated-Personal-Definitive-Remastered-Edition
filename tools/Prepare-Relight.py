@@ -12,16 +12,23 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from StructureSpace import project
+import RigidMotion
 
 
-def caster(root, angle, state):
+def caster(root, angle, state, exclude=()):
     cfg = json.loads((root/"T07"/str(angle)/"manifest.json").read_text(encoding="utf-8-sig"))
     if cfg["angle"] != angle:
         raise ValueError("incorrect camera")
-    pad, mesh = project(root, cfg, state=state)
+    pad, mesh = project(root, cfg, state=state, exclude=exclude)
+    low, high = pad[:, :, :2].min((0, 1)), pad[:, :, :2].max((0, 1))
+    return -(low+high)/2, raster(mesh, math.ceil(cfg["camera"]["worldSpan"]))
+
+
+def raster(mesh, size):
     # Project each triangle on the ground plane, retaining both sides of
     # suspended gantries. Half-pixel samples mapped to one column per pixel.
-    size = math.ceil(cfg["camera"]["worldSpan"])
+    if not np.isfinite(mesh).all():
+        raise ValueError("nonfinite pose")
     lo = np.full((size, size), 255, np.uint8)
     hi = np.zeros_like(lo)
     for start in range(0, len(mesh), 512):
@@ -50,8 +57,7 @@ def caster(root, angle, state):
         np.maximum.at(hi, xy, z)
     if not hi.any():
         raise ValueError("empty caster")
-    low, high = pad[:, :, :2].min((0, 1)), pad[:, :, :2].max((0, 1))
-    return -(low+high)/2, np.stack([lo, hi], axis=2).tobytes()
+    return np.stack([lo, hi], axis=2).tobytes()
 
 
 def filter_maps(im, n, m):
@@ -101,30 +107,61 @@ def filter_maps(im, n, m):
     return f"RECT {x*m//n} {y*m//n} {dims[0]} {dims[1]}\n".encode()+raw
 
 
-def build(source, master, out, slot, workers):
+def dependencies(master):
+    files = [master/"Animation.json", master/"Placement.json", Path(__file__),
+             Path(RigidMotion.__file__), Path(__file__).with_name("StructureSpace.py")]
+    files += [master/"T07"/str(a)/"manifest.json" for a in (0, 90, 180, 270)]
+    for state in ("Normal", "Damaged", "Ruin"):
+        files.append(master/"Model3D"/"Occlusion"/(state+".glb"))
+        detailed = master/"Model3D"/"GLB"/(state+".glb")
+        if detailed.is_file():
+            files.append(detailed)
+    return {str(f.resolve()): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+
+
+def build(source, master, out, slot, workers, motion=False):
     folder = source/slot
     files = sorted(folder.rglob("*.wi7"))
     if not files:
         raise ValueError("empty slot")
     out.mkdir(parents=True, exist_ok=False)
-    geometry = {}
+    geometry, poses = {}, {}
+    states = ("Normal", "Damaged", "Ruin")
+    if motion:
+        inputs = dependencies(master)
+    rigs = {s: RigidMotion.rig(master, slot, s) if motion else {} for s in states}
     for angle in (0, 90, 180, 270):
-        for state in ("Normal", "Damaged", "Ruin"):
-            shift, data = caster(master, angle, state)
+        cfg = json.loads((master/"T07"/str(angle)/"manifest.json").read_text(encoding="utf-8-sig"))
+        for state in states:
+            clips = rigs[state]
+            exclude = set()
+            for clip in clips.values():
+                if exclude.intersection(clip.moving):
+                    raise ValueError("multiple clocks own a rigid node")
+                exclude.update(clip.moving)
+            shift, data = caster(master, angle, state, exclude)
             if state == "Normal":
                 correction = shift
             prefix = (f"angle-{angle}/" if angle else "")+state.lower()
+            for key, record in RigidMotion.bake(master, cfg, state, clips, raster).items():
+                poses[f"{prefix}/{key}"] = record
             geometry[prefix] = (f"CAST {correction[0]:.6f} {correction[1]:.6f} {len(data)}\n".encode()+data)
             print(slot, prefix, "shift", correction.round(3), "columns", np.count_nonzero(np.frombuffer(data, np.uint8)[1::2]), flush=True)
 
     def encode(file):
         d = file.read_bytes()
         key = file.relative_to(folder).as_posix()
+        moving = poses.get(key.rsplit("-", 1)[0], b"")
         if d.startswith(b"WI7R "):
             target = d.decode("ascii").split()[1]
             if not target.replace("-", "").isalnum():
                 raise ValueError("bad reference")
-            return key, file.with_name(target+".wi7").relative_to(folder).as_posix(), None
+            ref = file.with_name(target+".wi7")
+            name = ref.relative_to(folder).as_posix()
+            if moving == poses.get(name.rsplit("-", 1)[0], b""):
+                return key, name, None
+            # Identical colour data can still carry different physical poses.
+            d = ref.read_bytes()
         header, png = d.split(b"\x89PNG", 1)
         line, rest = header.split(b"\n", 1)
         fields = line.decode("ascii").split()
@@ -140,7 +177,7 @@ def build(source, master, out, slot, workers):
         if im.size != (2*n, 2*n) or im.mode != "RGBA":
             raise ValueError(file)
         cast = geometry.get(key.rsplit("/", 1)[0], b"")
-        return key, key, (" ".join(fields)+"\n").encode()+rest+cast+filter_maps(im, n, m)
+        return key, key, (" ".join(fields)+"\n").encode()+rest+cast+moving+filter_maps(im, n, m)
 
     offsets, names = {}, {}
     with (out/"frames.wi7c").open("xb") as bank, ThreadPoolExecutor(workers) as pool:
@@ -156,6 +193,11 @@ def build(source, master, out, slot, workers):
         print("WI7C", len(names), file=index)
         for key, target in names.items():
             print(key, target, *offsets[target], file=index)
+    if motion:
+        if inputs != dependencies(master):
+            raise ValueError("motion inputs changed while baking")
+        # Local audit only. Never include these paths in the portable package.
+        (out/"sources.json").write_text(json.dumps(inputs, indent=2), encoding="utf-8")
     inventory = source.parent/"SHA256SUMS"
     digest = hashlib.sha256(inventory.read_bytes()).hexdigest()
     (out/"inventory.sha256").write_text(digest, encoding="ascii")
@@ -169,5 +211,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--source", type=Path, default=Path("assets/relight"))
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--motion", action="store_true", help="Bake T07.16 rigid part intervals (requires matching client)")
     args = parser.parse_args()
-    build(args.source, args.master, args.output/args.slot, args.slot, args.workers)
+    build(args.source, args.master, args.output/args.slot, args.slot, args.workers, args.motion)

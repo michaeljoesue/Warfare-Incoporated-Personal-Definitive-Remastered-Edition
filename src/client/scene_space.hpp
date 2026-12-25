@@ -13,6 +13,7 @@ struct Site {
     int id=0,left=0,top=0,size=0;
     float fade=1,cx=0,cy=0,halfW=0,halfH=0,anchorX=0,anchorY=0;
     std::vector<SurfaceFrame::Caster> columns;
+    std::vector<SurfaceFrame::Interval> moving;
     std::vector<Uint8> height;
     std::vector<SDL_FPoint> outline;
     std::vector<SDL_FPoint> edge;
@@ -32,6 +33,7 @@ struct Site {
         for (auto p:f.foundation) outline.push_back({x+p.x,y+p.y});
     }
     void add(const SurfaceFrame& f) {
+        moving.insert(moving.end(),f.moving.begin(),f.moving.end());
         for (int y=0;y<size;++y) {
             const int line=2*f.n*std::min(f.n-1,int((y+.5f)*f.n/f.span));
             for (int x=0;x<size;++x) {
@@ -106,16 +108,22 @@ struct SunMap {
         if (!s.columns.empty()) {
             const float originX=s.cx-s.size/2+.5f,originY=s.cy-s.size/2+.5f;
             const float reach=std::max(std::abs(sx),std::abs(sy-lift));
-            for (int y=0;y<s.size;++y) for (int x=0;x<s.size;++x) {
-                const auto c=s.columns[y*s.size+x];
-                if (!c.high || c.low>c.high) continue;
-                const int steps=int(std::ceil((c.high-c.low)*reach));
+            auto interval=[&](int x,int y,int low,int high) {
+                if (!high || low>high) return;
+                const int steps=int(std::ceil((high-low)*reach));
+                const float dz=float(high-low)/std::max(1,steps);
                 for (int j=0;j<=steps;++j) {
-                    float z=c.high-(c.high-c.low)*float(j)/std::max(1,steps);
+                    const float z=high-dz*j;
                     int k=index(originX+x,originY+y-lift*z,z);
                     if (k>=0 && z>data[k].z) data[k]={s.id,z,s.fade};
                 }
+            };
+            for (int y=0;y<s.size;++y) for (int x=0;x<s.size;++x) {
+                const auto c=s.columns[y*s.size+x];
+                interval(x,y,c.low,c.high);
             }
+            // Do not fill the vertical gap between the roof and moving hook.
+            for (const auto& c:s.moving) interval(c.x,c.y,c.low,c.high);
         }
         for (int y=0;y<s.size;++y) for (int x=0;x<s.size;++x) {
             int z=int(s.height[y*s.size+x])-1;
@@ -123,6 +131,21 @@ struct SunMap {
             const int k=index(s.left+x+.5f,s.top+y+.5f,float(z));
             if (k>=0 && z>data[k].z) data[k]={s.id,float(z),s.fade};
         }
+    }
+    float ground(int i,int j) const {
+        const int k=j*w+i;
+        if (i<2 || j<2 || i+2>=w || j+2>=h) return data[k].opacity;
+        const auto& c=data[k];
+        float near=0,far=0,z=c.z;
+        for (int d:{1,-1,w,-w}) {
+            const auto& next=data[k+d];
+            near+=next.opacity;
+            far+=data[k+2*d].opacity;
+            z=std::max(z,next.z);
+        }
+        // Tight edges at grade. A higher caster broadens the penumbra.
+        return std::lerp(.62f*c.opacity+.095f*near,
+                         .25f*c.opacity+.125f*near+.0625f*far,std::min(1.f,z/26.f));
     }
     float shade(int id,float x,float y,float z) const {
         const int k=index(x,y,z);
@@ -153,7 +176,13 @@ inline SDL_Color dustColor(Biome biome) {
     if (biome==Biome::snow) return {222,236,249,255};
     return biome==Biome::grass?SDL_Color{157,137,105,255}:SDL_Color{221,176,112,255};
 }
-struct Edge { Uint8 soil=0,contact=0; };
+// World coordinates keep the broken bank of displaced material anchored
+// when camera translation changes the texture origin.
+inline float earth(int x,int y) {
+    return noise(unsigned(x/7)*241u+unsigned(y/7)*1721u)*.59f+
+           noise(unsigned(x/3)*631u+unsigned(y/3)*283u)*.41f;
+}
+struct Edge { Uint8 soil=0,contact=0,ridge=0; };
 inline void imprint(const Site& s,std::vector<Edge>& edges,int left,int top,int w,int h) {
     if (!s.columns.empty()) {
         // Compacted, weathered ground fills the corners of a square build
@@ -165,9 +194,9 @@ inline void imprint(const Site& s,std::vector<Edge>& edges,int left,int top,int 
             const int x=left+2*i+1,y=top+2*j+1;
             const float dx=hx-std::abs(x-s.anchorX),dy=hy-std::abs(y-s.anchorY);
             const float m=std::min({dx,dy,(dx+dy-.4f*hx)*.72f});
-            const float wear=noise(unsigned(x/5)*233u+unsigned(y/5));
+            const float wear=earth(x,y);
             auto& e=edges[j*w+i];
-            e.soil=std::max(e.soil,Uint8(137*s.fade*std::clamp((m+6*wear)/9,0.f,1.f)));
+            e.soil=std::max(e.soil,Uint8(113*s.fade*std::clamp((m+13*wear-5)/10,0.f,1.f)));
         }
     }
     for (auto p:s.edge) {
@@ -177,8 +206,12 @@ inline void imprint(const Site& s,std::vector<Edge>& edges,int left,int top,int 
             const float dx=left+i*2+1-p.x,dy=top+j*2+1-p.y,d=dx*dx+dy*dy;
             if (d>100) continue;
             auto& e=edges[j*w+i];
-            e.soil=std::max(e.soil,Uint8(s.fade*142*(1-d/100)));
-            e.contact=std::max(e.contact,Uint8(s.fade*76*std::max(0.f,1-d/12)));
+            const float wear=earth(left+i*2+1,top+j*2+1);
+            const float depth=std::max(0.f,1-d/(15+85*wear));
+            e.soil=std::max(e.soil,Uint8(s.fade*(67+91*wear)*depth));
+            e.contact=std::max(e.contact,Uint8(s.fade*(58+31*wear)*std::max(0.f,1-d/(6+8*wear))));
+            const float bank=std::max(0.f,1-std::abs(depth-.4f)*2.1f);
+            e.ridge=std::max(e.ridge,Uint8(s.fade*127*wear*bank));
         }
     }
 }

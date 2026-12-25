@@ -69,6 +69,16 @@ foreach ($slot in 'generator','yard') {
     if ([IO.File]::ReadAllText((Join-Path $folder 'inventory.sha256')) -ne (Read-GameHash $manifest)) {
         throw "Stale $slot runtime bank. Refresh it with Prepare-Relight.py."
     }
+    $sources = Join-Path $folder 'sources.json'
+    if (Test-Path -LiteralPath $sources) {
+        # Private offline motion dependencies, never copied to the package.
+        $inputs = Get-Content -LiteralPath $sources -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($entry in $inputs.GetEnumerator()) {
+            if ((Read-GameHash $entry.Key) -ne $entry.Value) {
+                throw "Changed geometry or converter for $slot. Refresh the motion bank."
+            }
+        }
+    }
     foreach ($path in @($items.Keys)) {
         if ($path.StartsWith("relight/$slot/")) { $null = $items.Remove($path) }
     }
