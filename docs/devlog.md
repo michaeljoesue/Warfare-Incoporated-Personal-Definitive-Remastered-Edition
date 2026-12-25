@@ -1,5 +1,19 @@
 # 开发日志
 
+## 2026-12-25 · T07.3–T07.14 合入 main
+
+[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 合并为 [d6e43d8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/d6e43d876bf640effdd77792574f4a17f9b22d08)。与[验收提交 c4b63e44](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c4b63e44284390b59fd9c3972bd7696a9fce3ba0) 的文件树相同。[合并前检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51708144357)通过，合并后另跑[主线回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51710122333)。此前 T07.2 的三档显示说明止于 #73。
+
+### 引擎变化
+
+- **T07.3–T07.6**　四向地坪、接触暗部、可见面高度、局部遮挡、日照投影和环境挂点接入原有战场。净空工具只做几何检查。T03 八方向寻路、矩形封格、出口预留与让位规则沿用原实现。
+- **T07.7–T07.10**　修复红灯一次周期内的二次闪动。入口冷灯与机械时钟分离。支持本地生成的 WI7C 运行库、重复帧共享、局部裁切、预取、地坪居中及遮挡模型投影。旧 WI7A、WI7B 与 WI7R 仍可读取。
+- **T07.11–T07.14**　按材质与方向计算天空、地表反射及夜间间接光，三档预过滤并按灯位显示小光源。焊点按工作进度和灯强驱动，停工不再发射新火星。显示设置保留两档动态光照，新建配置默认开启太阳投影。F3 素材选择和迷雾选项独立。
+- **回归**　窗口测试覆盖 1,140 个灯光采样、索引和别名、截断记录拒载、太阳换向、停资、迷雾与回放。主线车队固定 84/84、随机 60/60 全员到达，仍有五个场景的相对独行损失高于 Modern。数据见[同场对照](modern.md)。
+- **后续**　先用现有三种程序地表验证接地、动态遮挡、材质稳定性和烟火。Generator 落地仍是 25 刻过渡。分段装配、移动构件的独立投影和正式地形材质均待开发。继续定位偶发长帧和软件高倍率开销。新阶段不更改既有计费、供电、占格、存档与回放规则。
+
+[操作手册](player-guide.md) · [沙盒验收](sandbox.md) · [历史总结](midterm-T06.8.md) · [规则对照](rules.md) · [导入](../tools/Pack-Relight.py) · [运行库转换](../tools/Prepare-Relight.py) · [实机检查入口](../tests/front_light.inc)
+
 ## 2026-12-25 · T07 至 T07.2 合入 main
 
 [PR #73](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/73) 合并为 [276c49c](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/276c49c202e653a4d9936099b14829f8d15ba3d1)，合并后的文件树与[验收版本 9d375db4](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/9d375db4b99f2e02a55739ee80b9f14c6243fb75)一致。此前 [#72](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/72) 合并为 [ec82bb7](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/ec82bb79f111b56bca22816e979000078112fa2e)，更新了 README、开发日志、[中期总结](midterm-T06.8.md)及[操作手册](player-guide.md)和配图。手册中关于滚轮的说明应结合下文的摆放模式阅读。

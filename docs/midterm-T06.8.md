@@ -4,6 +4,8 @@
 
 > 本报告以 PR #58 合并时的版本为准，第七节另附 #59 的修复结果。后续进展见[开发日志](devlog.md)，当前玩法见[游戏操作手册](player-guide.md)。
 
+> **2026-12-25 续记**　[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 已合入主线。T07 已用于实时光照、四向摆放、材质、投影与环境融合。下文的旧车厂、即时回放及 T07 候选规划保留为 T06.8 历史记录。现行车厂为 4×4，旧无朝向 VTS 仍为 3×2。现行回放支持单独保存。阶段进度见[主线日志](devlog.md)，验证范围见[沙盒记录](sandbox.md)。
+
 | 版本依据 | 核对结果 |
 | --- | --- |
 | 主分支 | [8da0e7e](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/8da0e7e56a27033b74dda60122098937e89b386f)，[PR #58](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/58) 已合并 |
