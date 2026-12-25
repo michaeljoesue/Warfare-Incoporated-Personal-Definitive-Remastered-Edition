@@ -10,16 +10,18 @@ cbuffer Frame : register(b0,space3) {
     float4 gates[8];
     float4 lamps[34];
     float4 radiance[34];
-    float4 shade[16];
+    float4 shade[64];
+    float4 micro[9];
+    float4 bounce;
 };
 float visibilityAt(uint2 pos) {
-    uint ix=pos.y*8+pos.x;
+    uint ix=pos.y*16+pos.x;
     return 1-shade[ix/4][ix%4];
 }
 float sunlight(float2 tc) {
     if (team.w<.5) return 1;
-    float2 q=clamp(tc*16-.5,0,7);
-    uint2 a=uint2(q),b=min(uint2(7,7),a+1);
+    float2 q=clamp(tc*32-.5,0,15);
+    uint2 a=uint2(q),b=min(uint2(15,15),a+1);
     float2 t=frac(q);
     return lerp(lerp(visibilityAt(a),visibilityAt(uint2(b.x,a.y)),t.x),
                 lerp(visibilityAt(uint2(a.x,b.y)),visibilityAt(b),t.x),t.y);
@@ -32,7 +34,7 @@ float3 film(float3 c) {
 }
 float3 lightResponse(float3 n,float3 view,float3 l,float3 albedo,float rough,float metal) {
     float nl=saturate(dot(n,l));
-    float3 h=normalize(l+view);
+    float3 h=(l+view)*rsqrt(max(.0001,dot(l+view,l+view)));
     float nv=max(.10,dot(n,view));
     float nh=saturate(dot(n,h)), vh=saturate(dot(view,h));
     float a2=max(.003,rough*rough*rough*rough);
@@ -75,14 +77,29 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 v=float3(0,.61566,.78801);
     float3 p=float3(tc*2*layout.y,normalH.a*layout.z);
     p.y+=p.z*.61566;
-    float3 hdr=albedo*(.26+.14*saturate(n.z))*orm.r*sky.rgb+sky.w;
+    // Analytic sky/ground environment. Filter the reflected horizon by
+    // the roughness cone; metals tint the reflection, not the diffuse sky.
+    float nv=saturate(dot(n,v));
+    float horizon=saturate(.5+(2*nv*n.z-v.z)/(.42+1.65*orm.g));
+    float3 env=lerp(bounce.rgb,float3(.74,.86,1.),horizon);
+    float3 f0=lerp(.04,albedo,orm.b);
+    float3 fresnel=f0+(1-f0)*pow(saturate(1-nv),5.)*(1-.7*orm.g);
+    float3 diffuse=albedo*(.28+.18*saturate(n.z))*(1-.66*orm.b);
+    float3 reflection=env*fresnel*(.95-.45*orm.g);
+    float3 hdr=(diffuse+reflection)*(.12+.88*orm.r)*sky.rgb+sky.w;
     hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
     [loop] for(int i=0;i<34;++i) {
         if(radiance[i].w<=0) break;
         float3 delta=lamps[i].xyz-p;
         float distance2=max(.001,dot(delta,delta));
         float gain=saturate(1-distance2*lamps[i].w);
-        if(gain>0 && radiance[i].w>0)
+        float lens=micro[i/4][i%4];
+        if(lens>0) {
+            float2 delta2=delta.xy-float2(0,delta.z*.61566);
+            float core=saturate(1-dot(delta2,delta2)*lens);
+            hdr+=radiance[i].rgb*radiance[i].w*(core*core*1.45+.09*gain*gain);
+        }
+        if(gain>0 && radiance[i].w>0 && dot(n,delta)>0)
             hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
     }
     hdr+=emit*emit*gates[group/4][group%4]*2.5;

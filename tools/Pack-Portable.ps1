@@ -3,12 +3,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $GameDirectory,
+    [string] $RelightBanks,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string] $Name
 )
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $source = (Resolve-Path -LiteralPath $GameDirectory).ProviderPath
 $assets = Join-Path $project 'assets'
+if (!$RelightBanks) { $RelightBanks = Join-Path $project 'local-data/relight/runtime' }
 $out = Join-Path $project "dist/$Name"
 $manifest = Join-Path $assets 'SHA256SUMS'
 if ((Test-Path -LiteralPath $out) -or (Test-Path -LiteralPath "$out.zip")) {
@@ -58,6 +60,24 @@ foreach ($entry in $items.GetEnumerator()) {
         throw "Changed asset $($entry.Key)"
     }
 }
+# Keep imported WI7B frames as the editable originals. A bank can replace
+# them only while it matches the exact validated source inventory.
+$packed = @{}
+foreach ($slot in 'generator','yard') {
+    $folder = Join-Path $RelightBanks $slot
+    if (!(Test-Path -LiteralPath $folder)) { continue }
+    if ([IO.File]::ReadAllText((Join-Path $folder 'inventory.sha256')) -ne (Read-GameHash $manifest)) {
+        throw "Stale $slot runtime bank. Refresh it with Prepare-Relight.py."
+    }
+    foreach ($path in @($items.Keys)) {
+        if ($path.StartsWith("relight/$slot/")) { $null = $items.Remove($path) }
+    }
+    foreach ($leaf in 'frames.idx','frames.wi7c') {
+        $key = "relight/$slot/$leaf"
+        $packed[$key] = Join-Path $folder $leaf
+        $items.Add($key,(Read-GameHash $packed[$key]).ToLowerInvariant())
+    }
+}
 # All.sfx is made of six-line records. Several events can share a wave.
 # Derive the closure from retained events before filtering the audio folder.
 $bank = [IO.File]::ReadAllLines((Join-Path $assets 'all.sfx'))
@@ -88,7 +108,8 @@ $library = Join-Path $out 'assets'
 foreach ($entry in $items.GetEnumerator()) {
     $dest = Join-Path $library $entry.Key
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
-    [IO.File]::Copy((Join-Path $assets $entry.Key),$dest)
+    $origin = $packed[$entry.Key] ?? (Join-Path $assets $entry.Key)
+    [IO.File]::Copy($origin,$dest)
     if ((Read-GameHash $dest) -ne $entry.Value) { throw "Copy failed for $($entry.Key)" }
 }
 foreach ($doc in @{'hd/manifest.txt'=$hd; 'all.sfx'=$kept}.GetEnumerator()) {

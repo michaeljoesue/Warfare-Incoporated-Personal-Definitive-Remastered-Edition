@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <list>
+#include <fstream>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -17,9 +18,11 @@ struct alignas(16) LightArgs {
     float gates[32];
     float lamps[34][4];
     float radiance[34][4];
-    float shade[16][4]; // 8x8 occupancy projected towards the sun, owned by other structures
+    float shade[64][4]; // 16x16 filtered visibility
+    float micro[9][4]; // projected point-source response, separate from area lighting
+    float bounce[4];
 };
-static_assert(sizeof(LightArgs)==1536);
+static_assert(sizeof(LightArgs)==2464);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -43,7 +46,12 @@ struct SurfaceFrame {
     std::vector<Socket> sockets;
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software;
+    struct Caster { Uint8 low,high; };
+    std::vector<Caster> columns;
+    float shiftX=0,shiftY=0;
     bool read(const std::filesystem::path&);
+    bool parse(std::istream&,std::uintmax_t,bool bank);
+    bool prepare(SDL_Renderer*,bool gpu);
     bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity);
 };
 struct Materials {
@@ -51,6 +59,14 @@ struct Materials {
     std::list<Frame> cache;
     std::unordered_set<std::string> unavailable;
     std::map<std::string,std::string> aliases;
+    struct Bank {
+        struct Range { std::int64_t offset; int length; };
+        std::map<std::string,Range> ranges;
+        std::ifstream file;
+        bool load(const std::filesystem::path&,const std::string&,std::map<std::string,std::string>&);
+        bool read(const std::string&,SurfaceFrame&);
+    };
+    std::map<int,Bank> banks;
     std::size_t bytes=0;
     // One full resolution base, two moving layers and one replacement.
     // Count the CPU atlas, GPU texture and derived masks conservatively.

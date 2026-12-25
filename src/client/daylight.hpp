@@ -32,6 +32,8 @@ struct Lighting {
 struct GeneratorClock {
     static constexpr int coolPulse=6,coolGap=8,coolPeriod=coolPulse+4*coolGap;
     int rotor,blink,cool;
+    static float beacon(int sample);
+    static float entrance(int sample);
     explicit GeneratorClock(double age);
 };
 // A sprite covers its alpha silhouette. A built-in lamp covers its solid rectangle.

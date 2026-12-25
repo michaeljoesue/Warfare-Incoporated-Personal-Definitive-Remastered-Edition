@@ -19,6 +19,54 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         fs::remove(root/"front.ini");
     }
     Front f(root); choose(f,0); choose(f,3);
+    check(f.prefs.lighting==Mode7::shadows,"new profiles enable the sun caster");
+    f.prefs.lighting=Mode7::dynamic;
+    for (int i=0;i<1140;++i) {
+        const lens::GeneratorClock t(i*12.5/30);
+        int d=std::min(i%60,60-i%60);
+        const float warning=lens::GeneratorClock::beacon(t.blink);
+        const float ice=lens::GeneratorClock::entrance(t.cool);
+        check((warning>0)==(d<8) && (warning==1)==(d==0) && (ice>0)==(i%38<6),"independent lamp periods");
+    }
+    {
+        const auto bank=root/"bank";
+        fs::create_directory(bank);
+        std::string bytes="WI7C 2 2 2 16 1 1 16 0 0 0\nCAST -1 2 512\n";
+        bytes+=std::string(512,'\0');
+        bytes+="RECT 1 0 1 1\n";
+        bytes+=std::string(16,'\0');
+        bytes[bytes.size()-13]=char(255);
+        std::ofstream(bank/"frames.wi7c",std::ios::binary).write(bytes.data(),std::streamsize(bytes.size()));
+        std::ofstream(bank/"frames.idx")<<"WI7C 2\nnormal/idle-0.wi7 normal/idle-0.wi7 0 "<<bytes.size()
+            <<"\nnormal/work-0-0.wi7 normal/idle-0.wi7 0 "<<bytes.size()<<"\n";
+        {
+            lens::Materials::Bank data;
+            std::map<std::string,std::string> refs;
+            lens::SurfaceFrame surface;
+            check(data.load(bank,"yard/",refs) && refs.size()==1 && data.read(refs.begin()->second,surface) &&
+                  surface.atlas[1].a==255 && !surface.atlas[0].a && surface.shiftY==2 &&
+                  surface.columns.size()==256,"bank offsets, crop and aliases");
+            auto broken=bytes.substr(0,bytes.size()-1);
+            std::istringstream shortFrame(broken);
+            lens::SurfaceFrame invalid;
+            check(!invalid.parse(shortFrame,broken.size(),true),"truncated bank frame");
+            lens::space::Site caster;
+            surface.columns[136]={0,14};
+            caster.start(surface,4,30,30,1);
+            for (double phase:{.5,1.5}) {
+                lens::space::SunMap map;
+                map.reset(0,0,32,32,lens::solarDirection(phase));map.project(caster);
+                int left=0,right=0;
+                for (int j=0;j<1024;++j) if (map.data[j].opacity) {
+                    if (j%32<15) ++left;
+                    if (j%32>15) ++right;
+                }
+                check(phase<1?left>right:right>left,"project hidden column across noon");
+            }
+        }
+        fs::remove(bank/"frames.idx");fs::remove(bank/"frames.wi7c");fs::remove(bank);
+        std::printf("T07.14 lamp_samples=1140 bank=ok caster=ok\n");
+    }
     auto& v=*f.field; v.reset(2); v.cam={};
     auto& w=v.world; w.fog=0; w.light={1,0};
     auto& fx=v.lighting7;
@@ -298,9 +346,9 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 const auto c=fx.counts();
                 const auto clock=lens::YardClock::at(w,*w.get(yard),v.subTick);
                 std::printf("PAIR %s surfaces=%d rejected=%d contacts=%d shadow=%d particles=%d clipped=%d "
-                            "work=%d weld=%d stalled=%d shortage=%d gpu=%d\n",tag.c_str(),
+                            "work=%d weld=%d stalled=%d shortage=%d gpu=%d casters=%d arcs=%d\n",tag.c_str(),
                             fx.surfaces(),fx.rejected(),c.contacts,c.shade,c.particles,c.clipped,
-                            clock.work,int(clock.welding()),int(clock.stalled),int(w.grid(0).brownout()),int(fx.gpu()));
+                            clock.work,int(clock.welding()),int(clock.stalled),int(w.grid(0).brownout()),int(fx.gpu()),c.casters,c.arcs);
                 check(fx.painted(gen) && fx.painted(yard) && !fx.rejected(),"T07 pair used fallback");
             };
             w.light={1,0}; capture("day");
@@ -309,8 +357,23 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 for (int slot:{0,1,3,4,5,7}) {
                     w.light={0,4,w.ticks-375*slot};
                     capture("sky-"+std::to_string(slot));
+                    if (slot==1 || slot==3) {
+                        f.prefs.lighting=lens::LightMode::dynamic;
+                        capture("flat-"+std::to_string(slot));
+                        f.prefs.lighting=lens::LightMode::shadows;
+                    }
                 }
                 w.light={3,0};
+                for (int sample:{1,5,8,13,24,38,53,59,60}) {
+                    const double ticks=sample*12.5/30;
+                    w.ticks=int(ticks);v.subTick=float(ticks-w.ticks);
+                    capture("pulse-"+std::to_string(sample));
+                }
+                w.ticks=0;v.subTick=0;
+                for (int scale:{1,2,3}) {
+                    v.cam.zoom=float(scale);
+                    capture("scale-"+std::to_string(scale));
+                }
                 std::vector<int> loads;
                 for (int i=0;i<5;++i) loads.push_back(w.spawn(0,b::gatling,b::cell(30+2*i,10)));
                 check(w.grid(0).brownout(),"review blackout");
@@ -324,6 +387,13 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             w.light={3,0};
             check(lens::YardClock::at(w,*w.get(yard),0).welding(),"review active weld");
             capture("weld");
+            if (!face) {
+                std::vector<int> loads;
+                for (int i=0;i<5;++i) loads.push_back(w.spawn(0,b::gatling,b::cell(30+2*i,10)));
+                check(w.grid(0).brownout(),"working outage");
+                capture("weld-outage");
+                for (int id:loads) check(w.erase(id),"working power restored");
+            }
             const int credits=w.team[0].credits;
             w.team[0].credits=0;
             for (int i=0;i<9;++i) v.step();
@@ -363,7 +433,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             const int yard=w.spawn(0,b::hq,b::cell(2,2),0);
             check(yard && w.spawn(0,b::generator,b::cell(7,3),0) && !w.order(yard,b::generator),"pair load");
             std::vector<double> ms,decoding,warm;
-            int decodes=0;
+            int decodes=0,preload=0;
             for (int i=0;i<144;++i) {
                 const double tick=64+i*12.5/60;
                 while (w.ticks<int(tick)) v.step();
@@ -375,6 +445,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 if (i<24) continue;
                 const int n=v.lighting7.counts().decodes;
                 ms.push_back(elapsed);decodes+=n;
+                preload+=v.lighting7.counts().prefetched;
                 (n?decoding:warm).push_back(elapsed);
             }
             auto median=[](std::vector<double>& samples) {
@@ -383,9 +454,9 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             };
             const auto middle=median(ms);
             std::printf("DUO zoom=%d frames=120 median_ms=%.2f p95_ms=%.2f max_ms=%.2f "
-                        "decodes=%d loading=%d loading_ms=%.2f warm=%d warm_ms=%.2f\n",
+                        "decodes=%d loading=%d loading_ms=%.2f warm=%d warm_ms=%.2f preload=%d\n",
                         zoom,middle,ms[113],ms.back(),decodes,int(decoding.size()),median(decoding),
-                        int(warm.size()),median(warm));
+                        int(warm.size()),median(warm),preload);
         }
     }
     for (int n:{0,500}) for (int mode:{1,2}) {

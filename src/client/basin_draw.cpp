@@ -112,10 +112,8 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
     const GeneratorClock gen(live?v.world.ticks-a.born+double(v.subTick):0.);
     const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
     const int blink=yard?crane.blink:gen.blink,cool=yard?crane.cool:gen.cool;
-    const float beacon=live && blink<15?night*(.5f+.5f*std::cos(blink*.39269908f)):0;
-    constexpr float pulse[]{.16f,1,1,.93f,.52f,.1f};
-    static_assert(std::size(pulse)==GeneratorClock::coolPulse);
-    const float door=power && (yard || a.hp*2>=a.def().hp) && cool<GeneratorClock::coolPulse?pulse[cool]:0;
+    const float beacon=live?night*GeneratorClock::beacon(blink):0;
+    const float door=power && (yard || a.hp*2>=a.def().hp)?GeneratorClock::entrance(cool):0;
     const float w=a.def().w*32.f,h=a.def().h*32.f;
     if (yard) {
         for (int i=0;i<3;++i) fan(c,x+29+i*35,y+24,10,-crane.fan*.20943951f);

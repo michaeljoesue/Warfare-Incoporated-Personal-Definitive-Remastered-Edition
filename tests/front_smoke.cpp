@@ -1,5 +1,7 @@
 #include "front_audio.hpp"
 #include "yard.hpp"
+#include "scene_space.hpp"
+#include <sstream>
 #include <chrono>
 #include <algorithm>
 #include <cmath>

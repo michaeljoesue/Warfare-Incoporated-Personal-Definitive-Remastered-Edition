@@ -20,6 +20,14 @@ GeneratorClock::GeneratorClock(double age) {
     // one extra second so the rise and fall keep their original duration.
     blink=sample<45?std::min(sample,15):sample-30;
 }
+float GeneratorClock::beacon(int sample) {
+    const int d=std::min(sample,30-sample);
+    return d>=0 && d<8?.5f+.5f*std::cos(d*.39269908f):0.f;
+}
+float GeneratorClock::entrance(int sample) {
+    constexpr float pulse[coolPulse]{.16f,1,1,.93f,.52f,.1f};
+    return sample>=0 && sample<coolPulse?pulse[sample]:0.f;
+}
 namespace material {
 static_assert(sizeof(Pixel)==4);
 static_assert(spec[generator].w==2 && spec[generator].h==2);
