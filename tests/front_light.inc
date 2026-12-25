@@ -419,6 +419,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 capture("rig");
                 if (!face) {
                     const auto frozen=std::make_unique<b::World>(w);
+                    capture("rig-repeat");
                     for (int scale:{120,128,134,135,136,142,150,210,218,224,225,226,232,240,300}) {
                         v.cam.zoom=scale*.01f;
                         capture("lod-"+std::to_string(scale));
@@ -538,10 +539,16 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
         v.reset(2);v.cam={0,0,1.5f};v.subTick=0;w.fog=0;
         f.prefs.lighting=lens::LightMode::shadows;
         w.light={0,4,-300};
-        w.team[0].credits=10000;
+        // The game allows one building order per side.
+        w.team.resize(4);
+        std::array<int,4> yards{};
         for (int i=0;i<4;++i) {
-            const int id=w.spawn(0,b::hq,b::cell(1+i%2*5,1+i/2*5),i);
-            check(id && !w.order(id,b::generator),"staggered yard");
+            w.team[i].credits=10000;
+            yards[i]=w.spawn(i,b::hq,b::cell(1+i%2*5,1+i/2*5),i);
+            check(yards[i]!=0,"staggered yard");
+        }
+        for (int id:yards) {
+            check(!w.order(id,b::generator),"staggered production");
             for (int j=0;j<7;++j) v.step();
         }
         std::vector<double> ms;
@@ -554,6 +561,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             f.draw(r);check(SDL_RenderPresent(r),"staggered present");
             const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
             if (i>=24) ms.push_back(elapsed);
+            if (i==263) frame(f,r,(root/"four-working.png").string().c_str());
             check(v.lighting7.surfaces()>=4 && !v.lighting7.rejected(),"staggered artwork");
         }
         std::sort(ms.begin(),ms.end());
