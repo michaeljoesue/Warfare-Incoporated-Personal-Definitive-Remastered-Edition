@@ -1,3 +1,9 @@
+// A single working yard must use one directed source. A plain light with
+// an invented vertical direction is not a substitute for a tool attachment.
+static bool singleToolArc(const wi::basin::ui::Relight::Counts& c) {
+    return c.arcs==1 && c.explicitArcs+c.steered==1;
+}
+
 // Exercise the shipping loader and renderer with small numerical swatches.
 // Never read artist masters or write inside the shipping asset directory.
 static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool gpu) {
@@ -292,13 +298,44 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // the arc, but particles already airborne finish their short trajectory.
     crane.work=8000;crane.paid=b::cost(b::generator)*80/b::duration(b::generator);
     w.ticks=80;w.team[0].credits=500;
+    // Mount a moving arm with both a light and a measured emitter. Exercise
+    // the same survey and verdict as an installed-art review, without art.
+    auto weldProbe=[&](int points,bool directed,float light) {
+        const auto folder=assets/"relight/yard";
+        std::string data="WI7C 2 4 4 64 1 1 32 1 0 0\n4 0 0 12 16 1 1 1 "+std::to_string(light)+"\n";
+        data+="SITE 0 "+std::to_string(points)+"\n";
+        for (int i=0;i<points;++i) data+="4 2 1 12 0.6 0 -0.8 1\n";
+        data+=directed?"MOVE 1 0 0 -1\n":"MOVE 1 0 0 0\n";
+        const lens::SurfaceFrame::Interval column{3,6,9,12};
+        data.append(reinterpret_cast<const char*>(&column),sizeof(column));
+        data+="RECT 0 0 1 1\n";
+        data+=std::string(16,'\0');
+        data[data.size()-13]='\xff';
+        std::ofstream(folder/"frames.wi7c",std::ios::binary).write(data.data(),std::streamsize(data.size()));
+        const auto key="angle-90/normal/idle-0.wi7";
+        std::ofstream(folder/"frames.idx")<<"WI7C 1\n"<<key<<" "<<key<<" 0 "<<data.size()<<"\n";
+        fx.scene.reset();
+        f.draw(r);
+        const auto c=fx.counts();
+        check(fx.mapped(id) && !fx.rejected() && c.intervals==1,"mounted moving weld probe");
+        fx.scene.reset();
+        fs::remove(folder/"frames.idx");fs::remove(folder/"frames.wi7c");
+        return c;
+    };
+    const auto measured=weldProbe(1,true,1),fallback=weldProbe(0,true,1);
+    check(singleToolArc(measured) && measured.explicitArcs==1 && !measured.steered,"measured weld takes precedence");
+    check(singleToolArc(fallback) && fallback.steered==1 && !fallback.explicitArcs,"legacy weld follows nozzle");
+    check(!singleToolArc(weldProbe(0,false,1)),"reject undirected light");
+    check(!singleToolArc(weldProbe(0,true,0)),"reject missing weld");
+    check(!singleToolArc(weldProbe(2,true,1)),"reject duplicate welds");
+    std::printf("T07.18 weld measured=ok legacy=ok missing=refused duplicate=refused undirected=refused\n");
     f.draw(r);
     const int hot=fx.counts().particles;
-    check(hot>0,"T07.5 live weld");
+    check(hot>0 && singleToolArc(fx.counts()) && fx.counts().explicitArcs==1,"T07.5 live weld");
     w.team[0].credits=0;++w.ticks;f.draw(r);
     check(fx.counts().particles>0,"T07.5 residual sparks");
     w.ticks+=8;f.draw(r);
-    check(!fx.counts().particles,"T07.5 no new sparks on stall");
+    check(!fx.counts().particles && !fx.counts().arcs,"T07.5 no new sparks on stall");
     w.team[0].credits=500;w.fog=1;
     std::fill(w.sight.begin(),w.sight.end(),0);
     f.draw(r);
@@ -401,9 +438,15 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                             "work=%d weld=%d stalled=%d shortage=%d gpu=%d casters=%d arcs=%d\n",tag.c_str(),
                             fx.surfaces(),fx.rejected(),c.contacts,c.shade,c.particles,c.clipped,
                             clock.work,int(clock.welding()),int(clock.stalled),int(w.grid(0).brownout()),int(fx.gpu()),c.casters,c.arcs);
-                std::printf("DETAIL %s intervals=%d steered=%d bounces=%d blends=%d\n",tag.c_str(),
-                            c.intervals,c.steered,c.bounces,c.blends);
+                std::printf("DETAIL %s intervals=%d steered=%d bounces=%d blends=%d explicitArcs=%d\n",tag.c_str(),
+                            c.intervals,c.steered,c.bounces,c.blends,c.explicitArcs);
                 check(fx.painted(gen) && fx.painted(yard) && !fx.rejected(),"T07 pair used fallback");
+                if (state=="weld" || state=="weld-outage" || state=="resumed") {
+                    check(clock.welding(),"expected active weld");
+                    check(c.arcs==1,"expected exactly one weld arc");
+                    if (c.intervals || c.explicitArcs)
+                        check(singleToolArc(c),"expected one measured or nozzle-directed weld");
+                }
             };
             w.light={1,0}; capture("day");
             w.light={3,0}; capture("night");
@@ -442,7 +485,6 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             check(lens::YardClock::at(w,*w.get(yard),0).welding(),"review active weld");
             capture("weld");
             if (v.lighting7.counts().intervals) {
-                check(v.lighting7.counts().steered==1,"authored weld follows tool");
                 w.light={0,4,w.ticks-375};
                 capture("rig");
                 if (!face) {

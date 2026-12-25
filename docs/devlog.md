@@ -1,5 +1,12 @@
 # 开发日志
 
+## 2026-12-25 · T07.18 建造厂焊弧自检
+
+旧自检把焊灯推算次数当成焊弧总数。带实测挂点的素材优先使用挂点，正常发射一束时推算次数为零，导致双楼检视提前停止。
+
+- 分开记录实际发射数、显式挂点发射数和焊灯结合喷嘴方向的推算发射数。移动机构在施焊、断电施焊和恢复资金时应只有一束有方向的焊弧，缺资停工时应为零。保持原有发射顺序、光照与生产时钟。
+- 窗口自检用合成运动帧覆盖挂点与灯并存、旧版方向回退、无方向、漏发和重复发射。使用双楼素材复查时，可在四个方向的 PAIR 与 DETAIL 行对照 arcs、explicitArcs 和 steered。合成测试与私人素材实测分别记录。
+
 ## 2026-12-25 · T07.15–T07.18 已合入 main
 
 [PR #75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 合并为 [6b2ebe5](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/6b2ebe5c33bf8365b4e63aee33dd2be1b5620456)。验收程序 `c7f9f322` 与合并提交的文件树一致。[分支检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51718366377)和[主线回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)的三组任务均通过。T01 数据已完成实测，玩家验收单独记录。T02 未接入。
