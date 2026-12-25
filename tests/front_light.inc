@@ -7,6 +7,17 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     using Mode7=lens::LightMode;
     check(lens::solarDirection(.5).x>0 && lens::solarDirection(1.5).x<0 &&
           lens::solarDirection(3).power==0,"solar direction");
+    {
+        fs::create_directories(root);
+        std::ofstream old(root/"front.ini");
+        old<<"WI-FRONT-7 2 3 0 125 0 0";
+        for (auto k:defaults) old<<" "<<k;
+        old<<" 100 50 75 50 75 0\n"; old.close();
+        const auto p=Front(root).prefs;
+        check(p.lighting==Mode7::dynamic && p.speed==2 && p.video==3 && p.size==125 &&
+              !p.alwaysBars && p.gain[5]==0,"old lighting slot migrates without losing preferences");
+        fs::remove(root/"front.ini");
+    }
     Front f(root); choose(f,0); choose(f,3);
     auto& v=*f.field; v.reset(2); v.cam={};
     auto& w=v.world; w.fog=0; w.light={1,0};
@@ -66,11 +77,22 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     const SDL_Rect field{26,98,990,560};
     const auto shaded=sample(field);
     key(f,SDLK_F8,SDL_KMOD_SHIFT); render();
-    check(fx.surfaces()==0 && !fx.gpu(),"classic bypass");
-    key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    check(fx.surfaces()==2 && fx.gpu()==gpu && f.prefs.lighting==Mode7::dynamic &&
+          Front(root).prefs.lighting==Mode7::dynamic,"both settings retain T07");
     check(day==render() && shaded!=sample(field) && w==*before,"T07 mode round trip");
     w.light={3,0}; const auto dark=render();
     check(dark<day && dark>0,"T07 night response");
+    // Solid swatch interior is already shaded. The surrounding terrain
+    // responds to ambient light while the opaque material is untouched.
+    const auto point=v.toScreen(v.point(*w.get(gen)));
+    const SDL_Rect centre{int(point.x)+10,int(point.y)+10,12,12};
+    const SDL_Rect terrain{90,140,16,16};
+    const auto outside=sample(terrain);
+    v.art.nightMasks.clear();
+    v.art.nightMasks.push_back({{},SDL_FRect{float(centre.x-2),float(centre.y-2),16,16}});
+    v.lighting.paint(r,v,lens::sky(3));
+    check(sample(centre)==dark && sample(terrain)<outside,"no second ambient pass on shaded surface");
+    v.art.nightMasks.clear();
     w.fog=1; std::fill(w.sight.begin(),w.sight.end(),0);
     f.draw(r);
     const auto hidden=sample(field);
@@ -147,7 +169,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     const bool clipped=SDL_RenderClipEnabled(r);
     fx.unit(r,v,passing,[&]{++spans;return true;});
     check(spans>0 && fx.counts().clipped==1 && SDL_RenderClipEnabled(r)==clipped,"T07.4 partial cover restores clip");
-    key(f,SDLK_F8,SDL_KMOD_SHIFT); key(f,SDLK_F8,SDL_KMOD_SHIFT);
+    key(f,SDLK_F8,SDL_KMOD_SHIFT);
     w.effects.push_back({b::hq,0,crane.pos,crane.pos,0,0,b::buildUp,0,b::placed,0,1});
     f.draw(r);
     const auto dust=fx.counts().particles;
@@ -237,11 +259,10 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
     Front f(root);choose(f,0);choose(f,3);
     auto& v=*f.field;auto& w=v.world;
     v.art.load(r);
-    std::printf("T07 legacy generator=%d yard=%d barracks=%d bad=%d\n",int(v.art.reactor.ready()),int(v.art.yard.ready()),
-        int(v.art.barracks.ready()),v.art.badFiles());
+    std::printf("T07 barracks=%d bad=%d\n",int(v.art.barracks.ready()),v.art.badFiles());
     v.reset(2);v.cam={};w.fog=0;
     check(w.spawn(0,b::generator,b::cell(8,9)) && w.spawn(0,b::generator,b::cell(8,12)) &&
-          w.spawn(0,b::hq,b::cell(11,8)) && w.spawn(0,b::hrc,b::cell(16,9)),"T07 legacy scene");
+          w.spawn(0,b::hq,b::cell(11,8)) && w.spawn(0,b::hrc,b::cell(16,9)),"T07 mixed scene");
     for (int j=1;j<20;++j) check(w.landscape(b::cell(3+j/5,j),'~'),"T07 river");
     for (auto biome:lens::biomes) {
         v.biome=biome;
@@ -251,7 +272,71 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             frame(f,r,file.string().c_str());
         }
     }
-    for (int n:{0,500}) for (int mode:{0,1,2}) {
+    // Optional installed-art review, always outside the portable folder.
+    // Exercise the game clocks, not a separate animation preview.
+    if (!v.art.audio.empty() && std::filesystem::is_directory(v.art.audio.parent_path()/"relight"/"yard")) {
+        v.biome=lens::Biome::grass;
+        for (int face=0;face<4;++face) {
+            v.reset(2);v.cam={0,0,3};v.subTick=0;w.fog=0;
+            v.selected.clear();v.x=1050;v.y=99;
+            const int yard=w.spawn(0,b::hq,b::cell(2,2),face);
+            const int gen=w.spawn(0,b::generator,b::cell(7,3),face);
+            check(yard && gen,"review pair");
+            auto capture=[&](const std::string& state) {
+                const auto tag="pair-"+std::to_string(90*face)+"-"+state;
+                v.until=0;
+                frame(f,r,(root/(tag+".png")).string().c_str());
+                const auto& fx=v.lighting7;
+                const auto c=fx.counts();
+                const auto clock=lens::YardClock::at(w,*w.get(yard),v.subTick);
+                std::printf("PAIR %s surfaces=%d rejected=%d contacts=%d shadow=%d particles=%d clipped=%d "
+                            "work=%d weld=%d stalled=%d shortage=%d gpu=%d\n",tag.c_str(),
+                            fx.surfaces(),fx.rejected(),c.contacts,c.shade,c.particles,c.clipped,
+                            clock.work,int(clock.welding()),int(clock.stalled),int(w.grid(0).brownout()),int(fx.gpu()));
+                check(fx.painted(gen) && fx.painted(yard) && !fx.rejected(),"T07 pair used fallback");
+            };
+            w.light={1,0}; capture("day");
+            w.light={3,0}; capture("night");
+            if (!face) {
+                for (int slot:{0,1,3,4,5,7}) {
+                    w.light={0,4,w.ticks-375*slot};
+                    capture("sky-"+std::to_string(slot));
+                }
+                w.light={3,0};
+                std::vector<int> loads;
+                for (int i=0;i<5;++i) loads.push_back(w.spawn(0,b::gatling,b::cell(30+2*i,10)));
+                check(w.grid(0).brownout(),"review blackout");
+                capture("outage");
+                for (int id:loads) check(w.erase(id),"review grid restore");
+                check(!w.grid(0).brownout(),"review power");
+                capture("restored");
+            }
+            check(!w.order(yard,b::generator),"review construction");
+            for (int i=0;i<80;++i) v.step();
+            w.light={3,0};
+            check(lens::YardClock::at(w,*w.get(yard),0).welding(),"review active weld");
+            capture("weld");
+            const int credits=w.team[0].credits;
+            w.team[0].credits=0;
+            for (int i=0;i<9;++i) v.step();
+            check(lens::YardClock::at(w,*w.get(yard),0).stalled,"review stalled");
+            capture("stalled");
+            w.team[0].credits=credits;
+            capture("resumed");
+            w.get(gen)->hp=w.get(gen)->def().hp/3;
+            w.get(yard)->hp=w.get(yard)->def().hp/3;
+            capture("damaged");
+            if (!face) {
+                w.light={1,0};
+                capture("damage-day");
+                v.showArt=false;
+                frame(f,r,(root/"temporary.png").string().c_str());
+                check(!v.lighting7.surfaces(),"temporary graphics");
+                v.showArt=true;
+            }
+        }
+    }
+    for (int n:{0,500}) for (int mode:{1,2}) {
         f.prefs.lighting=lens::LightMode(mode);
         v.reset(2);v.cam={};w.light={3,0};w.fog=0;
         if (n) {

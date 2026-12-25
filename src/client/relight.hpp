@@ -6,9 +6,13 @@
 
 namespace wi::basin::ui {
 struct View;
-enum class LightMode { classic, dynamic, shadows };
+// WI-FRONT-7 persists these numbers. Slot zero migrates to dynamic.
+enum class LightMode { dynamic=1, shadows=2 };
+constexpr LightMode nextLighting(LightMode m) {
+    return m==LightMode::dynamic?LightMode::shadows:LightMode::dynamic;
+}
 inline const char* modeLabel(LightMode m) {
-    return m==LightMode::classic?"CLASSIC":m==LightMode::shadows?"DYNAMIC + SHADOWS":"DYNAMIC";
+    return m==LightMode::shadows?"DYNAMIC + SHADOWS":"DYNAMIC";
 }
 // Render-only state. No resources, sounds or extra commands in a replay.
 struct TrackMark {
@@ -30,7 +34,7 @@ SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
 struct Relight {
     struct Scene;
     std::shared_ptr<Scene> scene;
-    LightMode mode=LightMode::classic;
+    LightMode mode=LightMode::dynamic;
     std::deque<TrackMark> marks;
     void advance(const World&);
     void begin(SDL_Renderer*,const View&,double phase);
@@ -50,6 +54,5 @@ struct Relight {
     bool painted(int id) const;
     Actor::Spot display(const Actor&,int ticks,double fraction) const;
     bool terrain(SDL_Renderer*,int biome,bool begin) const;
-    bool active() const { return mode!=LightMode::classic; }
 };
 }

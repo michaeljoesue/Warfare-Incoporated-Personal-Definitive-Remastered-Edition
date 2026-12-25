@@ -13,13 +13,15 @@ float square(float v) { return v*v; }
 struct Flash { Beam light; float age; int seed; int otherOnly=0; };
 constexpr int lifetime=125;
 constexpr int resolution=2;
-Tex7 falloff(SDL_Renderer* r,SDL_BlendMode blend) {
+Tex7 falloff(SDL_Renderer* r,SDL_BlendMode blend,bool cone=false) {
     constexpr int size=64;
     Tex7 t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,size,size),SDL_DestroyTexture);
     SDL_Color pixels[size*size];
     for (int y=0;y<size;++y) for (int x=0;x<size;++x) {
         const float d=square((x-31.5f)/32)+square((y-31.5f)/32);
-        pixels[y*size+x]={255,255,255,Uint8(255*square(sat(1-d))/(1+4*d))};
+        const float spread=1.6f+.38f*std::max(0,x-32);
+        const float profile=cone?(x<32?0.f:square(sat(1-square((y-31.5f)/spread)))):1.f;
+        pixels[y*size+x]={255,255,255,Uint8(255*profile*square(sat(1-d))/(1+4*d))};
     }
     if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels,4*size) ||
         !SDL_SetTextureBlendMode(t.get(),blend)) return {};
@@ -61,7 +63,7 @@ struct Relight::Scene {
     Materials bank;
     Sun sun{};
     float night=0,seconds=0;
-    Tex7 halo,soft,shadow;
+    Tex7 halo,soft,shadow,headlight;
     int sw=0,sh=0;
     std::unordered_set<int> painted;
     std::vector<Flash> flashes;
@@ -83,11 +85,12 @@ struct Relight::Scene {
     std::vector<Source> cooling;
     int lastTick=-1;
     void particles(SDL_Renderer*,const View&);
-    explicit Scene(SDL_Renderer* r):pipeline(r),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)) {}
+    explicit Scene(SDL_Renderer* r):pipeline(r),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)),
+        headlight(falloff(r,SDL_BLENDMODE_ADD,true)) {}
     void cast(SDL_Renderer*,const View&);
 };
 Actor::Spot Relight::display(const Actor& unit,int ticks,double fraction) const {
-    if (scene && active() && unit.exitFacing>=0 && valid(unit.exitFrom)) {
+    if (scene && unit.exitFacing>=0 && valid(unit.exitFrom)) {
         const int kind=unit.kind<eagle?hrc:vts;
         for (const auto& d:scene->doors) if (d.pos==unit.exitFrom && d.facing==unit.exitFacing &&
             d.side==unit.side && d.born<=unit.born && d.points.size()==std::size_t(kind==hrc?2:1)) {
@@ -103,16 +106,16 @@ Actor::Spot Relight::display(const Actor& unit,int ticks,double fraction) const 
     return unit.display(ticks,fraction);
 }
 bool Relight::mapped(int id) const {
-    return active() && scene && scene->indices.contains(id);
+    return scene && scene->indices.contains(id);
 }
 Relight::Counts Relight::counts() const {
-    if (!active() || !scene) return {};
+    if (!scene) return {};
     auto data=scene->stats;
     data.decodes=scene->bank.decodes;
     return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
-    if (!active() || !scene || scene->sites.empty() || !portable(a.kind) || a.exitFrom>=0) return draw();
+    if (!scene || scene->sites.empty() || !portable(a.kind) || a.exitFrom>=0) return draw();
     const auto p=v.point(a),base=v.base();
     // Clip only actors near a material. Keep map clipping and draw the actual
     // sprite (including its turret), without changing selection or the radar.
@@ -165,10 +168,10 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
     return local;
 }
 
-bool Relight::gpu() const { return active() && scene && scene->pipeline.pass; }
-int Relight::surfaces() const { return active() && scene?int(scene->painted.size()):0; }
+bool Relight::gpu() const { return scene && scene->pipeline.pass; }
+int Relight::surfaces() const { return scene?int(scene->painted.size()):0; }
 int Relight::rejected() const { return scene?scene->bank.errors:0; }
-bool Relight::painted(int id) const { return active() && scene && scene->painted.contains(id); }
+bool Relight::painted(int id) const { return scene && scene->painted.contains(id); }
 bool Relight::terrain(SDL_Renderer* r,int biome,bool beginPass) const {
     if (!gpu()) return false;
     if (!beginPass) return SDL_SetGPURenderState(r,nullptr);
@@ -201,7 +204,6 @@ void Relight::advance(const World& w) {
     }
 }
 void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
-    if (!active()) return;
     if (!scene) scene=std::make_shared<Scene>(r);
     auto& s=*scene;
     if (s.bank.root.empty() && !v.art.audio.empty()) s.bank.scan(v.art.audio.parent_path());
@@ -245,17 +247,6 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     }
     s.surveying=false;
     s.stats.sites=int(s.sites.size());
-    if (v.showArt && v.art.yard.ready()) {
-        for (const auto& a:v.world.all) {
-            if (!a.alive() || a.kind!=hq || mapped(a.id) || !v.world.seen(v.side,a)) continue;
-            const auto clock=YardClock::at(v.world,a,v.subTick);
-            const auto weld=v.art.yard.lights(clock);
-            if (weld.arc<=0) continue;
-            const float x=col(a.pos)*32.f+64+weld.weld.x,y=row(a.pos)*32.f+64+weld.weld.y;
-            s.sources.push_back({{4,x,y,13,0,0,1,weld.arc},a.id,a.born,space::mix(unsigned(a.id)*37)});
-            s.flashes.push_back({{x,y,13,19,.31f,.78f,1,.51f*weld.arc*(1-s.night)},-1,a.id});
-        }
-    }
     for (auto& flash:s.flashes) {
         auto& b=flash.light;
         b.radius=clearance(v,b.x,b.y,b.radius);
@@ -348,9 +339,30 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
     SDL_RenderTexture(r,shadow.get(),nullptr,&dest);
 }
 void Relight::ground(SDL_Renderer* r,const View& v) const {
-    if (!active() || !scene) return;
+    if (!scene) return;
     if (mode==LightMode::shadows || !scene->sites.empty()) scene->cast(r,v);
     const auto base=v.base(),lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
+    // Directional vehicle lights belong on the ground, behind sprites.
+    // Do not synthesize light pools at buildings without authored sockets.
+    if (scene->night>0 && scene->headlight) {
+        auto* beam=scene->headlight.get();
+        SDL_SetTextureColorMod(beam,255,235,184);
+        SDL_SetTextureAlphaModFloat(beam,scene->night*.83f);
+        for (const auto& a:v.world.all) {
+            if (!a.ready() || a.kind<eagle || !portable(a.kind) || (a.kind==bullpup && a.service) ||
+                !v.world.seen(v.side,a)) continue;
+            const auto p=display(a,v.world.ticks,v.subTick);
+            const float x=float(p.x)+base.x,y=float(p.y)+base.y;
+            if (x<lo.x-65 || x>hi.x+65 || y<lo.y-65 || y>hi.y+65) continue;
+            const int turn=(a.dir-a.oldDir+12)%8-4;
+            const double face=a.next>=0 && a.motion.elapsed<4?
+                a.oldDir+turn*(a.motion.elapsed+v.subTick)/4.:a.dir;
+            const float radius=clearance(v,float(p.x),float(p.y),65);
+            if (radius<8) continue;
+            const SDL_FRect dest{x-radius,y-radius,2*radius,2*radius};
+            SDL_RenderTextureRotated(r,beam,nullptr,&dest,45*face-90,nullptr,SDL_FLIP_NONE);
+        }
+    }
     const SDL_Color color=v.biome==Biome::snow?SDL_Color{70,100,131,255}:SDL_Color{42,27,14,255};
     for (const auto& m:marks) {
         const float x=m.x+base.x,y=m.y+base.y;
@@ -377,7 +389,7 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
     }
 }
 void Relight::spill(SDL_Renderer* r,const View& v) const {
-    if (!active() || !scene) return;
+    if (!scene) return;
     auto glow=[&](const Beam& b,float scale) {
         const SDL_Color c{Uint8(sat(b.r)*255),Uint8(sat(b.g)*255),Uint8(sat(b.b)*255),255};
         puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale);
@@ -498,7 +510,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     for (const auto& t:cooling) if (t.stop<w.ticks) plume(t,t.stop);
 }
 void Relight::sparks(SDL_Renderer* r,const View& v) const {
-    if (!active() || !scene) return;
+    if (!scene) return;
     scene->particles(r,v);
     for (const auto& f:scene->flashes) {
         if (f.age<0 || f.light.radius<4) continue;
@@ -513,7 +525,7 @@ void Relight::sparks(SDL_Renderer* r,const View& v) const {
 }
 bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y,bool preview,
                      const std::function<void()>& crossing) const {
-    if (!active() || !scene || !scene->bank.mounted[a.kind]) return false;
+    if (!scene || !scene->bank.mounted[a.kind]) return false;
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
     const int state=ruin?2:int(2*a.hp<a.def().hp);
@@ -760,7 +772,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
         if (bound) SDL_SetGPURenderState(r,nullptr);
-        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,dest,opacity,true});
+        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,dest,opacity});
         return ok;
     };
     for (const auto& layer:body) {

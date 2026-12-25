@@ -240,8 +240,6 @@ void structurePose(Canvas& c,const View& v,int k,float x,float y,int side,bool g
             site.id=1; site.kind=k; site.facing=v.placementFacing(); site.hp=spec[k].hp; site.side=side; site.born=v.world.ticks;
             if (v.lighting7.object(c.r,v,site,x,y,true)) return;
         }
-        if (k==generator && art.reactor.draw(c.r,x,y,v.world.banner[side],state,0,art.darkness,power,false,ghost,masks)) return;
-        if (k==hq && art.yard.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
         if (k==hrc && art.barracks.draw(c.r,x,y,v.world.banner[side],state,{},art.darkness,power,false,ghost,masks)) return;
     }
     if (ghost) {
@@ -368,22 +366,6 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         }
     }
 }
-// Smoke, remains and blasts run at the pace their strips were drawn for.
-void smoke(Canvas& c,const View& v,const Effect& e,float x,float y,int puffs) {
-    const auto& d=footprint(e.kind,e.facing);
-    unsigned roll=unsigned(e.origin)*2654435761u^unsigned(e.start)*40503u;
-    auto dice=[&](int n){ roll=roll*1664525u+1013904223u; return int((roll>>9)%unsigned(n)); };
-    const int rise=std::max(1,v.art.length(plume,0)),loop=std::max(1,v.art.length(plume,1));
-    for (;puffs>0;--puffs) {
-        const int late=dice(8),age=v.world.ticks-e.start-late,loops=4+dice(4);
-        const float u=x-16+dice(d.w*32),t=y-16+24+dice(std::max(1,d.h*32-16));
-        if (age<0) continue;
-        if (!v.showArt || !v.art.length(plume,0)) {
-            if (age<40) c.box(u+age*.2f,t-age*.8f,4+age*.2f,4+age*.2f,0x5c5450);
-        } else if (age<rise) v.art.show(c.r,plume,0,0,u,t,0,false,age);
-        else if (age<rise+loop*loops) v.art.show(c.r,plume,1,0,u,t,0,false,age-rise);
-    }
-}
 // Three passes: ground marks, lit foreground effects, and the signal
 // boxes and words, which come after the lighting so the night keeps them
 // readable.
@@ -396,11 +378,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
         const float x=v.px(e.origin)+16.f,y=v.py(e.origin)+16.f;
         const float u=v.px(e.dest)+16.f,t=v.py(e.dest)+16.f;
         if (pass==Pass::signals && e.damage<built) continue;
-        if (e.damage==wounded) {
-            if (!v.lighting7.active() && !ground && v.world.visible(v.side,e.origin))
-                smoke(c,v,e,x,y,std::max(1,(2+(e.origin+e.start)%3)/(footprint(e.kind,e.facing).w==1?2:1)));
-            continue;
-        }
+        if (e.damage==wounded) continue;
         if (e.damage>=built) {
             if (pass!=Pass::signals || !v.world.visible(v.side,e.dest)) continue;
             // A placed building fades in instead. The yard's finished
@@ -440,7 +418,6 @@ void effects(Canvas& c,const View& v,Pass pass) {
                 }
                 continue;
             }
-            if (!v.lighting7.active() && building && e.kind!=wall) smoke(c,v,e,u,t,1+(e.origin+e.start)%3);
             if (person) continue;
             const int clip=building && e.kind!=wall?blast:burst;
             if (v.showArt && v.art.length(clip,0)) {

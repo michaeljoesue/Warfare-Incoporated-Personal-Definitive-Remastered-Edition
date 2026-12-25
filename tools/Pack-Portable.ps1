@@ -26,7 +26,7 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     if ($relative -match '^terrain/|\.tc$|/(tree\d*|plant\d*|rocks|desertforbox)\.(png|bmp|act)$') { continue }
     if ($relative -match '/galax(ite)?([1-3][abc])?\.(png|bmp|act)$') { continue }
     if ($relative -match '^(classic/(HQ|HRC|Reactor)\.anir[_.]|hd/(hq|hrc2?|reactor)\.hdp$|icons/(hires/)?(Headquarters|HumanResourceCenter|Reactor)\.png$|sequences/((hq|hrc|reactor)(/|\.amx$)|upgrades/ahrc\.png$))') { continue }
-    if ($relative -match '^structures/(generator|yard|barracks)/icons/') { continue }
+    if ($relative -match '^structures/(generator/|yard/|barracks/icons/)') { continue }
     # Runtime-only selection. Leave the import inventory and artist sources intact.
     if ($relative -match '^(levels/|fonts/|ui/|hd/(radar|ccenter|research)\.hdp$|classic/(radar|research)\.anir|icons/(hires/)?(Andy|Fox|Radar|ResearchCenter|CommandCenter|Replicator|Activator)\.png$|sequences/((andy|andyshot|radar|research|replicator|activator|upgrades)(/|\.amx$)|cutscenebitmaps/|rawbitmaps/|shellraw))') { continue }
     # Strip art lives in each sequence's own folder. Only these standalone
@@ -35,7 +35,7 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     if ($relative -match '^icons/(hires/|RocketArtifact\.png$|Wall(0[1-9]|1[0-5])\.png$)') { continue }
     $items.Add($relative,$digest)
 }
-foreach ($pack in @{ generator='Generator-R21'; yard='Yard-T24'; barracks='Barracks-T40' }.GetEnumerator()) {
+foreach ($pack in @{ barracks='Barracks-T40' }.GetEnumerator()) {
     $key = "structures/$($pack.Key)/rig.txt"
     if (!$items.ContainsKey($key) -or (Get-Content -LiteralPath (Join-Path $assets $key) -TotalCount 1) -cne $pack.Value) {
         throw "Reimport $($pack.Key) using the current structure tools."

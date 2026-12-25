@@ -161,15 +161,14 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
         const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
-        reactor.load(dir/"structures"/"generator");
-        yard.load(dir/"structures"/"yard");
         barracks.load(dir/"structures"/"barracks");
         for (int item=0;item<=count;++item) {
             const int k=item==count?vacuum:item;
             if (k==generator || k==hrc || k==hq) {
-                const bool ok=k==generator?reactor.ready():k==hrc?barracks.ready():yard.ready();
-                if (ok) ++types;
-                else unreadable(dir/"structures",k==generator?"generator":k==hrc?"barracks":"yard");
+                const auto folder=k==hrc?dir/"structures":dir/"relight";
+                const char* name=k==generator?"generator":k==hrc?"barracks":"yard";
+                if (k==hrc?barracks.ready():fs::is_directory(folder/name)) ++types;
+                else unreadable(folder,name);
                 continue;
             }
             const auto start=loaded;
@@ -390,10 +389,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
     if (k==hrc) return barracks.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
         BarracksClock::at(w,a,beat),darkness,!shortage[a.side],glow,false,&nightMasks);
-    if (k==hq) return yard.draw(r,x,y,w.banner[a.side],int(harmed),YardClock::at(w,a,beat),
-        darkness,a.ready() && !shortage[a.side],glow,false,&nightMasks);
-    if (k==generator) return reactor.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
-        double(w.ticks-a.born)+beat,darkness,intensity(a,shortage[a.side],double(w.ticks)+beat),glow,false,&nightMasks);
+    if (k==hq || k==generator) return false; // View already tried the T07 package.
     if (!has(k,0) && show(r,k,40,0,x+a.def().w*16.f,y+a.def().h*16.f,side,true)) return true;
     const int delta=(a.dir-a.oldDir+12)%8-4;
     const int dir=(walking && a.motion.elapsed<4)?(a.oldDir+8+delta*a.motion.elapsed/4)%8:a.dir;

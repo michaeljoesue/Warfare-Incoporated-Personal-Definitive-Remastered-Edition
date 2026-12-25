@@ -78,11 +78,19 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         std::printf("LIBRARY types=%d classic=%d sequences=%d images=%d frames=%d drawn=%d missing=%d rejected=%d failed=%d packs=%d hd=%d hdDrawn=%d hdBroken=%d sounds=%u names=%d decoded=%d delivered=%d safe=%d\n",
             art.types,art.loaded,art.documents,art.images,art.frames,sampled,art.missing,
             art.rejected,bad,art.hd.packsRead,art.hd.pictures,hdShown,art.hd.broken,mixer.filePlays,mixer.library(),decoded,w.team[0].delivered,int(w.safe()));
-        // The three building packs fall back to built-in drawings when
-        // missing, so a full check has to ask for them by name.
-        const bool structures=art.reactor.ready() && art.yard.ready() && art.barracks.ready();
-        std::printf("STRUCTURES Generator=%d Yard=%d Barracks=%d\n",int(art.reactor.ready()),int(art.yard.ready()),int(art.barracks.ready()));
-        if (!structures) std::printf("ASSET ERROR building packs missing or outdated: reimport them with the structure tools\n");
+        // Verify decoded material layers in the game, not just folder names.
+        auto probe=std::make_unique<b::ui::View>(front.folder);
+        probe->reset(2); probe->cam={}; probe->world.fog=0;
+        probe->art.tried=true; probe->art.audio=art.audio; probe->showArt=true;
+        const int gen=probe->world.spawn(0,b::generator,b::cell(4,4));
+        const int hq=probe->world.spawn(0,b::hq,b::cell(8,4));
+        probe->draw(r.get(),false);
+        const bool generatorOk=gen && probe->lighting7.painted(gen);
+        const bool yardOk=hq && probe->lighting7.painted(hq);
+        const bool structures=generatorOk && yardOk && art.barracks.ready() && !probe->lighting7.rejected();
+        std::printf("STRUCTURES Generator=%d Yard=%d Barracks=%d T07_rejected=%d\n",
+            int(generatorOk),int(yardOk),int(art.barracks.ready()),probe->lighting7.rejected());
+        if (!structures) std::printf("ASSET ERROR missing or invalid T07 or Barracks pack\n");
 #ifdef WI_FRONT_TEST
         if (review) reviewField(r.get(),art);
 #else
