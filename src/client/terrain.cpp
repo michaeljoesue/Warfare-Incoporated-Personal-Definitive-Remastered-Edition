@@ -73,17 +73,17 @@ std::vector<Soil> material(Biome biome) {
             // Banks of powder with a firmer windward crust.
             const float sweep=std::sin((x+3*y)*.012271846f+broad*.017f+drift*.42f);
             const float lip=std::max(0.f,sweep*.86f+.004f*(mid-122));
-            const float driftZ=lip*lip+.005f*mid+.0015f*fine;
+            const float driftZ=1.45f*lip*lip+.006f*mid+.0026f*fine;
             const int ice=clamp(int((132-cloud)*3-grit*.28f-65*lip));
             t={shade(blend(blend(p.low,p.high,103+int(cloud*.65f)),p.worn,ice/2),
-                     grain/4+int(lip*6)),driftZ+.0007f*grit+grain*.003f,
+                     grain/3+int(lip*8)),driftZ+.0007f*grit+grain*.003f,
                Uint8(199-ice/2+grain),Uint8(249-ice/18),255};
         } else {
             // Wind ripples change pitch and break up around gravel beds.
             const float wave=std::sin((x*9+y*32)*.012271846f+drift*2.6f+broad*.023f+mid*.009f);
             const float crest=(.5f+.5f*wave)*(.5f+.5f*wave);
-            const float ridge=(.11f+.0018f*fine)*crest;
-            t={shade(blend(p.low,p.high,26+int(cloud*.8f+drift*28)),grain/3+int(crest*5)),
+            const float ridge=(.19f+.0033f*fine)*crest;
+            t={shade(blend(p.low,p.high,26+int(cloud*.8f+drift*28)),grain/2+int(crest*11)-4),
                ridge+.008f*broad+.002f*mid+grit*.0009f+grain*.004f,
                Uint8(188+int(fine*.13f)+grain/2),Uint8(238+int(crest*12)),255};
         }
@@ -161,13 +161,17 @@ struct Contour {
 struct DiagonalRoad {
     struct Corner { int x,y; };
     Corner corners[4]{};
+    bool filled[2][2]{};
     int count=0;
     DiagonalRoad(const World& world,int index,char surface,const Neighbours& near) {
         if (surface!='+' && surface!='.') return;
         for (int dy:{-1,1}) for (int dx:{-1,1}) {
             const char a=dx<0?near.w:near.e,b=dy<0?near.n:near.s;
-            if (surface=='+'?(paved(a) || paved(b)):(a!='+' || b!='+')) continue;
             const char far=world.surface(offset(index,dx,dy));
+            // Four paved quadrants share a continuous bed. Do not leave a
+            // square of untouched ground at each junction of a wide road.
+            filled[dx>0][dy>0]=surface=='+' && paved(a) && paved(b) && paved(far);
+            if (surface=='+'?(paved(a) || paved(b)):(a!='+' || b!='+')) continue;
             if (surface=='+'?far=='+':!paved(far)) corners[count++]={dx,dy};
         }
     }
@@ -196,10 +200,12 @@ Soil road(Soil c,const Palette& p,const Neighbours& near,const DiagonalRoad& dia
         if (y<0?u:d) dist=std::min(dist,std::abs(x));
     }
     dist=diagonal.nearest(x,y,center,dist);
-    const int rim=int((13-dist)*54)+noiseValue*2;
+    const bool apron=diagonal.filled[x>0][y>0];
+    if (apron) dist=(l && r)?std::abs(y):(u && d)?std::abs(x):std::min(std::abs(x),std::abs(y));
+    const int rim=apron?255:int((13-dist)*54)+noiseValue*2;
     const int rut=clamp(int(185-std::abs(dist-5)*92));
     const int shoulder=dist>9?70:0;
-    const auto dirt=blend(p.road,p.track,std::max(rut/2,shoulder));
+    const auto dirt=blend(p.road,p.track,std::max(rut*2/3,shoulder));
     const float z=.63f-.0021f*rut-.003f*shoulder+.008f*noiseValue;
     return mixBed(c,{shade(dirt,noiseValue),z,Uint8(193-rut/4),Uint8(245-rut/7),128},rim);
 }
@@ -241,7 +247,7 @@ Soil channel(Soil c,const Palette& p,float depth,int a,int b,int grit) {
     auto bank=shade(p.bank,grit);
     if (depth>-.5f && depth<.9f) bank=blend(bank,0xf2fcff,115);
     Soil coast=mixBed({bank,.17f-depth*.09f+grit*.01f,126,221,128},
-                      {pool,.05f,57,255,0},wet);
+                      {pool,.05f,94,255,0},wet);
     return mixBed(c,coast,int((depth+5)*76));
 }
 // RG holds signed surface gradients, B roughness, A ambient visibility.
@@ -352,15 +358,29 @@ struct Terrain::Layer {
             if (packed) {
                 // Fine detail repeats in world space. Wrap the extra texel all
                 // around so bilinear samples at the seam stay in this plane.
-                const SDL_Rect rect{0,2*rows,swatch+2,swatch+2};
+                SDL_Rect rect{0,2*rows,swatch+2,swatch+2};
                 upload.resize(rect.w*rect.h);
                 auto at=[&](int x,int y)->const Soil& {return grain[wrap(y)*swatch+wrap(x)];};
                 for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
                     const int x=i-1,y=j-1;
                     const auto& a=at(x,y);
                     auto info=relief(a,at(x-1,y).z,at(x+1,y).z,at(x,y-1).z,at(x,y+1).z);
-                    const int value=128+int(seed(wrap(x),wrap(y))%29)-14;
+                    const int contrast=int(a.base>>8&255)-int(at(x-2,y+2).base>>8&255);
+                    const int value=clamp(128+int(seed(wrap(x),wrap(y))%37)-18+contrast);
                     upload[j*rect.w+i]=(info&0xffffff00u)|Uint32(value);
+                }
+                if (!write(rect,upload.data())) {
+                    texture.reset();return false;
+                }
+                // A second periodic bank supplies independent water flow
+                // directions. Its scales share no prescribed bright crests.
+                rect.x=rect.w;
+                for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
+                    const int x=wrap(i-1),y=wrap(j-1);
+                    auto wave=[&](int u,int v) {
+                        return int(.44f*noise(u,v,16)+.33f*noise(u,v,8)+.23f*noise(u,v,4));
+                    };
+                    upload[j*rect.w+i]=rgb(wave(x,y),wave(wrap(x+171),wrap(y+79)),int(noise(x,y,32)));
                 }
                 if (!write(rect,upload.data())) {
                     texture.reset();return false;

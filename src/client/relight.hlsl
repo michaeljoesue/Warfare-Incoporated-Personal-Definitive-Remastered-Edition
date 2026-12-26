@@ -52,6 +52,10 @@ float3 lightResponse(float3 n,float3 view,float3 l,float3 albedo,float rough,flo
 // about 128 (constructed surface). Water and natural detail cannot overlap.
 // The second plane holds the relief gradients, roughness and diffuse AO.
 // A wrapped detail sample appears progressively as the camera gets closer.
+float3 flowAt(float2 p,float2 size) {
+    float2 q=frac(p/layout.z)*layout.z+float2(layout.z+3,2*layout.y+1);
+    return atlas.SampleLevel(linearClamp,q/size,0).rgb-.5;
+}
 float4 soil(float2 uv) {
     if (layout.w<1.5) return atlas.SampleLevel(linearClamp,uv,0); // startup probe
     uint widthPx,heightPx;
@@ -70,14 +74,17 @@ float4 soil(float2 uv) {
     if (detail>0.) {
         float2 q=frac(p*2.83/layout.z)*layout.z+float2(1,2*layout.y+1);
         float4 grain=atlas.SampleLevel(linearClamp,q/size,0);
-        slope+=detail*(grain.rg*255.-128.)/178.;
-        base+=detail*(grain.b-.502)*.48;
+        slope+=detail*(grain.rg*255.-128.)/136.;
+        base+=detail*(grain.b-.502)*.71;
         ao*=lerp(1.,grain.a,.30*detail);
         rough=saturate(rough+detail*(grain.b-.502)*.64);
     }
     if (wet>0.) {
-        float wave=sin(.19*p.x+.27*p.y+team.w*1.3)+.48*sin(.11*p.y-.31*p.x-team.w*1.8);
-        slope+=wet*float2(.105,-.125)*wave;
+        float3 slow=flowAt(p*float2(1.17,2.31)+team.w*float2(1.,-2.5),size);
+        float3 fast=flowAt(p*float2(2.59,4.96)+slow.bg*7.+team.w*float2(-3.5,4.),size);
+        slope+=wet*(slow.xy*.55+fast.yx*.36)*float2(.82,1.2);
+        rough=clamp(rough+wet*(.21*slow.b+.09*fast.g),.24,1.);
+        base+=wet*(slow.b*.057+fast.b*.036);
     }
     float3 n=normalize(float3(slope,1.));
     // These outputs bypass the BRDF. The existing field atmosphere is still
@@ -94,7 +101,9 @@ float4 soil(float2 uv) {
     // Field lighting applies its time-of-day tint after terrain and tracks.
     float3 hdr=albedo*(.47+.17*(1.-sun.w))*(.22+.78*ao);
     float3 key=lerp(float3(1.30,.78,.51),float3(1.,1.,.98),sun.z);
-    hdr+=.82*sun.w*key*lightResponse(n,view,sun.xyz,albedo,rough,0.);
+    // Broaden the strongest water glints to avoid a white lattice at noon.
+    float3 beam=lightResponse(n,view,sun.xyz,albedo,rough,0.);
+    hdr+=.82*sun.w*key*lerp(beam,beam/(1.+1.35*beam),wet);
     float horizon=1.-saturate(dot(n,view));
     hdr+=float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);
     // A movable neutral test source, gated by player visibility. It affects

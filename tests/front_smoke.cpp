@@ -92,6 +92,15 @@ static void terrainTest(SDL_Renderer* r) {
         check(field.landscape(p,'.') && probe(biome)==base,"restore terrain");
         check(field.landscape(q,'=') && probe(biome) && surface.color(biome,q)==0xe1be78,"bridge deck");
         check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");
+        // A two-wide lane should expose road rather than turf where all
+        // four cells meet. The corner of p must change when it is closed.
+        const int west=b::offset(p,-1,0),north=b::offset(p,0,-1);
+        check(field.landscape(p,'+') && field.landscape(west,'+') && field.landscape(north,'+'),"paving setup");
+        const auto turn=probe(biome);
+        check(field.landscape(bend,'+') && probe(biome)!=turn,"fill paved junction");
+        check(field.landscape(bend,'.') && probe(biome)==turn,"undo paved junction");
+        check(field.landscape(west,'.') && field.landscape(north,'.') &&
+              field.landscape(p,'.') && probe(biome)==base,"lane reset");
     }
     check(values[0]!=values[1] && values[0]!=values[2] && values[1]!=values[2],"distinct ground pixels");
     // Keep the same texture alive through an off-centre scaled draw, a
