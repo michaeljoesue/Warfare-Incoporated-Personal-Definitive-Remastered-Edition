@@ -172,6 +172,23 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     const auto day=render();
     const auto grass=sample({90,140,16,16});
     check(grass>26000,"daylight terrain missing");
+    // Sandbox inspection uses neither an input record nor a world tick.
+    const float oldX=v.x,oldY=v.y;
+    v.x=98;v.y=148;
+    render();
+    const auto ambient=sample({90,140,16,16});
+    key(f,SDLK_F10,SDL_KMOD_SHIFT);v.until=0;render();
+    check(v.soilLamp==gpu && v.biome==lens::Biome::grass &&
+          (gpu?sample({90,140,16,16})>ambient:sample({90,140,16,16})==ambient),"local ground response");
+    key(f,SDLK_F10,SDL_KMOD_SHIFT);
+    for (int i=1;i<=5;++i) {
+        key(f,SDLK_F10,SDL_KMOD_CTRL);v.until=0;render();
+        check(!v.soilLamp && v.soilChannel==(gpu?i%5:0) && v.biome==lens::Biome::grass &&
+              w==*before && v.tape.empty(),"material preview affected simulation");
+    }
+    check(sample({90,140,16,16})==ambient,"restore terrain lighting");
+    v.x=oldX;v.y=oldY;
+    std::printf("GROUND channels=ok lamp=ok neutral=ok gpu=%d\n",int(gpu));
     v.biome=lens::Biome::snow;render();
     check(sample({90,140,16,16})>grass,"snow terrain missing");
     v.biome=lens::Biome::grass;render();
@@ -528,6 +545,93 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             std::printf("R1 PERF %s zoom=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f decodes=%d\n",
                         label,zoom,times[59],times[113],times[118],times.back(),loads);
         }
+    }
+    lens::Relight::yardStudy=lens::YardStudy::disabled;
+}
+
+// The same real field, actors and sun clock for every material. No extra
+// maps, art or orders required. The packaged study yard is optional.
+void reviewGround(SDL_Renderer* r,bool gpu) {
+    namespace b=wi::basin;
+    namespace lens=wi::basin::ui;
+    const auto root=std::filesystem::path("Terrain-"+std::to_string(SDL_GetPerformanceCounter()));
+    check(std::filesystem::create_directory(root),"terrain folder");
+    SDL_SetRenderVSync(r,0);
+    lens::Relight::yardStudy=lens::YardStudy::hybrid;
+    Front f(root);choose(f,0);choose(f,3);
+    auto& v=*f.field;auto& w=v.world;
+    v.art.load(r);v.reset(2);v.cam={};v.x=1050;v.y=99;
+    f.prefs.lighting=lens::LightMode::shadows;
+    w.fog=0;
+    check(w.spawn(0,b::hq,b::cell(7,5),0) && w.spawn(0,b::generator,b::cell(12,7),0),"terrain pair");
+    for (int y=0;y<25;++y) for (int i=0;i<2;++i)
+        check(w.landscape(b::cell(3+i+y/8,y),'~'),"terrain river");
+    for (int x=0;x<22;++x) {
+        const int pos=b::cell(x,10);
+        check(w.landscape(pos,w.surface(pos)=='~'?'=':'+'),"terrain crossing");
+    }
+    for (int j=0;j<4;++j) for (int i=j/2;i<4-j/2;++i)
+        check(w.landscape(b::cell(14+i,3+j),'#'),"terrain cliff");
+    const auto tape=v.tape.size();
+    for (auto biome:lens::biomes) {
+        const std::string label=lens::terrainName(biome);
+        check(v.biome==biome,"biome cycle");
+        auto photo=[&](const std::string& name) {
+            auto old=std::make_unique<b::World>(w);
+            v.until=0;
+            frame(f,r,(root/(label+"-"+name+".png")).string().c_str());
+            check(w==*old && v.tape.size()==tape && v.lighting7.gpu()==gpu,"terrain changed world, tape or driver");
+        };
+        v.cam.zoom=2;v.center(b::cell(9,7));w.light={1,0};
+        v.x=1050;v.y=99;
+        const auto t=SDL_GetTicksNS();
+        f.draw(r);check(SDL_RenderPresent(r),"terrain start");
+        std::printf("GROUND %s gpu=%d yards=%d ms=%.3f\n",label.c_str(),int(v.lighting7.gpu()),
+                    v.lighting7.counts().studyYards,(SDL_GetTicksNS()-t)/1e6);
+        photo("noon");
+        w.light={0,4,-375};photo("morning");
+        w.light={1,4,-375};photo("afternoon");
+        w.light={2,0};photo("sunset");
+        w.light={3,0};photo("night");
+        w.light={1,0};
+        v.cam.zoom=3;v.center(b::cell(8,9));
+        photo("near");
+        if (gpu) {
+            for (int i=1;i<=5;++i) {
+                key(f,SDLK_F10,SDL_KMOD_CTRL);
+                check(v.soilChannel==i%5,"inspection channel");
+                photo("channel-"+std::to_string(i%5));
+            }
+            const auto point=v.toScreen({v.px(b::cell(8,9))+16,v.py(b::cell(8,9))+16});
+            v.x=point.x;v.y=point.y;
+            photo("unlit");
+            key(f,SDLK_F10,SDL_KMOD_SHIFT);
+            check(v.soilLamp,"inspection lamp on");photo("lit");
+            v.x+=210;photo("moved");v.x-=210;
+            const auto sight=w.sight;w.fog=2;std::fill(w.sight.begin(),w.sight.end(),0);photo("fog-on");
+            key(f,SDLK_F10,SDL_KMOD_SHIFT);photo("fog-off");
+            check(!v.soilLamp,"inspection lamp off");w.fog=0;w.sight=sight;
+            v.x=1050;v.y=99;
+        }
+        const auto p=b::cell(8,9);
+        check(w.landscape(p,'#'),"relief edit");photo("edit");
+        check(w.landscape(p,'.'),"relief restore");photo("restored");
+        for (int zoom:{100,150,300}) {
+            v.cam.zoom=zoom*.01f;v.center(b::cell(9,7));
+            photo("zoom-"+std::to_string(zoom));
+            if (!gpu) continue;
+            std::vector<double> times;
+            for (int i=0;i<110;++i) {
+                w.light={0,4,-300-i*10};
+                const auto start=SDL_GetTicksNS();
+                f.draw(r);check(SDL_RenderPresent(r),"terrain timed frame");
+                if (i>=10) times.push_back((SDL_GetTicksNS()-start)*.000001);
+            }
+            std::sort(times.begin(),times.end());
+            std::printf("GROUND PERF %s zoom=%d p50=%.3f p95=%.3f p99=%.3f max=%.3f\n",label.c_str(),
+                        zoom,times[49],times[94],times[98],times.back());
+        }
+        key(f,SDLK_F10);
     }
     lens::Relight::yardStudy=lens::YardStudy::disabled;
 }

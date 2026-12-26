@@ -221,12 +221,26 @@ bool Relight::gpu() const { return scene && scene->pipeline.pass; }
 int Relight::surfaces() const { return scene?int(scene->painted.size()):0; }
 int Relight::rejected() const { return scene?scene->bank.errors+(scene->study?scene->study->errors:0):0; }
 bool Relight::painted(int id) const { return scene && scene->painted.contains(id); }
-bool Relight::terrain(SDL_Renderer* r,int biome,bool beginPass) const {
+bool Relight::terrain(SDL_Renderer* r,const View& v,bool beginPass) const {
     if (!gpu()) return false;
     if (!beginPass) return SDL_SetGPURenderState(r,nullptr);
     LightArgs args{};
     args.sun=scene->sun;
-    args.layout[0]=float(biome); args.layout[3]=1; args.team[3]=scene->seconds;
+    args.layout[0]=float(v.biome); args.layout[1]=float(height*tile);
+    args.layout[2]=float(Terrain::detailSide); args.layout[3]=2;
+    args.team[3]=scene->seconds;args.lod[0]=v.scale()*v.screen.density;
+    if (v.match.free() && !v.spectator) {
+        args.team[0]=float(v.soilChannel);
+        if (v.soilLamp && !v.soilChannel && valid(v.locate(v.x,v.y))) {
+            const auto at=v.toMap(v.x,v.y),origin=v.base();
+            const float x=at.x-origin.x,y=at.y-origin.y;
+            const float radius=clearance(v,x,y,78.f);
+            if (radius>1.f) {
+                args.lamps[0][0]=x;args.lamps[0][1]=y;
+                args.lamps[0][2]=31.f;args.lamps[0][3]=1.f/(radius*radius);
+            }
+        }
+    }
     return scene->pipeline.bind(r,args);
 }
 void Relight::advance(const World& w) {

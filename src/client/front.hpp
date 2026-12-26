@@ -121,6 +121,7 @@ struct Front {
 void smoke(SDL_Renderer*);
 void reviewLight(SDL_Renderer*,bool);
 void reviewYard(SDL_Renderer*,bool);
+void reviewGround(SDL_Renderer*,bool);
 void reviewField(SDL_Renderer*,const basin::ui::Art&);
 void reviewRendering(SDL_Window*,SDL_Renderer*,bool);
 #endif

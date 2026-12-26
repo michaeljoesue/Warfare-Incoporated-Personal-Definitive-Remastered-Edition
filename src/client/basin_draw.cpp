@@ -46,9 +46,13 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     std::vector<SDL_FRect> shroud;
     const auto base=v.base(),from=v.toMap(ox,oy),to=v.toMap(ox+v.mapW(),oy+v.mapH());
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
-    const bool wet=v.lighting7.terrain(c.r,int(v.biome),true);
-    const bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,{from.x,from.y,to.x-from.x,to.y-from.y},wet);
-    v.lighting7.terrain(c.r,int(v.biome),false);
+    const SDL_FRect visible{from.x,from.y,to.x-from.x,to.y-from.y};
+    const bool packed=v.lighting7.terrain(c.r,v,true);
+    bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,packed);
+    if (packed) {
+        wi::ui::require(v.lighting7.terrain(c.r,v,false));
+        if (!ok) ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,false);
+    }
     wi::ui::require(ok);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
     const int y0=std::max(0,int((from.y-base.y)/tile)),y1=std::min(height-1,int((to.y-base.y)/tile));
@@ -709,7 +713,7 @@ void overlay(Canvas& c,const View& v) {
             "SHIFT+"+v.hint(wi::ui::replayKey)+" SAVE REPLAY    MIDDLE PAN    WHEEL ZOOM",
             "F7 REPORT  SHIFT F8 LIGHTING  F10 TERRAIN  F12 LIGHT  SHIFT F12 CYCLE",
             free?"SPAWN FREE UNITS   TOOLS EDIT   F11 MAP FILES":"DESTROY ENEMY YARDS AND DOMINIONS TO WIN",
-            free?"ESC LEAVE   SANDBOX HAS ITS OWN SAVE":"TEAMS SHARE VISION   ESC FOR SAVE SLOTS"};
+            free?"SHIFT F10 TEST LAMP   CTRL F10 MATERIAL   ESC LEAVE":"TEAMS SHARE VISION   ESC FOR SAVE SLOTS"};
         for (int j=0;j<int(std::size(lines));++j)
             c.label(286,242+j*38.f,lines[j],j>=10?blue:paper,lines[j].size()>54?1:2);
     } else {

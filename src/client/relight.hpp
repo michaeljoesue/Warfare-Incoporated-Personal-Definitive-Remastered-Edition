@@ -62,6 +62,6 @@ struct Relight {
     int rejected() const;
     bool painted(int id) const;
     Actor::Spot display(const Actor&,int ticks,double fraction) const;
-    bool terrain(SDL_Renderer*,int biome,bool begin) const;
+    bool terrain(SDL_Renderer*,const View&,bool begin) const;
 };
 }

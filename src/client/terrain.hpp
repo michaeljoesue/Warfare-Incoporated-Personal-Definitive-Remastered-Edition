@@ -16,7 +16,8 @@ class Terrain {
     struct Layer;
     std::array<std::shared_ptr<Layer>,biomes.size()> layers;
 public:
-    bool draw(SDL_Renderer*,const World&,const SDL_FRect&,Biome,SDL_FRect visible={},bool wetMask=false);
+    static constexpr int detailSide=512;
+    bool draw(SDL_Renderer*,const World&,const SDL_FRect&,Biome,SDL_FRect visible={},bool packed=false);
     Uint32 color(Biome,int cell) const;
 };
 }
