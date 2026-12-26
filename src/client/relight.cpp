@@ -102,6 +102,8 @@ Sun solarDirection(double phase) {
 struct Relight::Scene {
     Pipeline pipeline;
     Materials bank;
+    std::unique_ptr<Materials> study;
+    std::vector<Beam> lenses;
     Sun sun{};
     float night=0,seconds=0;
     Tex7 halo,soft,shadow,headlight;
@@ -155,6 +157,10 @@ Relight::Counts Relight::counts() const {
     auto data=scene->stats;
     data.decodes=scene->bank.decodes;
     data.decodeNS=scene->bank.decodeNS;
+    if (scene->study) {
+        data.decodes+=scene->study->decodes;
+        data.decodeNS+=scene->study->decodeNS;
+    }
     return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
@@ -213,7 +219,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
 
 bool Relight::gpu() const { return scene && scene->pipeline.pass; }
 int Relight::surfaces() const { return scene?int(scene->painted.size()):0; }
-int Relight::rejected() const { return scene?scene->bank.errors:0; }
+int Relight::rejected() const { return scene?scene->bank.errors+(scene->study?scene->study->errors:0):0; }
 bool Relight::painted(int id) const { return scene && scene->painted.contains(id); }
 bool Relight::terrain(SDL_Renderer* r,int biome,bool beginPass) const {
     if (!gpu()) return false;
@@ -250,6 +256,12 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     if (!scene) scene=std::make_shared<Scene>(r);
     auto& s=*scene;
     if (s.bank.root.empty() && !v.art.audio.empty()) s.bank.scan(v.art.audio.parent_path());
+    if (!s.study && yardStudy!=YardStudy::disabled && !v.art.audio.empty()) {
+        s.study=std::make_unique<Materials>();
+        s.study->scan(v.art.audio.parent_path()/"r1");
+    }
+    if (s.study) {s.study->decodeNS=0;s.study->decodes=0;}
+    s.lenses.clear();
     s.sun=solarDirection(phase);
     s.night=lampLevel(v.art.darkness);
     s.painted.clear(); s.flashes.clear(); s.fixtures.clear(); s.doors.clear();
@@ -453,6 +465,12 @@ void Relight::spill(SDL_Renderer* r,const View& v) const {
     };
     for (const auto& f:scene->flashes) if (!f.otherOnly) glow(f.light,.34f+.34f*scene->night);
     for (const auto& b:scene->fixtures) glow(b,.26f);
+    // Lens scatter is drawn after the structures. It does not illuminate
+    // terrain, trigger another emitter or inherit the sprite alpha edge.
+    for (const auto& light:scene->lenses) {
+        const SDL_Color tint{Uint8(light.r*255),Uint8(light.g*255),Uint8(light.b*255),255};
+        puff(r,scene->halo,v.base(),light.x,light.y,light.radius,tint,light.gain);
+    }
 }
 // Particle positions are functions of simulation time. A stopped emitter
 // retains only its last short tail, never a live simulation-side component.
@@ -727,9 +745,17 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const float blend=sat((zoom-(tier==2?2.11f:1.21f))/.28f);
     args.lod[1]=blend*blend*(3-2*blend);
     args.lod[2]=sat(.94f/std::max(.5f,zoom)-.23f);
+    // The optional sample lives alongside the original bank. An absent
+    // pose falls through to the complete shipping layers as one unit.
+    const bool candidate=yardStudy!=YardStudy::disabled && scene->study && !preview &&
+                         a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
+    auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};
+    const bool study=bool(studyFrame);
+    const bool hybrid=study && yardStudy==YardStudy::hybrid;
+    auto& bank=study?*scene->study:scene->bank;
     auto get=[&](const std::string& action,const std::string& part,int quality) {
-        auto layer=scene->bank.get(a.kind,state,action,quality,a.facing,part);
-        if (!layer && action!="idle") layer=scene->bank.get(a.kind,state,"idle",quality,a.facing,part);
+        auto layer=bank.get(a.kind,state,action,quality,a.facing,part);
+        if (!study && !layer && action!="idle") layer=bank.get(a.kind,state,"idle",quality,a.facing,part);
         return layer;
     };
     std::vector<Materials::Frame> body,front;
@@ -738,7 +764,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         body=std::move(ready->second.body);front=std::move(ready->second.front);
         scene->pending.erase(ready);
     } else {
-        auto frame=get(pose,"",tier);
+        auto frame=study?studyFrame:get(pose,"",tier);
         if (!frame) return false;
         // Hold all decoded layers until the pass finishes, even across LRU eviction.
         body.push_back(frame);
@@ -877,6 +903,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             }
             break;
         }
+    if (study) {
+        // Common exposure for both paths. Lift only the material skylight
+        // at night. Leave direct lamps, the UI and terrain alone.
+        const float exposure=1.f+.66f*night;
+        for (int k=0;k<3;++k) args.sky[k]*=exposure;
+    }
     const float pixel=frame->span/frame->n;
     const SDL_FRect dest{cx-frame->ax*pixel,cy-frame->ay*pixel,frame->span,frame->span};
     args.layout[0]=float(frame->n);args.layout[1]=frame->span;args.layout[2]=frame->maxZ;
@@ -906,7 +938,18 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         b.radius=clearance(v,b.x,b.y,b.radius);
         const int code=socket.group<8?socket.group:frame->circuits[socket.group-8].trigger;
         const float response=code==2?.58f:code==3?.66f:code==4?.28f:0.f;
-        add(b,response);
+        const bool authored=code==2 || code==3 || code==4;
+        if (study && (code==2 || code==4) && b.radius>0) {
+            // Recheck the actual outer radius, including the last texel.
+            auto lens=b;
+            lens.radius=clearance(v,b.x,b.y,code==2?13.f:18.f);
+            lens.gain=(code==2?.40f:.23f)*sat(gain)*buildFade;
+            if (lens.radius>=.5f && lens.gain>.004f) scene->lenses.push_back(lens);
+        }
+        // Cold entrance lamps are material-only. Never put them in the
+        // lens or ground lists. The hybrid bank stores the three isolated
+        // owner responses in emission slots 2/3/4, before film mapping.
+        if (!hybrid || !authored) add(b,study && code==4?.84f:response);
         // Entrance light belongs to the material, not to the surrounding lawn.
         if (socket.ground && socket.group!=3 &&
             (socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {
@@ -917,6 +960,10 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Preserve the hit cue on structures that no longer pass through Art::draw.
     if (!preview && a.id==v.struck && SDL_GetTicks()<v.struckUntil)
         args.sky[3]=.36f;
+    if (study && !hybrid) {
+        // Suppress only after socket, neighbour and particle evaluation.
+        gate[2]=gate[3]=gate[4]=0;
+    }
     const float opacity=preview?.55f:buildFade;
     bool drew=false;
     auto paint=[&](const Materials::Frame& layer) {
@@ -960,7 +1007,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             }
             const auto before=layer->pairBytes;
             ok=layer->draw(r,dest,args,bound,opacity,lower.get());
-            if (lower) scene->bank.accountPair(layer,before);
+            if (lower) bank.accountPair(layer,before);
         }
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
@@ -978,10 +1025,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     for (const auto& layer:front) if (!paint(layer)) ++scene->bank.errors;
     if (preview) { scene->fixtures.resize(first); return true; }
     if (!ruin) scene->painted.insert(a.id);
+    if (study) {
+        ++scene->stats.studyYards;
+        scene->stats.studyHalos=int(scene->lenses.size());
+    }
     // Spend at most one warm-frame slot on a predictable future layer.
     // Keep texture creation on the render thread. Never drive game time,
     // stall a visible frame waiting for a worker or prefetch loose PNGs.
-    if (!ruin && !scene->bank.decodes && !scene->stats.prefetched &&
+    if (!study && !ruin && !scene->bank.decodes && !scene->stats.prefetched &&
         scene->bank.banks.contains(a.kind)) {
         for (const auto& part:frame->parts) {
             std::string next;
