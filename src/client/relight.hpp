@@ -31,7 +31,10 @@ struct Sun {
 };
 Sun solarDirection(double phase);
 SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
+// A launch-only comparison. Never persisted in a replay, save or preferences.
+enum class YardStudy { disabled, realtime, hybrid };
 struct Relight {
+    inline static YardStudy yardStudy=YardStudy::disabled;
     struct Scene;
     std::shared_ptr<Scene> scene;
     LightMode mode=LightMode::dynamic;
@@ -50,6 +53,7 @@ struct Relight {
         int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0,casters=0,prefetched=0,intervals=0,bounces=0,blends=0;
         // Subcounts identify accepted SITE emitters and directed socket fallbacks.
         int arcs=0,explicitArcs=0,steered=0;
+        int studyYards=0,studyHalos=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0;
     };
     Counts counts() const;
@@ -58,6 +62,6 @@ struct Relight {
     int rejected() const;
     bool painted(int id) const;
     Actor::Spot display(const Actor&,int ticks,double fraction) const;
-    bool terrain(SDL_Renderer*,int biome,bool begin) const;
+    bool terrain(SDL_Renderer*,const View&,bool begin) const;
 };
 }

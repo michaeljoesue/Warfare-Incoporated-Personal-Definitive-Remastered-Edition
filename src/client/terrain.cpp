@@ -5,14 +5,14 @@
 namespace wi::basin::ui {
 namespace {
 using Color=Uint32;
-constexpr int edge=32,swatch=512;
+constexpr int edge=32,swatch=Terrain::detailSide;
 struct Palette {
     Color low,high,worn,road,track,bank,shallow,deep,rock,cap,face;
 };
 constexpr Palette palettes[]{
-    {0x466540,0x94a95a,0x98865a,0xb89a70,0x775d43,0xbcac76,0x64b4aa,0x176078,0x6a6458,0xb5ad8b,0x423d3b},
-    {0x94b3c9,0xf0f5f6,0x8097b2,0xa2a9ad,0x626e7c,0xd2edf4,0x7fcadf,0x24588b,0x62788e,0xe5f2fb,0x35455b},
-    {0xb16d3b,0xeac17c,0x99572f,0xad7444,0x744327,0xeac68a,0x57bdbb,0x1c697b,0x97502e,0xe79651,0x5f352d}
+    {0x304e35,0x91a959,0x967955,0xb89a70,0x775d43,0xbcac76,0x64b4aa,0x176078,0x6a6458,0xb5ad8b,0x423d3b},
+    {0x85a6c5,0xe3edf3,0x6f8fae,0xa2a9ad,0x626e7c,0xd2edf4,0x7fcadf,0x24588b,0x62788e,0xe5f2fb,0x35455b},
+    {0xa86740,0xe4be83,0x99572f,0xad7444,0x744327,0xeac68a,0x57bdbb,0x1c697b,0x97502e,0xe79651,0x5f352d}
 };
 int clamp(int n) { return std::clamp(n,0,255); }
 Color rgb(int r,int g,int b) { return 0xff000000u|(clamp(r)<<16)|(clamp(g)<<8)|clamp(b); }
@@ -35,47 +35,97 @@ float noise(int x,int y,int pitch) {
     const float u=curve(x),v=curve(y);
     return (at(0,0)*(1-u)+at(1,0)*u)*(1-v)+(at(0,1)*(1-u)+at(1,1)*u)*v;
 }
-// Temporary locally generated surfaces. New artwork can replace this
-// sampler and the material passes below without changing .map semantics.
-std::vector<Color> material(Biome biome) {
-    const auto& p=palettes[int(biome)];
-    std::vector<Color> pattern(swatch*swatch);
-    for (int y=0;y<swatch;++y) for (int x=0;x<swatch;++x) {
-        const Uint32 r=seed(x,y);
-        const int grain=int(r%29)-14;
-        const float broad=noise(x,y,128),mid=noise(x,y,32),fine=noise(x,y,8);
-        const int f=int(broad*.53f+mid*.31f+fine*.16f);
-        const float drift=std::sin((x*2+y*5)*.012271846f+mid*.009f);
-        Color c;
-        if (biome==Biome::grass) {
-            const int blades=int(seed((x+y/3)%swatch,y/3)%23)-11;
-            c=blend(p.low,p.high,f+int(fine-128)/4);
-            c=blend(c,p.worn,(int(mid)-166)*2+grain);
-            c=shade(c,grain/2+blades+(r%61==3?20:0));
-        } else if (biome==Biome::snow) {
-            const float sweep=std::sin((x+3*y)*.012271846f+broad*.013f);
-            c=blend(p.low,p.high,65+f*2/3+int(sweep*28));
-            c=blend(c,p.worn,(83-int(fine))*int(mid<94));
-            c=shade(c,grain/4+int(4*drift)+(r%173==0?26:0));
-        } else {
-            const float ripple=std::sin((x*9+y*39)*.012271846f+drift*3+broad*.014f);
-            c=blend(p.low,p.high,33+f*3/4+int(drift*36));
-            c=shade(c,grain/3+int(ripple*(3+fine*.028f)));
-        }
-        pattern[y*swatch+x]=c;
-    }
-    // Sparse, small flecks of exposed gravel. They do not occupy cells.
-    for (int n=0;n<120;++n) {
-        const int x=2+int(seed(n,7)%(swatch-5)),y=2+int(seed(n,41)%(swatch-5));
-        const int i=y*swatch+x;
-        pattern[i]=shade(pattern[i],22);
-        pattern[i+swatch]=shade(pattern[i+swatch],-20);
-        if (n%3==1) pattern[i+1]=shade(pattern[i+1],-12);
-    }
-    return pattern;
+
+// The procedural source is independent of exposure. Height is measured in
+// map pixels and differentiated only after banks, tracks and decks are joined.
+// mask: 0 water, 128 constructed surface, 255 natural fine detail.
+struct Soil {
+    Color base;
+    float z;
+    Uint8 rough,ao,mask;
+};
+Soil mixBed(Soil a,Soil b,int weight) {
+    const int k=clamp(weight);
+    auto lerp=[k](int u,int v){return Uint8((u*(255-k)+v*k+127)/255);};
+    return {blend(a.base,b.base,k),std::lerp(a.z,b.z,k/255.f),
+            lerp(a.rough,b.rough),lerp(a.ao,b.ao),lerp(a.mask,b.mask)};
 }
-const std::vector<Color>& grainFor(Biome b) {
-    static std::array<std::vector<Color>,biomes.size()> patterns;
+constexpr int wrap(int v) { return v&(swatch-1); }
+std::vector<Soil> material(Biome biome) {
+    const auto& p=palettes[int(biome)];
+    std::vector<Soil> field(swatch*swatch);
+    auto at=[&](int x,int y)->Soil& {return field[wrap(y)*swatch+wrap(x)];};
+    for (int y=0;y<swatch;++y) for (int x=0;x<swatch;++x) {
+        const auto r=seed(x,y);
+        const int grain=int(r%31)-15;
+        const float broad=noise(x,y,128),mid=noise(x,y,32),fine=noise(x,y,8);
+        const float cloud=.43f*broad+.34f*mid+.23f*fine;
+        const float grit=noise(x,y,4)-128;
+        const float drift=std::sin((x*2+y*5)*.012271846f+mid*.009f);
+        Soil& t=at(x,y);
+        if (biome==Biome::grass) {
+            const int dirt=clamp(int((mid*.57f+fine*.43f-150)*3+grit*.43f));
+            const Color grass=blend(p.low,p.high,int(cloud+(fine-128)*.42f));
+            t={shade(blend(grass,p.worn,dirt),grain/2+int(grit*.07f)),
+               .0036f*mid+.0028f*fine+.0016f*grit+.0075f*grain-.0015f*dirt,
+               Uint8(229-dirt/5+grain/2),Uint8(227+grain/2+dirt/16),Uint8(255-dirt/3)};
+        } else if (biome==Biome::snow) {
+            // Banks of powder with a firmer windward crust.
+            const float sweep=std::sin((x+3*y)*.012271846f+broad*.017f+drift*.42f);
+            const float lip=std::max(0.f,sweep*.86f+.004f*(mid-122));
+            const float driftZ=1.45f*lip*lip+.006f*mid+.0026f*fine;
+            const int ice=clamp(int((132-cloud)*3-grit*.28f-65*lip));
+            t={shade(blend(blend(p.low,p.high,103+int(cloud*.65f)),p.worn,ice/2),
+                     grain/3+int(lip*8)),driftZ+.0007f*grit+grain*.003f,
+               Uint8(199-ice/2+grain),Uint8(249-ice/18),255};
+        } else {
+            // Wind ripples change pitch and break up around gravel beds.
+            const float wave=std::sin((x*9+y*32)*.012271846f+drift*2.6f+broad*.023f+mid*.009f);
+            const float crest=(.5f+.5f*wave)*(.5f+.5f*wave);
+            const float ridge=(.19f+.0033f*fine)*crest;
+            t={shade(blend(p.low,p.high,26+int(cloud*.8f+drift*28)),grain/2+int(crest*11)-4),
+               ridge+.008f*broad+.002f*mid+grit*.0009f+grain*.004f,
+               Uint8(188+int(fine*.13f)+grain/2),Uint8(238+int(crest*12)),255};
+        }
+    }
+    if (biome==Biome::grass) {
+        // Small clumps share a root but vary in lean, length and pigmentation.
+        for (int n=0;n<4500;++n) {
+            const int x=int(seed(n,81)%swatch),y=int(seed(n,194)%swatch);
+            if (at(x,y).mask<218 || noise(x,y,16)<56) continue;
+            const bool dry=noise(x,y,32)>148;
+            for (int k=0;k<5;++k) {
+                const auto r=seed(n,k);
+                const int len=2+int(r%4),lean=int((r>>8)%9)-5;
+                const auto leaf=dry?0xbba367u:0x96ac56u;
+                for (int i=0;i<len;++i) {
+                    auto& t=at(x+lean*i/len,y-i);
+                    t.base=blend(t.base,shade(leaf,int(r%41)-20),56+16*i);
+                    t.z+=.042f*i;
+                    if (!i) t.ao=std::min(t.ao,Uint8(196));
+                }
+            }
+        }
+    }
+    // Rounded pebbles and isolated hard grains, with no painted light direction.
+    for (int n=0;n<(biome==Biome::snow?360:1250);++n) {
+        const int x=int(seed(n,7)%swatch),y=int(seed(n,41)%swatch);
+        const float a=.65f+float(seed(n,337)%177)*.01f;
+        if (noise(x,y,16)<103 && a>1) continue;
+        const Color chip=blend(p.rock,p.cap,int(seed(n,3)%194)+30);
+        for (int j=-2;j<=2;++j) for (int i=-2;i<=2;++i) {
+            const float k=1-(i*i+1.6f*j*j)/(a*a);
+            if (k<=0) continue;
+            auto& t=at(x+i,y+j);
+            t.base=blend(t.base,chip,int(k*(biome==Biome::snow?60:154)));
+            t.z+=k*a*.32f;
+            t.rough=Uint8(165+seed(n,72)%43);
+        }
+    }
+    return field;
+}
+const std::vector<Soil>& grainFor(Biome b) {
+    static std::array<std::vector<Soil>,biomes.size()> patterns;
     auto& pattern=patterns[int(b)];
     if (pattern.empty()) pattern=material(b);
     return pattern;
@@ -111,13 +161,17 @@ struct Contour {
 struct DiagonalRoad {
     struct Corner { int x,y; };
     Corner corners[4]{};
+    bool filled[2][2]{};
     int count=0;
     DiagonalRoad(const World& world,int index,char surface,const Neighbours& near) {
         if (surface!='+' && surface!='.') return;
         for (int dy:{-1,1}) for (int dx:{-1,1}) {
             const char a=dx<0?near.w:near.e,b=dy<0?near.n:near.s;
-            if (surface=='+'?(paved(a) || paved(b)):(a!='+' || b!='+')) continue;
             const char far=world.surface(offset(index,dx,dy));
+            // Four paved quadrants share a continuous bed. Do not leave a
+            // square of untouched ground at each junction of a wide road.
+            filled[dx>0][dy>0]=surface=='+' && paved(a) && paved(b) && paved(far);
+            if (surface=='+'?(paved(a) || paved(b)):(a!='+' || b!='+')) continue;
             if (surface=='+'?far=='+':!paved(far)) corners[count++]={dx,dy};
         }
     }
@@ -131,7 +185,7 @@ struct DiagonalRoad {
         return dist;
     }
 };
-Color road(Color c,const Palette& p,const Neighbours& near,const DiagonalRoad& diagonal,
+Soil road(Soil c,const Palette& p,const Neighbours& near,const DiagonalRoad& diagonal,
            bool center,float x,float y,int noiseValue) {
     const bool l=paved(near.w),r=paved(near.e),u=paved(near.n),d=paved(near.s);
     // A circular turn joins perpendicular arms. Straight runs and forks
@@ -146,59 +200,69 @@ Color road(Color c,const Palette& p,const Neighbours& near,const DiagonalRoad& d
         if (y<0?u:d) dist=std::min(dist,std::abs(x));
     }
     dist=diagonal.nearest(x,y,center,dist);
-    const int rim=int((13-dist)*54)+noiseValue*2;
-    const int rut=int(115-std::abs(dist-5)*70);
-    auto dirt=blend(p.road,p.track,std::max(rut,dist>9?70:0));
-    return blend(c,shade(dirt,noiseValue),rim);
+    const bool apron=diagonal.filled[x>0][y>0];
+    if (apron) dist=(l && r)?std::abs(y):(u && d)?std::abs(x):std::min(std::abs(x),std::abs(y));
+    const int rim=apron?255:int((13-dist)*54)+noiseValue*2;
+    const int rut=clamp(int(185-std::abs(dist-5)*92));
+    const int shoulder=dist>9?70:0;
+    const auto dirt=blend(p.road,p.track,std::max(rut*2/3,shoulder));
+    const float z=.63f-.0021f*rut-.003f*shoulder+.008f*noiseValue;
+    return mixBed(c,{shade(dirt,noiseValue),z,Uint8(193-rut/4),Uint8(245-rut/7),128},rim);
 }
-Color bridge(Color c,int x,int y,Neighbours near,bool horizontal,int grit) {
+Soil bridge(Soil c,int x,int y,Neighbours near,bool horizontal,int grit) {
     const int along=horizontal?x:y,across=(horizontal?y:x)%edge;
     const bool low=(horizontal?near.n:near.w)!='=',high=(horizontal?near.s:near.e)!='=';
     const int rail=std::min(low?across:edge,high?edge-1-across:edge);
-    if (rail<2) return blend(c,0x07151d,120);
-    if (rail<5) return along%16<3?0xff392f2a:rail==2?0xfff3d293:rail==3?0xffad794b:0xff4c3832;
-    auto board=shade(0xba8858,grit/2+int(seed(along/5,0)%32)-16);
-    if (along%5==0 || rail==5) board=blend(board,0x322619,152);
-    if (rail==7 && along%5==2) board=0xff433a36;
-    return board;
+    if (rail<2) return {blend(c.base,0x47555a,108),.17f,135,178,128};
+    if (rail<5) return along%16<3?Soil{0x544633,2.4f,149,218,128}:Soil{0xc28f59,1.8f,172,242,128};
+    Color board=shade(0xba8858,grit/2+int(seed(along/5,0)%32)-16);
+    if (along%5==0 || rail==5) return {blend(board,0x564734,120),.82f,191,182,128};
+    if (rail==7 && along%5==2) return {0x635347,1.42f,110,223,128};
+    return {board,1.22f+grit*.004f,181,245,128};
 }
-Color cliff(Color ground,const Palette& p,const Contour& mass,float x,float y,int a,int b,int grit) {
-    // Jagged strata, a sunlit northwest lip and a shadowed south face.
+Soil cliff(Soil ground,const Palette& p,const Contour& mass,float x,float y,int a,int b,int grit) {
     const float distance=mass.depth(x,y);
     if (distance< -7) return ground;
     const float warp=std::sin(a*.19f+b*.12f)+.75f*std::cos(a*.13f-b*.27f);
     const float inward=distance+warp+grit*.065f;
-    // The curved toe extends into adjacent tiles. Fade down to the actual
-    // ground rather than leaving the square corners of the obstacle mask.
     const int opacity=int((inward+2.4f)*113);
     if (opacity<=0) return ground;
     const float south=mass.depth(x,y+7)+warp;
-    const int shard=int(seed(int(a+warp*2+6)/7,int(b+warp+4)/6)%17)-8;
-    const float ridge=noise(a,b,16);
-    auto c=blend(p.rock,p.cap,int(inward*12+ridge*.45f)+shard);
-    if (south<1.5f) {
-        const int vein=int(seed(int((a+4+warp)/4),0)%27)-13;
-        c=blend(p.face,p.rock,int((south+7)*27));
-        c=shade(c,vein+(int(south+24)%4==0?-12:0));
-    } else if (south<3 || inward<2) c=blend(p.cap,0xffffff,38);
-    if (inward<.3f) c=blend(c,p.face,136);
-    return blend(ground,shade(c,shard+grit/2),opacity);
+    const int shard=int(seed(int(a+warp*2+6)/7,int(b+warp+4)/6)%31)-15;
+    const float ridge=noise(a,b,16),flake=noise(a,b,4);
+    const float ledge=std::clamp((std::min(inward,south)+5.f)*.125f,0.f,1.f);
+    const int split=clamp(int(190-std::abs(flake-106)*6));
+    const int face=clamp(int(145+ridge*.48f+(ledge-1)*90));
+    const auto rock=blend(blend(p.face,p.rock,face),p.cap,int(ledge*(76+.55f*ridge)));
+    const float z=ledge*5.8f+1.f+shard*.026f+.004f*ridge+.003f*flake-split*.003f;
+    return mixBed(ground,{shade(rock,shard+grit/2-split/14),z,Uint8(187+shard),
+                          Uint8(212+int(ledge*30)-split/4),128},opacity);
 }
-Color channel(Color c,const Palette& p,float depth,int a,int b,int grit,int& wet) {
-    const float bend=std::sin(a*.15f+b*.18f)+.65f*std::cos(a*.31f-b*.27f);
-    depth+=bend+grit*.09f;
-    if (depth< -4) return c;
+Soil channel(Soil c,const Palette& p,float depth,int a,int b,int grit) {
+    depth+=std::sin(a*.15f+b*.18f)+.65f*std::cos(a*.31f-b*.27f)+grit*.09f;
+    if (depth< -5) return c;
     const float flow=std::sin(a*.036f+b*.067f)+std::sin(b*.087f-a*.055f);
-    const float crest=std::sin(.88f*b+.56f*bend+flow*2+.12f*a);
-    auto pool=blend(p.shallow,p.deep,int(depth*23)+18);
-    pool=shade(pool,int(flow*6+crest*4)+grit/3);
-    if (crest>.83f && flow>.62f) pool=blend(pool,0xd2f3eb,68);
+    const int wet=clamp(int((depth+.7f)*108));
+    auto pool=shade(blend(p.shallow,p.deep,int(depth*23)+18),int(flow*6)+grit/4);
     auto bank=shade(p.bank,grit);
-    if (depth>-.5f && depth<.9f) bank=blend(bank,0xf2fcff,134);
-    wet=clamp(int((depth+.7f)*108));
-    return blend(c,blend(bank,pool,wet),int((depth+4)*94));
+    if (depth>-.5f && depth<.9f) bank=blend(bank,0xf2fcff,115);
+    Soil coast=mixBed({bank,.17f-depth*.09f+grit*.01f,126,221,128},
+                      {pool,.05f,94,255,0},wet);
+    return mixBed(c,coast,int((depth+5)*76));
 }
-Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const std::vector<Color>& grain,bool wetMask) {
+// RG holds signed surface gradients, B roughness, A ambient visibility.
+// Normal reconstruction in the shader keeps the interpolated vector unit length.
+Color relief(const Soil& t,float w,float e,float n,float s) {
+    const int cavity=std::clamp(int((w+e+n+s-4*t.z)*19),0,57);
+    return (Uint32(std::max(0,int(t.ao)-cavity))<<24) | (Uint32(clamp(128+int((w-e)*58)))<<16)
+           | (Uint32(clamp(128+int((n-s)*46)))<<8) | t.rough;
+}
+Color colorAt(const Soil& t,Color info,bool packed) {
+    if (packed) return (Uint32(t.mask)<<24)|(t.base&0xffffffu);
+    // Neutral ambient relief on machines without the material shader.
+    return shade(t.base,((int(info>>24)-233)*3+int(info>>16&255)-int(info>>8&255))/8);
+}
+Color paintTile(Soil* out,int stride,const World& world,int index,Biome b,const std::vector<Soil>& grain) {
     const auto& p=palettes[int(b)];
     const char surface=world.surface(index);
     const Neighbours near(world,index);
@@ -217,7 +281,8 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
     for (int j=0;j<edge;++j) for (int i=0;i<edge;++i) {
         const int a=col(index)*edge+i,t=row(index)*edge+j;
         const float x=i-15.5f,y=j-15.5f;
-        auto c=grain[(t%swatch)*swatch+a%swatch];
+        auto bed=grain[(t%swatch)*swatch+a%swatch];
+        auto& c=bed.base;
         // Break the swatch repetition at field scale. Interpolate a
         // world-locked, low-frequency patch through this tile.
         const float u=i/32.f,v=j/32.f;
@@ -226,6 +291,7 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
         if (b==Biome::grass) {
             const int bare=std::clamp(int((patch-158)*1.7f)+fleck*4,0,106);
             c=blend(c,p.worn,bare);
+            bed.mask=Uint8(std::max(128,int(bed.mask)-bare));
             c=shade(c,int((patch-130)*.063f)+fleck/2);
         } else if (b==Biome::snow) {
             c=shade(c,int((patch-128)*.064f)+fleck/3);
@@ -233,12 +299,12 @@ Color paintTile(Color* out,int stride,const World& world,int index,Biome b,const
             c=shade(c,int((patch-128)*.088f)+fleck/2);
         }
         const int grit=int(seed(a,t)%25)-12;
-        int wet=0;
-        if (water.any) c=channel(c,p,water.depth(x,y),a,t,grit,wet);
-        if (stone.any) c=cliff(c,p,stone,x,y,a,t,grit);
-        if (surface=='+' || diagonal.count) c=road(c,p,near,diagonal,surface=='+',x,y,grit);
-        if (surface=='=') c=bridge(c,a,t,near,horizontal,grit);
-        out[j*stride+i]=wetMask && surface!='=' && wet?(c&0xffffffu)|(Uint32(255-wet)<<24):c;
+        bed.z+=(patch-128)*.0028f;
+        if (water.any) bed=channel(bed,p,water.depth(x,y),a,t,grit);
+        if (stone.any) bed=cliff(bed,p,stone,x,y,a,t,grit);
+        if (surface=='+' || diagonal.count) bed=road(bed,p,near,diagonal,surface=='+',x,y,grit);
+        if (surface=='=') bed=bridge(bed,a,t,near,horizontal,grit);
+        out[j*stride+i]=bed;
     }
     // Flat, darker minimap colours keep the subpixel markers legible,
     // particularly against snow. No fine grain under moving markers.
@@ -253,62 +319,134 @@ struct Terrain::Layer {
     std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> texture{nullptr,SDL_DestroyTexture};
     std::array<Uint32,tiles> mini{};
     std::array<char,tiles> last{};
-    std::vector<Color> scratch;
+    std::vector<Soil> scratch;
+    std::vector<Color> upload;
     bool masked=false;
-    bool refresh(SDL_Renderer* r,const World& world,Biome biome,bool wetMask) {
+    static constexpr int span=width*edge,rows=height*edge;
+    bool write(const SDL_Rect& rect,const Color* pixels) {
+        void* data=nullptr;
+        int pitch=0;
+        if (!SDL_LockTexture(texture.get(),&rect,&data,&pitch)) return false;
+        const int bytes=int(sizeof(Color))*rect.w;
+        const bool ok=data && pitch>=bytes;
+        if (ok) for (int y=0;y<rect.h;++y)
+            SDL_memcpy(static_cast<Uint8*>(data)+y*pitch,pixels+y*rect.w,bytes);
+        SDL_UnlockTexture(texture.get());
+        return ok;
+    }
+    bool refresh(SDL_Renderer* r,const World& world,Biome biome,bool packed) {
         std::array<char,tiles> next{};
         int x0=width,x1=-1,y0=height,y1=-1;
         for (int i=0;i<tiles;++i) {
             next[i]=world.surface(i);
             if (next[i]=='=' && world.horizontalBridge(i)) next[i]='H';
-            if (masked==wetMask && next[i]==last[i]) continue;
+            if (texture && masked==packed && next[i]==last[i]) continue;
             x0=std::min(x0,col(i)); x1=std::max(x1,col(i));
             y0=std::min(y0,row(i)); y1=std::max(y1,row(i));
         }
         if (x1<0) return true;
-        // Repaint the edited cells and the shared banks, bends and cliff rims.
+        const auto& grain=grainFor(biome);
+        if (!texture || masked!=packed) {
+            const int h=packed?rows*2+swatch+2:rows;
+            texture.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,span,h));
+            last.fill(0);
+            if (!texture || !SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_LINEAR) ||
+                !SDL_SetTextureBlendMode(texture.get(),SDL_BLENDMODE_NONE)) {
+                texture.reset();return false;
+            }
+            masked=packed;
+            if (packed) {
+                // Fine detail repeats in world space. Wrap the extra texel all
+                // around so bilinear samples at the seam stay in this plane.
+                SDL_Rect rect{0,2*rows,swatch+2,swatch+2};
+                upload.resize(rect.w*rect.h);
+                auto at=[&](int x,int y)->const Soil& {return grain[wrap(y)*swatch+wrap(x)];};
+                for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
+                    const int x=i-1,y=j-1;
+                    const auto& a=at(x,y);
+                    auto info=relief(a,at(x-1,y).z,at(x+1,y).z,at(x,y-1).z,at(x,y+1).z);
+                    const int contrast=int(a.base>>8&255)-int(at(x-2,y+2).base>>8&255);
+                    const int value=clamp(128+int(seed(wrap(x),wrap(y))%37)-18+contrast);
+                    upload[j*rect.w+i]=(info&0xffffff00u)|Uint32(value);
+                }
+                if (!write(rect,upload.data())) {
+                    texture.reset();return false;
+                }
+                // A second periodic bank supplies independent water flow
+                // directions. Its scales share no prescribed bright crests.
+                rect.x=rect.w;
+                for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
+                    const int x=wrap(i-1),y=wrap(j-1);
+                    auto wave=[&](int u,int v) {
+                        return int(.44f*noise(u,v,16)+.33f*noise(u,v,8)+.23f*noise(u,v,4));
+                    };
+                    upload[j*rect.w+i]=rgb(wave(x,y),wave(wrap(x+171),wrap(y+79)),int(noise(x,y,32)));
+                }
+                if (!write(rect,upload.data())) {
+                    texture.reset();return false;
+                }
+            }
+        }
+        // One tile of topology and one more for the central differences.
         x0=std::max(0,x0-1); y0=std::max(0,y0-1);
         x1=std::min(width-1,x1+1); y1=std::min(height-1,y1+1);
         const SDL_Rect region{x0*edge,y0*edge,(x1-x0+1)*edge,(y1-y0+1)*edge};
-        if (!texture) {
-            // This surface is edited and reused after clipped, scaled draws.
-            // A static software texture can have no writable pixel storage at
-            // that point. A streaming texture owns the writable update path.
-            texture.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,width*edge,height*edge));
-            if (!texture || !SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_LINEAR)) return false;
+        const int left=std::max(0,x0-1),right=std::min(width-1,x1+1);
+        const int stride=(right-left+1)*edge;
+        // Stream horizontal strips. Even a complete biome switch needs
+        // only a few rows of transient height samples, not a second map.
+        constexpr int chunk=6;
+        for (int top=y0;top<=y1;top+=chunk) {
+            const int end=std::min(y1,top+chunk-1);
+            const int from=std::max(0,top-1),to=std::min(height-1,end+1);
+            const int lines=(to-from+1)*edge;
+            scratch.resize(stride*lines);
+            for (int y=from;y<=to;++y) for (int x=left;x<=right;++x) {
+                auto* start=scratch.data()+((y-from)*stride+x-left)*edge;
+                mini[cell(x,y)]=paintTile(start,stride,world,cell(x,y),biome,grain);
+            }
+            SDL_Rect rect{region.x,top*edge,region.w,(end-top+1)*edge};
+            const int count=rect.w*rect.h;
+            upload.resize(count*(packed?2:1));
+            for (int j=0;j<rect.h;++j) {
+                const int y=(top-from)*edge+j;
+                for (int i=0;i<rect.w;++i) {
+                    const int x=(x0-left)*edge+i,pos=y*stride+x;
+                    const auto& t=scratch[pos];
+                    const auto info=relief(t,scratch[pos-(x>0)].z,scratch[pos+(x+1<stride)].z,
+                                           scratch[pos-(y?stride:0)].z,scratch[pos+(y+1<lines?stride:0)].z);
+                    const int k=j*rect.w+i;
+                    upload[k]=colorAt(t,info,packed);
+                    if (packed) upload[k+count]=info;
+                }
+            }
+            if (!write(rect,upload.data())) {
+                texture.reset();return false;
+            }
+            if (packed) {
+                rect.y+=rows;
+                if (!write(rect,upload.data()+count)) {
+                    texture.reset();return false;
+                }
+            }
         }
-        const auto& grain=grainFor(biome);
-        scratch.resize(region.w*region.h);
-        for (int y=y0;y<=y1;++y) for (int x=x0;x<=x1;++x) {
-            auto* start=scratch.data()+((y-y0)*region.w+x-x0)*edge;
-            mini[cell(x,y)]=paintTile(start,region.w,world,cell(x,y),biome,grain,wetMask);
-        }
-        // Lock only the dirty rectangle. The returned pitch belongs to SDL,
-        // which may keep the entire atlas behind a small updated rectangle.
-        void* target=nullptr;
-        int pitch=0;
-        if (!SDL_LockTexture(texture.get(),&region,&target,&pitch)) return false;
-        const int bytes=region.w*int(sizeof(Color));
-        const bool writable=target && pitch>=bytes;
-        if (writable) for (int j=0;j<region.h;++j)
-            SDL_memcpy(static_cast<Uint8*>(target)+j*pitch,scratch.data()+j*region.w,bytes);
-        SDL_UnlockTexture(texture.get());
-        if (!writable) return false;
-        if (scratch.size()>256*1024) std::vector<Color>().swap(scratch);
-        masked=wetMask;
+        if (scratch.size()>65536) std::vector<Soil>().swap(scratch);
+        if (upload.size()>65536) std::vector<Color>().swap(upload);
         last=next;
         return true;
     }
 };
-bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible,bool wetMask) {
+bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible,bool packed) {
     auto& layer=layers.at(int(biome));
     if (!layer) layer=std::make_shared<Layer>();
-    if (!layer->refresh(r,world,biome,wetMask)) return false;
+    if (!layer->refresh(r,world,biome,packed)) return false;
     // Software renderers can scale the entire map before clipping it. At
     // 300% that would be 6144 x 6144 even in a small window. Snap to whole
     // tiles so camera motion and rounding retain the same sample grid.
-    if (visible.w<=0 || visible.h<=0)
-        return SDL_RenderTexture(r,layer->texture.get(),nullptr,&bounds);
+    if (visible.w<=0 || visible.h<=0) {
+        const SDL_FRect full{0,0,float(width*edge),float(height*edge)};
+        return SDL_RenderTexture(r,layer->texture.get(),&full,&bounds);
+    }
     const float dx=bounds.w/width,dy=bounds.h/height;
     auto first=[](float v){return std::max(0,int(std::floor(v))-1);};
     auto last=[](float v,int n){return std::min(n,int(std::ceil(v))+1);};
