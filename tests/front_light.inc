@@ -104,6 +104,18 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             shadow.reset(0,0,32,32,lens::solarDirection(.5));shadow.project(movingSite);
             check(std::none_of(shadow.data.begin(),shadow.data.end(),[](auto p){return p.z>0;}),
                   "no ghost copy of removed caster");
+            // The 32x32 receiver must preserve neighbouring lit and shaded
+            // cells, including the fourth sample in a packed float.
+            lens::space::Site receiver;
+            receiver.id=5;receiver.size=64;receiver.height.assign(4096,1);
+            lens::space::SunMap testMap;
+            testMap.reset(0,0,32,32,{0,0,1,1});
+            for (int i=0;i<1024;++i) if (i%5!=0) testMap.data[i]={6,10,1};
+            lens::LightArgs detailed{};
+            testMap.receive(receiver,detailed,true);
+            check(detailed.team[3]==2,"fine sun receiver not enabled");
+            for (int i=0;i<1024;++i)
+                check(std::abs(detailed.attenuation(i%32,i/32)-(i%5?.65f:0.f))<1e-5f,"packed sun coverage");
             auto broken=bytes.substr(0,bytes.size()-1);
             std::istringstream shortFrame(broken);
             lens::SurfaceFrame invalid;
@@ -608,6 +620,79 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                                     int(std::count_if(times.begin(),times.end(),[](double x){return x>100./3;})));
             std::printf("R1 PERF %s zoom=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f decodes=%d\n",
                         label,zoom,times[59],times[113],times[118],times.back(),loads);
+        }
+        if (lens::Relight::yardC) {
+            // Outside the timed pass. Keep the same two factories, camera and
+            // production clock for each comparison. No synthetic material.
+            const auto checks=root/"checks";
+            check(std::filesystem::create_directory(checks),"T69 comparison folder");
+            auto& probe=lighting.yardProbe;
+            const auto poseAt=[&](int n) {
+                w=*startMotion;
+                advance(n);
+                v.cam.zoom=3;v.center(b::cell(10,7));
+                w.light={3,0};w.fog=0;
+                probe={};
+            };
+            const auto capture=[&](const std::string& name) {
+                const auto before=std::make_unique<b::World>(w);
+                frame(f,r,(checks/(name+".png")).string().c_str());
+                const auto c=lighting.counts();
+                check(*before==w && c.studyYards==2 && !lighting.rejected(),"T69 probe state");
+                std::printf("PROBE %s work=%d rotor=%d arcs=%d shadow=%d moving=%d beacon=%.4f entrance=%.4f\n",
+                    name.c_str(),c.work,c.rotor,c.explicitArcs,c.shade,c.intervals,c.beacon,c.entrance);
+            };
+            for (int n:{367,394,447}) {
+                poseAt(n);
+                capture("anchor-"+std::to_string(n));
+                probe.nearest=true;
+                capture("nearest-"+std::to_string(n));
+            }
+            for (int zoom:{100,150,300}) {
+                poseAt(384);
+                v.cam.zoom=.01f*zoom;v.center(b::cell(10,7));
+                const auto prefix="stall-"+std::to_string(zoom)+"-";
+                const int credits=w.team[1].credits;
+                capture(prefix+"working");
+                w.team[1].credits=0;
+                capture(prefix+"off");
+                check(lighting.counts().explicitArcs==1,"T69 funded neighbour stopped");
+                probe.oldFilter=true;
+                capture(prefix+"old");
+                probe.omitStalled=true;
+                capture(prefix+"old-empty");
+                probe.oldFilter=false;
+                capture(prefix+"empty");
+                probe={};
+                capture(prefix+"repeat");
+                w.team[1].credits=credits;
+                capture(prefix+"resumed");
+            }
+            for (int n:{362,384}) {
+                poseAt(n);
+                const auto prefix="lamp-"+std::to_string(n)+"-";
+                for (unsigned mask:{0u,1u,2u,4u,8u,16u,31u}) {
+                    probe.circuits=mask;
+                    capture(prefix+std::to_string(mask));
+                    check(lighting.counts().explicitArcs==((mask&16u)?2:0),"T69 isolated arc");
+                }
+            }
+            for (int n:{362,447}) {
+                poseAt(n);
+                for (int slot:{1,2,3,6}) {
+                    const auto prefix="sun-"+std::to_string(n)+"-"+std::to_string(slot)+"-";
+                    w.light={0,4,w.ticks-375*slot};
+                    f.prefs.lighting=lens::LightMode::shadows;
+                    capture(prefix+"fine");
+                    probe.oldShadow=true;
+                    capture(prefix+"coarse");
+                    probe.oldShadow=false;
+                    f.prefs.lighting=lens::LightMode::dynamic;
+                    capture(prefix+"contact");
+                    f.prefs.lighting=lens::LightMode::shadows;
+                }
+            }
+            probe={};
         }
     }
     lens::Relight::yardStudy=lens::YardStudy::disabled;

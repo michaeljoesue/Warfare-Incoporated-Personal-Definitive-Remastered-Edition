@@ -311,6 +311,7 @@ struct YardSample::Data {
     vector<Finish> finishes;
     vector<Transform> transforms;
     vector<Vertex> projected;
+    vector<V> feet;
     vector<float> depth;
     vector<float> beacon,entrance;
     vector<vector<Lamp>> rig;
@@ -424,7 +425,7 @@ struct YardSample::Data {
         for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
     }
 
-    void compose(F& f,const Layer& base,int tick,int rotor,bool hybrid,Changes& dirty) {
+    void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty) {
         const int n=f.n;
         const auto mark=[&](int x,int y) {
             auto& b=dirty[3*y/n];
@@ -447,15 +448,30 @@ struct YardSample::Data {
         // An open hook above the apron casts at its own height, not a solid
         // column reaching the floor. Keep these samples out of World.
         vector<Uint8> high(side*side);
+        if (solidCasters) feet.resize(pos.size());
         for (std::size_t i=0;i<pos.size();++i) {
             const auto& m=transforms[object[i]];
             const V p=m.matrix.point(pos[i]);
             projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
             const auto q=camera.foot(p,f,side);
+            if (solidCasters) feet[i]=q;
             const int x=int(q.x),y=int(q.y);
             if (x>=0 && y>=0 && x<side && y<side && q.z>f.columns[y*side+x].high+1) {
                 auto& h=high[y*side+x];
                 h=std::max(h,Uint8(std::ceil(q.z)));
+            }
+        }
+        if (solidCasters) {
+            // Vertices alone leave holes across the boom and tool platform.
+            // Sample the face at its projected height, not a column down to ground.
+            for (const auto& t:faces) {
+                const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
+                if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
+                    int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
+                raster(a,b,c,side,[&](int x,int y,float,float,float z) {
+                    const int i=y*side+x;
+                    if (z>f.columns[i].high+1) high[i]=std::max(high[i],Uint8(std::ceil(z)));
+                });
             }
         }
         for (int i=0;i<side*side;++i) if (high[i])
@@ -476,7 +492,7 @@ struct YardSample::Data {
                 f.atlas[i+2*n*n+n]=mat.glow;
             });
         }
-        if (!hybrid) return;
+        if (responseMode==Response::realtime) return;
         const auto put=[&](int x,int y,SDL_Color light,const F::Socket& lamp) {
             if (x<0 || y<0 || x>=n || y>=n) return;
             const int i=2*y*n+x;
@@ -494,9 +510,9 @@ struct YardSample::Data {
         };
         apply(base.patches[0],f.sockets[0]);
         apply(base.patches[1],lamps[1].s);
-        if (weld!=arcs.end()) {
+        if (weld!=arcs.end() && responseMode!=Response::noWeld) {
             const auto& s=weld->second.s;
-            if (Relight::yardC) {
+            if (responseMode==Response::continuous) {
                 // T69 has two separate strokes. The first is sampled at
                 // 367 and 394, the second only at 447. Never mix across the gap.
                 const auto& a=base.patches[tick<428?2:4];
@@ -507,16 +523,16 @@ struct YardSample::Data {
                 };
                 const auto u=offset(a),v=offset(b);
                 const int x0=std::min(a.left+u.x,b.left+v.x),y0=std::min(a.top+u.y,b.top+v.y);
-                const int width=std::max(a.right+u.x,b.right+v.x)+1-x0;
-                const int height=std::max(a.bottom+u.y,b.bottom+v.y)+1-y0;
-                response.assign(width*height,V{});
+                const int patchW=std::max(a.right+u.x,b.right+v.x)+1-x0;
+                const int patchH=std::max(a.bottom+u.y,b.bottom+v.y)+1-y0;
+                response.assign(patchW*patchH,V{});
                 const auto add=[&](const Patch& p,const WeldShift& d,float weight) {
                     if (weight<=0) return;
                     const float intensity=weight*(s.gain/p.gain);
                     for (const auto& spot:p.points) {
-                        const int i=(spot.y+d.y-y0)*width+spot.x+d.x-x0;
+                        const int i=(spot.y+d.y-y0)*patchW+spot.x+d.x-x0;
                         for (int k=0;k<4;++k) {
-                            auto& dst=response[i+(k/2)*width+k%2];
+                            auto& dst=response[i+(k/2)*patchW+k%2];
                             dst=dst+spot.linear*(intensity*d.weight[k]);
                         }
                     }
@@ -525,8 +541,8 @@ struct YardSample::Data {
                 add(b,v,t);
                 // Combine in linear light before clipping, encoding and
                 // applying the same visibility checks as the control.
-                for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
-                    const auto c=response[y*width+x];
+                for (int y=0;y<patchH;++y) for (int x=0;x<patchW;++x) {
+                    const auto c=response[y*patchW+x];
                     if (c.x+c.y+c.z>0) put(x+x0,y+y0,rgb(c,4,.4f),s);
                 }
                 return;
@@ -599,8 +615,9 @@ void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Cha
     }
 }
 }
-Materials::Frame YardSample::frame(int tier,int pose,int rotor,bool hybrid) {
-    const auto name=string(hybrid?"T69/H/":"T69/R/")+std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
+Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters) {
+    const auto name=string(solidCasters?"T69/S/":"T69/V/")+std::to_string(int(response))+"/"+
+        std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
     const auto& base=data->layers[tier];
     auto reuse=frames.end();
     int capacity=0;
@@ -627,7 +644,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,bool hybrid) {
     f.name=name;
     const auto prior=slot.changes;
     slot.changes={};
-    data->compose(f,base,pose,rotor,hybrid,slot.changes);
+    data->compose(f,base,pose,rotor,response,solidCasters,slot.changes);
     if (recycled) refresh(f,base.base,prior,slot.changes);
     frames.push_front(std::move(slot));
     std::size_t bytes=0;

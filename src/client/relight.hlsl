@@ -18,13 +18,18 @@ cbuffer Frame : register(b0,space3) {
     float4 coarse;
 };
 float visibilityAt(uint2 pos) {
+    if (team.w>1.5) {
+        uint lane=(uint)shade[pos.y*2+pos.x/16][(pos.x/4)%4];
+        return 1-.65*float((lane>>(6*(pos.x%4)))&63u)/63.;
+    }
     uint ix=pos.y*16+pos.x;
     return 1-shade[ix/4][ix%4];
 }
 float sunlight(float2 tc) {
     if (team.w<.5) return 1;
-    float2 q=clamp(tc*32-.5,0,15);
-    uint2 a=uint2(q),b=min(uint2(15,15),a+1);
+    uint cells=team.w>1.5?32u:16u;
+    float2 q=clamp(tc*(2*cells)-.5,0,float(cells-1));
+    uint2 a=uint2(q),b=min(uint2(cells-1,cells-1),a+1);
     float2 t=frac(q);
     return lerp(lerp(visibilityAt(a),visibilityAt(uint2(b.x,a.y)),t.x),
                 lerp(visibilityAt(uint2(a.x,b.y)),visibilityAt(b),t.x),t.y);
@@ -116,7 +121,13 @@ float4 soil(float2 uv) {
     }
     return float4(film(hdr),1);
 }
-// Sample the circuit gate at the native level before mixing radiance.
+// A disabled circuit contributes zero even when a neighbouring texel is
+// live. Decode and gate each tap before interpolating linear radiance.
+float3 emissionAt(int2 pos) {
+    float4 e=atlas.Load(int3(pos,0));
+    uint group=min(31u,(uint)round(e.a*255));
+    return e.rgb*e.rgb*gates[group/4][group%4];
+}
 void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
     float2 pos=clamp(q,.5,side-.5);
     float2 texel=.5/float2(max(crop.z,coarse.z),crop.w+coarse.w);
@@ -124,6 +135,14 @@ void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out fl
     base=atlas.SampleLevel(linearClamp,a*texel,0);
     nh=atlas.SampleLevel(linearClamp,(a+float2(side.x,0))*texel,0);
     props=atlas.SampleLevel(linearClamp,(a+float2(0,side.y))*texel,0);
+    if (lod.w>.5) {
+        float2 xy=a+side-.5;
+        int2 lo=int2(floor(xy)),hi=min(lo+1,int2(side*2+float2(0,top))-1);
+        float2 t=frac(xy);
+        glow=lerp(lerp(emissionAt(lo),emissionAt(int2(hi.x,lo.y)),t.x),
+                  lerp(emissionAt(int2(lo.x,hi.y)),emissionAt(hi),t.x),t.y);
+        return;
+    }
     float3 e=atlas.SampleLevel(linearClamp,(a+side)*texel,0).rgb;
     uint g=min(31u,(uint)round(atlas.Load(int3(int2(a+side),0)).a*255));
     glow=e*e*gates[g/4][g%4];

@@ -18,10 +18,15 @@ struct alignas(16) LightArgs {
     float gates[32];
     float lamps[34][4];
     float radiance[34][4];
-    float shade[64][4]; // 16x16 filtered visibility
+    float shade[64][4]; // 16x16 attenuation, or 32x32 packed coverage (team.w == 2)
+    float attenuation(int x,int y) const {
+        if (team[3]<1.5f) return shade[y*4+x/4][x%4];
+        const auto lane=unsigned(shade[y*2+x/16][(x/4)%4]);
+        return .65f*float((lane>>(6*(x%4)))&63u)/63;
+    }
     float micro[9][4]; // projected point-source response, separate from area lighting
     float bounce[4];
-    float lod[4]; // lower tier side, high tier weight, display pixel footprint
+    float lod[4]; // lower tier side, high tier weight, display pixel footprint, gate per texel
     float crop[4]; // upper atlas window, in canvas texels
     float coarse[4]; // corresponding lower window, independently aligned
 };

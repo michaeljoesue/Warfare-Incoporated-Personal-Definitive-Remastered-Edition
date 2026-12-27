@@ -738,6 +738,10 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         if (modern) {
             workPose=work?yc.work*2+yc.half:0;
             scene->sample.controls(age,powered,night,workPose,!work || yc.suppressArc(),args);
+            if (yardC) {
+                args.lod[3]=yardProbe.oldFilter?0.f:1.f;
+                for (int i=0;i<5;++i) if (!(yardProbe.circuits & (1u<<i))) gate[i]=0;
+            }
             if (scene->surveying) {
                 scene->stats.beacon=gate[2];scene->stats.entrance=gate[3];
                 scene->stats.rotor=sample%60;scene->stats.work=workPose;
@@ -791,7 +795,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     auto get=[&](const std::string& action,const std::string& part,int quality) {
         if (modern) {
             const auto begin=SDL_GetTicksNS();
-            auto rendered=scene->sample.frame(quality,workPose,sample%60,hybrid);
+            using Response=YardSample::Response;
+            auto response=hybrid?Response::nearest:Response::realtime;
+            if (yardC && hybrid) {
+                if (yardProbe.omitStalled && !gate[4]) response=Response::noWeld;
+                else if (!yardProbe.nearest) response=Response::continuous;
+            }
+            const bool solid=yardC && !yardProbe.oldShadow && mode==LightMode::shadows && args.sun.power>0;
+            auto rendered=scene->sample.frame(quality,workPose,sample%60,response,solid);
             scene->stats.poseNS+=SDL_GetTicksNS()-begin;
             return rendered;
         }
@@ -938,8 +949,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         }
         return true;
     }
-    if (!preview && !ruin && mapped(a.id) && mode==LightMode::shadows)
-        scene->projection.receive(scene->sites[scene->indices.at(a.id)],args);
+    if (!preview && !ruin && mapped(a.id) && mode==LightMode::shadows && args.sun.power>0)
+        scene->projection.receive(scene->sites[scene->indices.at(a.id)],args,modern && yardC && !yardProbe.oldShadow);
     if (ruin && !preview) for (const auto& event:w.effects)
         if (event.damage==destroyed && event.kind==a.kind && event.dest==a.pos) {
             for (auto fx:frame->emitters) if (fx.type==6) {

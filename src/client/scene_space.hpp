@@ -156,18 +156,27 @@ struct SunMap {
         auto& b=data[k];
         return b.z>z+(b.id==id?4.f:1.f) ? b.opacity:0;
     }
-    void receive(const Site& s,LightArgs& args) const {
+    void receive(const Site& s,LightArgs& args,bool fine=false) const {
         if (data.empty()) return;
-        for (int by=0;by<16;++by) for (int bx=0;bx<16;++bx) {
+        // A float represents all 24-bit integers exactly. Store four adjacent
+        // 6-bit coverage samples per lane for the 32x32 receiver. Both modes
+        // trace the same 64x64 set of rays and affect direct sunlight only.
+        const int cells=fine?32:16, taps=fine?2:4;
+        for (int by=0;by<cells;++by) for (int bx=0;bx<cells;++bx) {
             float sum=0,total=0;
-            for (int j=0;j<4;++j) for (int i=0;i<4;++i) {
-                const int x=s.left+(bx*8+i*2+1)*s.size/128,y=s.top+(by*8+j*2+1)*s.size/128;
+            for (int j=0;j<taps;++j) for (int i=0;i<taps;++i) {
+                const int x=s.left+(2*(bx*taps+i)+1)*s.size/128,y=s.top+(2*(by*taps+j)+1)*s.size/128;
                 const int z=s.at(x,y);
                 if (z<0) continue;
                 sum+=shade(s.id,x+.5f,y+.5f,float(z));total+=1;
             }
-            if (sum>0) args.team[3]=1; // enable filtered direct-light attenuation
-            args.shade[by*4+bx/4][bx%4]=.65f*sum/std::max(1.f,total);
+            if (sum>0) args.team[3]=fine?2.f:1.f;
+            if (fine) {
+                const unsigned value=unsigned(63*sum/std::max(1.f,total)+.5f);
+                auto& lane=args.shade[by*2+bx/16][(bx/4)%4];
+                if (bx%4==0) lane=0;
+                lane+=float(value<<(6*(bx%4)));
+            } else args.shade[by*4+bx/4][bx%4]=.65f*sum/std::max(1.f,total);
         }
     }
 };

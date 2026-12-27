@@ -37,6 +37,11 @@ struct Relight {
     inline static bool yardB=false; // Mount the T69 specimen for either study.
     inline static bool yardC=false; // Continuous hybrid response.
     inline static YardStudy yardStudy=YardStudy::disabled;
+    // Isolated comparison controls, never stored in the world or a replay.
+    struct YardProbe {
+        bool oldFilter=false,omitStalled=false,nearest=false,oldShadow=false;
+        unsigned circuits=31;
+    } yardProbe;
     struct Scene;
     std::shared_ptr<Scene> scene;
     LightMode mode=LightMode::dynamic;
