@@ -1,5 +1,6 @@
 #include "front_audio.hpp"
 #include "canvas.hpp"
+#include "yard_sample.hpp"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cstdio>
@@ -12,6 +13,12 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         SDL_CreateWindow("WI  /  Copper Crossing    T07",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
+    if (basin::ui::Relight::yardB) {
+        const auto* base=SDL_GetBasePath();
+        require(base!=nullptr);
+        basin::ui::YardSample::mount(std::filesystem::u8path(base)/"assets"/"r1b"/"yard.r1a");
+        SDL_SetWindowTitle(window.get(),"WI  /  Copper Crossing    R1-B   Construction Yard T69   0 degrees / normal");
+    }
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
         basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);
     require(bool(r));
@@ -185,17 +192,20 @@ int main(int argc,char** argv) {
         const std::string_view arg=argc==2?argv[1]:"";
         const bool lightTest=arg=="--t07-gpu" || arg=="--t07-software";
         const bool groundTest=arg=="--terrain-gpu" || arg=="--terrain-software";
-        const bool yardTest=arg=="--r1-gpu" || arg=="--r1-software";
+        const bool sample=arg=="--r1b-gpu" || arg=="--r1b-software";
+        const bool yardTest=arg=="--r1-gpu" || arg=="--r1-software" || sample;
         using namespace wi::basin::ui;
-        if (arg=="--r1-realtime") Relight::yardStudy=YardStudy::realtime;
-        if (arg=="--r1-hybrid") Relight::yardStudy=YardStudy::hybrid;
-        const bool gpu=arg=="--review-gpu" || arg=="--t07-gpu" || arg=="--r1-gpu" || arg=="--terrain-gpu";
+        Relight::yardB=sample || arg=="--r1b-realtime" || arg=="--r1b-hybrid";
+        if (arg=="--r1-realtime" || arg=="--r1b-realtime") Relight::yardStudy=YardStudy::realtime;
+        if (arg=="--r1-hybrid" || arg=="--r1b-hybrid") Relight::yardStudy=YardStudy::hybrid;
+        const bool gpu=arg=="--r1b-gpu" || arg=="--review-gpu" || arg=="--t07-gpu" || arg=="--r1-gpu" || arg=="--terrain-gpu";
         const bool rendering=gpu || (argc==2 && std::string_view(argv[1])=="--review-software");
         code=wi::ui::run(groundTest || yardTest || lightTest || audit || rendering || (argc==2 && std::string_view(argv[1])=="--smoke"),
                          audit,review,rendering,gpu,lightTest,yardTest,groundTest);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"GAME error %s\n",e.what());
-        if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);
+        if (argc==1 || (argc==2 && (std::string_view(argv[1])=="--r1b-hybrid" || std::string_view(argv[1])=="--r1b-realtime")))
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);
     }
     SDL_Quit();
     return code;

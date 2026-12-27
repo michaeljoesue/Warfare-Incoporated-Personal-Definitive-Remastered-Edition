@@ -911,6 +911,13 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
     control(c,*this,a);
+    if (Relight::yardB) {
+        const int yards=lighting7.counts().studyYards;
+        c.box(ox+8,oy+8,260,21,ink);
+        c.label(ox+14,oy+14,std::string("R1-B T69  ")+
+                (Relight::yardStudy==YardStudy::hybrid?"HYBRID":"REALTIME")+
+                "  DRAWN "+to_string(yards),yards?paper:gold,1);
+    }
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         !match.free()?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);
     if (spectator) return;

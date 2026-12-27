@@ -1,0 +1,495 @@
+#include "yard_sample.hpp"
+#include "sound_bank.hpp"
+#include <algorithm>
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+#include <stdexcept>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <bcrypt.h>
+#endif
+
+namespace wi::basin::ui {
+namespace {
+using std::string;
+using std::vector;
+using F=SurfaceFrame;
+void need(bool ok,const string& what) {
+    if (!ok) throw std::runtime_error("R1-B / T69: "+what);
+}
+
+// This is one reproducible R1-A specimen, not an interchange format.
+// Check the entire archive before interpreting even the first length.
+// A re-export, mixed channels, an incomplete ZIP or the reference bank
+// must all fail closed. The normal game doesn't touch this file.
+void checkBuild(string& bytes) {
+#ifdef _WIN32
+    constexpr unsigned char expected[]{
+        0x70,0xa0,0xfa,0x41,0x72,0xb8,0x9f,0x0f,0x47,0x72,0xec,0x2e,0x39,0xb5,0x07,0x71,
+        0x04,0xb8,0x4d,0xed,0xef,0x00,0x47,0x5f,0x0a,0xfe,0xda,0x9b,0x97,0x3b,0xc2,0xd9};
+    unsigned char digest[32]{};
+    BCRYPT_ALG_HANDLE api{};
+    need(BCryptOpenAlgorithmProvider(&api,BCRYPT_SHA256_ALGORITHM,nullptr,0)==0,"SHA-256 unavailable");
+    const auto rc=BCryptHash(api,nullptr,0,reinterpret_cast<PUCHAR>(bytes.data()),ULONG(bytes.size()),digest,32);
+    BCryptCloseAlgorithmProvider(api,0);
+    need(!rc && std::memcmp(digest,expected,32)==0,"different version or corrupt channels in assets/r1b/yard.r1a");
+#else
+    (void)bytes;
+    need(false,"the locked study requires the Windows build");
+#endif
+}
+
+// Narrow reader for the canonical, unescaped R1-A index. Strings and
+// numbers refer to the verified index buffer until construction completes.
+struct Node {
+    std::string_view value;
+    std::map<string,Node,std::less<>> fields;
+    vector<Node> elements;
+    const Node& at(std::string_view key) const {
+        const auto it=fields.find(key);
+        if (it==fields.end()) need(false,"missing "+string(key));
+        return it->second;
+    }
+    const Node& operator[](std::size_t i) const {return elements.at(i);}
+    float number() const {
+        float n{};
+        const auto end=value.data()+value.size();
+        auto [p,err]=std::from_chars(value.data(),end,n);
+        need(err==std::errc{} && p==end && std::isfinite(n),"number");
+        return n;
+    }
+    int integer() const {return int(number());}
+};
+struct Reader {
+    std::string_view text;
+    std::size_t pos=0;
+    bool take(char c) {
+        if (text.at(pos)!=c) return false;
+        ++pos;return true;
+    }
+    std::string_view token() {
+        const bool quote=take('"');
+        const auto start=pos;
+        pos=quote?text.find('"',pos):text.find_first_of(",]}",pos);
+        need(pos!=text.npos,"index token");
+        auto s=text.substr(start,pos-start);
+        if (quote) ++pos;
+        return s;
+    }
+    Node parse(int depth=0) {
+        need(depth<32,"index nesting");
+        Node n;
+        if (take('{')) {
+            if (!take('}')) {
+                do {
+                    string key(token());
+                    need(take(':'),"index key");
+                    need(n.fields.emplace(key,parse(depth+1)).second,"duplicate key");
+                } while (take(','));
+                need(take('}'),"object");
+            }
+        } else if (take('[')) {
+            if (!take(']')) {
+                do n.elements.push_back(parse(depth+1)); while (take(','));
+                need(take(']'),"array");
+            }
+        } else n.value=token();
+        return n;
+    }
+};
+struct Bank {
+    struct Entry {std::size_t offset,packed,full;};
+    string data,index;
+    std::map<string,Entry> entries;
+    Node root;
+    explicit Bank(const std::filesystem::path& file) {
+        std::ifstream in(file,std::ios::binary|std::ios::ate);
+        need(bool(in),"missing assets/r1b/yard.r1a");
+        need(in.tellg()==41084167,"wrong size or version of assets/r1b/yard.r1a");
+        data.resize(41084167);
+        need(bool(in.seekg(0).read(data.data(),std::streamsize(data.size()))),"short read");
+        checkBuild(data);
+        auto word=[&](std::size_t i,int count=4) {
+            unsigned n=0;
+            for (int j=0;j<count;++j) n|=unsigned(Uint8(data.at(i+j)))<<(j*8);
+            return n;
+        };
+        std::size_t i=0;
+        while (word(i)==0x04034b50) {
+            const auto len=word(i+26,2);
+            Entry e{i+30+len+word(i+28,2),word(i+18),word(i+22)};
+            need(word(i+6,2)==0 && word(i+8,2)==8 && e.offset+e.packed<=data.size() &&
+                 e.full<=64u<<20 && entries.emplace(data.substr(i+30,len),e).second,"ZIP entry");
+            i=e.offset+e.packed;
+        }
+        need(word(i)==0x02014b50,"ZIP directory");
+        index=decode("index.json");
+        Reader r{index};
+        root=r.parse();
+        need(r.pos==index.size() && root.at("asset").value=="ConstructionYard-T69" &&
+             root.at("format").value=="r1a.study.1" && root.at("part").value=="yard","study version");
+    }
+    string decode(const string& key) const {
+        const auto& x=entries.at(key);
+        return wi::ui::inflate(data.substr(x.offset,x.packed),x.full);
+    }
+    template<class T> vector<T> read(const string& name,std::string_view dtype,int width=0) const {
+        auto& d=root.at("arrays").at(name);
+        auto& shape=d.at("shape");
+        int n=1;
+        for (const auto& item:shape.elements) n*=item.integer();
+        need(n>0 && d.at("dtype").value==dtype && (!width || (shape[0].integer()==width && n==width*width)),name);
+        const int scalar=dtype.back()-'0';
+        need((n*scalar)%sizeof(T)==0,name);
+        n=int(n*scalar/sizeof(T));
+        vector<T> result(n);
+        if (d.fields.contains("zero")) return result;
+        auto bytes=decode(string(d.at("sha256").value));
+        if (!d.fields.contains("box")) {
+            need(bytes.size()==sizeof(T)*n,name);
+            std::memcpy(result.data(),bytes.data(),bytes.size());
+        } else {
+            const auto& b=d.at("box");
+            const int x=b[0].integer(),y=b[1].integer(),w=b[2].integer()-x,h=b[3].integer()-y;
+            need(x>=0 && y>=0 && w>0 && h>0 && x+w<=width && y+h<=width && sizeof(T)*w*h==bytes.size(),name);
+            for (int j=0;j<h;++j) std::memcpy(&result[(y+j)*width+x],bytes.data()+j*w*sizeof(T),w*sizeof(T));
+        }
+        return result;
+    }
+};
+float half(Uint16 h) {
+    const auto a=h&32767u;
+    const float v=a<1024?a*0x1p-24f:std::bit_cast<float>((a<<13)+(112u<<23));
+    return h&32768?-v:v;
+}
+struct V {
+    float x,y,z;
+    V operator+(V b) const {return {x+b.x,y+b.y,z+b.z};}
+    V operator-(V b) const {return {x-b.x,y-b.y,z-b.z};}
+    V operator*(float s) const {return {x*s,y*s,z*s};}
+    float dot(V b) const {return x*b.x+y*b.y+z*b.z;}
+    V cross(V b) const {return {y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x};}
+    V unit() const {return *this*(1/std::sqrt(std::max(.0000001f,dot(*this))));}
+};
+V vec(const Node& n) {return {n[0].number(),n[1].number(),n[2].number()};}
+struct Matrix {
+    float m[3][4];
+    V row(int i) const {return {m[i][0],m[i][1],m[i][2]};}
+    V point(V p) const {return {row(0).dot(p)+m[0][3],row(1).dot(p)+m[1][3],row(2).dot(p)+m[2][3]};}
+};
+struct Transform {
+    Matrix matrix;
+    V nx,ny,nz;
+    void set(Matrix a) {
+        matrix=a;
+        const V x=a.row(0),y=a.row(1),z=a.row(2);
+        const float det=x.dot(y.cross(z));
+        need(std::abs(det)>1e-14f,"singular rig");
+        const float sign=det<0?-1.f:1.f;
+        nx=y.cross(z)*sign;ny=z.cross(x)*sign;nz=x.cross(y)*sign;
+    }
+    V normal(V p) const {return V{nx.dot(p),ny.dot(p),nz.dot(p)}.unit();}
+};
+Uint8 byte(float f) {return Uint8(std::clamp(f,0.f,1.f)*255.f+.5f);}
+SDL_Color rgb(V c,Uint8 a,float scale=1) {
+    return {byte(std::sqrt(c.x*scale)),byte(std::sqrt(c.y*scale)),byte(std::sqrt(c.z*scale)),a};
+}
+struct Finish {SDL_Color paint,orm,glow;};
+struct Lamp {
+    F::Socket s{};
+    F::Emitter source{};
+    explicit Lamp(const Node& lamp) {
+        const auto p=vec(lamp.at("relative")),c=vec(lamp.at("color"));
+        const auto g=lamp.at("group").value;
+        const int group=g=="powered"?0:g=="grid"?1:g=="beacon"?2:g=="entrance"?3:4;
+        need(group!=4 || g=="weld","unknown circuit");
+        s={p.x,p.y,p.z,lamp.at("radius").number(),c.x,c.y,c.z,lamp.at("gain").number(),group,lamp.at("ground").value=="true"};
+        if (group==4) {
+            const auto dir=vec(lamp.at("direction"));
+            source={4,p.x,p.y,p.z,dir.x,dir.y,dir.z,lamp.at("particleGain").number()};
+        }
+    }
+};
+struct Tri {Uint32 i,j,k;};
+struct Vertex {V pos,normal;float height;};
+static_assert(sizeof(Tri)==12 && sizeof(V)==12 && sizeof(Matrix)==48);
+
+// Rasterize in canvas space for visibility and in the ground plane for
+// the shared sun projection. The two planes have different origins.
+template<class Fn> void raster(V a,V b,V c,int n,Fn pixel) {
+    const V u=b-a,v=c-a;
+    const float d=u.x*v.y-u.y*v.x;
+    if (std::abs(d)<.0001f) return;
+    const int x0=std::max(0,int(std::min({a.x,b.x,c.x}))),y0=std::max(0,int(std::min({a.y,b.y,c.y})));
+    const int x1=std::min(n-1,int(std::max({a.x,b.x,c.x}))),y1=std::min(n-1,int(std::max({a.y,b.y,c.y})));
+    const float inv=1/d;
+    for (int y=y0;y<=y1;++y) for (int x=x0;x<=x1;++x) {
+        const float dx=x+.5f-a.x,dy=y+.5f-a.y;
+        const float s=(dx*v.y-dy*v.x)*inv,t=(dy*u.x-dx*u.y)*inv;
+        if (s>=0 && t>=0 && s+t<=1) pixel(x,y,s,t,a.z+s*u.z+t*v.z);
+    }
+}
+constexpr float lift=.61566148f,down=.78801075f;
+struct Camera {
+    V right,away;
+    float scale,cx,cy,span;
+    V normal(V v) const {return {right.dot(v),-away.dot(v),v.z};}
+    float height(float z) const {return std::max(0.f,(z+.033f)*scale*span);}
+    V project(V p,float n) const {
+        const float y=away.dot(p);
+        return {(cx+right.dot(p)*scale)*n,(cy-(down*y+lift*p.z)*scale)*n,lift*y-down*p.z};
+    }
+    V foot(V p,const F& f,int side) const {
+        return {side*.5f+(cx-f.ax/f.n+right.dot(p)*scale)*span,
+                side*.5f+(cy-f.ay/f.n-down*away.dot(p)*scale)*span,height(p.z)};
+    }
+};
+SDL_Color nh(V n,float height) {
+    return {byte(.5f+.5f*n.x),byte(.5f+.5f*n.y),byte(.5f+.5f*n.z),byte(height/64)};
+}
+struct Spot {int x,y;SDL_Color light;};
+struct Patch {int group;float x,y;vector<Spot> points;};
+struct Layer {
+    F base;
+    vector<float> depth;
+    vector<Patch> patches;
+};
+struct Track {
+    vector<Uint16> objects;
+    vector<Matrix> poses;
+    void load(const Bank& b,const string& prefix,int ticks) {
+        objects=b.read<Uint16>(prefix+"/objects","<u2");
+        poses=b.read<Matrix>(prefix+"/matrices","<f4");
+        need(poses.size()==ticks*objects.size(),prefix+" track");
+    }
+    void apply(vector<Transform>& t,int tick) const {
+        for (std::size_t i=0;i<objects.size();++i) t.at(objects[i]).set(poses.at(tick*objects.size()+i));
+    }
+};
+}
+
+struct YardSample::Data {
+    Camera camera{};
+    Track work,fan;
+    vector<V> pos,norm;
+    vector<Uint16> object,material;
+    vector<Tri> faces;
+    vector<Finish> finishes;
+    vector<Transform> transforms;
+    vector<Vertex> projected;
+    vector<float> depth;
+    vector<float> beacon,entrance;
+    vector<vector<Lamp>> rig;
+    std::map<int,Lamp> arcs;
+    Layer layers[3];
+
+    static void shadow(F& f,const Camera& cam,vector<V> points,const vector<Tri>& tris) {
+        const int n=int(std::ceil(f.span));
+        f.columns.resize(n*n);
+        for (auto& p:points) p=cam.foot(p,f,n);
+        for (auto tr:tris) raster(points[tr.i],points[tr.j],points[tr.k],n,[&](int x,int y,float,float,float z) {
+            auto& cell=f.columns[y*n+x];
+            const auto low=Uint8(std::floor(z)),high=Uint8(std::ceil(z));
+            if (!cell.high || low<cell.low) cell.low=low;
+            cell.high=std::max(cell.high,high);
+        });
+    }
+    // The study uses sparse isolated local responses only. Never composite
+    // a daylight beauty pass, or a captured crane silhouette, onto the game.
+    void patch(const Bank& b,Layer& layer,int tick,const string& lamp,F::Socket origin) {
+        const int n=layer.base.n;
+        const auto prefix=std::to_string(n)+"/local/Night/"+std::to_string(tick)+"/"+lamp+"/";
+        vector<V> sum(n*n);
+        for (string part:{"Surface","Floor","Lens","Glow"}) {
+            auto r=b.read<Uint16>(prefix+part+".R","<f2",n);
+            auto g=b.read<Uint16>(prefix+part+".G","<f2",n);
+            auto blue=b.read<Uint16>(prefix+part+".B","<f2",n);
+            for (int j=0;j<n*n;++j) sum[j]=sum[j]+V{half(r[j]),half(g[j]),half(blue[j])};
+        }
+        auto& patch=layer.patches.emplace_back(Patch{origin.group,origin.x,origin.y,{}});
+        for (int j=0;j<n*n;++j) {
+            const V s=sum[j];
+            if (s.x+s.y+s.z>.0005f) patch.points.push_back({j%n,j/n,rgb(s,Uint8(origin.group),.4f)});
+        }
+    }
+
+    void loadShell(const Bank& b,const Node& view,Layer& layer) {
+        auto& f=layer.base;
+        f.n=view.at("size").integer();
+        const int n=f.n;
+        f.cols=f.rows=4;f.rect={0,0,n,n};f.span=camera.span;f.maxZ=64;
+        f.ax=view.at("anchor")[0].number();f.ay=view.at("anchor")[1].number();
+        const string stem=std::to_string(n)+"/shell/";
+        auto get=[&](const string& name){return b.read<Uint16>(stem+name,"<f2",n);};
+        const auto alpha=get("Coverage"),z=get("World.Z"),d=get("Depth"),team=get("Team");
+        const auto r=get("BaseColor.R"),g=get("BaseColor.G"),blue=get("BaseColor.B");
+        const auto x=get("Normal.X"),y=get("Normal.Y"),nz=get("Normal.Z");
+        const auto sky=get("Occlusion.Sky"),rough=get("Roughness"),metal=get("Metalness");
+        const auto er=get("Emission.R"),eg=get("Emission.G"),eb=get("Emission.B");
+        const auto group=b.read<Uint8>(stem+"Lamp.ID","|u1",n);
+        layer.depth.resize(n*n);
+        f.atlas.resize(4*n*n);
+        for (int i=0;i<n*n;++i) {
+            layer.depth[i]=half(alpha[i])>.5f?half(d[i]):10000.f;
+            if (!alpha[i]) continue;
+            const int j=i+n*(i/n);
+            f.atlas[j]=rgb({half(r[i]),half(g[i]),half(blue[i])},byte(half(alpha[i])));
+            f.atlas[j+n]=nh(camera.normal({half(x[i]),half(y[i]),half(nz[i])}),camera.height(half(z[i])));
+            f.atlas[j+2*n*n]={byte(half(sky[i])),byte(half(rough[i])),byte(half(metal[i])),byte(half(team[i]))};
+            f.atlas[j+2*n*n+n]=rgb({half(er[i]),half(eg[i]),half(eb[i])},group[i]);
+        }
+        const auto& rigData=b.root.at("metadata").at("rig");
+        for (const auto& s:rigData.at("static").elements) f.sockets.push_back(Lamp(s).s);
+        for (const auto& vent:rigData.at("vents").elements) {
+            const auto p=vec(vent.at("relative")),v=vec(vent.at("direction"));
+            f.emitters.push_back({1,p.x,p.y,p.z,v.x,v.y,v.z,vent.at("gain").number()});
+        }
+        patch(b,layer,394,"Entrance",f.sockets.front());
+        patch(b,layer,394,"Beacon",rig.at(394).at(1).s);
+        for (int tick:{367,394,447}) patch(b,layer,tick,"Weld",arcs.at(tick).s);
+    }
+    explicit Data(const Bank& b) {
+        const auto& m=b.root.at("metadata");
+        const auto& sockets=m.at("rig");
+        const auto& basis=sockets.at("basis");
+        const auto& p=m.at("projection");
+        const float canvas=m.at("canvas").number();
+        camera={{basis[0].number(),basis[1].number(),0},{basis[2].number(),basis[3].number(),0},
+                std::hypot(p[0][0].number(),p[0][1].number())/canvas,
+                p[0][3].number()/canvas,p[1][3].number()/canvas,m.at("span").number()};
+        const auto& clock=m.at("clock");
+        for (auto& x:clock.at("beacon").at("curve").elements) beacon.push_back(x.number());
+        for (auto& x:clock.at("entrance").at("curve").elements) entrance.push_back(x.number());
+        for (const auto& pose:sockets.at("rig").elements) {
+            auto& lights=rig.emplace_back();
+            for (const auto& s:pose.elements) lights.emplace_back(s);
+        }
+        for (const auto& [tick,s]:sockets.at("arc").fields) arcs.emplace(std::stoi(tick),Lamp(s));
+        need(beacon.size()==60 && entrance.size()==38 && rig.size()==720 && arcs.size()==96,"clock tracks");
+        for (auto& f:m.at("mesh").at("materials").elements) {
+            finishes.push_back({rgb(vec(f.at("rgb")),255),
+                {223,byte(f.at("roughness").number()),byte(f.at("metallic").number()),byte(f.at("paint").number())},
+                rgb(vec(f.at("em")),Uint8(f.at("group").integer()))});
+        }
+        transforms.resize(m.at("mesh").at("objects").elements.size());
+        pos=b.read<V>("mesh/position","<f4");norm=b.read<V>("mesh/normal","<f4");
+        object=b.read<Uint16>("mesh/object","<u2");material=b.read<Uint16>("mesh/material","<u2");
+        faces=b.read<Tri>("mesh/indices","<u4");
+        projected.resize(pos.size());
+        work.load(b,"work",720);fan.load(b,"fan",60);
+        const auto points=b.read<V>("caster/position","<f4");
+        const auto tris=b.read<Tri>("caster/indices","<u4");
+        for (int i=0;i<3;++i) loadShell(b,m.at("views")[i],layers[i]);
+        shadow(layers[0].base,camera,points,tris);
+        for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
+    }
+
+    void compose(F& f,const Layer& base,int tick,int rotor,bool hybrid) {
+        const int n=f.n;
+        const auto& lamps=rig.at(tick);
+        for (const auto& l:lamps) f.sockets.push_back(l.s);
+        auto weld=arcs.find(tick);
+        if (weld!=arcs.end()) {
+            f.sockets.push_back(weld->second.s);
+            f.emitters.push_back(weld->second.source);
+        }
+        work.apply(transforms,tick);
+        fan.apply(transforms,rotor);
+        depth=base.depth;
+        const int side=int(std::ceil(f.span));
+        // An open hook above the apron casts at its own height, not a solid
+        // column reaching the floor. Keep these samples out of World.
+        vector<Uint8> high(side*side);
+        for (std::size_t i=0;i<pos.size();++i) {
+            const auto& m=transforms[object[i]];
+            const V p=m.matrix.point(pos[i]);
+            projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
+            const auto q=camera.foot(p,f,side);
+            const int x=int(q.x),y=int(q.y);
+            if (x>=0 && y>=0 && x<side && y<side && q.z>f.columns[y*side+x].high+1) {
+                auto& h=high[y*side+x];
+                h=std::max(h,Uint8(std::ceil(q.z)));
+            }
+        }
+        for (int i=0;i<side*side;++i) if (high[i])
+            f.moving.push_back({Uint16(i%side),Uint16(i/side),high[i],high[i]});
+        for (auto t:faces) {
+            const auto& mat=finishes[material[t.i]];
+            const auto& a=projected[t.i];const auto& b=projected[t.j];const auto& c=projected[t.k];
+            raster(a.pos,b.pos,c.pos,n,[&](int x,int y,float u,float v,float z) {
+                auto& old=depth[y*n+x];
+                if (z>=old) return;
+                old=z;
+                const float w=1-u-v;
+                const int i=2*y*n+x;
+                f.atlas[i]=mat.paint;
+                f.atlas[i+n]=nh((a.normal*w+b.normal*u+c.normal*v).unit(),a.height*w+b.height*u+c.height*v);
+                f.atlas[i+2*n*n]=mat.orm;
+                f.atlas[i+2*n*n+n]=mat.glow;
+            });
+        }
+        if (!hybrid) return;
+        const auto apply=[&](const Patch& patch,const F::Socket& lamp) {
+            const int dx=int(std::round((lamp.x-patch.x)*n/f.span)),dy=int(std::round((lamp.y-patch.y)*n/f.span));
+            for (auto& spot:patch.points) {
+                const int x=spot.x+dx,y=spot.y+dy;
+                if (x<0 || y<0 || x>=n || y>=n) continue;
+                const int i=2*y*n+x;
+                if (!f.atlas[i].a) continue;
+                auto& emission=f.atlas[i+2*n*n+n];
+                if (emission.a!=patch.group && (emission.r || emission.g || emission.b)) continue;
+                // A moving crane can pass in front of a source. Don't
+                // project its local response onto the top of the crane.
+                if (f.atlas[i+n].a*64.f/255>lamp.z+7 && patch.group==4) continue;
+                emission=spot.light;
+            }
+        };
+        apply(base.patches[0],f.sockets[0]);
+        apply(base.patches[1],lamps[1].s);
+        if (weld!=arcs.end()) {
+            const auto& s=weld->second.s;
+            const auto distance=[&](const Patch& p){return std::hypot(p.x-s.x,p.y-s.y);};
+            const auto best=std::min_element(base.patches.begin()+2,base.patches.end(),
+                [&](const Patch& a,const Patch& b){return distance(a)<distance(b);});
+            apply(*best,s);
+        }
+    }
+};
+void YardSample::mount(const std::filesystem::path& path) {
+    const auto start=SDL_GetTicksNS();
+    data=std::make_shared<Data>(Bank(path));
+    std::printf("R1-B loaded ConstructionYard-T69 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
+                data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
+}
+void YardSample::controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs& args) const {
+    const auto tick=std::int64_t(age*4.8+2e-6);
+    args.gates[2]=night*data->beacon[(tick%120)/2];
+    args.gates[3]=powered?data->entrance[(tick%76)/2]:0.f;
+    args.gates[4]=!inhibit && data->arcs.contains(pose)?1.f:0.f;
+}
+Materials::Frame YardSample::frame(int tier,int pose,int rotor,bool hybrid) {
+    const auto name=string(hybrid?"T69/H/":"T69/R/")+std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
+    for (auto i=frames.begin();i!=frames.end();++i) if ((*i)->name==name) {
+        frames.splice(frames.begin(),frames,i);
+        return frames.front();
+    }
+    auto& base=data->layers[tier];
+    auto f=std::make_shared<F>(base.base);
+    f->name=name;
+    data->compose(*f,base,pose,rotor,hybrid);
+    frames.push_front(f);
+    std::size_t bytes=0;
+    for (auto& entry:frames) bytes+=Materials::cost(entry);
+    while (frames.size()>1 && (frames.size()>4 || bytes>Materials::budget/2)) {
+        bytes-=Materials::cost(frames.back());
+        frames.pop_back();
+    }
+    return f;
+}
+}

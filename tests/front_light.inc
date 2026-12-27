@@ -450,7 +450,8 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
 void reviewYard(SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     namespace lens=wi::basin::ui;
-    const auto root=std::filesystem::path("R1-"+std::to_string(SDL_GetPerformanceCounter()));
+    const bool current=lens::Relight::yardB;
+    const auto root=std::filesystem::path((current?"R1B-":"R1-")+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"R1 review folder");
     SDL_SetRenderVSync(r,0);
     for (auto mode:{lens::YardStudy::realtime,lens::YardStudy::hybrid}) {
@@ -475,6 +476,16 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                         label,key.c_str(),yc.work*2+yc.half,c.studyYards,c.arcs,c.studyHalos,c.decodes,lighting.rejected());
             check(*frozen==w && c.studyYards==2 && !lighting.rejected(),"R1 missing sample or changed world");
             if (expected>=0) check(c.arcs==expected,"R1 unexpected source count");
+            if (current) {
+                std::printf("T69 %s %s work=%d rotor=%d vents=%d beacon=%.5f entrance=%.5f explicit=%d moving=%d\n",
+                            label,key.c_str(),c.work,c.rotor,c.vents,c.beacon,c.entrance,c.explicitArcs,c.intervals);
+                check(c.vents==6 && c.explicitArcs==c.arcs && c.casters>=2 && c.intervals>0,"T69 incomplete site");
+                if (key=="day") check(c.beacon==0,"T69 day beacon");
+                if (key=="pulse-2") check(c.entrance==1 && c.rotor==2,"T69 age");
+                if (key=="pulse-76") check(std::abs(c.entrance-.16f)<.001f,"T69 entrance period");
+                if (key=="pulse-120") check(c.beacon>.99f && !c.rotor,"T69 beacon period");
+                if (key=="outage") check(!c.entrance,"T69 entrance backup");
+            }
         };
         w.light={1,0};
         const auto start=SDL_GetTicksNS();
@@ -504,12 +515,29 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             advance(n);
             const auto yc=lens::YardClock::at(w,*w.get(id),v.subTick);
             check(yc.work*2+yc.half==n,"R1 clock drift");
-            if (!(n%2) || n==375 || n==425 || n==427)
+            if (current) {
+                const bool live=(n>=362 && n<=409) || (n>=428 && n<=475);
+                if (!(n%4) || n==361 || n==362 || n==367 || n==394 || n==409 || n==410 ||
+                    n==427 || n==447 || n==475 || n==477) sample("motion-"+std::to_string(n),live?2:0);
+                else f.draw(r);
+                const auto c=lighting.counts();
+                check(c.work==n && c.rotor==n%60 && c.explicitArcs==(live?2:0) &&
+                      c.arcs==c.explicitArcs && c.vents==6,"T69 track drift");
+            } else if (!(n%2) || n==375 || n==425 || n==427)
                 sample("motion-"+std::to_string(n));
             if (n==384) {
                 sample("work",2);
                 const int funds=w.team[1].credits;
                 w.team[1].credits=0;sample("no-funds",1);
+                if (current) {
+                    const auto held=lighting.counts();
+                    const auto position=v.subTick;
+                    v.subTick+=.5f;sample("no-funds-fans",1);
+                    const auto next=lighting.counts();
+                    check(next.work==held.work && next.rotor!=held.rotor,"T69 stalled fan");
+                    v.subTick=position;
+                    sample("no-funds-repeat",1);
+                }
                 w.team[1].credits=funds;sample("resumed",2);
                 std::vector<int> loads;
                 for (int side:{1,0}) {
@@ -542,6 +570,8 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 }
             }
             std::sort(times.begin(),times.end());
+            if (current) std::printf("T69 tail %s zoom=%d over33=%d\n",label,zoom,
+                                    int(std::count_if(times.begin(),times.end(),[](double x){return x>100./3;})));
             std::printf("R1 PERF %s zoom=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f decodes=%d\n",
                         label,zoom,times[59],times[113],times[118],times.back(),loads);
         }

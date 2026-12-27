@@ -1,5 +1,6 @@
 #include "basin_view.hpp"
 #include "scene_space.hpp"
+#include "yard_sample.hpp"
 #include "canvas.hpp"
 #include <algorithm>
 #include <cmath>
@@ -103,6 +104,7 @@ struct Relight::Scene {
     Pipeline pipeline;
     Materials bank;
     std::unique_ptr<Materials> study;
+    YardSample sample;
     std::vector<Beam> lenses;
     Sun sun{};
     float night=0,seconds=0;
@@ -270,7 +272,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     if (!scene) scene=std::make_shared<Scene>(r);
     auto& s=*scene;
     if (s.bank.root.empty() && !v.art.audio.empty()) s.bank.scan(v.art.audio.parent_path());
-    if (!s.study && yardStudy!=YardStudy::disabled && !v.art.audio.empty()) {
+    if (!yardB && !s.study && yardStudy!=YardStudy::disabled && !v.art.audio.empty()) {
         s.study=std::make_unique<Materials>();
         s.study->scan(v.art.audio.parent_path()/"r1");
     }
@@ -309,7 +311,8 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     const auto lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
     s.surveying=true;
     if (v.showArt) for (const auto& a:v.world.all) {
-        if (!a.alive() || portable(a.kind) || !s.bank.mounted[a.kind] || !v.world.seen(v.side,a)) continue;
+        if (!a.alive() || portable(a.kind) || (!s.bank.mounted[a.kind] && !(yardB && a.kind==hq)) ||
+            !v.world.seen(v.side,a)) continue;
         const auto p=v.point(a);
         if (p.x-16<lo.x-225 || p.y-16<lo.y-225 || p.x-16>hi.x+225 || p.y-16>hi.y+225) continue;
         object(r,v,a,p.x-16,p.y-16);
@@ -682,7 +685,9 @@ void Relight::sparks(SDL_Renderer* r,const View& v) const {
 }
 bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y,bool preview,
                      const std::function<void()>& crossing) const {
-    if (!scene || !scene->bank.mounted[a.kind]) return false;
+    if (!scene) return false;
+    const bool modern=yardB && !preview && a.kind==hq && a.facing<=0 && a.alive() && 2*a.hp>=a.def().hp;
+    if (!modern && !scene->bank.mounted[a.kind]) return false;
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
     const int state=ruin?2:int(2*a.hp<a.def().hp);
@@ -713,7 +718,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             gate[3]=doorPulse;
     }
     std::string pose="idle";
-    int paidFrame=-1;
+    int paidFrame=-1,workPose=0;
     if (!ruin && a.kind==generator) pose="rotor-"+std::to_string(sample);
     if (!ruin && a.kind==hq) {
         const auto yc=YardClock::at(w,a,v.subTick);
@@ -722,6 +727,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         stalled=work && yc.stalled;
         if (work && !stalled) paidFrame=yc.work*2+yc.half;
         gate[4]=yc.welding()?1.f:0.f;
+        if (modern) {
+            workPose=work?yc.work*2+yc.half:0;
+            scene->sample.controls(age,powered,night,workPose,!work || yc.suppressArc(),args);
+            if (scene->surveying) {
+                scene->stats.beacon=gate[2];scene->stats.entrance=gate[3];
+                scene->stats.rotor=sample%60;scene->stats.work=workPose;
+            }
+        }
         gate[7]=powered && work && !yc.stalled?1.f:0.f;
     }
     if (!ruin && factory(a.kind) && a.n)
@@ -764,10 +777,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const bool candidate=yardStudy!=YardStudy::disabled && scene->study && !preview &&
                          a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
     auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};
-    const bool study=bool(studyFrame);
+    const bool study=modern || bool(studyFrame);
     const bool hybrid=study && yardStudy==YardStudy::hybrid;
-    auto& bank=study?*scene->study:scene->bank;
+    auto& bank=studyFrame?*scene->study:scene->bank;
     auto get=[&](const std::string& action,const std::string& part,int quality) {
+        if (modern) return scene->sample.frame(quality,workPose,sample%60,hybrid);
         auto layer=bank.get(a.kind,state,action,quality,a.facing,part);
         if (!study && !layer && action!="idle") layer=bank.get(a.kind,state,"idle",quality,a.facing,part);
         return layer;
@@ -778,7 +792,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         body=std::move(ready->second.body);front=std::move(ready->second.front);
         scene->pending.erase(ready);
     } else {
-        auto frame=study?studyFrame:get(pose,"",tier);
+        auto frame=studyFrame?studyFrame:get(pose,"",tier);
         if (!frame) return false;
         // Hold all decoded layers until the pass finishes, even across LRU eviction.
         body.push_back(frame);
@@ -841,7 +855,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 if (source==ArcSource::emitter) ++scene->stats.explicitArcs;
                 if (source==ArcSource::nozzle) ++scene->stats.steered;
             }
-            if ((fx.type==0 || fx.type==1) && (!powered || (a.kind!=generator && !gate[7]))) return;
+            if (modern && fx.type==1) ++scene->stats.vents;
+            else if ((fx.type==0 || fx.type==1) && (!powered || (a.kind!=generator && !gate[7]))) return;
             if ((fx.type==2 || fx.type==3) && !state) return;
             if (fx.type==2) fx.gain*=sat(1.5f-2.f*a.hp/a.def().hp);
             if (fx.type==5) {
@@ -860,6 +875,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             if (!scene->pinned.contains(layer.get())) cost+=Materials::cost(layer);
             for (auto fx:layer->emitters) emit(fx);
         }
+        if (modern && !hasArc) std::erase_if(scene->cooling,[&](const Scene::Source& src) {
+            return src.owner==a.id && src.fx.type==4;
+        });
         scene->stats.intervals+=int(site.moving.size());
         site.perimeter();
         // An existing weld light can also locate the nozzle. Do not add
@@ -974,7 +992,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Preserve the hit cue on structures that no longer pass through Art::draw.
     if (!preview && a.id==v.struck && SDL_GetTicks()<v.struckUntil)
         args.sky[3]=.36f;
-    if (study && !hybrid) {
+    if (study && !hybrid && !modern) {
         // Suppress only after socket, neighbour and particle evaluation.
         gate[2]=gate[3]=gate[4]=0;
     }
@@ -1021,7 +1039,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             }
             const auto before=layer->pairBytes;
             ok=layer->draw(r,dest,args,bound,opacity,lower.get());
-            if (lower) bank.accountPair(layer,before);
+            if (lower && !modern) bank.accountPair(layer,before);
         }
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
@@ -1030,7 +1048,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         return ok;
     };
     for (const auto& layer:body) {
-        if (!paint(layer)) { if (!drew) scene->fixtures.resize(first); return drew; }
+        if (!paint(layer)) {
+            if (modern) throw std::runtime_error("R1-B / T69: material rendering failed");
+            if (!drew) scene->fixtures.resize(first);
+            return drew;
+        }
         drew=true;
     }
     if (!preview && !ruin && a.facing>=0 && !frame->thresholds.empty())
