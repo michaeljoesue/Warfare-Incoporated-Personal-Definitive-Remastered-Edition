@@ -206,10 +206,19 @@ def surfaces(i,ix,role,sh,w,span,markers):
   w.put(str(n)+'/depth',np.where(alpha>.5,depth.take(idx),10000).astype('<f4'))
  return dict(basis=[*right[:2],*away[:2]],lamps=lamps,vents=vents,thresholds=thresholds)
 
+def site_editions(records):
+ names=tuple(record["building"] for record in records)
+ for versions in (("T71","T69","T65","T34"),("T01",)*4):
+  if names==tuple(name+"-"+v for name,v in zip(("ConstructionYard","Generator","Barracks","WarFactory"),versions)):
+   return versions
+ raise ValueError("unsupported or mixed four-building study")
+
 def convert(root,lock,output):
  active=doc(lock);page=file_under(root,'ACME-4-Review.html')
  require(digest(page)==active['reviewSha256'],'active selection')
- items=select(read(page),['T71','T69','T65','T34'])
+ items=select(read(page),site_editions(active['buildings']))
+ require(all(not b['issues'] and b['plan']==item['plan'] for b,item in zip(active['buildings'],items,strict=True)), 'invalid R0')
+ require(not output.resolve().is_relative_to(lock.resolve().parent), 'keep output outside R0 evidence')
  require(not output.resolve().is_relative_to(root.resolve()), "keep output outside masters")
  require(len(active['buildings'])==len(items),'incomplete lock')
  markers={i:openings(active['buildings'][i]['building'],active['buildings'][i]['inventory'],lanes)

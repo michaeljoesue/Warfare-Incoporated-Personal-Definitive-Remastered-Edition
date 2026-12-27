@@ -40,9 +40,9 @@ def results(root, program, specimen):
                 ("workingBytes","dedicatedBytes","sharedBytes")},first=first)
 
 
-def collect(root,game=None):
+def collect(root,game=None,specimen="T71"):
     exe=digest((game or root/'game')/'wi_front.exe')
-    runs=[results(root/f'verified/GPU-{i}',exe,"T71") for i in (1,2,3)]
+    runs=[results(root/f'verified/GPU-{i}',exe,specimen) for i in (1,2,3)]
     fields_=("p50","p95","p99","max","pose95")
     regular={}
     for z in (100,150,300):
@@ -63,5 +63,6 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
     parser.add_argument("--game",type=Path)
+    parser.add_argument("--specimen", choices=("T71","T01"), default="T71")
     args = parser.parse_args()
-    print(json.dumps(collect(args.root,args.game), indent=2))
+    print(json.dumps(collect(args.root,args.game,args.specimen), indent=2))

@@ -37,6 +37,7 @@ struct Relight {
     inline static bool specialists=false; // Four locked samples, opt-in only.
     inline static bool yardB=false; // Mount a pinned specimen for either study.
     inline static const char* yardVersion="unloaded";
+    inline static const char* stationVersions="unloaded";
     inline static bool yardC=false; // Continuous hybrid response.
     inline static YardStudy yardStudy=YardStudy::disabled;
     // Isolated comparison controls, never stored in the world or a replay.

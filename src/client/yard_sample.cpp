@@ -29,41 +29,49 @@ void need(bool ok,const string& what) {
     if (!ok) throw std::runtime_error((Relight::yardC? "R1-C: ":"R1-B: ")+what);
 }
 
-// Two pinned specimens for the same experiment, not an interchange format.
+// The verified yard selects a complete study. Never guess a cohort from filenames.
 // Check the entire archive before interpreting even the first length.
 // A re-export, mixed channels, an incomplete ZIP or the reference bank
 // must all fail closed. The normal game doesn't touch this file.
-constexpr std::size_t baselineSize=41084167,currentSize=43352417;
 struct Specimen { const char* asset;std::size_t size;std::string_view sha; };
 constexpr Specimen sites[]{
     {"Generator-T69",1586449,"021f94c8745df5af852ec6b77a185e9ef55e548fa6cd9645838ad2ca0b6c90fa"},
     {"Barracks-T65",2278688,"904e7f967e764dc0f7d364f785c9a05f3340f4f6574a27f4d682d602cb190cff"},
     {"WarFactory-T34",5236879,"a144e132b0e6383628fb485e850d86f1c40b9792fb2aa0e5ec86535e46fe21c5"}
 };
-void checkBuild(string& bytes,const Specimen* site) {
+constexpr Specimen approvedSites[]{
+    {"Generator-T01",1554997,"93fc76220da64a15147b3754a71a71ae4b65dfcae46260a90688565293ba77f2"},
+    {"Barracks-T01",2167510,"70e8bd1a202fa7de7afe0b7202e94963ae19a37f301424f9013b147ce1292df9"},
+    {"WarFactory-T01",5228513,"183ca0c1e8f1c6295b3788ee8ca3af877e35b211845939f0e5a3bc23ea4a4b15"}
+};
+struct Study {
+    Specimen yard;
+    const char* version;
+    const Specimen* stations;
+    const char* versions;
+};
+constexpr Study studies[]{
+    {{"ConstructionYard-T69",41084167,"70a0fa4172b89f0f4772ec2e39b5077104b84dedef00475f0afeda9b973bc2d9"},"T69",nullptr,""},
+    {{"ConstructionYard-T71",43352417,"0063d5dbf084f7e031ac07e009fa7c1bc2b1ab0274f315f768532be97a2a0335"},"T71",sites,"T71 T69 T65 T34"},
+    {{"ConstructionYard-T01",43516767,"34dbffd32ec7c67c0ccc6b26bc11cc84f8a11ef79876bab5731723ae52d685bd"},"T01",approvedSites,"T01 T01 T01 T01"}
+};
+
+string archiveDigest(string& bytes) {
 #ifdef _WIN32
-    constexpr unsigned char expected[]{
-        0x70,0xa0,0xfa,0x41,0x72,0xb8,0x9f,0x0f,0x47,0x72,0xec,0x2e,0x39,0xb5,0x07,0x71,
-        0x04,0xb8,0x4d,0xed,0xef,0x00,0x47,0x5f,0x0a,0xfe,0xda,0x9b,0x97,0x3b,0xc2,0xd9};
-    constexpr unsigned char current[]{
-        0x00,0x63,0xd5,0xdb,0xf0,0x84,0xf7,0xe0,0x31,0xac,0x07,0xe0,0x09,0xfa,0x7c,0x1b,
-        0xc2,0xb1,0xab,0x02,0x74,0xf3,0x15,0xf7,0x68,0x53,0x2b,0xe9,0x7a,0x2a,0x03,0x35};
     unsigned char digest[32]{};
     BCRYPT_ALG_HANDLE api{};
     need(BCryptOpenAlgorithmProvider(&api,BCRYPT_SHA256_ALGORITHM,nullptr,0)==0,"SHA-256 unavailable");
     const auto rc=BCryptHash(api,nullptr,0,reinterpret_cast<PUCHAR>(bytes.data()),ULONG(bytes.size()),digest,32);
     BCryptCloseAlgorithmProvider(api,0);
-    if (site) {
-        constexpr char hex[]="0123456789abcdef";
-        string hash;
-        for (auto value:digest) {hash+=hex[value>>4];hash+=hex[value&15];}
-        need(!rc && hash==site->sha,string(site->asset)+" different version or corrupt channels");
-        return;
-    }
-    need(!rc && std::memcmp(digest,bytes.size()==currentSize?current:expected,32)==0,"different version or corrupt channels in assets/r1b/yard.r1a");
+    need(!rc,"SHA-256 failed");
+    constexpr char hex[]="0123456789abcdef";
+    string hash;
+    for (auto value:digest) {hash+=hex[value>>4];hash+=hex[value&15];}
+    return hash;
 #else
-    (void)bytes;(void)site;
+    (void)bytes;
     need(false,"the locked study requires the Windows build");
+    return {};
 #endif
 }
 
@@ -130,15 +138,26 @@ struct Bank {
     string data,index;
     std::map<string,Entry> entries;
     Node root;
+    const Study* study=nullptr;
     explicit Bank(const std::filesystem::path& file,const Specimen* site=nullptr) {
         std::ifstream in(file,std::ios::binary|std::ios::ate);
         need(bool(in),site?string("missing ")+site->asset:"missing assets/r1b/yard.r1a");
         const auto length=std::streamoff(in.tellg());
         if (site) need(length==std::streamoff(site->size),string(site->asset)+" wrong size or version");
-        else need(length==std::streamoff(baselineSize) || length==std::streamoff(currentSize),"wrong size or version of assets/r1b/yard.r1a");
+        else {
+            bool known=false;
+            for (const auto& item:studies) known|=length==std::streamoff(item.yard.size);
+            need(known,"wrong size or version of assets/r1b/yard.r1a");
+        }
         data.resize(std::size_t(length));
         need(bool(in.seekg(0).read(data.data(),std::streamsize(data.size()))),"short read");
-        checkBuild(data,site);
+        const auto hash=archiveDigest(data);
+        if (site) need(hash==site->sha,string(site->asset)+" different version or corrupt channels");
+        else {
+            for (const auto& item:studies)
+                if (item.yard.size==data.size() && item.yard.sha==hash) study=&item;
+            need(study!=nullptr,"different version or corrupt channels in assets/r1b/yard.r1a");
+        }
         auto word=[&](std::size_t i,int count=4) {
             unsigned n=0;
             for (int j=0;j<count;++j) n|=unsigned(Uint8(data.at(i+j)))<<(j*8);
@@ -157,7 +176,7 @@ struct Bank {
         Reader r{index};
         root=r.parse();
         need(r.pos==index.size() && root.at("asset").value==
-             (site?site->asset:data.size()==currentSize?"ConstructionYard-T71":"ConstructionYard-T69") &&
+             (site?site->asset:study->yard.asset) &&
              root.at("format").value=="r1a.study.1" && root.at("part").value=="yard","study version");
     }
     string decode(const string& key) const {
@@ -890,17 +909,24 @@ struct YardSample::Data {
 void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
     const Bank bank(path);
-    data=std::make_shared<Data>(bank);
+    const auto& study=*bank.study;
+    need(!Relight::specialists || study.stations,"yard edition has no matching stations");
+    auto nextYard=std::make_shared<Data>(bank);
+    decltype(buildings) nextSites{};
     if (Relight::specialists) {
         for (int i=0;i<3;++i) {
-            const auto& src=sites[i];
+            const auto& src=study.stations[i];
             const Bank specimen(path.parent_path()/(string(src.asset)+".r1a"),&src);
-            buildings[i]=std::make_shared<Data>(specimen,true);
-            buildings[i]->warmFans();
-            std::printf("R1-C loaded %s 0 Normal triangles=%zu\n",src.asset,buildings[i]->faces.size());
+            nextSites[i]=std::make_shared<Data>(specimen,true);
+            nextSites[i]->warmFans();
+            std::printf("R1-C loaded %s 0 Normal triangles=%zu\n",src.asset,nextSites[i]->faces.size());
         }
     }
-    Relight::yardVersion=bank.data.size()==currentSize?"T71":"T69";
+    // Publish only once every requested bank has passed integrity and readback.
+    data=std::move(nextYard);
+    buildings=std::move(nextSites);
+    Relight::yardVersion=study.version;
+    Relight::stationVersions=study.versions;
     std::printf("%s loaded ConstructionYard-%s 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
                 Relight::yardC?"R1-C":"R1-B",Relight::yardVersion,data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
 }
@@ -976,7 +1002,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     last={};
     last.cacheBytes=model->cachedBytes;
     if (site>=0) pose=model->doorKey.at(pose);
-    const auto name=string(site<0?Relight::yardVersion:sites[site].asset)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
+    const auto name=string(Relight::yardVersion)+"/"+std::to_string(site)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
     const auto& base=model->layers[tier];
     if (reference) {
