@@ -68,7 +68,7 @@ function Invoke-YardReview([string]$dir,[string]$file,[string]$arg,[string]$expe
     $result|Where-Object {$_ -match 'loaded|PERF|driver=|tail '}
     $count=if ($arg.StartsWith('--r1c-')) {3} else {6}
     if (@($result|Where-Object {$_ -match '^R1 PERF '}).Count -ne $count) {throw 'Missing benchmark'}
-    if ($arg.StartsWith($prefix) -and !($result -match 'T(69|71) hybrid motion-477 .*explicit=0')) {throw 'Missing yard evidence'}
+    if ($arg.StartsWith($prefix) -and !($result -match 'T(01|69|71) hybrid motion-477 .*explicit=0')) {throw 'Missing yard evidence'}
 }
 try {
     foreach ($case in $Cases) {

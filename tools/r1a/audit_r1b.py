@@ -38,7 +38,7 @@ def check(folder, expected):
     run = json.loads((folder / "run.json").read_text("utf-8-sig"))
     require(run["exit"] == 0 and run["exe"].lower() == expected, folder)
     log = (folder / "result.txt").read_text("utf-8-sig").splitlines()
-    versions = [v for v in ("T69", "T71") if any("loaded ConstructionYard-"+v+" " in line for line in log)]
+    versions = [v for v in ("T69", "T71", "T01") if any("loaded ConstructionYard-"+v+" " in line for line in log)]
     require(len(versions) == 1, "wrong study")
     version = versions[0]
     continuous = run["option"].startswith("--r1c-")

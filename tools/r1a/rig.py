@@ -18,7 +18,7 @@ def json_constant(text, prefix):
 def validated_proxy(data, mapped, mapping, version):
     if sha(data) == mapped["sha256"]:
         return mapped
-    # Legacy T71 only. Locally pinned inputs must also pass the node-by-node checks below.
+    # Only individually pinned studies can reach the node-by-node checks below.
     from calibration import proxy_size
     count = proxy_size(version, sha(mapping), mapped["sha256"], sha(data))
     glb = json.loads(data[20:20+int.from_bytes(data[12:16], "little")])
@@ -31,7 +31,7 @@ def validated_proxy(data, mapped, mapping, version):
                 all(spec["rest"][k] == node.get(k, default) for k, default in
                     (("translation",[0]*3), ("rotation",[0,0,0,1]), ("scale",[1]*3))), "proxy correspondence")
         rebound.append(dict(spec, sourceMesh=i))
-    print("T71 in-memory proxy binding verified", len(rebound), flush=True)
+    print(version, "in-memory proxy binding verified", len(rebound), flush=True)
     return dict(mapped, nodes=rebound, sha256=sha(data))
 
 

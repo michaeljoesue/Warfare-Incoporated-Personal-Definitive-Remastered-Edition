@@ -9,7 +9,7 @@ from unittest.mock import patch
 from bank import sha
 from calibration import openings, yard_release
 from rig import validated_proxy
-from sites import T
+from sites import T, site_editions
 from lock_r0 import file_under
 from audit_masters import checked_files
 
@@ -76,6 +76,35 @@ class ProfileTests(unittest.TestCase):
             self.save(openings={"test": dict(item, thresholds=bad)})
             with self.assertRaises(ValueError):
                 openings("test", self.stamp, 2)
+
+    def test_complete_studies_only(self):
+        labels = ["ConstructionYard", "Generator", "Barracks", "WarFactory"]
+        def group(versions):
+            return [dict(building=n+"-"+v) for n,v in zip(labels,versions)]
+        legacy = ("T71", "T69", "T65", "T34")
+        current = ("T01",)*4
+        for editions in (current,legacy):
+            self.assertEqual(site_editions(group(editions)), editions)
+        for versions in (current[:2], ("T01",)+legacy[1:], ("T02",)*4):
+            with self.assertRaisesRegex(ValueError,"mixed"):
+                site_editions(group(versions))
+        with self.assertRaises(ValueError):
+            site_editions(group(current)[::-1])
+
+    def test_t01_explicit_pin_required_even_for_identical_inputs(self):
+        version = "ConstructionYard-T01"
+        item = dict(version=self.tag, previous=self.stamp, mesh=sha(self.raw),
+                    table=sha(self.table), count=1)
+        self.save(yardProxy=item)
+        with self.assertRaises(ValueError):
+            validated_proxy(self.raw, self.mapping, self.table, version)
+        self.save(yardProxyT01=dict(item,version=version), yardBundles={version:self.stamp})
+        self.assertEqual(yard_release(self.stamp),version)
+        self.assertEqual(validated_proxy(self.raw,self.mapping,self.table,version)["nodes"][0]["sourceMesh"],0)
+        with self.assertRaises(ValueError):
+            validated_proxy(self.raw,self.mapping,self.table+b"x",version)
+        with self.assertRaises(ValueError):
+            validated_proxy(self.raw,self.mapping,self.table,self.tag)
 
     def test_source_boundaries(self):
         self.assertEqual(T.shape, (3,3))

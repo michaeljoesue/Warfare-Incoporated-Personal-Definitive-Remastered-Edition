@@ -13,6 +13,12 @@ if (Test-Path -LiteralPath $root) {throw 'Select a fresh output directory'}
 if ($root.StartsWith("$bin\",[StringComparison]::OrdinalIgnoreCase)) {throw 'Keep evidence outside the game'}
 $null=New-Item -ItemType Directory -Path $root
 $prefix='--r1c-sites-'
+$generator='Generator-T69.r1a'
+$barracks='Barracks-T65.r1a'
+if(Test-Path -LiteralPath "$bin/assets/r1b/Generator-T01.r1a") {
+    $generator='Generator-T01.r1a'
+    $barracks='Barracks-T01.r1a'
+}
 $prior=@{}
 foreach ($key in 'APPDATA','LOCALAPPDATA','SDL_AUDIO_DRIVER','SDL_VIDEODRIVER','WI_SITES_FILM') {
     $prior[$key]=[Environment]::GetEnvironmentVariable($key)
@@ -79,10 +85,10 @@ try {
                 $null=New-Item -ItemType Directory -Path "$dest/assets/r1b"
                 Copy-Item -LiteralPath $exe,"$bin/SDL3.dll" -Destination $dest
                 Copy-Item -LiteralPath "$bin/assets/r1b/yard.r1a" -Destination "$dest/assets/r1b"
-                $target="$dest/assets/r1b/Generator-T69.r1a"
-                if($bad -eq 'version') {Copy-Item -LiteralPath "$bin/assets/r1b/Barracks-T65.r1a" -Destination $target}
+                $target="$dest/assets/r1b/$generator"
+                if($bad -eq 'version') {Copy-Item -LiteralPath "$bin/assets/r1b/$barracks" -Destination $target}
                 if($bad -eq 'channel') {
-                    $content=[IO.File]::ReadAllBytes("$bin/assets/r1b/Generator-T69.r1a")
+                    $content=[IO.File]::ReadAllBytes("$bin/assets/r1b/$generator")
                     $content[130]=$content[130] -bxor 1
                     [IO.File]::WriteAllBytes($target,$content)
                 }

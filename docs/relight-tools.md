@@ -22,13 +22,13 @@ python -B tools/r1a/test_calibration.py
 | 需要做的事 | 工具与额外输入 |
 |---|---|
 | 核对四栋来源和清单 | [audit_masters.py](../quality/audit_masters.py) 只检查 EXR 头。用 [lock_r0.py](../quality/lock_r0.py) 建立 R0 锁时还需实际解码。 |
-| 转换建造厂 | [convert.py](../tools/r1a/convert.py) 支持已验证的 T69、T71 正向完好样件。用 [verify.py](../tools/r1a/verify.py) 独立读回，使用 [test_bundle.py](../tools/r1a/test_bundle.py) 检查缺层、损坏及错版。 |
+| 转换建造厂 | [convert.py](../tools/r1a/convert.py) 支持 T69、T71 和定稿 T01 的正向完好样件。用 [verify.py](../tools/r1a/verify.py) 独立读回，使用 [test_bundle.py](../tools/r1a/test_bundle.py) 检查缺层、损坏及错版。 |
 | 转换发电厂、兵营和车厂 | [sites.py](../tools/r1a/sites.py) 读取与 R1-D 匹配的四栋版本和门位。输出三份独立样件及清单，保留实际运行库。 |
 | 重现原检查 | [R0](../tools/Review-R0.ps1)、[建造厂](../tools/r1a/Review-R1B.ps1)、[四栋](../tools/r1a/Review-Sites.ps1) 需要 PowerShell 7.2 以上、云端生成的 Windows 程序和对应本机运行库。风扇图像复查另需 Node、Playwright、Edge 和校准区域。 |
 
 在实际执行解码的 Python 环境中安装 `OpenEXR==3.3.5` 或使用已有兼容的 3.3 版本。已有独立依赖目录时，可在当前进程的 `PYTHONPATH` 中显式指定。素材根目录由调用者传入。按当前综合检视页锁定版本，不遍历备份目录。先把锁文件写到独立的本机目录，所有输出放在母版目录之外。
 
-以下为 R1-D 版本示例。变量 `ACME_STRUCTURES` 指向指定素材根目录，`R0_LOCK` 指向已校验的 R0 JSON 文件，`RELIGHT_OUT` 指向独立且已存在的本机工作目录。输出子目录必须是新的。
+以下示例对应 #84。复查定稿时，两条版本命令都改用 `T01 T01 T01 T01`，先核对综合检视页，再单独保存新的输入锁与校准表。旧 T07.18 的双楼 T01 不适用。变量 `ACME_STRUCTURES` 指向指定素材根目录，`R0_LOCK` 指向已校验的 R0 JSON 文件，`RELIGHT_OUT` 指向独立且已存在的本机工作目录。输出子目录必须是新的。
 
 ```powershell
 python -B quality/audit_masters.py "$env:ACME_STRUCTURES" T71 T69 T65 T34 --sha
@@ -49,6 +49,7 @@ python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT
 | `format` | 整数 1。仅提供实际需要的分组。 |
 | `yardBundles` | 建造厂版本名到已确认运行库 SHA-256 的映射。历史焊光和投影检查要求唯一对应版本。 |
 | `yardProxy` | 仅供旧 T71 完好态的已校验重绑。字段为 `version`、`table`、`previous`、`mesh`、`count`，分别对应版本、映射文件摘要、原引用摘要、最终遮挡网格摘要和节点数。仍逐一检查节点、轨道、层级与变换。原映射正确时跳过例外。 |
+| `yardProxyT01` | 定稿建造厂完好态的独立复核记录。字段与 `yardProxy` 一致。逐项验证后绑定，不能拿旧版本配置自动回退，受损态不适用。 |
 | `openings` | 以完整版本名为键。每项含清单摘要 `inventory` 及三维点列表 `thresholds`。兵营另含 `dorm`，按近、远两翼给出 Y 向上的两组点。车厂按源世界坐标给出一个门槛点。版本、摘要、数量和坐标都必须匹配。 |
 | `fanRegions` | 按楼型配置 `pivot`、`span`、`centers`、`radial` 和 `wall`。以原始锚点及世界跨度检查构图，以 1024 检视图测量转子中心、内外半径和墙面矩形。只重用已确认相同构图。 |
 
@@ -61,4 +62,4 @@ python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT
 ./tools/r1a/Review-Sites.ps1 -GameDirectory "$env:WI_GAME" -OutputDirectory "$env:RELIGHT_OUT/film" -Cases Film -MeasureMemory
 ```
 
-`Review-R1B.ps1 -R1C` 是旧建造厂入口。普通车队、建造厂错峰、四种建筑同场要分别记录。提交前核对暂存列表，仅发布通用代码、合成反例和公开结论。本机配置、完整检查记录、原始文件、转换包、截图、存档与录像需独立保管。
+`Review-R1B.ps1 -R1C` 是建造厂专项入口。定稿测试的 `audit_r1c_load.py` 需要指定 `--specimen T01`。独立游戏的 `assets/r1b` 中放置 `yard.r1a`、`Generator-T01.r1a`、`Barracks-T01.r1a` 和 `WarFactory-T01.r1a`。普通车队、建造厂错峰、四种建筑同场要分别记录。提交前核对暂存列表，仅发布通用代码、合成反例和公开结论。本机配置、完整检查记录、原始文件、转换包、截图、存档与录像需独立保管。

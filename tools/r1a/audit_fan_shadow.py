@@ -8,10 +8,11 @@ from bank import Bank
 import numpy as np
 from hashlib import sha256
 from calibration import yard_release
-if yard_release(sha256(Path(sys.argv[1]).read_bytes()).hexdigest()) != "ConstructionYard-T71":
+release=yard_release(sha256(Path(sys.argv[1]).read_bytes()).hexdigest())
+if release not in ("ConstructionYard-T71","ConstructionYard-T01"):
     raise ValueError("wrong input")
 b=Bank(Path(sys.argv[1]));m=b.meta;rig=m['rig']; get=b.get
-assert m["asset"]=="ConstructionYard-T71" and m["levels"]==[256,512,1024]
+assert m["asset"]==release and m["levels"]==[256,512,1024]
 
 
 cam=np.array(m["projection"],dtype='f');axis=np.array(rig['basis'],dtype='f').reshape(2,2);n=m["canvas"]

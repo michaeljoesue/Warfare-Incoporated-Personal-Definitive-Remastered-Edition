@@ -25,7 +25,7 @@ def sources(root, lock):
     versions = [b["building"].rsplit("-", 1)[-1] for b in registry["buildings"]]
     item = select(read(page), versions)[0]
     locked = registry["buildings"][0]
-    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71"), "unknown yard study")
+    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01"), "unknown yard study")
     folder = root/item["path"]
     require(folder.resolve() == folder, "redirected source")
     inv = file_under(folder, "Master/SHA256SUMS.txt")

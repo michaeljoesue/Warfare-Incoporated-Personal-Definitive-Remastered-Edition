@@ -47,7 +47,7 @@ def check_controls(root, lock, bundle):
                 reject(lambda: check_levels(bank, None), "pivot")
             bank.meta, bank.arrays = meta, arrays
     folder, _, frozen, _ = sources(root, lock)
-    if frozen["building"] == "ConstructionYard-T71":
+    if frozen["building"] in ("ConstructionYard-T71", "ConstructionYard-T01"):
         from rig import validated_proxy
         from convert import file_under
         roles = json.loads(file_under(folder,"Master/Relight/Index.json").read_text("utf-8-sig"))["roles"]
@@ -63,7 +63,7 @@ def check_controls(root, lock, bundle):
             expected = proxy_size(version, sha(table), original["sha256"], sha(proxy))
             result = validated_proxy(proxy,original,table,version)
             require(result["sha256"] != original["sha256"] and len(result["nodes"])==expected,
-                    "T71 exception no longer applicable")
+                    "proxy exception no longer applicable")
             reject(lambda: validated_proxy(proxy[:-1],original,table,version), "unknown occlusion")
             reject(lambda: validated_proxy(proxy,original,table+b" ",version), "unknown occlusion")
             reject(lambda: validated_proxy(proxy,original,table,"ConstructionYard-T69"), "unknown occlusion")
