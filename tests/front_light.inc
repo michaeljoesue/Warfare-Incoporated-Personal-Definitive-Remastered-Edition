@@ -45,7 +45,11 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         check(!f.renderPanel && !Front(root).review.options.on(O::NightFill) &&
               *untouched==view.world && tape==view.tape.size() && prefs==f.prefs,"R2 settings isolation");
         key(f,SDLK_F8,SDL_KMOD_CTRL);key(f,SDLK_D);key(f,SDLK_ESCAPE);
-        check(!f.review.options.off && Front(root).prefs==prefs,"R2 reset");
+        check(!f.review.options.off && !Front(root).review.options.off && Front(root).prefs==prefs,"R2 reset");
+        // Read back a damaged switch file, then remove only this trial's file.
+        std::ofstream(root/"render.ini",std::ios::trunc)<<"WI-RENDER-1 18446744073709551615";
+        check(!Front(root).review.options.off && Front(root).prefs==prefs,"R2 reject unknown flags");
+        check(fs::remove(root/"render.ini"),"R2 trial cleanup");
         f.renderTab=0;f.renderRow=0;
         std::printf("R2 panel=ok reference=ok persistence=ok commands=unchanged\n");
     }

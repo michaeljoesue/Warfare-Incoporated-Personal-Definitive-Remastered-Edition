@@ -125,6 +125,11 @@ void Front::panelEvent(const SDL_Event& e) {
             renderNote="PACK MISSING OR INVALID   /   UNCHANGED";
             if (!studyNumber() && switchStudy(2)) renderNote="YARD ONLY   /   FOUR PACK UNAVAILABLE";
         } else renderNote="ACTIVE FOR THIS RUN";
+        if (window) {
+            const auto title=std::string("WI  /  Copper Crossing    R2   ")+
+                (Relight::specialists?Relight::stationVersions:Relight::yardB?Relight::yardVersion:"Base");
+            SDL_SetWindowTitle(window,title.c_str());
+        }
     } else if (id==Shadows) review.shadows=basin::ui::nextLighting(review.shadows);
     else if (id==Quality) o.tier=(o.tier+1)%4;
     else if (id==Guide) o.guides=!o.guides;
@@ -164,7 +169,10 @@ void Front::panelDraw(SDL_Renderer* renderer) {
         if (!available(*this,id)) return "--";
         bool value=false;
         switch(id) {
-            case Period:return field->world.light.minutes?"CYCLE":"FIXED";
+            case Period:{
+                const char* label[]{"DAWN","DAY","DUSK","NIGHT"};
+                return field->world.light.minutes?"CYCLE":label[field->world.light.start%4];
+            }
             case Cycle:return to_string(field->world.light.minutes)+" MIN";
             case BiomeChoice:return basin::ui::terrainName(field->biome);
             case Quality:return levels[o.tier];
@@ -236,7 +244,10 @@ void Front::monitor(SDL_Renderer* renderer) {
         "   SITES "+to_string(stats.sites)+"   DECODES "+to_string(stats.decodes)+"   UPLOAD "+
         to_string(stats.stampBytes/1024)+" KIB",0x96d7cc);
     if (!sorted.empty()) {
-        auto ms=[&](int p){return to_string(sorted[(sorted.size()*p-1)/100]/100)+" x0.1MS";};
+        auto ms=[&](int p){
+            const int tenths=sorted[(sorted.size()*p-1)/100]/100;
+            return to_string(tenths/10)+"."+to_string(tenths%10)+" MS";
+        };
         c.label(30,129,"P95 "+ms(95)+"   P99 "+ms(99)+"   >33.3MS "+
             to_string(sorted.end()-std::upper_bound(sorted.begin(),sorted.end(),33300)),0xf2d599);
     }
