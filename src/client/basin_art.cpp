@@ -253,13 +253,15 @@ void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool gl
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
     if (glow || buildFade<1) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain));
     const bool premult=buildFade<1 && plain==SDL_BLENDMODE_BLEND_PREMULTIPLIED;
-    if (premult) wi::ui::require(SDL_SetTextureColorModFloat(texture,buildFade,buildFade,buildFade));
+    const bool tint=premult || actorLight[0]!=1 || actorLight[1]!=1 || actorLight[2]!=1;
+    const float scale=premult?buildFade:1.f;
+    if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,scale*actorLight[0],scale*actorLight[1],scale*actorLight[2]));
     if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,
         plain==SDL_BLENDMODE_BLEND?SDL_BLENDMODE_ADD:SDL_BLENDMODE_ADD_PREMULTIPLIED));
     if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,buildFade));
     const bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
     if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,1));
-    if (premult) wi::ui::require(SDL_SetTextureColorModFloat(texture,1,1,1));
+    if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,1,1,1));
     if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
     wi::ui::require(drawn);
 }

@@ -150,13 +150,14 @@ struct SunMap {
         return std::lerp(.62f*c.opacity+.095f*near,
                          .25f*c.opacity+.125f*near+.0625f*far,std::min(1.f,z/26.f));
     }
-    float shade(int id,float x,float y,float z) const {
+    float shade(int id,float x,float y,float z,bool self=true,bool others=true) const {
         const int k=index(x,y,z);
         if (k<0) return 0;
         auto& b=data[k];
+        if (b.id==id?!self:!others) return 0;
         return b.z>z+(b.id==id?4.f:1.f) ? b.opacity:0;
     }
-    void receive(const Site& s,LightArgs& args,bool fine=false) const {
+    void receive(const Site& s,LightArgs& args,bool fine=false,bool self=true,bool others=true) const {
         if (data.empty()) return;
         // A float represents all 24-bit integers exactly. Store four adjacent
         // 6-bit coverage samples per lane for the 32x32 receiver. Both modes
@@ -168,7 +169,7 @@ struct SunMap {
                 const int x=s.left+(2*(bx*taps+i)+1)*s.size/128,y=s.top+(2*(by*taps+j)+1)*s.size/128;
                 const int z=s.at(x,y);
                 if (z<0) continue;
-                sum+=shade(s.id,x+.5f,y+.5f,float(z));total+=1;
+                sum+=shade(s.id,x+.5f,y+.5f,float(z),self,others);total+=1;
             }
             if (sum>0) args.team[3]=fine?2.f:1.f;
             if (fine) {

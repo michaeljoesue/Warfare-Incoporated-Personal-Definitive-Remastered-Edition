@@ -150,7 +150,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         const float elapsed=float(now-previous)/1e9f;
         front.advanceClock(now-previous,speed,debt,[&]{audio.observe(front);});
         previous=now;
-        if (front.page==Page::field && (SDL_GetWindowFlags(window.get())&SDL_WINDOW_FULLSCREEN) &&
+        if (!front.renderPanel && front.page==Page::field && (SDL_GetWindowFlags(window.get())&SDL_WINDOW_FULLSCREEN) &&
             (SDL_GetWindowFlags(window.get())&SDL_WINDOW_MOUSE_FOCUS)) {
             auto& view=*front.field;
             (view.playback?*view.playback:view).glide(std::min(.1f,elapsed));

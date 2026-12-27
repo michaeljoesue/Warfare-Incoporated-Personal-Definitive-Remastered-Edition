@@ -1,4 +1,5 @@
 #include "front.hpp"
+#include "render_panel.inc"
 #include <fstream>
 #include <algorithm>
 #include <set>
@@ -75,6 +76,11 @@ Front::Front(std::filesystem::path where):folder(std::move(where)) {
     std::ifstream file(folder/"front.ini");
     Prefs p;
     if (parse(file,p)) prefs=p;
+    std::ifstream display(folder/"render.ini");
+    std::uint64_t bits;
+    std::string name,extra;
+    if (display>>name>>bits && name=="WI-RENDER-1" && !(bits&~basin::ui::R2::permanent) && !(display>>extra))
+        review.options.off=bits;
 }
 void Front::storePrefs() {
     try {
@@ -180,7 +186,8 @@ std::vector<std::string> Front::menu() const {
                "WINDOW SIZE   /   "+to_string(real[0])+" X "+to_string(real[1]),
                "INTERFACE SIZE   /   "+(prefs.size?to_string(prefs.size)+"%":std::string("AUTOMATIC")),
                std::string("ALWAYS SHOW HP BARS   /   ")+(prefs.alwaysBars?"ON":"OFF"),
-               std::string("LIGHTING   /   ")+basin::ui::modeLabel(prefs.lighting)}; break;
+               std::string("LIGHTING   /   ")+basin::ui::modeLabel(prefs.lighting),
+               "T07   /   RENDERING     CTRL F8"}; break;
         }
         case Page::sound: {
             const char* names[]{"MASTER","INTERFACE","BATTLE","ORDERS","ALERTS","MUSIC"};
@@ -200,6 +207,7 @@ void Front::settings(int i) {
         if (i<3) { visit(i==0?Page::video:i==1?Page::sound:Page::keys); return; }
         prefs.speed=prefs.speed==8?1:prefs.speed*2;
     } else if (page==Page::video) {
+        if (i==5) { openPanel(); return; }
         if (i==4) prefs.lighting=basin::ui::nextLighting(prefs.lighting);
         else if (i==3) prefs.alwaysBars=!prefs.alwaysBars;
         else if (i==2) {

@@ -48,10 +48,10 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
     const SDL_FRect visible{from.x,from.y,to.x-from.x,to.y-from.y};
     const bool packed=v.lighting7.terrain(c.r,v,true);
-    bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,packed);
+    bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,packed,v.lighting7.options.ground());
     if (packed) {
         wi::ui::require(v.lighting7.terrain(c.r,v,false));
-        if (!ok) ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,false);
+        if (!ok) ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,false,v.lighting7.options.ground());
     }
     wi::ui::require(ok);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
@@ -263,7 +263,14 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
     const auto& w=v.world;
-    const Color color=factionColor[v.world.banner[a.side]];
+    Color color=factionColor[v.world.banner[a.side]];
+    if (portable(a.kind)) {
+        auto shade=[&](int i) {
+            const int shift=16-8*i;
+            return Uint32(std::min(255.f,actorLight[i]*float((color>>shift)&255)))<<shift;
+        };
+        color=shade(0)|shade(1)|shade(2);
+    }
     const float widthPx=a.def().w*32.f;
     const float mid=x+widthPx*.5f;
     v.art.beat=v.subTick;
@@ -800,6 +807,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
                 ~Restore(){ view.side=side; view.world.fog=fog; }
             } restore{*playback,playback->side,playback->world.fog};
             playback->lighting7.mode=lighting7.mode;
+            playback->lighting7.options=lighting7.options;
+            playback->lighting7.options.resetSession();
             playback->side=watching();
             if (fullVision) playback->world.fog=0;
             playback->draw(r,alwaysBars);
@@ -813,7 +822,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     auto* a=spectator?nullptr:focus();
     clampView();
     art.hd.frame();
-    const auto skyNow=sky(world.light.position(world.ticks,subTick));
+    const auto skyNow=atmosphere(world.light.position(world.ticks,subTick),lighting7.options);
     art.darkness=skyNow.darkness;
     art.nightMasks.clear();
     for (int team=0;team<world.sides();++team) art.shortage[team]=world.grid(team).brownout();

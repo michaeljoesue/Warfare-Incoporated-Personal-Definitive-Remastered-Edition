@@ -1,5 +1,7 @@
 沙盒    BASIN    64 × 64
-适用版本 T07 重启 R1-D。普通启动可使用内置图形，默认按键以 OPTIONS 中的绑定为准。
+适用版本 T07 重启 R2。普通启动可使用内置图形，默认按键以 OPTIONS 中的绑定为准。
+Ctrl+F8 打开 T07 画面对照并暂停。左右换页，上下选择，回车切换，Esc 应用。A 保存组合，B 交换，R 撤销，D 重置。
+主菜单 OPTIONS → DISPLAY → T07 选择本次建筑样件。部分诊断限沙盒，部分材质检查需要硬件光照。
 本机四栋评审使用 --r1c-sites 和配套运行库。Y、G、B、W 分别统计建造厂、发电厂、兵营和车厂的 0° 完好样件。
 完整解压 WI-Windows-x64，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
 LOAD SAVED GAME → SANDBOX SAVE 直接读取上次的沙盒存档。

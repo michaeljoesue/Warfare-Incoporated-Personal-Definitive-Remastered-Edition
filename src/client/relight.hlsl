@@ -16,6 +16,9 @@ cbuffer Frame : register(b0,space3) {
     float4 lod;
     float4 crop;
     float4 coarse;
+    float4 omit;
+    float4 grade;
+    float4 water;
 };
 float visibilityAt(uint2 pos) {
     if (team.w>1.5) {
@@ -36,6 +39,7 @@ float sunlight(float2 tc) {
 }
 float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
 float3 film(float3 c) {
+    c=max(0.,lerp(c,luma(c).xxx,grade.w)*(1.+grade.z));
     // A linear toe preserves midtones. Only compress the highlight shoulder.
     float3 d=max(c-.65,0.);
     return sqrt(saturate(min(c,.65)+.35*d/(d+.35)));
@@ -51,7 +55,7 @@ float3 lightResponse(float3 n,float3 view,float3 l,float3 albedo,float rough,flo
     float vis=1/(4*(nv*(1-k)+k)*(nl*(1-k)+k));
     float3 f0=lerp(.04,albedo,metal);
     float3 f=f0+(1-f0)*pow(saturate(1-vh),5.);
-    return nl*((1-f)*(1-metal)*albedo+f*min(12.,a2*vis/(d*d)));
+    return nl*((1-f)*(1-metal)*albedo+(1.-omit.z)*f*min(12.,a2*vis/(d*d)));
 }
 // The top plane is an ordinary map-sized RGB surface. Coverage is signed
 // about 128 (constructed surface). Water and natural detail cannot overlap.
@@ -84,13 +88,16 @@ float4 soil(float2 uv) {
         ao*=lerp(1.,grain.a,.30*detail);
         rough=saturate(rough+detail*(grain.b-.502)*.64);
     }
-    if (wet>0.) {
+    if (wet>0. && water.y<.5) {
         float3 slow=flowAt(p*float2(1.17,2.31)+team.w*float2(1.,-2.5),size);
         float3 fast=flowAt(p*float2(2.59,4.96)+slow.bg*7.+team.w*float2(-3.5,4.),size);
         slope+=wet*(slow.xy*.55+fast.yx*.36)*float2(.82,1.2);
         rough=clamp(rough+wet*(.21*slow.b+.09*fast.g),.24,1.);
         base+=wet*(slow.b*.057+fast.b*.036);
     }
+    slope*=(1.-omit.x)*(1.-water.x);
+    rough=lerp(rough,.72,omit.y);
+    ao=lerp(ao,1.,omit.w);
     float3 n=normalize(float3(slope,1.));
     // These outputs bypass the BRDF. The existing field atmosphere is still
     // applied once, so inspect raw channels at fixed noon.
@@ -104,13 +111,13 @@ float4 soil(float2 uv) {
     float3 albedo=base*base;
     // Nonmetals. Sky diffuse remains when a facet faces away from the sun.
     // Field lighting applies its time-of-day tint after terrain and tracks.
-    float3 hdr=albedo*(.47+.17*(1.-sun.w))*(.22+.78*ao);
+    float3 hdr=albedo*(1.-grade.y)*(.47+.17*(1.-sun.w))*(.22+.78*ao);
     float3 key=lerp(float3(1.30,.78,.51),float3(1.,1.,.98),sun.z);
     // Broaden the strongest water glints to avoid a white lattice at noon.
     float3 beam=lightResponse(n,view,sun.xyz,albedo,rough,0.);
     hdr+=.82*sun.w*key*lerp(beam,beam/(1.+1.35*beam),wet);
     float horizon=1.-saturate(dot(n,view));
-    hdr+=float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);
+    hdr+=(1.-omit.z)*(1.-grade.y)*float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);
     // A movable neutral test source, gated by player visibility. It affects
     // the terrain only and shares the same BRDF as direct sunlight.
     if (lamps[0].w>0.) {
@@ -172,7 +179,9 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     }
     float3 albedo=lerp(paint.rgb,team.rgb*(.34+1.25*luma(paint.rgb)),orm.w);
     albedo*=albedo;
-    float3 n=normalize(normalH.xyz*2-1);
+    float3 n=normalize(lerp(normalH.xyz*2-1,float3(0,0,1),omit.x));
+    orm.r=lerp(orm.r,1.,omit.w);
+    orm.g=lerp(orm.g,.72,omit.y);
     float3 v=float3(0,.61566,.78801);
     float3 p=float3(tc*2*layout.y,normalH.a*layout.z);
     p.y+=p.z*.61566;
@@ -185,7 +194,7 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 f0=lerp(.04,albedo,orm.b);
     float3 fresnel=f0+(1-f0)*pow(saturate(1-nv),5.)*(1-.7*orm.g);
     float3 diffuse=albedo*(.28+.18*saturate(n.z))*(1-.66*orm.b);
-    float3 reflection=env*fresnel*(.95-.45*orm.g);
+    float3 reflection=(1.-omit.z)*env*fresnel*(.95-.45*orm.g);
     float3 hdr=(diffuse+reflection)*(.12+.88*orm.r)*sky.rgb+sky.w;
     hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
     [loop] for(int i=0;i<34;++i) {
@@ -206,6 +215,6 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
         if(gain>0 && radiance[i].w>0 && dot(n,delta)>0)
             hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
     }
-    hdr+=emit*2.5;
+    hdr+=emit*2.5*(1.-grade.x);
     return float4(film(hdr),paint.a)*vertex;
 }

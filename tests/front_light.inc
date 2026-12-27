@@ -26,6 +26,29 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     }
     Front f(root); choose(f,0); choose(f,3);
     check(f.prefs.lighting==Mode7::shadows,"new profiles enable the sun caster");
+    {
+        using O=lens::R2;
+        auto& view=*f.field;
+        const auto untouched=std::make_unique<b::World>(view.world);
+        const auto tape=view.tape.size();
+        const auto prefs=f.prefs;
+        key(f,SDLK_F8,SDL_KMOD_CTRL);
+        check(f.renderPanel && !f.rate(),"R2 modal input");
+        key(f,SDLK_A);
+        key(f,SDLK_RIGHT);key(f,SDLK_DOWN);key(f,SDLK_RETURN);
+        check(!f.review.options.on(O::Sunlight),"R2 keyboard");
+        key(f,SDLK_B);
+        check(f.review.options.on(O::Sunlight),"R2 reference");
+        click(f,1100,340);
+        check(!f.review.options.on(O::NightFill),"R2 pointer");
+        click(f,300,300);key(f,SDLK_ESCAPE);
+        check(!f.renderPanel && !Front(root).review.options.on(O::NightFill) &&
+              *untouched==view.world && tape==view.tape.size() && prefs==f.prefs,"R2 settings isolation");
+        key(f,SDLK_F8,SDL_KMOD_CTRL);key(f,SDLK_D);key(f,SDLK_ESCAPE);
+        check(!f.review.options.off && Front(root).prefs==prefs,"R2 reset");
+        f.renderTab=0;f.renderRow=0;
+        std::printf("R2 panel=ok reference=ok persistence=ok commands=unchanged\n");
+    }
     f.prefs.lighting=Mode7::dynamic;
     for (int i=0;i<1140;++i) {
         const lens::GeneratorClock t(i*12.5/30);
@@ -505,6 +528,56 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     const auto idle=snapshot("night");
     std::printf("FIRST sites_draw_and_capture=%.3f\n",(SDL_GetTicksNS()-cold)/1e6);
     check(shown(idle) && idle.warning>.99f && idle.reader>0 && !idle.room && !idle.sill,"night sample missing");
+    if (SDL_getenv("WI_R2_REVIEW")) {
+        using O=lens::R2;
+        std::filesystem::create_directory(dir/"R2");
+        auto render=[&](std::string name) {
+            auto c=snapshot("R2/"+name);
+            check(shown(c),"R2 must keep all four sites");
+            std::printf("RECEIVERS %s pools=%d blocked=%d units=%d neighbors=%d plants=%d lit=%d shade=%d\n",
+                name.c_str(),c.pools,c.blocked,c.litUnits,c.neighbors,c.plants,c.litPlants,c.shade);
+            return c;
+        };
+        for (auto biome:lens::biomes) {
+            v.biome=biome;
+            const auto tag=std::string(lens::terrainName(biome))+"-";
+            for (int d=0;d<4;++d) {
+                w.light={d,0};render(tag+std::to_string(d));
+            }
+            f.review.options.toggle(O::GroundLight);
+            check(!render(tag+"dry").pools,"R2 pool isolation");
+            f.review.options.toggle(O::GroundLight);
+            w.light={1,0};f.review.options.toggle(O::Landscape);
+            render(tag+"prior");f.review.options={};
+        }
+        restore();v.biome=lens::Biome::grass;
+        key(f,SDLK_F8,SDL_KMOD_CTRL);
+        for (int i=0;i<6;++i) {
+            render("panel-"+std::to_string(i));key(f,SDLK_RIGHT);
+        }
+        key(f,SDLK_ESCAPE);
+        f.review.options.guides=true;render("guides");f.review.options={};
+        check(!w.order(bar,b::guard) && !w.order(works,b::eagle),"R2 active lanes");
+        for (int i=0;i<9;++i) w.step();
+        for (int i=8;i<=20;++i) {
+            w.spawn(0,b::guard,b::cell(i,8),0);
+            w.spawn(0,b::eagle,b::cell(i,14),0);
+        }
+        render("full");
+        for (const auto [flag,name]:std::initializer_list<std::pair<O::Item,const char*>>{
+            {O::GroundLight,"ground"},{O::Units,"units"},{O::Neighbours,"neighbor"},{O::Plants,"plant"},
+            {O::Lens,"lens"},{O::Bloom,"bloom"},{O::Emission,"cores"},{O::Local,"local"},
+            {O::Lights,"sources"},{O::Grade,"grade"},{O::Normals,"normal"},{O::AO,"ao"},
+            {O::Sky,"sky"},{O::Specular,"specular"},{O::Roughness,"roughness"},{O::Contact,"contact"}}) {
+            f.review.options.toggle(flag);render(std::string("no-")+name);f.review.options={};
+        }
+        render("repeat");
+        for (int i=0;i<=48;++i) {
+            w.light={0,1,0};w.ticks=i*750/48;
+            render("clock-"+std::to_string(i));
+        }
+        restore();
+    }
     for (int phase=0;phase<4;++phase) {
         w.light={phase,0};
         const auto c=snapshot("period-"+std::to_string(phase));

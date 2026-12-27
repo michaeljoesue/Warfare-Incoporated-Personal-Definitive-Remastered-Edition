@@ -114,6 +114,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
     if (!p->a) return {};
     const auto ns=p[w],orm=p[2*w*h],em=p[2*w*h+w];
     float nx=ns.r/127.5f-1,ny=ns.g/127.5f-1,nz=ns.b/127.5f-1;
+    if (f.omit[0]) {nx=ny=0;nz=1;}
     const float norm=1/std::sqrt(nx*nx+ny*ny+nz*nz);
     nx*=norm;ny*=norm;nz*=norm;
     const float z=ns.a*f.layout[2]/255;
@@ -121,7 +122,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
     const float metal=orm.b/255.f;
-    const float rough=std::min(1.f,std::sqrt(sq(orm.g/255.f)+
+    const float rough=std::min(1.f,std::sqrt(sq(f.omit[1]?.72f:orm.g/255.f)+
         .045f*f.lod[2]*unit(1.4f-(.61566f*ny+.78801f*nz))));
     const float nv=unit(.61566f*ny+.78801f*nz);
     const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
@@ -134,8 +135,8 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
             (1+.18f*(1-rough)*(nx*f.sun.x+ny*f.sun.y)*f.sun.power);
         const float f0=std::lerp(.04f,base[c],metal);
         const float fresnel=f0+(1-f0)*rim;
-        const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+env*fresnel*(.95f-.45f*rough);
-        rgb[c]=ambient*(.12f+.88f*orm.r/255)*f.sky[c]+f.sky[3];
+        const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+(1-f.omit[2])*env*fresnel*(.95f-.45f*rough);
+        rgb[c]=ambient*(f.omit[3]?1.f:.12f+.88f*orm.r/255)*f.sky[c]+f.sky[3];
     }
     auto light=[&](float u,float v,float w,float gain,const float* tint) {
         const float diffuse=nx*u+ny*v+nz*w;
@@ -144,7 +145,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
         const float cosine=unit((nx*u+ny*v+nz*w)/std::sqrt(std::max(.0001f,u*u+v*v+w*w)));
         const float specular=sq(1/(1+(1-cosine)*(9+180*sq(1-rough))))*(2.2f-rough);
         for (int c=0;c<3;++c)
-            rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+specular*(.04f*(1-metal)+base[c]*metal));
+            rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+(1-f.omit[2])*specular*(.04f*(1-metal)+base[c]*metal));
     };
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
     float direct=f.sun.power;
@@ -176,9 +177,11 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
         const float inv=1/std::sqrt(d2);
         light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
     }
-    const float gain=2.5f*f.gates[em.a];
-    return {film(rgb[0]+gain*sq(em.r/255.f)),film(rgb[1]+gain*sq(em.g/255.f)),
-            film(rgb[2]+gain*sq(em.b/255.f)),p->a};
+    const float gain=2.5f*f.gates[em.a]*(1-f.grade[0]);
+    rgb[0]+=gain*sq(em.r/255.f);rgb[1]+=gain*sq(em.g/255.f);rgb[2]+=gain*sq(em.b/255.f);
+    const float gray=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
+    auto output=[&](float v){ return film(std::lerp(v,gray,f.grade[3])*(1+f.grade[2])); };
+    return {output(rgb[0]),output(rgb[1]),output(rgb[2]),p->a};
 }
 }
 bool SurfaceFrame::read(const fs::path& path) {

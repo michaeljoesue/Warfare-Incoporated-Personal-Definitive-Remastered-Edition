@@ -2,6 +2,23 @@
 
 2026-12-28　[开发日志](devlog.md) · [当前分期](t07-restart-roadmap.md) · [#83 历史清单](t07-r1c-residuals.md) · [#84 合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84)
 
+## #87 四栋定稿 T01 更新
+
+[#87](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/87) 已合并为 [17499dee](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/17499dee220d7f76bcca657e79acb7b90a1cc75a)，与[分支检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52150322588)对应的候选文件树一致。四栋 T01 已复验正向完好态。以下结果来自本机私人运行库，和后面的 #84 历史记录分开读。[功能、设置提案与测试途径](t07-feature-switches.md)
+
+| 课题 | 定稿复验结果 | 继续处理 |
+| --- | --- | --- |
+| G17 遮挡映射 | 建造厂完好与受损节点表仍引用旧摘要。完好态单独核对 135 个节点并限定输入，受损态没有沿用例外 | 最终网格导出后重建两套映射。受损 136 节点另验，废墟保留正确对照 |
+| G18 四厂错峰 | 150% 同步 P95 为 11.592 ms，错开 7 刻为 22.666 ms，P99 为 25.737 ms。错峰未过目标 | 分开复查活动件光栅化和纹理刷新。不得靠减少动画或改生产时钟达标 |
+| G20 同场与冷入镜 | 100%、150%、200% 三轮 P95 中位数为 10.049、11.889、9.066 ms。首幅绘制含截屏约 2.68–2.73 秒 | 逐段记录首次解码与上传，补显存长期增长和切图测试 |
+| G21 操作和回放 | 201 档投影通过，96 帧连续变焦有 96 个横坐标。缺资、堵口、已付款放行有样本 | 补开关门期间的存读、切翼、旧回放点击和高 DPI 真机滚轮 |
+| G22 暗部和受光 | 兵营屋顶、车厂背部和离开灯区的蓝色步兵仍偏暗，状态标记会挡住细节 | R2 用三地表、四时段和同机位开关对照，分别看接地、灯芯、受光、光晕、雾边和人车 |
+| G14 车辆与软件 | 普通入口 4K、500 车的主线与候选 P95 中位数为 7.425 和 8.735 ms。换序单轮为 9.996 和 10.389 ms，均在预算内。软件大倍率仍慢 | 两版存在波动，不能确认性能持平。固定显卡、负载、顺序复测。四栋并发 500 车长局尚未验证 |
+
+另有四方向三态三档八色、临时素材回退、全局环境受光、真实装配和连续摧毁等范围，沿用[分期](t07-restart-roadmap.md#stages)。合并代码不代表后续画质已验收。
+
+## #84 原始评审记录
+
 **四栋正向完好样件可以同场试玩。** R1-C 已补齐发电厂、兵营、车厂专项。R1-D 已完成实机画质、动态录像、性能和包体评审。常规组达到本轮帧时目标，四座建造厂错峰施工仍偏慢。画面取舍待玩家确认，R2 尚未开始。
 
 - **版本**　[候选 b57b42ef](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/b57b42efa138029e0a94f5082acc85ba1e42a51a) 与 [合并提交 249932a2](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/249932a28e29b2cae52bc234cb242095a0bab924) 的 Git 文件树一致。[候选检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52135461743) · [合并后检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52140651437)。云端检查覆盖公开代码和测试。以下实机数字来自本机组合的 Windows x64 版本。
