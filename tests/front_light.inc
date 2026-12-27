@@ -501,7 +501,9 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             check(w.spawn(0,b::hrc,b::cell(40+j*5,36),0)!=0,"extra demand");
         check(w.grid(0).brownout(),"test shortage");
     };
+    const auto cold=SDL_GetTicksNS();
     const auto idle=snapshot("night");
+    std::printf("FIRST sites_draw_and_capture=%.3f\n",(SDL_GetTicksNS()-cold)/1e6);
     check(shown(idle) && idle.warning>.99f && idle.reader>0 && !idle.room && !idle.sill,"night sample missing");
     for (int phase=0;phase<4;++phase) {
         w.light={phase,0};
@@ -582,6 +584,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
               w.team[0].trained==1 && !w.team[0].credits,"paid release");
         const auto leaving=snapshot(prefix+"release");
         if (infantry) check(leaving.infantryDoor>=126,"wrong wing");
+        check(leaving.ambientCrossings==1,"departure was not shaded independently");
         for (int k=0;k<w.get(id)->cycleTicks();++k) {
             w.step();
             if (k==2 || k==6 || k==9) snapshot(prefix+"cross-"+std::to_string(k));
@@ -615,21 +618,62 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             snapshot("film/"+std::to_string(n));
         }
     } else if (gpu) for (int z:{100,150,200}) {
+        struct Cost { int index;double total,draw; lens::Relight::Counts sample; };
+        std::vector<Cost> profile;
+        profile.reserve(144);
         w=*base;v.subTick=0;camera(14,8,z/100.f);
         std::vector<double> frames;
         for (int n=0;n<144;++n) {
             advance(n);
             auto start=SDL_GetTicksNS();
-            f.draw(r);check(SDL_RenderPresent(r),"present sites");
+            f.draw(r);
+            const auto submit=SDL_GetTicksNS();
+            check(SDL_RenderPresent(r),"present sites");
             auto end=SDL_GetTicksNS();
             const auto c=lighting.counts();
             check(shown(c) && !lighting.rejected(),"station benchmark fallback");
+            profile.push_back({n,(end-start)/1e6,(submit-start)/1e6,c});
             if (n>=24) frames.push_back((end-start)/1e6);
         }
         std::sort(frames.begin(),frames.end());
+        for (const auto& line:profile) {
+            const auto& c=line.sample;
+            const auto* sites=c.siteNS;
+            std::printf("COST zoom=%d n=%d total=%.3f draw=%.3f present=%.3f yard=%.3f gen=%.3f bar=%.3f works=%.3f project=%.3f proxy=%.3f raster=%.3f stamp=%.3f refresh=%.3f upload=%.3f cast=%.3f particles=%.3f cache=%llu\n",
+                z,line.index,line.total,line.draw,line.total-line.draw,(c.poseNS-sites[0]-sites[1]-sites[2])/1e6,
+                sites[0]/1e6,sites[1]/1e6,sites[2]/1e6,c.projectNS/1e6,c.proxyNS/1e6,c.rasterNS/1e6,c.stampNS/1e6,
+                c.updateNS/1e6,c.uploadNS/1e6,c.castNS/1e6,c.particleNS/1e6,
+                static_cast<unsigned long long>(c.siteBytes[0]+c.siteBytes[1]+c.siteBytes[2]));
+        }
         std::printf("STATIONS zoom=%d p50=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
             z,frames[59],frames[113],frames[118],frames.back(),
             int(std::count_if(frames.begin(),frames.end(),[](double x){return x>100./3;})));
+    }
+    if (SDL_getenv("WI_VERIFY_SITES")) {
+        using Study=lens::YardSample;
+        int tested=0;
+        for (int slot=0;slot<3;++slot) for (int tier=0;tier<3;++tier) {
+            Study sample;
+            sample.site=slot;
+            const int length=slot==0?60:slot==1?252:204;
+            for (int i=0;i<length;++i) {
+                const int pose=slot==0?0:i,rotor=slot==1?0:i%60;
+                const auto response=slot==2 && i%3?Study::Response::coldHeader:Study::Response::realtime;
+                const auto live=sample.frame(tier,pose,rotor,response,i%2!=0);
+                check(sample.last.cacheBytes<=32u*1024*1024,"site geometry budget");
+                const auto serial=sample.frame(tier,pose,rotor,response,i%2!=0,true);
+                check(live->atlas.size()==serial->atlas.size() &&
+                      !std::memcmp(live->atlas.data(),serial->atlas.data(),serial->atlas.size()*sizeof(SDL_Color)),
+                      "cached doors or fans differ");
+                check(live->moving.size()==serial->moving.size() &&
+                      std::equal(live->moving.begin(),live->moving.end(),serial->moving.begin(),
+                          [](const auto& x,const auto& y) {
+                              return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
+                          }),"site caster differs");
+                ++tested;
+            }
+        }
+        std::printf("SERIAL sites=%d\n",tested);
     }
     std::printf("STATIONS verified independent_power=ok stall=ok lanes=ok blocked=ok paid=ok\n");
 }

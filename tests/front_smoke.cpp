@@ -1516,6 +1516,9 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
                 const auto end=SDL_GetTicksNS();
                 if (i>=24) {
                     ms.push_back((end-start)/1e6);
+                    if (n==100 && i>=114 && i<=118)
+                        std::printf("NEAR width=%d vehicles=%d frame=%d draw=%.3f present=%.3f decodes=%d\n",
+                                    width,n,i,(submit-start)/1e6,(end-submit)/1e6,v.lighting7.counts().decodes);
                     if (ms.back()>16.67)
                         std::printf("LONG vehicles=%d frame=%d draw=%.3f present=%.3f decodes=%d\n",
                                     n,i,(submit-start)/1e6,(end-submit)/1e6,v.lighting7.counts().decodes);
@@ -2030,6 +2033,30 @@ static void displayCheck(const std::filesystem::path& root) {
                 }
             }
         }
+    // A finer scene grid should not repeat three frames of the same zoom.
+    // Play old and new pointer projections on the grid saved by the writer.
+    {
+        using namespace wi::basin::ui;
+        const bool original=Relight::specialists;
+        Relight::specialists=true;
+        v.fit({1440,900,1});
+        float previous=0;
+        for (int n=0;n<96;++n) {
+            v.cam.zoom=1.5f+n*.009f;
+            v.center(b::cell(30,30));
+            const float live=v.scale();
+            check(live>previous,"camera quantized at whole tiles");
+            previous=live;
+            const auto recorded=v.gridDensity();
+            const int target=v.locate(313.5f,441.5f);
+            v.recordedGrid=true;v.screen.density=recorded;
+            check(v.scale()==live && v.locate(313.5f,441.5f)==target,"recorded projection");
+            v.screen.density=1;
+            check(v.scale()==std::round(v.cam.zoom*32)/32,"old tape grid");
+            v.recordedGrid=false;
+        }
+        Relight::specialists=original;
+    }
     // Zooming holds on to the ground under the pointer.
     v.fit({1440,900,1}); v.cam={0,0,1}; v.center(b::cell(32,32));
     v.x=700; v.y=300;

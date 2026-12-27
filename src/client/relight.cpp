@@ -153,6 +153,11 @@ Actor::Spot Relight::display(const Actor& unit,int ticks,double fraction) const 
     }
     return unit.display(ticks,fraction);
 }
+bool Relight::depthDoor(const Actor& a) const {
+    return scene && specialists && std::any_of(scene->doors.begin(),scene->doors.end(),[&](const auto& d) {
+        return d.depth && d.pos==a.exitFrom && d.facing==a.exitFacing && d.side==a.side && d.born<=a.born;
+    });
+}
 bool Relight::mapped(int id) const {
     return scene && scene->indices.contains(id);
 }
@@ -169,10 +174,10 @@ Relight::Counts Relight::counts() const {
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
     if (!scene || scene->sites.empty() || !portable(a.kind)) return draw();
-    if (a.exitFrom>=0 && std::none_of(scene->doors.begin(),scene->doors.end(),[&](const auto& d) {
-            return d.depth && d.pos==a.exitFrom && d.facing==a.exitFacing &&
-                   d.side==a.side && d.born<=a.born;
-        })) return draw();
+    if (a.exitFrom>=0) {
+        if (!depthDoor(a)) return draw();
+        if (scene->night>0) ++scene->stats.ambientCrossings;
+    }
     const auto p=v.point(a),base=v.base();
     // Clip only actors near a material. Keep map clipping and draw the actual
     // sprite (including its turret), without changing selection or the radar.
@@ -875,7 +880,17 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             using Response=YardSample::Response;
             const bool solid=mode==LightMode::shadows && args.sun.power>0;
             auto image=banked.frame(quality,mechanism,rotor,activeHeader?Response::coldHeader:Response::realtime,solid);
-            scene->stats.poseNS+=SDL_GetTicksNS()-start;
+            const auto elapsed=SDL_GetTicksNS()-start;
+            auto& stats=scene->stats;
+            stats.poseNS+=elapsed;
+            stats.siteNS[siteIndex]+=elapsed;
+            stats.siteRefresh[siteIndex]+=banked.last.updateNS;
+            stats.siteBytes[siteIndex]=banked.last.cacheBytes;
+            stats.projectNS+=banked.last.projectNS;
+            stats.proxyNS+=banked.last.shadowNS;
+            stats.rasterNS+=banked.last.rasterNS;
+            stats.stampNS+=banked.last.stampNS;
+            stats.updateNS+=banked.last.updateNS;
             return image;
         }
         if (modern) {
@@ -1089,7 +1104,13 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                socket.r,socket.g,socket.b,gain};
         b.radius=clearance(v,b.x,b.y,b.radius);
         const int code=special || socket.group<8?socket.group:frame->circuits[socket.group-8].trigger;
-        const float response=code==2?.58f:code==3?.66f:code==4?.28f:0.f;
+        const bool dorm=special && a.kind==hrc && (code==6 || code==9);
+        const bool header=special && a.kind==vts && (code==11 || code==13 || code==14);
+        const bool sill=special && a.kind==vts && code==12;
+        // Near-field bounce is evaluated on the owner's surface only. Keep
+        // the spill radius, fog clipping and the actual supply gates intact.
+        const float response=dorm?.070f:header?.068f:sill?.14f:
+                             code==2?.58f:code==3?.66f:code==4?.28f:0.f;
         const bool authored=code==2 || code==3 || code==4;
         if ((study || special) && (code==2 || code==4) && b.radius>0) {
             // Recheck the actual outer radius, including the last texel.
@@ -1106,7 +1127,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         // Cold entrance lamps are material-only. Never put them in the
         // lens or ground lists. The hybrid bank stores the three isolated
         // owner responses in emission slots 2/3/4, before film mapping.
-        if (!hybrid || !authored) add(b,study && code==4?(modern?.58f:.84f):response);
+        if (dorm || header || sill || (special && code==1 && (a.kind==hrc || a.kind==vts))) {
+            auto local=b;
+            local.radius=clearance(v,b.x,b.y,socket.radius*(1.f+night*(header?.9f:.46f)));
+            local.gain*=1.f+night*(dorm?.24f:header?.36f:.5f);
+            add(local,response);
+        } else if (!hybrid || !authored) add(b,study && code==4?(modern?.58f:.84f):response);
         // Entrance light belongs to the material, not to the surrounding lawn.
         if (socket.ground && socket.group!=3 &&
             (special || socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {

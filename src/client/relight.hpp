@@ -57,6 +57,7 @@ struct Relight {
                 const std::function<void()>& crossing={}) const;
     // Rendering only: an ordinary moving actor may cross multiple surfaces.
     bool mapped(int id) const;
+    bool depthDoor(const Actor&) const;
     bool unit(SDL_Renderer*,const View&,const Actor&,const std::function<bool()>& draw) const;
     struct Counts {
         int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0,casters=0,prefetched=0,intervals=0,bounces=0,blends=0;
@@ -67,6 +68,8 @@ struct Relight {
         int station[3]{},turbine=-1,infantryDoor=-1,vehicleDoor=-1,factoryFan=-1,exhaust=0;
         float warning=0,pilot=0,reader=0,room=0,sill=0,headerA=0,headerB=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
+        Uint64 siteNS[3]{},siteRefresh[3]{},siteBytes[3]{};
+        int ambientCrossings=0;
         Uint64 projectNS=0,proxyNS=0,rasterNS=0,stampNS=0,localNS=0,updateNS=0,stampBytes=0;
     };
     Counts counts() const;

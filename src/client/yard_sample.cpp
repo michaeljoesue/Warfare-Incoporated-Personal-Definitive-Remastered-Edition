@@ -348,6 +348,7 @@ struct Stamp {
 struct Stamps {
     Stamp parked;
     std::array<Stamp,60> rotors;
+    std::map<int,Stamp> doors;
 };
 struct Track {
     vector<Uint16> objects;
@@ -389,6 +390,39 @@ struct YardSample::Data {
     vector<int> seen;
     std::size_t cachedBytes=0;
     int holdFirst=0,holdLast=-1;
+    vector<int> doorKey;
+    bool independent=false;
+
+    // Specialist banks are packed in submission order: doors, then fans.
+    // Reuse a door only for byte-identical transforms of every leaf. Never
+    // combine the two clocks into a Cartesian product of complete atlases.
+    void splitSite() {
+        vector<bool> blade(transforms.size());
+        for (auto j:fan.objects) blade.at(j)=true;
+        const auto vert=std::find_if(object.begin(),object.end(),[&](auto j){return blade.at(j);});
+        const auto tail=std::size_t(vert-object.begin());
+        for (auto j=vert;j!=object.end();++j) need(blade.at(*j),"fan layout");
+        std::size_t face=0;
+        while (face<faces.size() && faces[face].i<tail) ++face;
+        for (std::size_t i=0;i<faces.size();++i) {
+            const auto& t=faces[i];
+            for (auto j:{t.i,t.j,t.k})
+                need(j<object.size() && (j<tail)==(i<face),"split triangle");
+        }
+        rotors={tail,object.size(),face,faces.size()};
+        const auto count=work.objects.size();
+        for (std::size_t i=0;i<rig.size();++i) {
+            std::size_t j=0;
+            for (;j<i;++j) {
+                std::size_t k=0;
+                while (k<count && !std::memcmp(work.poses[i*count+k].m,work.poses[j*count+k].m,
+                                               sizeof(work.poses.front().m))) ++k;
+                if (k==count) break;
+            }
+            doorKey.push_back(int(j));
+        }
+        independent=true;
+    }
     void partition(const Node& clock) {
         const auto& range=clock.at("work").at("weld");
         const int lo=range[0].integer(),hi=range[1].integer();
@@ -563,7 +597,7 @@ struct YardSample::Data {
         object=b.read<Uint16>("mesh/object","<u2");material=b.read<Uint16>("mesh/material","<u2");
         faces=b.read<Tri>("mesh/indices","<u4");
         projected.resize(pos.size());
-        if (site) {loadSite(b,m,sockets);return;}
+        if (site) {loadSite(b,m,sockets);splitSite();return;}
         const auto& clock=m.at("clock");
         for (auto& x:clock.at("beacon").at("curve").elements) beacon.push_back(x.number());
         for (auto& x:clock.at("entrance").at("curve").elements) entrance.push_back(x.number());
@@ -580,6 +614,22 @@ struct YardSample::Data {
         for (int i=0;i<3;++i) loadShell(b,m.at("views")[i],layers[i]);
         shadow(layers[0].base,camera,points,tris);
         for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
+    }
+
+    // Build the repeating fans for normal playing sizes before the first
+    // visible turn. No GPU resources, timer, actor or light state is retained.
+    void warmFans() {
+        if (fan.objects.empty()) return;
+        for (int i:{0,1}) {
+            auto& layer=layers[i];
+            F scratch=layer.base;
+            for (int phase=0;phase<60;++phase) {
+                scratch.moving.clear();
+                Changes changes{};
+                Profile sample{};
+                compose(scratch,layer,0,phase,Response::realtime,true,changes,sample);
+            }
+        }
     }
 
     void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty,Profile& profile,bool serial=false) {
@@ -716,7 +766,7 @@ struct YardSample::Data {
                 paint(part,&stamp);
                 for (auto& band:stamp.parts) for (const auto& px:band) seen[px.index]=-1;
                 // Cap retained CPU geometry separately from the live textures.
-                if (cachedBytes+stamp.bytes()>16u*1024*1024) {
+                if (cachedBytes+stamp.bytes()>(independent?32u:16u)*1024*1024) {
                     stamp={};stamp.declined=true;
                     paint(part,nullptr);
                     return;
@@ -743,7 +793,12 @@ struct YardSample::Data {
             }
             profile.stampNS+=SDL_GetTicksNS()-applying;
         };
-        if (parallel && rotors.end && side<=255) {
+        if (parallel && independent && side<=255) {
+            auto& stored=cache[&base-layers];
+            if (rotors.begin)
+                applyStamp({0,rotors.begin,0,rotors.first},stored.doors[doorKey.at(tick)]);
+            if (rotors.begin<rotors.end) applyStamp(rotors,stored.rotors.at(rotor));
+        } else if (parallel && rotors.end && side<=255) {
             auto& stored=cache[&base-layers];
             const bool stationary=tick>=holdFirst && tick<=holdLast;
             if (stationary) applyStamp(parked,stored.parked);
@@ -836,6 +891,7 @@ void YardSample::mount(const std::filesystem::path& path) {
             const auto& src=sites[i];
             const Bank specimen(path.parent_path()/(string(src.asset)+".r1a"),&src);
             buildings[i]=std::make_shared<Data>(specimen,true);
+            buildings[i]->warmFans();
             std::printf("R1-C loaded %s 0 Normal triangles=%zu\n",src.asset,buildings[i]->faces.size());
         }
     }
@@ -863,10 +919,22 @@ void restore(F& f,const F& base,const YardSample::Changes& changes) {
     f.emitters=base.emitters;
     f.pair.reset();f.pairBytes=0;f.mate.clear();
 }
-void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Changes& now) {
+void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes now,bool compact) {
     const int n=f.n;
     vector<SDL_Color> mask;
-    if (n<=512) {
+    // A rotating fan moves well inside the chassis. Update its old and new
+    // extent together; opaque shell texels cannot change the silhouette.
+    if (compact && n<=512) {
+        SDL_Rect bounds{};
+        for (auto changed:{before,now}) for (const auto& box:changed) if (box.w) {
+            SDL_Rect joined{};
+            need(SDL_GetRectUnion(&bounds,&box,&joined),"dirty union");
+            bounds=joined;
+        }
+        if (!bounds.w) return;
+        before={}; now={}; now[0]=bounds;
+    }
+    if (!compact && n<=512) {
         // At small sizes two transfers cost less than submitting each
         // quadrant separately. Keep the allocated textures in both cases.
         if (f.image) need(SDL_UpdateTexture(f.image.get(),nullptr,f.atlas.data(),8*n),"small surface");
@@ -902,6 +970,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     const auto& model=site<0?data:buildings.at(site);
     last={};
     last.cacheBytes=model->cachedBytes;
+    if (site>=0) pose=model->doorKey.at(pose);
     const auto name=string(site<0?Relight::yardVersion:sites[site].asset)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
     const auto& base=model->layers[tier];
@@ -939,7 +1008,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
-        refresh(f,base.base,prior,slot.changes);
+        refresh(f,base.base,prior,slot.changes,site>=0);
         last.updateNS=SDL_GetTicksNS()-upload;
     }
     frames.push_front(std::move(slot));

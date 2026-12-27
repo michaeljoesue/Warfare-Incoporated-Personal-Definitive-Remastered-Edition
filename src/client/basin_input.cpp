@@ -44,10 +44,11 @@ int View::locate(float u,float v) const {
     return cell(int(std::floor((at.x-b.x)/tile)),int(std::floor((at.y-b.y)/tile)));
 }
 float View::scale() const {
-    return std::max(1.f,std::round(tile*cam.zoom*screen.density))/(tile*screen.density);
+    const float density=gridDensity();
+    return std::max(1.f,std::round(tile*cam.zoom*density))/(tile*density);
 }
 SDL_FPoint View::base() const {
-    const float z=scale(),pixels=z*screen.density;
+    const float z=scale(),pixels=z*gridDensity();
     auto along=[&](float edge,float room,int span,float at) {
         const float left=room>span*z?edge/z+(room/z-span)/2:edge/z-at;
         return std::round(left*pixels)/pixels;
@@ -620,7 +621,7 @@ void View::event(const SDL_Event& e) {
         e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP ||
         e.type==SDL_EVENT_WINDOW_FOCUS_LOST;
     if (record && !reviewing() && !(key && !report && !help && !leave && !confirm && (e.key.key==SDLK_F6 || e.key.key==SDLK_F9))) {
-        if (tape.size()<replayLimit) tape.push_back({world.ticks,input,modifiers,subTick,cam,screen});
+        if (tape.size()<replayLimit) tape.push_back({world.ticks,input,modifiers,subTick,cam,{screen.w,screen.h,gridDensity()}});
         else if (!overflow) { overflow=true; tell("REPLAY RECORDING LIMIT"); }
     }
     process(input,modifiers);

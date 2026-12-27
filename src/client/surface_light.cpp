@@ -24,7 +24,16 @@ SDL_Renderer* fieldRenderer(SDL_Window* w,bool software) {
         SDL_SetStringProperty(props,SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING,"direct3d12");
         SDL_Renderer* r=SDL_CreateRendererWithProperties(props);
         SDL_DestroyProperties(props);
-        if (r) return r;
+        if (r) {
+            // One frame in flight serializes every present with the previous
+            // submission. Keep a bounded second slot, including in actual play.
+            if (auto* gpu=SDL_GetGPURendererDevice(r)) {
+                const int frames=SDL_getenv("WI_SINGLE_FLIGHT")?1:2;
+                if (!SDL_SetGPUAllowedFramesInFlight(gpu,frames))
+                    SDL_Log("Present queue unchanged: %s",SDL_GetError());
+            }
+            return r;
+        }
         SDL_ClearError();
     }
 #endif
