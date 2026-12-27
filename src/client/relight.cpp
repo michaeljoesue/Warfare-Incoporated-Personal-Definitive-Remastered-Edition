@@ -128,6 +128,7 @@ struct Relight::Scene {
     std::vector<Beam> fixtures;
     struct Light { Beam beam; int owner; };
     std::vector<Light> lamps;
+    std::array<int,width*height> blockers{};
     Tex7 pools;
     std::vector<SDL_Color> lightmap;
     std::vector<SDL_FPoint> mounts;
@@ -193,10 +194,10 @@ Relight::Counts Relight::counts() const {
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
     if (!scene || scene->sites.empty() || !portable(a.kind)) return draw();
-    struct Restore {
+    struct RestoreLight {
         std::array<float,3> previous=actorLight;
-        ~Restore() { actorLight=previous; }
-    } restore;
+        ~RestoreLight() { actorLight=previous; }
+    } lightScope;
     const auto pos=v.point(a),origin=v.base();
     actorLight=scene->receiver(v,pos.x-origin.x,pos.y-origin.y,7,options.on(R2::Units),scene->stats.litUnits);
     if (a.exitFrom>=0) {
@@ -360,6 +361,18 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
         object(r,v,a,p.x-16,p.y-16);
     }
     s.surveying=false;
+    // Never scan the actor list for each lighting sample. Only visible
+    // structures may block a pool, so concealed objects cannot betray fog.
+    if (!s.lamps.empty()) {
+        s.blockers.fill(0);
+        for (const auto& a:v.world.all) {
+            if (!a.alive() || portable(a.kind) || !v.world.seen(v.side,a)) continue;
+            for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
+                const int p=offset(a.pos,x,y);
+                if (valid(p)) s.blockers[p]=a.id;
+            }
+        }
+    }
     s.stats.sites=int(s.sites.size());
     for (auto& flash:s.flashes) {
         auto& b=flash.light;
@@ -1080,7 +1093,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 const bool threshold=special && ((a.kind==hrc && (b.group==6 || b.group==9)) ||
                     (a.kind==vts && (b.group==10 || b.group==12)));
                 if (!b.ground && !threshold) continue;
-                const float radius=clearance(v,x0,y0,std::clamp(2.45f*b.radius+10.f,18.f,58.f));
+                const float radius=clearance(v,x0,y0,std::clamp(2.2f*b.radius+26.f,26.f,58.f));
                 if (radius>2) scene->lamps.push_back({{x0,y0,b.z,radius,b.r,b.g,b.b,
                     std::min(1.45f,gain)*(.16f+.84f*night)},a.id});
             }

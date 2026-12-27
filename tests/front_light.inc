@@ -563,6 +563,8 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             w.spawn(0,b::guard,b::cell(i,8),0);
             w.spawn(0,b::eagle,b::cell(i,14),0);
         }
+        w.spawn(0,b::guard,b::cell(16,7),0);
+        w.spawn(0,b::eagle,b::cell(11,12),0);
         render("full");
         for (const auto [flag,name]:std::initializer_list<std::pair<O::Item,const char*>>{
             {O::GroundLight,"ground"},{O::Units,"units"},{O::Neighbours,"neighbor"},{O::Plants,"plant"},
@@ -572,11 +574,23 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             f.review.options.toggle(flag);render(std::string("no-")+name);f.review.options={};
         }
         render("repeat");
-        for (int i=0;i<=48;++i) {
-            w.light={0,1,0};w.ticks=i*750/48;
-            render("clock-"+std::to_string(i));
-        }
         restore();
+        if (w.spawn(0,b::generator,b::cell(13,10),0)) {
+            auto lit=snapshot("R2/adjacent");
+            f.review.options.toggle(O::Neighbours);
+            auto off=snapshot("R2/adjacent-off");
+            check(!off.neighbors && lit.station[0]==2 && !lighting.rejected(),"neighbor isolation");
+            std::printf("R2 adjacent=%d blocked=%d\n",lit.neighbors,lit.blocked);
+            f.review.options={};
+        }
+        for (auto biome:lens::biomes) {
+            restore();v.biome=biome;
+            for (int i=0;i<=32;++i) {
+                w.light={0,1,0};w.ticks=i*750/32;
+                render("clock-"+std::to_string(int(biome))+"-"+std::to_string(i));
+            }
+        }
+        v.biome=lens::Biome::grass;restore();
     }
     for (int phase=0;phase<4;++phase) {
         w.light={phase,0};

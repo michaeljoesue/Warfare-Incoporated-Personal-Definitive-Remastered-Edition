@@ -12,14 +12,14 @@ bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int
         if (last==pos) continue;
         last=pos;
         if (!v.world.visible(v.side,pos) || v.world.surface(pos)=='#') return false;
-        const int id=v.world.at(pos);
+        const int id=blockers[pos];
         if (!id || id==target) continue;
         if (id==source.owner) {
             // Wall-mounted luminaires face outwards. Do not light the far
             // side of the same building even when its entire roof is hidden.
             const auto& s=sites[indices.at(id)];
             if ((b.x-s.cx)*dx+(b.y-s.cy)*dy<0) return false;
-        } else if (const auto* a=v.world.get(id);a && !portable(a->kind)) return false;
+        } else return false;
     }
     return true;
 }
@@ -31,7 +31,7 @@ std::array<float,3> Relight::Scene::receiver(const View& v,float x,float y,float
         const auto& b=s.beam;
         const float d=(square(x-b.x)+square(y-b.y)+.18f*square(b.z-z))/square(b.radius);
         if (d>=1 || !clear(v,s,x,y)) continue;
-        const float f=1.42f*b.gain*attenuation(d);
+        const float f=1.82f*b.gain*square(1-d)/(1+1.5f*d);
         ++count;
         color[0]+=f*b.r;color[1]+=f*b.g;color[2]+=f*b.b;
     }
@@ -69,7 +69,7 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
                 const float rough=o.on(R2::Roughness)?float(info&255)/255:.72f;
                 const float slope=o.on(R2::Relief) && o.on(R2::Normals)?
                     std::clamp((dx*nx+dy*ny)/b.radius,-.32f,.32f):0;
-                const float f=b.gain*attenuation(d)*ao*(1+slope+.28f*(1-rough));
+                const float f=b.gain*square(1-d)/(1+1.8f*d)*ao*(1+slope+.28f*(1-rough));
                 auto& c=lightmap[j*w+i];
                 // The ground receives the sky once in Lighting::paint.
                 // Compensate for its RGB tint before that common pass.
