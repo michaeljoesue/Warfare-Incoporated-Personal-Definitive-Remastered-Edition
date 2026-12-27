@@ -601,21 +601,31 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             v.cam.zoom=zoom*.01f;v.center(b::cell(10,7));
             std::vector<double> times,poses;
             int loads=0;
+            struct Timing {Uint64 total,present,pose,decode,upload,cast,particles;};
+            std::array<Timing,120> samples{};
             for (int n=0;n<144;++n) {
                 advance(354+n);
                 const auto begin=SDL_GetTicksNS();
-                f.draw(r);check(SDL_RenderPresent(r),"R1 timing");
+                f.draw(r);
+                const auto drawn=SDL_GetTicksNS();
+                check(SDL_RenderPresent(r),"R1 timing");
                 const auto end=SDL_GetTicksNS();
                 const auto c=lighting.counts();
                 check(c.studyYards==2 && !lighting.rejected(),"R1 benchmark fallback");
                 if (n>=24) {
                     times.push_back((end-begin)/1e6);
                     poses.push_back(c.poseNS/1e6);
+                    samples[n-24]={end-begin,end-drawn,c.poseNS,c.decodeNS,c.uploadNS,c.castNS,c.particleNS};
                     loads+=c.decodes;
                 }
             }
             std::sort(times.begin(),times.end());
             std::sort(poses.begin(),poses.end());
+            if (lens::Relight::yardC) for (int i=0;i<120;++i) {
+                const auto& t=samples[i];
+                std::printf("TIMING zoom=%d tick=%d total=%.3f pose=%.3f decode=%.3f upload=%.3f cast=%.3f particles=%.3f present=%.3f\n",
+                    zoom,378+i,t.total/1e6,t.pose/1e6,t.decode/1e6,t.upload/1e6,t.cast/1e6,t.particles/1e6,t.present/1e6);
+            }
             if (current) std::printf("%s tail %s zoom=%d pose95=%.3f over33=%d\n",lens::Relight::yardVersion,label,zoom,poses[113],
                                     int(std::count_if(times.begin(),times.end(),[](double x){return x>100./3;})));
             std::printf("R1 PERF %s zoom=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f decodes=%d\n",
@@ -792,6 +802,60 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 check(lighting.counts().studyYards==2,"R1-C zoom fallback");
             }
             probe={};
+            // Separate simultaneous and staggered starts: one build queue per side.
+            // Keep simulation outside the timed draw, exactly as above.
+            if (gpu) for (int spacing:{0,7}) for (int count:{2,4}) {
+                v.reset(2);v.cam={0,0,1.5f};v.subTick=0;w.fog=0;
+                f.prefs.lighting=lens::LightMode::shadows;
+                w.light={0,4,-300};
+                w.team.resize(count);
+                for (int i=0;i<count;++i) {
+                    w.team[i].credits=10000;
+                    const int yard=w.spawn(i,b::hq,b::cell(1+i%2*5,1+i/2*5),0);
+                    check(yard && !w.order(yard,b::generator),"R1-C real building queues");
+                    for (int j=0;j<spacing;++j) v.step();
+                }
+                std::vector<double> ms,poses;
+                const int first=w.ticks+52;
+                Uint64 wait=0;
+                for (int j=0;j<144;++j) {
+                    const double tick=first+j*12.5/60;
+                    while (w.ticks<int(tick)) v.step();
+                    v.subTick=float(tick-int(tick));
+                    const auto start=SDL_GetTicksNS();
+                    f.draw(r);
+                    const auto drawn=SDL_GetTicksNS();
+                    check(SDL_RenderPresent(r),"R1-C load present");
+                    const auto end=SDL_GetTicksNS();
+                    const auto c=lighting.counts();
+                    check(c.studyYards==count && !lighting.rejected(),"R1-C stress fallback");
+                    if (j<24) continue;
+                    wait+=end-drawn;
+                    ms.push_back((end-start)/1e6);
+                    poses.push_back(c.poseNS/1e6);
+                }
+                std::sort(ms.begin(),ms.end());
+                std::sort(poses.begin(),poses.end());
+                std::printf("YARDS count=%d spacing=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f pose95=%.3f presentMean=%.3f over33=%d\n",
+                    count,spacing,ms[59],ms[113],ms[118],ms.back(),poses[113],wait/120e6,
+                    int(std::count_if(ms.begin(),ms.end(),[](double x){return x>100./3;})));
+            }
+            // Fixed arm and shell. Only the fans move, all 60 rotor poses.
+            // Inspect the actual input fed to the ground-shadow projector.
+            Study survey;
+            const auto fixed=survey.frame(0,384,0,Response::continuous,true);
+            int fanDelta=0,bladeDelta=0;
+            for (int rotor=1;rotor<60;++rotor) {
+                const auto next=survey.frame(0,384,rotor,Response::continuous,true);
+                if (fixed->moving.size()!=next->moving.size() ||
+                    !std::equal(fixed->moving.begin(),fixed->moving.end(),next->moving.begin(),
+                    [](const auto& x,const auto& y) {
+                        return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
+                    })) ++fanDelta;
+                if (std::memcmp(fixed->atlas.data(),next->atlas.data(),fixed->atlas.size()*sizeof(SDL_Color))) ++bladeDelta;
+            }
+            check(bladeDelta>0,"R1-C stationary fans");
+            std::printf("FANS poses=60 casterDiff=%d atlasDiff=%d\n",fanDelta,bladeDelta);
         }
     }
     lens::Relight::yardStudy=lens::YardStudy::disabled;

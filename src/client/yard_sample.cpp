@@ -246,13 +246,13 @@ template<class Fn> void distribute(bool parallel,Fn fn) {
 #endif
     for (int i:bands) fn(i);
 }
-template<class Fn> void raster(V a,V b,V c,int n,Fn pixel,int first=0,int limit=0) {
+template<class Fn> void raster(V a,V b,V c,int n,Fn pixel,int first=0,int rowEnd=0) {
     const V u=b-a,v=c-a;
     const float d=u.x*v.y-u.y*v.x;
     if (std::abs(d)<.0001f) return;
     const int x0=std::max(0,int(std::min({a.x,b.x,c.x}))),y0=std::max(0,int(std::min({a.y,b.y,c.y})));
     const int x1=std::min(n-1,int(std::max({a.x,b.x,c.x}))),y1=std::min(n-1,int(std::max({a.y,b.y,c.y})));
-    const int begin=std::max(first,y0),end=limit?std::min(limit-1,y1):y1;
+    const int begin=std::max(first,y0),end=rowEnd?std::min(rowEnd-1,y1):y1;
     const float inv=1/d;
     const auto scan=[&](int y,int left,int right) {
         for (int x=left;x<=right;++x) {
@@ -469,7 +469,7 @@ struct YardSample::Data {
         }
         work.apply(transforms,tick);
         fan.apply(transforms,rotor);
-        const bool parallel=Relight::yardC && !serial && n>=512;
+        const bool parallel=Relight::yardC && !serial;
         depth.resize(base.depth.size());
         const int side=int(std::ceil(f.span));
         // An open hook above the apron casts at its own height, not a solid
@@ -515,23 +515,23 @@ struct YardSample::Data {
         // Preserve source triangle order even on shared edges and depth ties.
         // The reference path rasterizes unsplit triangles for the pixel audit.
         std::array<SDL_Rect,9> changed{};
-        const auto draw=[&](Tri t,int band,int first,int limit) {
+        const auto draw=[&](Tri t,int band,int first,int rowEnd) {
             const auto& mat=finishes[material[t.i]];
             const auto& a=projected[t.i];const auto& b=projected[t.j];const auto& c=projected[t.k];
             raster(a.pos,b.pos,c.pos,n,[&](int x,int y,float u,float v,float z) {
                 auto& old=depth[y*n+x];
                 if (z>=old) return;
                 old=z;
-                if (serial) mark(x,y); else expand(changed[band],x,y);
+                if (!parallel) mark(x,y); else expand(changed[band],x,y);
                 const float w=1-u-v;
                 const int i=2*y*n+x;
                 f.atlas[i]=mat.paint;
                 f.atlas[i+n]=nh((a.normal*w+b.normal*u+c.normal*v).unit(),a.height*w+b.height*u+c.height*v);
                 f.atlas[i+2*n*n]=mat.orm;
                 f.atlas[i+2*n*n+n]=mat.glow;
-            },first,limit);
+            },first,rowEnd);
         };
-        if (serial) {
+        if (!parallel) {
             for (auto t:faces) draw(t,0,0,0);
         } else {
             for (auto& strip:strips) strip.clear();
