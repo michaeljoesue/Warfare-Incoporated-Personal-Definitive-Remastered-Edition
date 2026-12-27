@@ -20,7 +20,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         const auto title=std::string("WI  /  Copper Crossing    ")+
             (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
             basin::ui::Relight::yardVersion+"   0 degrees / normal";
-        const auto stations=std::string("WI  /  Copper Crossing    R1-C   ")+
+        const auto stations=std::string("WI  /  Copper Crossing    R2   ")+
             basin::ui::Relight::stationVersions+"   0 degrees / normal";
         SDL_SetWindowTitle(window.get(),basin::ui::Relight::specialists?stations.c_str():title.c_str());
     }

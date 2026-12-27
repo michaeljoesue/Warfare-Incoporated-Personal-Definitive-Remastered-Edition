@@ -251,18 +251,32 @@ int Art::length(int k,int strip) const {
 void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool glow) {
     // Added over itself the picture flares up in its own shape.
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
-    if (glow || buildFade<1) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain));
+    // The SDL software renderer clamps texture color multipliers to 1.
+    // Keep the exact clip and alpha silhouette for the remaining light.
+    const bool addLight=!glow && (actorLight[0]>1 || actorLight[1]>1 || actorLight[2]>1)
+                        && SDL_strcmp(SDL_GetRendererName(r),"software")==0;
+    if (glow || addLight || buildFade<1) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain));
     const bool premult=buildFade<1 && plain==SDL_BLENDMODE_BLEND_PREMULTIPLIED;
     const bool tint=premult || actorLight[0]!=1 || actorLight[1]!=1 || actorLight[2]!=1;
     const float scale=premult?buildFade:1.f;
-    if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,scale*actorLight[0],scale*actorLight[1],scale*actorLight[2]));
+    auto base=[&](float c){return scale*(addLight?std::min(1.f,c):c);};
+    if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,base(actorLight[0]),base(actorLight[1]),base(actorLight[2])));
     if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,
         plain==SDL_BLENDMODE_BLEND?SDL_BLENDMODE_ADD:SDL_BLENDMODE_ADD_PREMULTIPLIED));
     if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,buildFade));
-    const bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
+    bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
+    if (addLight && drawn) {
+        // The additive pass works on the actor only. Never brighten a
+        // rectangular patch of terrain, its health bar or the minimap.
+        auto extra=[&](int i){return scale*std::clamp(actorLight[i]-1.f,0.f,1.f);};
+        drawn=SDL_SetTextureColorModFloat(texture,extra(0),extra(1),extra(2)) &&
+              SDL_SetTextureBlendMode(texture,plain==SDL_BLENDMODE_BLEND_PREMULTIPLIED?
+                                       SDL_BLENDMODE_ADD_PREMULTIPLIED:SDL_BLENDMODE_ADD) &&
+              SDL_RenderTexture(r,texture,nullptr,&where);
+    }
     if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,1));
     if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,1,1,1));
-    if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
+    if (glow || addLight) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
     wi::ui::require(drawn);
 }
 SDL_FPoint Art::mount(int k,int strip,int frame) const {

@@ -582,6 +582,28 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             f.review.options.toggle(flag);render(std::string("no-")+name);f.review.options={};
         }
         render("repeat");
+        // Counts alone cannot detect the software backend clamping gains
+        // above one. Compare a fixed crop containing the two actual units.
+        auto unitPixels=[&]() {
+            f.draw(r);
+            const SDL_Rect crop{340,365,340,325};
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(
+                SDL_RenderReadPixels(r,&crop),SDL_DestroySurface);
+            check(image && image->w==crop.w && image->h==crop.h,"R2 receiver crop");
+            std::vector<Uint8> pixels;
+            for (int j=0;j<image->h;++j) {
+                const auto* start=static_cast<const Uint8*>(image->pixels)+image->pitch*j;
+                pixels.insert(pixels.end(),start,start+image->w*SDL_BYTESPERPIXEL(image->format));
+            }
+            check(SDL_RenderPresent(r),"R2 receiver present");
+            return pixels;
+        };
+        const auto reference=unitPixels();
+        f.review.options.toggle(O::Units);
+        check(unitPixels()!=reference,"unit light lost in final output");
+        f.review.options={};
+        check(unitPixels()==reference,"unit light failed to restore");
+        std::printf("R2 receiver pixel roundtrip=ok gpu=%d\n",int(gpu));
         restore();
         check(render("lens").warning>.99f,"R2 beacon peak");
         f.review.options.toggle(O::Lens);render("no-lens");f.review.options={};

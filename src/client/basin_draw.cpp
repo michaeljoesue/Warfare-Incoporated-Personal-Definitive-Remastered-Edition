@@ -932,7 +932,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const int yards=counts.studyYards;
         if (Relight::specialists) {
             c.box(ox+8,oy+8,290,21,ink);
-            c.label(ox+14,oy+14,"R1-C  Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            c.label(ox+14,oy+14,"R2   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);
