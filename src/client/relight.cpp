@@ -19,7 +19,7 @@ void controls(LightArgs& args,const R2& o,float night) {
         args.grade[2]=.12f*night;
         args.grade[3]=.10f*night;
     }
-    args.water[0]=!o.on(R2::Relief);args.water[1]=!o.on(R2::Water);
+    args.water[0]=!o.on(R2::Relief);args.water[1]=!o.on(R2::Water);args.water[2]=!o.on(R2::Landscape);
 }
 struct Flash { Beam light; float age; int seed; int otherOnly=0; };
 constexpr int lifetime=125;
@@ -129,7 +129,8 @@ struct Relight::Scene {
     struct Light { Beam beam; int owner; };
     std::vector<Light> lamps;
     std::array<int,width*height> blockers{};
-    Tex7 pools;
+    Tex7 pools,foliage;
+    int plantPhase=-1;
     std::vector<SDL_Color> lightmap;
     std::vector<SDL_FPoint> mounts;
     void environment(SDL_Renderer*,const View&);
@@ -321,7 +322,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     // long shadows that fade continuously into the adjacent night interval.
     const float elevation=float(std::sin(phase*1.5707963267948966));
     const float horizon=lampLevel(sat((elevation+.25f)*4));
-    s.sun.power=options.on(R2::Sunlight)?std::max(s.sun.power,.26f*horizon):0;
+    s.sun.power=options.on(R2::Sunlight)?std::max(s.sun.power,.47f*horizon):0;
     s.night=lampLevel(v.art.darkness);
     s.painted.clear(); s.flashes.clear(); s.fixtures.clear(); s.doors.clear();
     const double now=v.world.ticks+double(v.subTick);
@@ -1168,6 +1169,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const float exposure=1.f+.66f*night;
         for (int k=0;k<3;++k) args.sky[k]*=exposure;
     }
+    // Raised roofs face the sky even when the lit side of the facade
+    // turns away. Avoid losing the barracks and workshop in deep shade.
+    if (special && options.on(R2::Sky)) {
+        const float openSky=a.kind==hrc?1.38f:a.kind==vts?1.16f:1.05f;
+        for (int c=0;c<3;++c) args.sky[c]*=openSky;
+    }
     const float pixel=frame->span/frame->n;
     const SDL_FRect dest{cx-frame->ax*pixel,cy-frame->ay*pixel,frame->span,frame->span};
     args.layout[0]=float(frame->n);args.layout[1]=frame->span;args.layout[2]=frame->maxZ;
@@ -1195,7 +1202,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const float t=y0+std::clamp(light.y-y0,-a.def().h*16.f,a.def().h*16.f);
         if (square(u-light.x)+square(t-light.y)>=square(light.radius) ||
             !scene->clear(v,source,u,t,a.id)) continue;
-        light.gain*=.85f;
+        light.gain*=1.13f;
         add(light,-.74f);
         ++scene->stats.neighbors;
     }

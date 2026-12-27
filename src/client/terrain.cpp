@@ -94,10 +94,10 @@ std::vector<Soil> material(Biome biome,unsigned config) {
         const float vein=noise(x,y,16)-128;
         const int fines=int(grit*.12f)+grain/2;
         if (biome==Biome::grass) {
-            const int loam=clamp(int(82+(mid-117)*1.52f+vein*.81f+(fine-128)*.72f+fines*2));
-            const auto meadow=blend(0x435336,0x9c9e5a,int(cloud+vein*.4f));
-            const auto soil=blend(0x695139,0xb89a70,int(fine+grit*.39f));
-            t.base=shade(blend(meadow,soil,loam),fines);
+            const int loam=clamp(int(112+(mid-117)*1.37f+vein*.56f+(fine-128)*.42f+fines*2));
+            const auto meadow=blend(0x4a532b,0x99944c,int(cloud+vein*.27f));
+            const auto soil=blend(0x705a3e,0xac8d66,int(fine+grit*.24f));
+            t.base=shade(blend(meadow,soil,loam),fines+grain/2);
             t.z+=vein*.003f+fines*.006f-loam*.0008f;
             t.rough=Uint8(235-loam/4+grain);
             t.mask=Uint8(255-loam/4);
@@ -123,7 +123,7 @@ std::vector<Soil> material(Biome biome,unsigned config) {
             for (int k=0;k<5;++k) {
                 const auto r=seed(n,k);
                 const int len=2+int(r%4),lean=int((r>>8)%9)-5;
-                const auto leaf=dry?0xbba367u:0x96ac56u;
+                const auto leaf=rich?(dry?0xac8a55u:0x838c3cu):(dry?0xbba367u:0x96ac56u);
                 for (int i=0;i<len;++i) {
                     auto& t=at(x+lean*i/len,y-i);
                     t.base=blend(t.base,shade(leaf,int(r%41)-20),56+16*i);
@@ -143,7 +143,7 @@ std::vector<Soil> material(Biome biome,unsigned config) {
             auto& t=at(x+i,y+j);
             const float k=1-(i*i+1.8f*j*j)/(radius*radius)+(int(seed(x+i,y+j)%61)-30)*.008f;
             if (k<=0) continue;
-            t.base=blend(t.base,stone,int(k*208));
+            t.base=blend(t.base,stone,int(k*(biome==Biome::snow?119:208)));
             t.ao=Uint8(std::min(int(t.ao),185+int(k*42)));
             t.z+=std::min(.72f,k)*radius*.42f;
             t.rough=179;
@@ -249,9 +249,9 @@ Soil road(Soil c,const Palette& p,const Neighbours& near,const DiagonalRoad& dia
         const float d=dist+.018f*wear;
         const int path=clamp(int(215-std::abs(d-5.6f)*70)+noiseValue*3);
         const int cover=apron?246:clamp(int((14.2f-d)*39)+noiseValue*4+wear);
-        const int exposure=clamp(141+path/2+wear/2+noiseValue*2);
+        const int exposure=clamp(185+path/2+wear/3+noiseValue*2);
         const Color base=blend(c.base,blend(p.road,p.track,path*2/3),exposure);
-        return mixBed(c,{shade(base,noiseValue+wear/5),.62f-.0023f*path+.009f*noiseValue+.003f*wear,
+        return mixBed(c,{shade(base,noiseValue+wear/7+7),.62f-.0023f*path+.009f*noiseValue+.003f*wear,
                          Uint8(217-path/4),Uint8(242-path/6),128},cover);
     }
     const int rim=apron?255:int((13-dist)*54)+noiseValue*2;

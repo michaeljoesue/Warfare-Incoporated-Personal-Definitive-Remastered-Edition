@@ -18,7 +18,7 @@ bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int
             // Wall-mounted luminaires face outwards. Do not light the far
             // side of the same building even when its entire roof is hidden.
             const auto& s=sites[indices.at(id)];
-            if ((b.x-s.cx)*dx+(b.y-s.cy)*dy<0) return false;
+            if ((b.x-s.cx)*dx+(b.y-s.cy)*dy<-4*std::max(1.f,std::hypot(b.x-s.cx,b.y-s.cy))) return false;
         } else return false;
     }
     return true;
@@ -56,6 +56,8 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         for (const auto& s:lamps) {
             const auto& b=s.beam;
             const float cy=b.y+b.z*.36f,inv=1/square(b.radius);
+            const auto& owner=sites[indices.at(s.owner)];
+            const float ax=b.x-owner.cx,ay=b.y-owner.cy,fall=1.f/(14*std::max(1.f,std::hypot(ax,ay)));
             const int left=std::max(0,int((b.x-b.radius-l)*.5f)),right=std::min(w,1+int((b.x+b.radius-l)*.5f));
             const int top=std::max(0,int((cy-b.radius-t)*.5f)),bottom=std::min(h,1+int((cy+b.radius-t)*.5f));
             for (int j=top;j<bottom;++j) for (int i=left;i<right;++i) {
@@ -69,7 +71,8 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
                 const float rough=o.on(R2::Roughness)?float(info&255)/255:.72f;
                 const float slope=o.on(R2::Relief) && o.on(R2::Normals)?
                     std::clamp((dx*nx+dy*ny)/b.radius,-.32f,.32f):0;
-                const float f=b.gain*square(1-d)/(1+1.8f*d)*ao*(1+slope+.28f*(1-rough));
+                const float facing=lampLevel(sat(.28f-(dx*ax+dy*ay)*fall));
+                const float f=facing*b.gain*square(1-d)/(1+1.8f*d)*ao*(1+slope+.28f*(1-rough));
                 auto& c=lightmap[j*w+i];
                 // The ground receives the sky once in Lighting::paint.
                 // Compensate for its RGB tint before that common pass.
@@ -83,6 +86,39 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
             SDL_RenderTexture(r,pools.get(),nullptr,&dest);
     }
     if (!o.on(R2::Landscape) || !o.on(R2::Brush)) return;
+    // Build a tiny atlas from overlapping leaf clusters and leaf normals.
+    // The same masks rotate through light, without changing plant geometry.
+    const int phase=int(std::round(sun.x*30))+65*int(std::round(sun.power*32))+4096*int(v.biome);
+    constexpr int side=32;
+    if (!foliage) {
+        foliage.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,side*8,side),SDL_DestroyTexture);
+        if (!foliage) return;
+        SDL_SetTextureBlendMode(foliage.get(),SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(foliage.get(),SDL_SCALEMODE_LINEAR);
+    }
+    if (phase!=plantPhase) {
+        std::array<SDL_Color,side*side*8> pixels{};
+        const bool snow=v.biome==Biome::snow,dry=v.biome==Biome::desert;
+        for (unsigned n=0;n<8;++n) for (int j=1;j<31;++j) for (int i=1;i<31;++i) {
+            const float x=(i-15.5f)/14.f,y=(j-15.5f)/13.f;
+            const unsigned h=space::mix(n*9473u+i*37+j*793);
+            const float leaf=space::noise(h);
+            float mass=0;
+            for (unsigned k=0;k<8;++k) {
+                const unsigned key=n*7+k*31;
+                const float a=space::noise(key+14)-.5f,b=space::noise(key+23)-.5f;
+                mass=std::max(mass,.32f+.43f*space::noise(key+129)-std::sqrt(square(x-a)+square(y-b)));
+            }
+            if (mass<.18f*leaf || x*x+y*y>1-leaf*.17f) continue;
+            const float d=sat(.54f+(x*sun.x+y*sun.y)*.55f+mass*.4f);
+            const float t=(.46f+.50f*leaf+.42f*mass)*(.87f+sun.power*(d-.36f));
+            auto byte=[&](float c){return Uint8(std::min(255.f,c*t));};
+            const bool ice=snow && mass+leaf>.70f;
+            pixels[j*side*8+i+side*n]={byte(ice?219.f:dry?153.f:101.f),
+                byte(ice?229.f:dry?116.f:113.f),byte(ice?238.f:dry?61.f:47.f),Uint8(100+155*sat(mass*7))};
+        }
+        if (SDL_UpdateTexture(foliage.get(),nullptr,pixels.data(),side*8*sizeof(SDL_Color))) plantPhase=phase;
+    }
     // Seeded low vegetation. Keep the same tufts across camera pans and
     // occupancy changes. Reject water, construction, ore and fog borders.
     for (int j=std::max(0,t/32-1);j<=std::min(height-1,(t+2*h)/32+1);++j)
@@ -92,7 +128,7 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         if (seed%100>=(v.biome==Biome::grass?45u:19u) || v.world.surface(p)!='.' || v.world.ore[p] ||
             !v.world.visible(v.side,p)) continue;
         const float x=i*32.f+7+float((seed>>8)%18),y=j*32.f+10+float((seed>>16)%15);
-        const float size=3+3*space::noise(seed+3);
+        const float size=2.9f+5.6f*space::noise(seed+3);
         const auto color=receiver(v,x,y,3,o.on(R2::Plants),stats.litPlants);
         ++stats.plants;
         if (sun.power>0 && v.lighting7.mode==LightMode::shadows) {
@@ -101,19 +137,11 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
             const float radius=clearance(v,sx,sy,size*1.12f);
             if (radius>0) puff(r,soft,base,sx,sy,radius,{19,27,18,255},.56f*sun.power,.52f);
         }
-        const float warmth=space::noise(seed+1);
-        const bool green=v.biome==Biome::grass;
-        for (unsigned k=0;k<11;++k) {
-            const float dx=space::noise(seed+k*91u)*2-1;
-            const float e=space::noise(seed+k*51u);
-            const float tone=(.61f+.53f*e)*(.97f-.22f*std::abs(dx));
-            auto byte=[&](int c,float a){return Uint8(std::min(255.f,color[c]*a*tone));};
-            const bool snow=v.biome==Biome::snow;
-            SDL_SetRenderDrawColor(r,byte(0,snow?145.f:green?80+62*warmth:158),
-                byte(1,snow?157.f:green?112+23*warmth:107),byte(2,snow?158.f:green?46+24*warmth:54),219);
-            SDL_RenderLine(r,x+base.x+dx*size*.44f,y+base.y+e,
-                x+base.x+dx*size,y+base.y-size*(.48f+.72f*e-.28f*std::abs(dx)));
-        }
+        const SDL_FRect src{float((seed%8)*side),0,side,side};
+        const SDL_FRect dest{x+base.x-size,y+base.y-1.33f*size,2*size,1.68f*size};
+        const float pigment=.82f+.31f*space::noise(seed+79);
+        SDL_SetTextureColorModFloat(foliage.get(),color[0]*pigment,color[1]*pigment,color[2]*pigment);
+        SDL_RenderTexture(r,foliage.get(),&src,&dest);
     }
 }
 void Relight::Scene::guides(SDL_Renderer* r,const View& v) const {

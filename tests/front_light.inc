@@ -563,27 +563,36 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         f.review.options.guides=true;render("guides");f.review.options={};
         check(!w.order(bar,b::guard) && !w.order(works,b::eagle),"R2 active lanes");
         for (int i=0;i<9;++i) w.step();
-        for (int i=8;i<=20;++i) {
-            w.spawn(0,b::guard,b::cell(i,8),0);
-            w.spawn(0,b::eagle,b::cell(i,14),0);
+        // Mobiles have no construction facing. Assert placement and actual
+        // contribution, not just a successful frame with an empty lane.
+        const int foot=w.spawn(0,b::guard,b::cell(16,7));
+        const int truck=w.spawn(0,b::eagle,b::cell(11,12));
+        check(foot && truck,"R2 receiver actors");
+        for (int i=8;i<=20;i+=2) {
+            w.spawn(0,b::guard,b::cell(i,8));
+            w.spawn(0,b::eagle,b::cell(i,14));
         }
-        w.spawn(0,b::guard,b::cell(16,7),0);
-        w.spawn(0,b::eagle,b::cell(11,12),0);
-        render("full");
+        auto active=render("full");
+        check(active.pools && active.blocked && active.litUnits && active.litPlants,"R2 lit scene");
         for (const auto [flag,name]:std::initializer_list<std::pair<O::Item,const char*>>{
             {O::GroundLight,"ground"},{O::Units,"units"},{O::Neighbours,"neighbor"},{O::Plants,"plant"},
-            {O::Lens,"lens"},{O::Bloom,"bloom"},{O::Emission,"cores"},{O::Local,"local"},
+            {O::Bloom,"bloom"},{O::Emission,"cores"},{O::Local,"local"},
             {O::Lights,"sources"},{O::Grade,"grade"},{O::Normals,"normal"},{O::AO,"ao"},
             {O::Sky,"sky"},{O::Specular,"specular"},{O::Roughness,"roughness"},{O::Contact,"contact"}}) {
             f.review.options.toggle(flag);render(std::string("no-")+name);f.review.options={};
         }
         render("repeat");
         restore();
-        if (w.spawn(0,b::generator,b::cell(13,10),0)) {
+        check(render("lens").warning>.99f,"R2 beacon peak");
+        f.review.options.toggle(O::Lens);render("no-lens");f.review.options={};
+        // Put a receiving wall immediately south of the generator, clear
+        // of the barracks' protected side lane.
+        check(w.spawn(0,b::generator,b::cell(16,7),0)!=0,"R2 second generator");
+        {
             auto lit=snapshot("R2/adjacent");
             f.review.options.toggle(O::Neighbours);
             auto off=snapshot("R2/adjacent-off");
-            check(!off.neighbors && lit.station[0]==2 && !lighting.rejected(),"neighbor isolation");
+            check(lit.neighbors && !off.neighbors && lit.station[0]==2 && !lighting.rejected(),"neighbor isolation");
             std::printf("R2 adjacent=%d blocked=%d\n",lit.neighbors,lit.blocked);
             f.review.options={};
         }
@@ -595,6 +604,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             }
         }
         v.biome=lens::Biome::grass;restore();
+        w.fog=1;std::fill(w.sight.begin(),w.sight.end(),0);
+        const auto hidden=snapshot("R2/hidden");
+        check(!hidden.pools && !hidden.litUnits && !hidden.litPlants,"R2 hidden receivers");
+        f.review.options.toggle(O::Lights);snapshot("R2/hidden-off");f.review.options={};
+        restore();
     }
     for (int phase=0;phase<4;++phase) {
         w.light={phase,0};

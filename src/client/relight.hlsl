@@ -78,13 +78,20 @@ float4 soil(float2 uv) {
     float2 slope=(attr.rg*255.-128.)/116.;
     float rough=attr.b;
     float3 base=paint.rgb;
+    // Fine aggregate is sampled in world space. Preserve information in
+    // zoomed-in road and soil without temporal noise or screen-space grain.
+    if (water.z<.5 && wet<.5) {
+        float2 q=frac(p*2.13/layout.z)*layout.z+float2(1,2*layout.y+1);
+        float4 flake=atlas.SampleLevel(linearClamp,q/size,0);
+        base+=(flake.b-.502)*.92*smoothstep(.7,1.65,lod.x);
+    }
     float ao=attr.a;
     float detail=natural*smoothstep(1.,2.85,lod.x);
     if (detail>0.) {
         float2 q=frac(p*2.83/layout.z)*layout.z+float2(1,2*layout.y+1);
         float4 grain=atlas.SampleLevel(linearClamp,q/size,0);
         slope+=detail*(grain.rg*255.-128.)/136.;
-        base+=detail*(grain.b-.502)*.71;
+        base+=detail*(grain.b-.502)*lerp(.53,.71,water.z);
         ao*=lerp(1.,grain.a,.30*detail);
         rough=saturate(rough+detail*(grain.b-.502)*.64);
     }
