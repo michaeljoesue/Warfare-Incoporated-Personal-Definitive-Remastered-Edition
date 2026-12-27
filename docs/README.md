@@ -34,6 +34,8 @@
 
 ## T07 重启
 
+[转换和回归工具](relight-tools.md)　新检出先运行合成反例，再按需恢复本机校准。参见[工作顺序](../quality/PROJECT-RULES.md)、[已确认决定](../quality/DECISIONS.md)和[错误档案](../quality/ERROR-REGISTER.md)。
+
 [R1-D 四栋同场评审与残课题](t07-r1d-residuals.md)　四栋画质、动态录像、常规与压力帧时、包体及复测条件。下方 #83 记录沿用当时的试验编号，建造厂混合光照归入 R1-B。
 
 [R1-C 第三轮 · T71 建造厂验收](t07-r1c-acceptance.md)　试玩入口、地表与队色、逐帧对照、雾边、错峰负载和母版导出问题。

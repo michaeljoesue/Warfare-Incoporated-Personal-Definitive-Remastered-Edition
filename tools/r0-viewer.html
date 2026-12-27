@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T07-R0 现场对照</title>
+<style>
+:root{color-scheme:dark;--accent:#91ebd6}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:2.5vw;max-width:2300px;background:#101517;color:#edf4f2;font:15px/1.6 "Segoe UI","Microsoft Yahei",sans-serif}
+header,nav,footer,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{margin:0;font-size:clamp(20px,2vw,33px)}
+strong,a{color:var(--accent)}
+a{text-decoration:none}
+a:hover{text-decoration:underline}
+p,footer,small{color:#a5b8bf}
+button,select{font:inherit;padding:7px 12px;border-radius:6px;border:1px solid #415054;background:#192428;max-width:100%;cursor:pointer}
+button:enabled:hover{border-color:var(--accent)}
+#scene{flex:1;min-width:min(280px,100%)}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;align-items:start}
+#stage.one{grid-template-columns:1fr;justify-items:center}
+figure{min-width:0;margin:0;width:100%}
+figcaption{padding-bottom:6px}
+img{display:block;width:100%;height:auto;max-width:var(--native);margin:auto}
+#stage.one figure{max-width:var(--native)}
+#stage.wipe{display:block;position:relative;max-width:var(--native);margin:12px auto}
+.wipe figure:last-child{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
+.wipe figcaption{display:none}
+.wipe:after{content:"";position:absolute;left:var(--split);top:0;bottom:0;width:1px;background:var(--accent);pointer-events:none}
+input{accent-color:var(--accent);flex:1;cursor:ew-resize}
+.row{margin-top:12px}
+[hidden]{display:none!important}
+@media(max-width:820px){#stage{grid-template-columns:1fr}}
+</style>
+<header><h1><strong>T07-R0</strong>　战场画面对照</h1><div id="total"></div></header>
+<p><span id="description">左侧为 T06 历史版，右侧为主线 T01 运行库。按测试场景配对，模型、锚点和渲染路径有差别。</span>缺资样本只停右方。点击画面可查看原图。</p>
+<nav>
+<select id="group" aria-label="场景组"></select>
+<select id="scene" aria-label="场景"></select>
+<button id="prev" aria-label="上一张">←</button><span id="number"></span><button id="next" aria-label="下一张">→</button>
+<button id="toggle">滑动对照</button>
+</nav>
+<div id="slider" class="row" hidden><strong id="left"></strong><input id="divider" type="range" value="50" aria-label="分界线"><strong id="right"></strong></div>
+<div id="stage"></div>
+<p id="notes"></p>
+<footer><div>方向键逐张切换　·　建造厂序列每秒 30 个采样，共 12 秒</div>
+<nav><a href="review.json">测试数据</a><a href="masters.json">母版清单</a><a href="builds.json">离线包校验</a></nav></footer>
+<script>
+"use strict";
+const data=/*SCENES*/{};
+const $=id=>document.getElementById(id), all=Object.keys(data).sort((x,y)=>x.localeCompare(y,'en',{numeric:true}));
+const config=/*VERSIONS*/{"T06":"T06 · a697134","T07":"主线 · 4ed2b4f"};
+const [left,right]=Object.keys(config);
+$("left").textContent=config[left];$("right").textContent=config[right];
+if(right==="Branch") $("description").textContent="左侧是主线留存画面，右侧是分支本轮复测。两边默认使用 T01 运行库。地表专项另用 T55 小样。四栋新母版尚未接入。";
+const paired=id=>!!(data[id][left]&&data[id][right]);
+const focus={
+ "light-yard-work":"夜间施工", "light-yard-no-funds":"缺资停工", "light-yard-resumed":"恢复施工",
+ "light-yard-outage":"建造厂断电", "light-yard-night":"夜间待机", "light-yard-day":"白天待机",
+ "light-generator-night":"发电机夜间", "light-generator-day":"发电机白天",
+ "light-fog-modern":"迷雾边界", "light-yard-damaged":"受损", "light-yard-ruin":"废墟",
+ "barracks-production":"兵营生产", "barracks-outage":"兵营断电", "replay-player":"回放", "load-1440-500":"五百车夜战"
+};
+const label=id=>id.split('/')[1];
+const groups=[
+ ["重点对照",Object.keys(focus).map(n=>all.find(id=>label(id)===n)).filter(Boolean)],
+ ["昼夜与迷雾",all.filter(id=>paired(id)&&label(id).startsWith("light-"))],
+ ["建造厂逐帧",all.filter(id=>label(id).startsWith("yard-frame-"))],
+ ["兵营与临时造型",all.filter(id=>/^(barracks|fallback)-/.test(label(id)))],
+ ["双楼与特效",all.filter(id=>id.startsWith("LightsGPU/"))],
+ ["三地形专项",all.filter(id=>id.startsWith("TerrainGPU/"))],
+ ["左侧单独场景",all.filter(id=>!data[id][right])],
+ ["全部配对",all.filter(paired)],["全部画面",all]
+].filter(([,ids])=>ids.length);
+let wipe=false;
+const split=()=>$("stage").style.setProperty("--split",$("divider").value+"%");
+function show(){
+ const id=$("scene").value, item=data[id], compare=paired(id), stage=$("stage"), merged=wipe&&compare;
+ $("number").textContent=($("scene").selectedIndex+1)+" / "+$("scene").length;
+ $("toggle").disabled=!compare;
+ $("toggle").textContent=merged?"并排对照":"滑动对照";
+ $("slider").hidden=!merged;
+ stage.replaceChildren();
+ stage.className=merged?"wipe":compare?"":"one";
+ for(const version of [left,right]){
+   if(!item[version])continue;
+   const [path,w,h]=item[version],fig=document.createElement("figure"),cap=document.createElement("figcaption"),link=document.createElement("a"),pic=new Image();
+   cap.textContent=config[version]+ "　·　"+w+" × "+h;
+   link.href=path;link.target="_blank";link.rel="noopener";pic.alt=cap.textContent+" "+label(id);
+   pic.src=path;link.append(pic);fig.append(cap,link);stage.append(fig);
+   stage.style.setProperty("--native",w+"px");
+ }
+ $("notes").textContent=(compare?"同名场景　":"单版本记录，无另一版同名样本　")+id;
+ split();
+}
+function change(){
+ const sel=$("scene");sel.replaceChildren();
+ for(const id of groups[$("group").selectedIndex][1])sel.add(new Option((focus[label(id)]?focus[label(id)]+"　·　":"")+label(id),id));
+ show();
+}
+function step(by){const s=$("scene");s.selectedIndex=(s.selectedIndex+by+s.length)%s.length;show()}
+for(const [name,ids] of groups)$("group").add(new Option(name+" ("+ids.length+")"));
+$("total").textContent=all.filter(paired).length+" 组对照　/　"+all.length+" 项记录";
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+$("toggle").onclick=()=>{wipe=!wipe;show()};
+$("group").onchange=change;$("scene").onchange=show;$("divider").oninput=split;
+document.addEventListener("keydown",e=>{
+ if(["SELECT","INPUT"].includes(e.target.tagName)||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();step(e.key==="ArrowLeft"?-1:1)}
+});
+if(all.length)change();else $("notes").textContent="请使用 check_r0.py 生成本机检视页。";
+</script>
+</html>
