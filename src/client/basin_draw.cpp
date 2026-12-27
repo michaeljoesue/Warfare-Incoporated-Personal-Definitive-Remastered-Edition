@@ -914,7 +914,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     if (Relight::yardB) {
         const int yards=lighting7.counts().studyYards;
         c.box(ox+8,oy+8,260,21,ink);
-        c.label(ox+14,oy+14,std::string(Relight::yardC?"R1-C T69  ":"R1-B T69  ")+
+        c.label(ox+14,oy+14,std::string(Relight::yardC?"R1-C ":"R1-B ")+Relight::yardVersion+"  "+
                 (Relight::yardStudy==YardStudy::hybrid?"HYBRID":"REALTIME")+
                 "  DRAWN "+to_string(yards),yards?paper:gold,1);
     }

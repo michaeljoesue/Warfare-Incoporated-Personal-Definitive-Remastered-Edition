@@ -32,6 +32,6 @@ struct YardSample {
     static void mount(const std::filesystem::path&);
     void controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs&) const;
     enum class Response { realtime, nearest, continuous, noWeld };
-    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters);
+    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false);
 };
 }

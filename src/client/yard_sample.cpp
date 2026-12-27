@@ -8,6 +8,9 @@
 #include <cstring>
 #include <cstdio>
 #include <stdexcept>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -22,24 +25,28 @@ using std::string;
 using std::vector;
 using F=SurfaceFrame;
 void need(bool ok,const string& what) {
-    if (!ok) throw std::runtime_error((Relight::yardC?"R1-C / T69: ":"R1-B / T69: ")+what);
+    if (!ok) throw std::runtime_error((Relight::yardC? "R1-C: ":"R1-B: ")+what);
 }
 
-// This is one reproducible R1-A specimen, not an interchange format.
+// Two pinned specimens for the same experiment, not an interchange format.
 // Check the entire archive before interpreting even the first length.
 // A re-export, mixed channels, an incomplete ZIP or the reference bank
 // must all fail closed. The normal game doesn't touch this file.
+constexpr std::size_t baselineSize=41084167,currentSize=43352417;
 void checkBuild(string& bytes) {
 #ifdef _WIN32
     constexpr unsigned char expected[]{
         0x70,0xa0,0xfa,0x41,0x72,0xb8,0x9f,0x0f,0x47,0x72,0xec,0x2e,0x39,0xb5,0x07,0x71,
         0x04,0xb8,0x4d,0xed,0xef,0x00,0x47,0x5f,0x0a,0xfe,0xda,0x9b,0x97,0x3b,0xc2,0xd9};
+    constexpr unsigned char current[]{
+        0x00,0x63,0xd5,0xdb,0xf0,0x84,0xf7,0xe0,0x31,0xac,0x07,0xe0,0x09,0xfa,0x7c,0x1b,
+        0xc2,0xb1,0xab,0x02,0x74,0xf3,0x15,0xf7,0x68,0x53,0x2b,0xe9,0x7a,0x2a,0x03,0x35};
     unsigned char digest[32]{};
     BCRYPT_ALG_HANDLE api{};
     need(BCryptOpenAlgorithmProvider(&api,BCRYPT_SHA256_ALGORITHM,nullptr,0)==0,"SHA-256 unavailable");
     const auto rc=BCryptHash(api,nullptr,0,reinterpret_cast<PUCHAR>(bytes.data()),ULONG(bytes.size()),digest,32);
     BCryptCloseAlgorithmProvider(api,0);
-    need(!rc && std::memcmp(digest,expected,32)==0,"different version or corrupt channels in assets/r1b/yard.r1a");
+    need(!rc && std::memcmp(digest,bytes.size()==currentSize?current:expected,32)==0,"different version or corrupt channels in assets/r1b/yard.r1a");
 #else
     (void)bytes;
     need(false,"the locked study requires the Windows build");
@@ -112,8 +119,9 @@ struct Bank {
     explicit Bank(const std::filesystem::path& file) {
         std::ifstream in(file,std::ios::binary|std::ios::ate);
         need(bool(in),"missing assets/r1b/yard.r1a");
-        need(in.tellg()==41084167,"wrong size or version of assets/r1b/yard.r1a");
-        data.resize(41084167);
+        const auto length=std::streamoff(in.tellg());
+        need(length==std::streamoff(baselineSize) || length==std::streamoff(currentSize),"wrong size or version of assets/r1b/yard.r1a");
+        data.resize(std::size_t(length));
         need(bool(in.seekg(0).read(data.data(),std::streamsize(data.size()))),"short read");
         checkBuild(data);
         auto word=[&](std::size_t i,int count=4) {
@@ -133,7 +141,8 @@ struct Bank {
         index=decode("index.json");
         Reader r{index};
         root=r.parse();
-        need(r.pos==index.size() && root.at("asset").value=="ConstructionYard-T69" &&
+        need(r.pos==index.size() && root.at("asset").value==
+             (data.size()==currentSize?"ConstructionYard-T71":"ConstructionYard-T69") &&
              root.at("format").value=="r1a.study.1" && root.at("part").value=="yard","study version");
     }
     string decode(const string& key) const {
@@ -223,12 +232,27 @@ static_assert(sizeof(Tri)==12 && sizeof(V)==12 && sizeof(Matrix)==48);
 
 // Rasterize in canvas space for visibility and in the ground plane for
 // the shared sun projection. The two planes have different origins.
-template<class Fn> void raster(V a,V b,V c,int n,Fn pixel) {
+// With MSVC the standard parallel backend uses the system worker pool.
+// Only disjoint CPU memory is touched here. SDL stays on the render thread.
+template<class Fn> void distribute(bool parallel,Fn fn) {
+    constexpr std::array<int,9> bands{0,1,2,3,4,5,6,7,8};
+#ifdef _MSC_VER
+    if (parallel) {
+        std::for_each(std::execution::par,bands.begin(),bands.end(),fn);
+        return;
+    }
+#else
+    (void)parallel;
+#endif
+    for (int i:bands) fn(i);
+}
+template<class Fn> void raster(V a,V b,V c,int n,Fn pixel,int first=0,int limit=0) {
     const V u=b-a,v=c-a;
     const float d=u.x*v.y-u.y*v.x;
     if (std::abs(d)<.0001f) return;
     const int x0=std::max(0,int(std::min({a.x,b.x,c.x}))),y0=std::max(0,int(std::min({a.y,b.y,c.y})));
     const int x1=std::min(n-1,int(std::max({a.x,b.x,c.x}))),y1=std::min(n-1,int(std::max({a.y,b.y,c.y})));
+    const int begin=std::max(first,y0),end=limit?std::min(limit-1,y1):y1;
     const float inv=1/d;
     const auto scan=[&](int y,int left,int right) {
         for (int x=left;x<=right;++x) {
@@ -241,7 +265,7 @@ template<class Fn> void raster(V a,V b,V c,int n,Fn pixel) {
     // Bound the scanline conservatively and keep the original pixel test,
     // including along horizontal and shared edges.
     if (x1-x0<10 || y1-y0<3) {
-        for (int y=y0;y<=y1;++y) scan(y,x0,x1);
+        for (int y=begin;y<=end;++y) scan(y,x0,x1);
         return;
     }
     V lo=a,mid=b,hi=c;
@@ -250,7 +274,7 @@ template<class Fn> void raster(V a,V b,V c,int n,Fn pixel) {
     if (lo.y>mid.y) std::swap(lo,mid);
     const auto slope=[](V p,V q) {return q.y==p.y?0.f:(q.x-p.x)/(q.y-p.y);};
     const float whole=slope(lo,hi),top=slope(lo,mid),bottom=slope(mid,hi);
-    for (int y=y0;y<=y1;++y) {
+    for (int y=begin;y<=end;++y) {
         const float yc=y+.5f;
         if (yc<lo.y || yc>hi.y) continue;
         const float l=lo.x+(yc-lo.y)*whole;
@@ -312,6 +336,8 @@ struct YardSample::Data {
     vector<Transform> transforms;
     vector<Vertex> projected;
     vector<V> feet;
+    std::array<vector<Tri>,9> strips;
+    std::array<vector<Uint8>,9> tops;
     vector<float> depth;
     vector<float> beacon,entrance;
     vector<vector<Lamp>> rig;
@@ -425,15 +451,15 @@ struct YardSample::Data {
         for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
     }
 
-    void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty) {
+    void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty,bool serial=false) {
         const int n=f.n;
-        const auto mark=[&](int x,int y) {
-            auto& b=dirty[3*y/n];
+        const auto expand=[](SDL_Rect& b,int x,int y) {
             if (!b.w) {b={x,y,1,1};return;}
             const int right=std::max(b.x+b.w,x+1),bottom=std::max(b.y+b.h,y+1);
             b.x=std::min(b.x,x);b.y=std::min(b.y,y);
             b.w=right-b.x;b.h=bottom-b.y;
         };
+        const auto mark=[&](int x,int y) {expand(dirty[3*y/n],x,y);};
         const auto& lamps=rig.at(tick);
         for (const auto& l:lamps) f.sockets.push_back(l.s);
         auto weld=arcs.find(tick);
@@ -443,24 +469,34 @@ struct YardSample::Data {
         }
         work.apply(transforms,tick);
         fan.apply(transforms,rotor);
-        depth=base.depth;
+        const bool parallel=Relight::yardC && !serial && n>=512;
+        depth.resize(base.depth.size());
         const int side=int(std::ceil(f.span));
         // An open hook above the apron casts at its own height, not a solid
         // column reaching the floor. Keep these samples out of World.
         vector<Uint8> high(side*side);
         if (solidCasters) feet.resize(pos.size());
-        for (std::size_t i=0;i<pos.size();++i) {
-            const auto& m=transforms[object[i]];
-            const V p=m.matrix.point(pos[i]);
-            projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
-            const auto q=camera.foot(p,f,side);
-            if (solidCasters) feet[i]=q;
-            const int x=int(q.x),y=int(q.y);
-            if (x>=0 && y>=0 && x<side && y<side && q.z>f.columns[y*side+x].high+1) {
-                auto& h=high[y*side+x];
-                h=std::max(h,Uint8(std::ceil(q.z)));
+        for (auto& h:tops) h.assign(side*side,0);
+        distribute(parallel,[&](int band) {
+            auto& local=tops[band];
+            const auto from=base.depth.size()*band/9,to=base.depth.size()*(band+1)/9;
+            std::copy(base.depth.begin()+from,base.depth.begin()+to,depth.begin()+from);
+            const auto last=pos.size()*(band+1)/9;
+            for (std::size_t i=pos.size()*band/9;i<last;++i) {
+                const auto& m=transforms[object[i]];
+                const V p=m.matrix.point(pos[i]);
+                projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
+                const auto q=camera.foot(p,f,side);
+                if (solidCasters) feet[i]=q;
+                const int x=int(q.x),y=int(q.y);
+                if (x>=0 && y>=0 && x<side && y<side && q.z>f.columns[y*side+x].high+1) {
+                    auto& h=local[y*side+x];
+                    h=std::max(h,Uint8(std::ceil(q.z)));
+                }
             }
-        }
+        });
+        for (const auto& local:tops) for (int i=0;i<side*side;++i)
+            high[i]=std::max(high[i],local[i]);
         if (solidCasters) {
             // Vertices alone leave holes across the boom and tool platform.
             // Sample the face at its projected height, not a column down to ground.
@@ -476,21 +512,42 @@ struct YardSample::Data {
         }
         for (int i=0;i<side*side;++i) if (high[i])
             f.moving.push_back({Uint16(i%side),Uint16(i/side),high[i],high[i]});
-        for (auto t:faces) {
+        // Preserve source triangle order even on shared edges and depth ties.
+        // The reference path rasterizes unsplit triangles for the pixel audit.
+        std::array<SDL_Rect,9> changed{};
+        const auto draw=[&](Tri t,int band,int first,int limit) {
             const auto& mat=finishes[material[t.i]];
             const auto& a=projected[t.i];const auto& b=projected[t.j];const auto& c=projected[t.k];
             raster(a.pos,b.pos,c.pos,n,[&](int x,int y,float u,float v,float z) {
                 auto& old=depth[y*n+x];
                 if (z>=old) return;
                 old=z;
-                mark(x,y);
+                if (serial) mark(x,y); else expand(changed[band],x,y);
                 const float w=1-u-v;
                 const int i=2*y*n+x;
                 f.atlas[i]=mat.paint;
                 f.atlas[i+n]=nh((a.normal*w+b.normal*u+c.normal*v).unit(),a.height*w+b.height*u+c.height*v);
                 f.atlas[i+2*n*n]=mat.orm;
                 f.atlas[i+2*n*n+n]=mat.glow;
+            },first,limit);
+        };
+        if (serial) {
+            for (auto t:faces) draw(t,0,0,0);
+        } else {
+            for (auto& strip:strips) strip.clear();
+            for (auto t:faces) {
+                const auto a=projected[t.i].pos.y,b=projected[t.j].pos.y,c=projected[t.k].pos.y;
+                const int lo=std::max(0,int(std::min({a,b,c})));
+                const int hi=std::min(n-1,int(std::max({a,b,c})));
+                for (int j=9*lo/n;j<=9*hi/n && lo<=hi;++j) strips[j].push_back(t);
+            }
+            distribute(parallel,[&](int j) {
+                for (auto t:strips[j]) draw(t,j,(j*n+8)/9,((j+1)*n+8)/9);
             });
+            for (int j=0;j<9;++j) if (const auto box=changed[j];box.w) {
+                expand(dirty[j/3],box.x,box.y);
+                expand(dirty[j/3],box.x+box.w-1,box.y+box.h-1);
+            }
         }
         if (responseMode==Response::realtime) return;
         const auto put=[&](int x,int y,SDL_Color light,const F::Socket& lamp) {
@@ -513,7 +570,7 @@ struct YardSample::Data {
         if (weld!=arcs.end() && responseMode!=Response::noWeld) {
             const auto& s=weld->second.s;
             if (responseMode==Response::continuous) {
-                // T69 has two separate strokes. The first is sampled at
+                // Both specimens have two separate strokes. The first is sampled at
                 // 367 and 394, the second only at 447. Never mix across the gap.
                 const auto& a=base.patches[tick<428?2:4];
                 const auto& b=base.patches[tick<428?3:4];
@@ -556,9 +613,11 @@ struct YardSample::Data {
 };
 void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
-    data=std::make_shared<Data>(Bank(path));
-    std::printf("%s loaded ConstructionYard-T69 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
-                Relight::yardC?"R1-C":"R1-B",data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
+    const Bank bank(path);
+    data=std::make_shared<Data>(bank);
+    Relight::yardVersion=bank.data.size()==currentSize?"T71":"T69";
+    std::printf("%s loaded ConstructionYard-%s 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
+                Relight::yardC?"R1-C":"R1-B",Relight::yardVersion,data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
 }
 void YardSample::controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs& args) const {
     const auto tick=std::int64_t(age*4.8+2e-6);
@@ -615,10 +674,16 @@ void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Cha
     }
 }
 }
-Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters) {
-    const auto name=string(solidCasters?"T69/S/":"T69/V/")+std::to_string(int(response))+"/"+
+Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
+    const auto name=string(Relight::yardVersion)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
     const auto& base=data->layers[tier];
+    if (reference) {
+        auto oracle=std::make_shared<F>(base.base);
+        Changes dirty{};
+        data->compose(*oracle,base,pose,rotor,response,solidCasters,dirty,true);
+        return oracle;
+    }
     auto reuse=frames.end();
     int capacity=0;
     for (auto i=frames.begin();i!=frames.end();++i) {

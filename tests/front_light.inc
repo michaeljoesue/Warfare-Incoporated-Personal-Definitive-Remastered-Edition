@@ -490,8 +490,8 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             check(*frozen==w && c.studyYards==2 && !lighting.rejected(),"R1 missing sample or changed world");
             if (expected>=0) check(c.arcs==expected,"R1 unexpected source count");
             if (current) {
-                std::printf("T69 %s %s work=%d rotor=%d vents=%d beacon=%.5f entrance=%.5f explicit=%d moving=%d\n",
-                            label,key.c_str(),c.work,c.rotor,c.vents,c.beacon,c.entrance,c.explicitArcs,c.intervals);
+                std::printf("%s %s %s work=%d rotor=%d vents=%d beacon=%.5f entrance=%.5f explicit=%d moving=%d\n",
+                            lens::Relight::yardVersion,label,key.c_str(),c.work,c.rotor,c.vents,c.beacon,c.entrance,c.explicitArcs,c.intervals);
                 check(c.vents==6 && c.explicitArcs==c.arcs && c.casters>=2 && c.intervals>0,"T69 incomplete site");
                 if (key=="day") check(c.beacon==0,"T69 day beacon");
                 if (key=="pulse-2") check(c.entrance==1 && c.rotor==2,"T69 age");
@@ -616,7 +616,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             }
             std::sort(times.begin(),times.end());
             std::sort(poses.begin(),poses.end());
-            if (current) std::printf("T69 tail %s zoom=%d pose95=%.3f over33=%d\n",label,zoom,poses[113],
+            if (current) std::printf("%s tail %s zoom=%d pose95=%.3f over33=%d\n",lens::Relight::yardVersion,label,zoom,poses[113],
                                     int(std::count_if(times.begin(),times.end(),[](double x){return x>100./3;})));
             std::printf("R1 PERF %s zoom=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f decodes=%d\n",
                         label,zoom,times[59],times[113],times[118],times.back(),loads);
@@ -691,6 +691,105 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     capture(prefix+"contact");
                     f.prefs.lighting=lens::LightMode::shadows;
                 }
+            }
+            // Reuse consecutive poses across a stroke, stationary fans and
+            // changes in sunlight. The oracle has no previous atlas or strips.
+            using Study=lens::YardSample;
+            using Response=Study::Response;
+            for (int tier:{0,1,2}) {
+                Study study;
+                int live=0,compared=0;
+                for (int tick=354;tick<=482;++tick) {
+                    const bool solid=(tick%5)<2;
+                    const auto actual=study.frame(tier,tick,tick%60,Response::continuous,solid);
+                    if (tick%11==0 || tick==362 || tick==409 || tick==428 || tick==475) {
+                        auto ref=study.frame(tier,tick,tick%60,Response::continuous,solid,true);
+                        check(actual->atlas.size()==ref->atlas.size() &&
+                              !std::memcmp(actual->atlas.data(),ref->atlas.data(),ref->atlas.size()*sizeof(SDL_Color)),
+                              "R1-C strip or recycled texel drift");
+                        check(actual->moving.size()==ref->moving.size() &&
+                              std::equal(actual->moving.begin(),actual->moving.end(),ref->moving.begin(),
+                                [](const auto& x,const auto& y) {
+                                    return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
+                                }),"R1-C caster drift");
+                        ++compared;
+                    }
+                    const bool arc=(tick>=362 && tick<=409) || (tick>=428 && tick<=475);
+                    check((actual->sockets.back().group==4)==arc,"R1-C torch schedule");
+                    if (!arc) continue;
+                    ++live;
+                    const auto off=study.frame(tier,tick,tick%60,Response::noWeld,solid);
+                    const int n=actual->n;
+                    const auto& lamp=actual->sockets.back();
+                    int area=0,peak=0;
+                    long long energy=0;
+                    for (int y=0;y<n;++y) for (int x=0;x<n;++x) {
+                        const int j=y*2*n+x,i=j+2*n*n+n;
+                        const auto a=actual->atlas[i],z=off->atlas[i];
+                        if (a.r==z.r && a.g==z.g && a.b==z.b) continue;
+                        check(a.a==4 && actual->atlas[j].a &&
+                              actual->atlas[j+n].a*64.f/255<=lamp.z+7,"R1-C torch above occluder");
+                        ++area;
+                        const int sum=a.r*a.r+a.g*a.g+a.b*a.b;
+                        energy+=sum;
+                        peak=std::max(peak,sum);
+                    }
+                    check(area>0 && peak>0,"R1-C lost weld footprint");
+                    std::printf("ARC n=%d tick=%d area=%d energy=%lld peak=%d\n",n,tick,area,energy,peak);
+                }
+                check(live==96 && compared>=12,"R1-C incomplete serial audit");
+                std::printf("MATCH tier=%d compared=%d live=%d\n",tier,compared,live);
+            }
+            const auto rc=root/"acceptance";
+            check(std::filesystem::create_directory(rc),"R1-C acceptance folder");
+            const auto snap=[&](const std::string& key) {
+                const auto before=std::make_unique<b::World>(w);
+                const auto tape=v.tape.size();
+                frame(f,r,(rc/(key+".png")).string().c_str());
+                check(*before==w && tape==v.tape.size() && !lighting.rejected() && lighting.gpu()==gpu,
+                      "R1-C changed simulation, tape or renderer");
+            };
+            const int enemy=w.first(1,b::hq);
+            for (int edge=4;edge<=17;++edge) {
+                poseAt(384);
+                w.fog=1;
+                std::fill(w.sight.begin(),w.sight.end(),0);
+                for (int x=0;x<=edge;++x) for (int y=2;y<16;++y)
+                    w.sight[b::cell(x,y)]=w.sightBits(v.side);
+                const auto prefix="fog-"+std::to_string(edge);
+                snap(prefix);
+                const auto halos=lighting.counts().studyHalos;
+                if (edge<11) check(!lighting.painted(enemy),"R1-C hidden enemy");
+                probe.omitLens=true;
+                snap(prefix+"-off");
+                check(!lighting.counts().studyHalos,"R1-C disabled halo");
+                probe.omitLens=false;
+                std::printf("EDGE x=%d enemy=%d halos=%d\n",edge,int(lighting.painted(enemy)),halos);
+                if (edge<11) {
+                    w.team[1].credits=0;
+                    snap(prefix+"-hidden");
+                }
+            }
+            const auto biome0=v.biome;
+            int ground=0;
+            for (auto biome:lens::biomes) {
+                v.biome=biome;
+                for (int pair=0;pair<4;++pair) for (int slot:{1,2,3,6}) {
+                    poseAt(447);
+                    w.banner[0]=b::paintBase+2*pair;
+                    w.banner[1]=b::paintBase+2*pair+1;
+                    w.light={0,4,w.ticks-375*slot};
+                    snap("team-"+std::to_string(ground)+"-"+std::to_string(pair)+"-"+std::to_string(slot));
+                    check(lighting.counts().studyYards==2,"R1-C colour fallback");
+                }
+                ++ground;
+            }
+            v.biome=biome0;
+            for (int step=0;step<=20;++step) {
+                poseAt(394);
+                v.cam.zoom=1+step*.1f;v.center(b::cell(10,7));
+                snap("scale-"+std::to_string(step));
+                check(lighting.counts().studyYards==2,"R1-C zoom fallback");
             }
             probe={};
         }

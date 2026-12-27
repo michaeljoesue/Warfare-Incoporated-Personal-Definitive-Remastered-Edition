@@ -17,9 +17,10 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         const auto* base=SDL_GetBasePath();
         require(base!=nullptr);
         basin::ui::YardSample::mount(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)))/"assets"/"r1b"/"yard.r1a");
-        SDL_SetWindowTitle(window.get(),basin::ui::Relight::yardC?
-            "WI  /  Copper Crossing    R1-C Hybrid   Construction Yard T69   0 degrees / normal":
-            "WI  /  Copper Crossing    R1-B   Construction Yard T69   0 degrees / normal");
+        const auto title=std::string("WI  /  Copper Crossing    ")+
+            (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
+            basin::ui::Relight::yardVersion+"   0 degrees / normal";
+        SDL_SetWindowTitle(window.get(),title.c_str());
     }
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
         basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);

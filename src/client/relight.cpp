@@ -1000,6 +1000,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             auto lens=b;
             lens.radius=clearance(v,b.x,b.y,code==2?13.f:18.f);
             lens.gain=(code==2?.40f:modern?.11f:.23f)*sat(gain)*buildFade;
+            if (modern && yardC) {
+                const float coverage=sat(lens.radius/(code==2?13.f:18.f));
+                lens.gain*=coverage*coverage*(3.f-2.f*coverage);
+                if (yardProbe.omitLens) lens.gain=0;
+            }
             if (lens.radius>=.5f && lens.gain>.004f) scene->lenses.push_back(lens);
         }
         // Cold entrance lamps are material-only. Never put them in the
@@ -1073,7 +1078,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     };
     for (const auto& layer:body) {
         if (!paint(layer)) {
-            if (modern) throw std::runtime_error("R1-B / T69: material rendering failed");
+            if (modern) throw std::runtime_error("Yard study: material rendering failed");
             if (!drew) scene->fixtures.resize(first);
             return drew;
         }

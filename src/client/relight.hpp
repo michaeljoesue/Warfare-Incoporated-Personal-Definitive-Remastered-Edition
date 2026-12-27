@@ -34,12 +34,13 @@ SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
 // A launch-only comparison. Never persisted in a replay, save or preferences.
 enum class YardStudy { disabled, realtime, hybrid };
 struct Relight {
-    inline static bool yardB=false; // Mount the T69 specimen for either study.
+    inline static bool yardB=false; // Mount a pinned specimen for either study.
+    inline static const char* yardVersion="unloaded";
     inline static bool yardC=false; // Continuous hybrid response.
     inline static YardStudy yardStudy=YardStudy::disabled;
     // Isolated comparison controls, never stored in the world or a replay.
     struct YardProbe {
-        bool oldFilter=false,omitStalled=false,nearest=false,oldShadow=false;
+        bool oldFilter=false,omitStalled=false,nearest=false,oldShadow=false,omitLens=false;
         unsigned circuits=31;
     } yardProbe;
     struct Scene;
