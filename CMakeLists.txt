@@ -31,11 +31,12 @@ if(WI_BUILD_CLIENT)
     src/client/lobby.cpp src/client/front_options.cpp src/client/front_audio.cpp src/client/sound_bank.cpp
     src/client/basin_input.cpp src/client/replay.cpp src/client/replay_file.cpp src/client/basin_draw.cpp src/client/basin_art.cpp src/client/hd_library.cpp
     src/client/terrain.cpp src/client/generator.cpp src/client/yard.cpp src/client/barracks.cpp src/client/daylight.cpp
-    src/client/relight.cpp src/client/surface_light.cpp)
+    src/client/relight.cpp src/client/surface_light.cpp src/client/yard_sample.cpp)
   target_link_libraries(wi_front PRIVATE wi_core SDL3::SDL3)
   # Compile the pixel shader on the build host. No compiler or loose shader
   # files are needed in the portable game.
   if(WIN32)
+    target_link_libraries(wi_front PRIVATE bcrypt)
     file(GLOB WI_KIT_BINS "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
     list(SORT WI_KIT_BINS COMPARE NATURAL ORDER DESCENDING)
     find_program(WI_DXC dxc HINTS ${WI_KIT_BINS} REQUIRED)
@@ -75,6 +76,11 @@ if(WI_BUILD_CLIENT)
     target_include_directories(wi_front PRIVATE src/client)
     target_compile_definitions(wi_front PRIVATE WI_FRONT_TEST)
     add_test(NAME window COMMAND wi_front --smoke)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/r1b/yard.r1a")
+      add_test(NAME locked_yard_missing COMMAND wi_front --r1b-software)
+      set_tests_properties(locked_yard_missing PROPERTIES WILL_FAIL TRUE TIMEOUT 30
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+    endif()
     set_tests_properties(window PROPERTIES TIMEOUT 300 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
   endif()
 endif()

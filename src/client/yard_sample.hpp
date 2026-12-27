@@ -1,0 +1,37 @@
+#pragma once
+#include "surface_light.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace wi::basin::ui {
+// Fractional translation in atlas texels. Floor keeps the footprint
+// continuous through zero, including for negative offsets.
+struct WeldShift {
+    int x,y;
+    float weight[4];
+    WeldShift(float dx,float dy):x(int(std::floor(dx))),y(int(std::floor(dy))) {
+        const float u=dx-x,v=dy-y;
+        weight[0]=(1-u)*(1-v); weight[1]=u*(1-v);
+        weight[2]=(1-u)*v;     weight[3]=u*v;
+    }
+    static float blend(float ax,float ay,float bx,float by,float x,float y) {
+        const float dx=bx-ax,dy=by-ay,d=dx*dx+dy*dy;
+        return d>0 ? std::clamp(((x-ax)*dx+(y-ay)*dy)/d,0.f,1.f) : 0.f;
+    }
+};
+// Opt-in study only. Keep the ordinary materials, simulation and saves independent.
+struct YardSample {
+    struct Data;
+    inline static std::shared_ptr<Data> data;
+    using Changes=std::array<SDL_Rect,3>;
+    struct Slot {
+        Materials::Frame image;
+        Changes changes{};
+    };
+    std::list<Slot> frames;
+    static void mount(const std::filesystem::path&);
+    void controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs&) const;
+    enum class Response { realtime, nearest, continuous, noWeld };
+    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false);
+};
+}

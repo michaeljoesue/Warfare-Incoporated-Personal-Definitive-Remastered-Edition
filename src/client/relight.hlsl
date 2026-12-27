@@ -18,13 +18,18 @@ cbuffer Frame : register(b0,space3) {
     float4 coarse;
 };
 float visibilityAt(uint2 pos) {
+    if (team.w>1.5) {
+        uint lane=(uint)shade[pos.y*2+pos.x/16][(pos.x/4)%4];
+        return 1-.65*float((lane>>(6*(pos.x%4)))&63u)/63.;
+    }
     uint ix=pos.y*16+pos.x;
     return 1-shade[ix/4][ix%4];
 }
 float sunlight(float2 tc) {
     if (team.w<.5) return 1;
-    float2 q=clamp(tc*32-.5,0,15);
-    uint2 a=uint2(q),b=min(uint2(15,15),a+1);
+    uint cells=team.w>1.5?32u:16u;
+    float2 q=clamp(tc*(2*cells)-.5,0,float(cells-1));
+    uint2 a=uint2(q),b=min(uint2(cells-1,cells-1),a+1);
     float2 t=frac(q);
     return lerp(lerp(visibilityAt(a),visibilityAt(uint2(b.x,a.y)),t.x),
                 lerp(visibilityAt(uint2(a.x,b.y)),visibilityAt(b),t.x),t.y);
@@ -48,23 +53,81 @@ float3 lightResponse(float3 n,float3 view,float3 l,float3 albedo,float rough,flo
     float3 f=f0+(1-f0)*pow(saturate(1-vh),5.);
     return nl*((1-f)*(1-metal)*albedo+f*min(12.,a2*vis/(d*d)));
 }
-float4 soil(float2 uv) {
-    float3 c=atlas.Sample(linearClamp,uv).rgb;
-    float2 stepUV=float2(1./2048.,0.);
-    float gx=luma(atlas.Sample(linearClamp,uv+stepUV).rgb-atlas.Sample(linearClamp,uv-stepUV).rgb);
-    float gy=luma(atlas.Sample(linearClamp,uv+stepUV.yx).rgb-atlas.Sample(linearClamp,uv-stepUV.yx).rgb);
-    // The procedural atlas carries its true water coverage in alpha.
-    float wet=saturate((1-atlas.Sample(linearClamp,uv).a)*1.06);
-    float2 p=uv*2048.;
-    float wave=sin(.19*p.x+.27*p.y+team.w*1.3)+.48*sin(.11*p.y-.31*p.x-team.w*1.8);
-    float2 slope=float2(gx,gy)*(layout.x==1?.68:1.05)+wet*float2(.11,-.13)*wave;
-    float3 n=normalize(float3(-slope,1.));
-    float grazing=dot(n,sun.xyz)-sun.z;
-    float sparkle=saturate(dot(n,normalize(sun.xyz+float3(0,.61566,.78801))));
-    float shine=wet*.17*pow(sparkle,42.)+(layout.x==1?.025:.006)*pow(sparkle,22.);
-    return float4(saturate(c*(1+sun.w*clamp(grazing,-.22,.20))+sun.w*shine),1);
+// The top plane is an ordinary map-sized RGB surface. Coverage is signed
+// about 128 (constructed surface). Water and natural detail cannot overlap.
+// The second plane holds the relief gradients, roughness and diffuse AO.
+// A wrapped detail sample appears progressively as the camera gets closer.
+float3 flowAt(float2 p,float2 size) {
+    float2 q=frac(p/layout.z)*layout.z+float2(layout.z+3,2*layout.y+1);
+    return atlas.SampleLevel(linearClamp,q/size,0).rgb-.5;
 }
-// Sample the circuit gate at the native level before mixing radiance.
+float4 soil(float2 uv) {
+    if (layout.w<1.5) return atlas.SampleLevel(linearClamp,uv,0); // startup probe
+    uint widthPx,heightPx;
+    atlas.GetDimensions(widthPx,heightPx);
+    float2 size=float2(widthPx,heightPx);
+    float2 p=clamp(uv*size,.5,float2(widthPx,layout.y)-.5);
+    float4 paint=atlas.SampleLevel(linearClamp,p/size,0);
+    float4 attr=atlas.SampleLevel(linearClamp,(p+float2(0,layout.y))/size,0);
+    float wet=saturate(1-paint.a*(255./128.));
+    float natural=saturate((paint.a*255-128)/127.);
+    float2 slope=(attr.rg*255.-128.)/116.;
+    float rough=attr.b;
+    float3 base=paint.rgb;
+    float ao=attr.a;
+    float detail=natural*smoothstep(1.,2.85,lod.x);
+    if (detail>0.) {
+        float2 q=frac(p*2.83/layout.z)*layout.z+float2(1,2*layout.y+1);
+        float4 grain=atlas.SampleLevel(linearClamp,q/size,0);
+        slope+=detail*(grain.rg*255.-128.)/136.;
+        base+=detail*(grain.b-.502)*.71;
+        ao*=lerp(1.,grain.a,.30*detail);
+        rough=saturate(rough+detail*(grain.b-.502)*.64);
+    }
+    if (wet>0.) {
+        float3 slow=flowAt(p*float2(1.17,2.31)+team.w*float2(1.,-2.5),size);
+        float3 fast=flowAt(p*float2(2.59,4.96)+slow.bg*7.+team.w*float2(-3.5,4.),size);
+        slope+=wet*(slow.xy*.55+fast.yx*.36)*float2(.82,1.2);
+        rough=clamp(rough+wet*(.21*slow.b+.09*fast.g),.24,1.);
+        base+=wet*(slow.b*.057+fast.b*.036);
+    }
+    float3 n=normalize(float3(slope,1.));
+    // These outputs bypass the BRDF. The existing field atmosphere is still
+    // applied once, so inspect raw channels at fixed noon.
+    if (team.x>.5) {
+        if (team.x<1.5) return float4(saturate(base),1);
+        if (team.x<2.5) return float4(n*.5+.5,1);
+        if (team.x<3.5) return float4(rough.xxx,1);
+        return float4(ao.xxx,1);
+    }
+    const float3 view=float3(0,.61566,.78801);
+    float3 albedo=base*base;
+    // Nonmetals. Sky diffuse remains when a facet faces away from the sun.
+    // Field lighting applies its time-of-day tint after terrain and tracks.
+    float3 hdr=albedo*(.47+.17*(1.-sun.w))*(.22+.78*ao);
+    float3 key=lerp(float3(1.30,.78,.51),float3(1.,1.,.98),sun.z);
+    // Broaden the strongest water glints to avoid a white lattice at noon.
+    float3 beam=lightResponse(n,view,sun.xyz,albedo,rough,0.);
+    hdr+=.82*sun.w*key*lerp(beam,beam/(1.+1.35*beam),wet);
+    float horizon=1.-saturate(dot(n,view));
+    hdr+=float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);
+    // A movable neutral test source, gated by player visibility. It affects
+    // the terrain only and shares the same BRDF as direct sunlight.
+    if (lamps[0].w>0.) {
+        float2 d=lamps[0].xy-p;
+        float f=saturate(1.-dot(d,d)*lamps[0].w);
+        float3 l=normalize(float3(d.x,d.y/.78801,lamps[0].z));
+        hdr+=f*f*1.42*lightResponse(n,view,l,albedo,rough,0.);
+    }
+    return float4(film(hdr),1);
+}
+// A disabled circuit contributes zero even when a neighbouring texel is
+// live. Decode and gate each tap before interpolating linear radiance.
+float3 emissionAt(int2 pos) {
+    float4 e=atlas.Load(int3(pos,0));
+    uint group=min(31u,(uint)round(e.a*255));
+    return e.rgb*e.rgb*gates[group/4][group%4];
+}
 void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
     float2 pos=clamp(q,.5,side-.5);
     float2 texel=.5/float2(max(crop.z,coarse.z),crop.w+coarse.w);
@@ -72,6 +135,14 @@ void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out fl
     base=atlas.SampleLevel(linearClamp,a*texel,0);
     nh=atlas.SampleLevel(linearClamp,(a+float2(side.x,0))*texel,0);
     props=atlas.SampleLevel(linearClamp,(a+float2(0,side.y))*texel,0);
+    if (lod.w>.5) {
+        float2 xy=a+side-.5;
+        int2 lo=int2(floor(xy)),hi=min(lo+1,int2(side*2+float2(0,top))-1);
+        float2 t=frac(xy);
+        glow=lerp(lerp(emissionAt(lo),emissionAt(int2(hi.x,lo.y)),t.x),
+                  lerp(emissionAt(int2(lo.x,hi.y)),emissionAt(hi),t.x),t.y);
+        return;
+    }
     float3 e=atlas.SampleLevel(linearClamp,(a+side)*texel,0).rgb;
     uint g=min(31u,(uint)round(atlas.Load(int3(int2(a+side),0)).a*255));
     glow=e*e*gates[g/4][g%4];

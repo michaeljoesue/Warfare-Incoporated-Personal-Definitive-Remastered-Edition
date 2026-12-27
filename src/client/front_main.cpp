@@ -1,23 +1,35 @@
 #include "front_audio.hpp"
 #include "canvas.hpp"
+#include "yard_sample.hpp"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <string_view>
 namespace wi::ui {
-int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool lightTest) {
+int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool lightTest,bool yardTest,bool groundTest) {
     if (test) std::setvbuf(stdout,nullptr,_IONBF,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("WI  /  Copper Crossing    T07",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
+    if (basin::ui::Relight::yardB) {
+        const auto* base=SDL_GetBasePath();
+        require(base!=nullptr);
+        basin::ui::YardSample::mount(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)))/"assets"/"r1b"/"yard.r1a");
+        const auto title=std::string("WI  /  Copper Crossing    ")+
+            (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
+            basin::ui::Relight::yardVersion+"   0 degrees / normal";
+        SDL_SetWindowTitle(window.get(),title.c_str());
+    }
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
         basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);
     require(bool(r));
     require(SDL_SetRenderLogicalPresentation(r.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH));
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
 #ifdef WI_FRONT_TEST
+    if (groundTest) {reviewGround(r.get(),accelerated);return 0;}
+    if (yardTest) {reviewYard(r.get(),accelerated);return 0;}
     if (lightTest) {reviewLight(r.get(),accelerated);return 0;}
     if (rendering) {
         reviewRendering(window.get(),r.get(),accelerated);
@@ -182,13 +194,32 @@ int main(int argc,char** argv) {
         const bool audit=review || (argc==2 && std::string_view(argv[1])=="--check-library");
         const std::string_view arg=argc==2?argv[1]:"";
         const bool lightTest=arg=="--t07-gpu" || arg=="--t07-software";
-        const bool gpu=arg=="--review-gpu" || arg=="--t07-gpu";
+        const bool groundTest=arg=="--terrain-gpu" || arg=="--terrain-software";
+        const bool continuous=arg=="--r1c-gpu" || arg=="--r1c-software";
+        const bool sample=continuous || arg=="--r1b-gpu" || arg=="--r1b-software";
+        const bool yardTest=arg=="--r1-gpu" || arg=="--r1-software" || sample;
+        using namespace wi::basin::ui;
+        // Only the marked review package opts in on double click. Explicit
+        // launches (including --original and replay checks) take precedence.
+        Relight::yardC=continuous || arg=="--r1c-hybrid";
+        if (argc==1) {
+            if (const auto* base=SDL_GetBasePath()) {
+                std::error_code ec;
+                const auto root=std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)));
+                Relight::yardC=std::filesystem::is_regular_file(root/"r1c-hybrid.flag",ec);
+            }
+        }
+        Relight::yardB=Relight::yardC || sample || arg=="--r1b-realtime" || arg=="--r1b-hybrid";
+        if (arg=="--r1-realtime" || arg=="--r1b-realtime") Relight::yardStudy=YardStudy::realtime;
+        if (Relight::yardC || arg=="--r1-hybrid" || arg=="--r1b-hybrid") Relight::yardStudy=YardStudy::hybrid;
+        const bool gpu=arg=="--r1c-gpu" || arg=="--r1b-gpu" || arg=="--review-gpu" || arg=="--t07-gpu" || arg=="--r1-gpu" || arg=="--terrain-gpu";
         const bool rendering=gpu || (argc==2 && std::string_view(argv[1])=="--review-software");
-        code=wi::ui::run(lightTest || audit || rendering || (argc==2 && std::string_view(argv[1])=="--smoke"),
-                         audit,review,rendering,gpu,lightTest);
+        code=wi::ui::run(groundTest || yardTest || lightTest || audit || rendering || (argc==2 && std::string_view(argv[1])=="--smoke"),
+                         audit,review,rendering,gpu,lightTest,yardTest,groundTest);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"GAME error %s\n",e.what());
-        if (argc==1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);
+        if (argc==1 || (argc==2 && (std::string_view(argv[1])=="--r1c-hybrid" || std::string_view(argv[1])=="--r1b-hybrid" || std::string_view(argv[1])=="--r1b-realtime")))
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Copper Crossing",e.what(),nullptr);
     }
     SDL_Quit();
     return code;

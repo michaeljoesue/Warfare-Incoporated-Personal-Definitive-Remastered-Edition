@@ -572,6 +572,19 @@ void View::event(const SDL_Event& e) {
         inside(e.button.x,e.button.y-(screen.h-designH),704,850,166,36);
     if (!help && !report && !leave && !confirm && (terrainButton || (key && e.key.key==SDLK_F10))) {
         if (e.type==SDL_EVENT_MOUSE_BUTTON_UP) return;
+        if (key && match.free() && (e.key.mod&(SDL_KMOD_CTRL|SDL_KMOD_SHIFT))) {
+            if (!lighting7.gpu()) {tell("TERRAIN INSPECTION REQUIRES GPU LIGHTING");return;}
+            if (e.key.mod&SDL_KMOD_CTRL) {
+                static constexpr const char* names[]{"LIT","BASE COLOR","NORMAL","ROUGHNESS","OCCLUSION"};
+                soilChannel=(soilChannel+1)%5;
+                soilLamp=false;
+                tell(std::string("TERRAIN   /   ")+names[soilChannel]);
+            } else {
+                soilLamp=!soilLamp;soilChannel=0;
+                tell(soilLamp?"TERRAIN   /   TEST LAMP ON":"TERRAIN   /   TEST LAMP OFF");
+            }
+            return;
+        }
         biome=nextBiome(biome);
         tell(std::string("TERRAIN   /   ")+terrainName(biome));
         return;

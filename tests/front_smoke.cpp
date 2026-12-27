@@ -1,5 +1,6 @@
 #include "front_audio.hpp"
 #include "yard.hpp"
+#include "yard_sample.hpp"
 #include "scene_space.hpp"
 #include <sstream>
 #include <chrono>
@@ -92,6 +93,15 @@ static void terrainTest(SDL_Renderer* r) {
         check(field.landscape(p,'.') && probe(biome)==base,"restore terrain");
         check(field.landscape(q,'=') && probe(biome) && surface.color(biome,q)==0xe1be78,"bridge deck");
         check(field.landscape(q,'~') && probe(biome)==base,"restore riverbank");
+        // A two-wide lane should expose road rather than turf where all
+        // four cells meet. The corner of p must change when it is closed.
+        const int west=b::offset(p,-1,0),north=b::offset(p,0,-1);
+        check(field.landscape(p,'+') && field.landscape(west,'+') && field.landscape(north,'+'),"paving setup");
+        const auto turn=probe(biome);
+        check(field.landscape(bend,'+') && probe(biome)!=turn,"fill paved junction");
+        check(field.landscape(bend,'.') && probe(biome)==turn,"undo paved junction");
+        check(field.landscape(west,'.') && field.landscape(north,'.') &&
+              field.landscape(p,'.') && probe(biome)==base,"lane reset");
     }
     check(values[0]!=values[1] && values[0]!=values[2] && values[1]!=values[2],"distinct ground pixels");
     // Keep the same texture alive through an off-centre scaled draw, a
@@ -2501,6 +2511,22 @@ void smoke(SDL_Renderer* r) {
     check(!f.running,"quit");
     std::filesystem::remove(root/"front.ini");
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
+    {
+        using wi::basin::ui::WeldShift;
+        for (float x:{-1.01f,-.501f,-.499f,-.25f,0.f,.25f,.499f,.501f,1.f})
+            for (float y:{-.75f,-.01f,0.f,.5f,.75f}) {
+                WeldShift shift(x,y);
+                float sum=0,u=0,v=0;
+                for (int k=0;k<4;++k) {
+                    const float w=shift.weight[k];
+                    check(w>=0,"negative weld contribution");
+                    sum+=w; u+=w*(shift.x+k%2); v+=w*(shift.y+k/2);
+                }
+                check(std::abs(sum-1)<1e-6f && std::abs(u-x)<1e-6f && std::abs(v-y)<1e-6f,"weld translation");
+            }
+        check(WeldShift::blend(1,2,3,0,0,3)==0 && WeldShift::blend(1,2,3,0,2,1)==.5f &&
+              WeldShift::blend(1,2,3,0,5,-2)==1 && WeldShift::blend(1,2,1,2,2,3)==0,"weld blend");
+    }
     structureSoundTest();
     terrainTest(r);
     healthBarCheck(r,root);

@@ -171,6 +171,9 @@ struct View {
     Lighting lighting;
     Relight lighting7;
     Terrain ground;
+    // Local inspection tools. Never part of a match command or a replay.
+    bool soilLamp=false;
+    int soilChannel=0;
     Biome biome=Biome::grass;
     std::filesystem::path folder;
     int mapSlot=0;

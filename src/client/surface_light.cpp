@@ -149,13 +149,14 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
     float direct=f.sun.power;
     if (f.team[3]>0) {
-        const float u=std::clamp(x*16/f.layout[1]-.5f,0.f,15.f);
-        const float v=std::clamp((y-z*.61566f)*16/f.layout[1]-.5f,0.f,15.f);
-        const int l=int(u),r=std::min(l+1,15);
+        const int cells=f.team[3]>1.5f?32:16;
+        const float u=std::clamp(x*cells/f.layout[1]-.5f,0.f,float(cells-1));
+        const float v=std::clamp((y-z*.61566f)*cells/f.layout[1]-.5f,0.f,float(cells-1));
+        const int l=int(u),r=std::min(l+1,cells-1);
         auto rowAt=[&](int j) {
-            return std::lerp(f.shade[j*4+l/4][l%4],f.shade[j*4+r/4][r%4],u-l);
+            return std::lerp(f.attenuation(l,j),f.attenuation(r,j),u-l);
         };
-        direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,15)),v-int(v));
+        direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,cells-1)),v-int(v));
     }
     light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
     for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
