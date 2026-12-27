@@ -34,7 +34,8 @@ SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
 // A launch-only comparison. Never persisted in a replay, save or preferences.
 enum class YardStudy { disabled, realtime, hybrid };
 struct Relight {
-    inline static bool yardB=false;
+    inline static bool yardB=false; // Mount the T69 specimen for either study.
+    inline static bool yardC=false; // Continuous hybrid response.
     inline static YardStudy yardStudy=YardStudy::disabled;
     struct Scene;
     std::shared_ptr<Scene> scene;

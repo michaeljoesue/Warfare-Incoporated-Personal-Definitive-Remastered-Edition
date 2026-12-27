@@ -451,10 +451,11 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
     namespace b=wi::basin;
     namespace lens=wi::basin::ui;
     const bool current=lens::Relight::yardB;
-    const auto root=std::filesystem::path((current?"R1B-":"R1-")+std::to_string(SDL_GetPerformanceCounter()));
+    const auto root=std::filesystem::path((lens::Relight::yardC?"R1C-":current?"R1B-":"R1-")+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"R1 review folder");
     SDL_SetRenderVSync(r,0);
     for (auto mode:{lens::YardStudy::realtime,lens::YardStudy::hybrid}) {
+        if (lens::Relight::yardC && mode!=lens::YardStudy::hybrid) continue;
         const char* label=mode==lens::YardStudy::hybrid?"hybrid":"realtime";
         const auto dir=root/label;
         check(std::filesystem::create_directory(dir),"R1 comparison folder");
@@ -518,6 +519,8 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             if (current) {
                 const bool live=(n>=362 && n<=409) || (n>=428 && n<=475);
                 if (!(n%2) || n==361 || n==367 || n==409 || n==427 || n==447 || n==475 || n==477) sample("motion-"+std::to_string(n),live?2:0);
+                else if (lens::Relight::yardC && n>=379 && n<=383)
+                    frame(f,r,(dir/("motion-"+std::to_string(n)+".png")).string().c_str());
                 else f.draw(r);
                 const auto c=lighting.counts();
                 check(c.work==n && c.rotor==n%60 && c.explicitArcs==(live?2:0) &&

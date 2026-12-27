@@ -1,5 +1,6 @@
 #include "front_audio.hpp"
 #include "yard.hpp"
+#include "yard_sample.hpp"
 #include "scene_space.hpp"
 #include <sstream>
 #include <chrono>
@@ -2510,6 +2511,22 @@ void smoke(SDL_Renderer* r) {
     check(!f.running,"quit");
     std::filesystem::remove(root/"front.ini");
     std::printf("MENU keys=ok video=ok rollback=ok mapping=ok mixer=ok pan=ok quit=ok\n");
+    {
+        using wi::basin::ui::WeldShift;
+        for (float x:{-1.01f,-.501f,-.499f,-.25f,0.f,.25f,.499f,.501f,1.f})
+            for (float y:{-.75f,-.01f,0.f,.5f,.75f}) {
+                WeldShift shift(x,y);
+                float sum=0,u=0,v=0;
+                for (int k=0;k<4;++k) {
+                    const float w=shift.weight[k];
+                    check(w>=0,"negative weld contribution");
+                    sum+=w; u+=w*(shift.x+k%2); v+=w*(shift.y+k/2);
+                }
+                check(std::abs(sum-1)<1e-6f && std::abs(u-x)<1e-6f && std::abs(v-y)<1e-6f,"weld translation");
+            }
+        check(WeldShift::blend(1,2,3,0,0,3)==0 && WeldShift::blend(1,2,3,0,2,1)==.5f &&
+              WeldShift::blend(1,2,3,0,5,-2)==1 && WeldShift::blend(1,2,1,2,2,3)==0,"weld blend");
+    }
     structureSoundTest();
     terrainTest(r);
     healthBarCheck(r,root);

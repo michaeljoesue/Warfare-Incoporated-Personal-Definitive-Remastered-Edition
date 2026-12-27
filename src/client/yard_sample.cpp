@@ -1,4 +1,5 @@
 #include "yard_sample.hpp"
+#include "relight.hpp"
 #include "sound_bank.hpp"
 #include <algorithm>
 #include <bit>
@@ -21,7 +22,7 @@ using std::string;
 using std::vector;
 using F=SurfaceFrame;
 void need(bool ok,const string& what) {
-    if (!ok) throw std::runtime_error("R1-B / T69: "+what);
+    if (!ok) throw std::runtime_error((Relight::yardC?"R1-C / T69: ":"R1-B / T69: ")+what);
 }
 
 // This is one reproducible R1-A specimen, not an interchange format.
@@ -275,8 +276,13 @@ struct Camera {
 SDL_Color nh(V n,float elevation) {
     return {byte(.5f+.5f*n.x),byte(.5f+.5f*n.y),byte(.5f+.5f*n.z),byte(elevation/64)};
 }
-struct Spot {int x,y;SDL_Color light;};
-struct Patch {int group;float x,y;vector<Spot> points;};
+struct Spot {int x,y;SDL_Color light;V linear;};
+struct Patch {
+    int group;
+    float x,y,gain;
+    vector<Spot> points;
+    int left,top,right,bottom;
+};
 struct Layer {
     F base;
     vector<float> depth;
@@ -310,6 +316,7 @@ struct YardSample::Data {
     vector<vector<Lamp>> rig;
     std::map<int,Lamp> arcs;
     Layer layers[3];
+    vector<V> response; // Reuse only the small rectangle around the active torch.
 
     static void shadow(F& f,const Camera& cam,vector<V> points,const vector<Tri>& tris) {
         const int n=int(std::ceil(f.span));
@@ -334,11 +341,16 @@ struct YardSample::Data {
             auto blue=b.read<Uint16>(prefix+part+".B","<f2",n);
             for (int j=0;j<n*n;++j) sum[j]=sum[j]+V{half(r[j]),half(g[j]),half(blue[j])};
         }
-        auto& patch=layer.patches.emplace_back(Patch{origin.group,origin.x,origin.y,{}});
+        auto& patch=layer.patches.emplace_back(Patch{origin.group,origin.x,origin.y,origin.gain,{},n,n,0,0});
         for (int j=0;j<n*n;++j) {
             const V s=sum[j];
-            if (s.x+s.y+s.z>.0005f) patch.points.push_back({j%n,j/n,rgb(s,Uint8(origin.group),.4f)});
+            if (s.x+s.y+s.z<=.0005f) continue;
+            const int x=j%n,y=j/n;
+            patch.points.push_back({x,y,rgb(s,Uint8(origin.group),.4f),s});
+            patch.left=std::min(patch.left,x); patch.right=std::max(patch.right,x+1);
+            patch.top=std::min(patch.top,y); patch.bottom=std::max(patch.bottom,y+1);
         }
+        if (origin.group==4) need(origin.gain>0 && !patch.points.empty(),"empty weld calibration");
     }
 
     void loadShell(const Bank& b,const Node& view,Layer& layer) {
@@ -465,26 +477,60 @@ struct YardSample::Data {
             });
         }
         if (!hybrid) return;
+        const auto put=[&](int x,int y,SDL_Color light,const F::Socket& lamp) {
+            if (x<0 || y<0 || x>=n || y>=n) return;
+            const int i=2*y*n+x;
+            if (!f.atlas[i].a) return;
+            auto& emission=f.atlas[i+2*n*n+n];
+            if (emission.a!=light.a && (emission.r || emission.g || emission.b)) return;
+            // Don't project the torch onto the top of a foreground crane.
+            if (light.a==4 && f.atlas[i+n].a*64.f/255>lamp.z+7) return;
+            mark(x,y);
+            emission=light;
+        };
         const auto apply=[&](const Patch& patch,const F::Socket& lamp) {
             const int dx=int(std::round((lamp.x-patch.x)*n/f.span)),dy=int(std::round((lamp.y-patch.y)*n/f.span));
-            for (auto& spot:patch.points) {
-                const int x=spot.x+dx,y=spot.y+dy;
-                if (x<0 || y<0 || x>=n || y>=n) continue;
-                const int i=2*y*n+x;
-                if (!f.atlas[i].a) continue;
-                auto& emission=f.atlas[i+2*n*n+n];
-                if (emission.a!=patch.group && (emission.r || emission.g || emission.b)) continue;
-                // A moving crane can pass in front of a source. Don't
-                // project its local response onto the top of the crane.
-                if (f.atlas[i+n].a*64.f/255>lamp.z+7 && patch.group==4) continue;
-                mark(x,y);
-                emission=spot.light;
-            }
+            for (auto& spot:patch.points) put(spot.x+dx,spot.y+dy,spot.light,lamp);
         };
         apply(base.patches[0],f.sockets[0]);
         apply(base.patches[1],lamps[1].s);
         if (weld!=arcs.end()) {
             const auto& s=weld->second.s;
+            if (Relight::yardC) {
+                // T69 has two separate strokes. The first is sampled at
+                // 367 and 394, the second only at 447. Never mix across the gap.
+                const auto& a=base.patches[tick<428?2:4];
+                const auto& b=base.patches[tick<428?3:4];
+                const float t=WeldShift::blend(a.x,a.y,b.x,b.y,s.x,s.y);
+                const auto offset=[&](const Patch& p) {
+                    return WeldShift((s.x-p.x)*n/f.span,(s.y-p.y)*n/f.span);
+                };
+                const auto u=offset(a),v=offset(b);
+                const int x0=std::min(a.left+u.x,b.left+v.x),y0=std::min(a.top+u.y,b.top+v.y);
+                const int width=std::max(a.right+u.x,b.right+v.x)+1-x0;
+                const int height=std::max(a.bottom+u.y,b.bottom+v.y)+1-y0;
+                response.assign(width*height,V{});
+                const auto add=[&](const Patch& p,const WeldShift& d,float weight) {
+                    if (weight<=0) return;
+                    const float intensity=weight*(s.gain/p.gain);
+                    for (const auto& spot:p.points) {
+                        const int i=(spot.y+d.y-y0)*width+spot.x+d.x-x0;
+                        for (int k=0;k<4;++k) {
+                            auto& dst=response[i+(k/2)*width+k%2];
+                            dst=dst+spot.linear*(intensity*d.weight[k]);
+                        }
+                    }
+                };
+                add(a,u,1-t);
+                add(b,v,t);
+                // Combine in linear light before clipping, encoding and
+                // applying the same visibility checks as the control.
+                for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
+                    const auto c=response[y*width+x];
+                    if (c.x+c.y+c.z>0) put(x+x0,y+y0,rgb(c,4,.4f),s);
+                }
+                return;
+            }
             const auto distance=[&](const Patch& p){return std::hypot(p.x-s.x,p.y-s.y);};
             const auto best=std::min_element(base.patches.begin()+2,base.patches.end(),
                 [&](const Patch& a,const Patch& b){return distance(a)<distance(b);});
@@ -495,8 +541,8 @@ struct YardSample::Data {
 void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
     data=std::make_shared<Data>(Bank(path));
-    std::printf("R1-B loaded ConstructionYard-T69 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
-                data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
+    std::printf("%s loaded ConstructionYard-T69 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
+                Relight::yardC?"R1-C":"R1-B",data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
 }
 void YardSample::controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs& args) const {
     const auto tick=std::int64_t(age*4.8+2e-6);
