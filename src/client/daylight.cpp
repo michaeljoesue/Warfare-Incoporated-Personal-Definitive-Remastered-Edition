@@ -89,6 +89,24 @@ void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::funct
         if (foreground) foreground();
         return;
     }
+    // With no material cutouts or foreground, each layer is a constant.
+    // Submit the same multiply and add inside the map clip, avoiding two
+    // full-screen target switches and two intermediate texture samples.
+    if (v.art.nightMasks.empty() && !foreground && v.lighting7.gpu() && !SDL_getenv("WI_MASK_PASS")) {
+        SDL_BlendMode previous{};
+        Uint8 red,green,blue,alpha;
+        require(SDL_GetRenderDrawBlendMode(r,&previous));
+        require(SDL_GetRenderDrawColor(r,&red,&green,&blue,&alpha));
+        require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_MOD));
+        require(SDL_SetRenderDrawColor(r,byte(s.red),byte(s.green),byte(s.blue),255));
+        require(SDL_RenderFillRect(r,nullptr));
+        require(SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_ADD));
+        require(SDL_SetRenderDrawColor(r,byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255));
+        require(SDL_RenderFillRect(r,nullptr));
+        require(SDL_SetRenderDrawColor(r,red,green,blue,alpha));
+        require(SDL_SetRenderDrawBlendMode(r,previous));
+        return;
+    }
     if (!buffer) buffer=std::make_shared<Buffer>();
     buffer->finish(r,v,s,foreground);
 }

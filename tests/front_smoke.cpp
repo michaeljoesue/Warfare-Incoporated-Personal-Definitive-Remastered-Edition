@@ -1429,6 +1429,45 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
     int vsync=-1;
     SDL_GetRenderVSync(r,&vsync);
     std::printf("RENDER driver=%s vsync=%d directory=%s\n",name,vsync,root.string().c_str());
+    if (gpu && SDL_getenv("WI_CONVOY_TRACE")) {
+        // Fresh match with no menu captures or texture readbacks. Two
+        // continuous passes distinguish simulation age from submission age.
+        Front live(root);
+        choose(live,0);choose(live,3);
+        auto& field=*live.field;auto& world=field.world;
+        field.art.load(r);field.art.sharp=field.showArt=true;
+        for (int round=0;round<2;++round) {
+            field.reset(2);field.cam={};world.light={3,0};
+            for (int i=0;i<100;++i) {
+                const int id=world.spawn(0,b::eagle+i%7,b::cell(1+i%29,1+i/29));
+                check(id && !world.direct(id,b::cell(47,1+i/29)),"continuous convoy");
+            }
+            std::vector<double> ms;
+            for (int i=0;i<480;++i) {
+                const double tick=i*12.5/60;
+                while (world.ticks<int(tick)) field.step();
+                field.subTick=float(tick-int(tick));
+                const auto start=SDL_GetTicksNS();
+                live.draw(r);
+                const auto submit=SDL_GetTicksNS();
+                check(SDL_FlushRenderer(r),"continuous flush");
+                const auto present=SDL_GetTicksNS();
+                check(SDL_RenderPresent(r),"continuous present");
+                const auto end=SDL_GetTicksNS();
+                const auto elapsed=(end-start)/1e6;
+                if (elapsed>16.67 || (i>=114 && i<=118))
+                    std::printf("TRACE round=%d n=%d total=%.3f draw=%.3f flush=%.3f swap=%.3f\n",
+                        round,i,elapsed,(submit-start)/1e6,(present-submit)/1e6,(end-present)/1e6);
+                if (i>=24) ms.push_back(elapsed);
+            }
+            check(world.safe() && world.legs,"continuous convoy safety");
+            std::sort(ms.begin(),ms.end());
+            std::printf("CONTINUOUS round=%d count=456 p95=%.3f p99=%.3f max=%.3f\n",round,ms[433],ms[451],ms.back());
+        }
+        frame(live,r,(root/"continuous.png").string().c_str());
+        std::printf("RENDER complete driver=%s\n",name);
+        return;
+    }
     healthBarCheck(r,root);
     fourPlayerCheck(r,root,true);
     fieldCommandCheck(r,root,true);
@@ -1512,10 +1551,16 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
                 const auto start=SDL_GetTicksNS();
                 f.draw(r);
                 const auto submit=SDL_GetTicksNS();
+                check(SDL_FlushRenderer(r),"night submit");
+                const auto presented=SDL_GetTicksNS();
                 check(SDL_RenderPresent(r),"night present");
                 const auto end=SDL_GetTicksNS();
                 if (i>=24) {
                     ms.push_back((end-start)/1e6);
+                    if (n==100 && i>=114 && i<=118)
+                        std::printf("NEAR width=%d vehicles=%d frame=%d draw=%.3f flush=%.3f swap=%.3f decodes=%d sites=%d\n",
+                                    width,n,i,(submit-start)/1e6,(presented-submit)/1e6,(end-presented)/1e6,
+                                    v.lighting7.counts().decodes,v.lighting7.counts().sites);
                     if (ms.back()>16.67)
                         std::printf("LONG vehicles=%d frame=%d draw=%.3f present=%.3f decodes=%d\n",
                                     n,i,(submit-start)/1e6,(end-submit)/1e6,v.lighting7.counts().decodes);
@@ -2030,6 +2075,30 @@ static void displayCheck(const std::filesystem::path& root) {
                 }
             }
         }
+    // A finer scene grid should not repeat three frames of the same zoom.
+    // Play old and new pointer projections on the grid saved by the writer.
+    {
+        using namespace wi::basin::ui;
+        const bool original=Relight::specialists;
+        Relight::specialists=true;
+        v.fit({1440,900,1});
+        float previous=0;
+        for (int n=0;n<96;++n) {
+            v.cam.zoom=1.5f+n*.009f;
+            v.center(b::cell(30,30));
+            const float live=v.scale();
+            check(live>previous,"camera quantized at whole tiles");
+            previous=live;
+            const auto recorded=v.gridDensity();
+            const int target=v.locate(313.5f,441.5f);
+            v.recordedGrid=true;v.screen.density=recorded;
+            check(v.scale()==live && v.locate(313.5f,441.5f)==target,"recorded projection");
+            v.screen.density=1;
+            check(v.scale()==std::round(v.cam.zoom*32)/32,"old tape grid");
+            v.recordedGrid=false;
+        }
+        Relight::specialists=original;
+    }
     // Zooming holds on to the ground under the pointer.
     v.fit({1440,900,1}); v.cam={0,0,1}; v.center(b::cell(32,32));
     v.x=700; v.y=300;

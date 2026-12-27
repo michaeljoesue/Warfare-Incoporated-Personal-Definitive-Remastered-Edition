@@ -1,5 +1,7 @@
 # T07 重启 · R1-C 混合光照首轮实测
 
+> **分期校正**　本文沿用 #83 的试验编号。建造厂混合光照归入 R1-B，画质、录像、性能和包体的证据归入 R1-D。R1-C 指发电厂、兵营和车厂专项，进度见[重启路线图](t07-restart-roadmap.md)。
+
 > [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
 
 2026-12-27　[残课题总表](t07-r1c-residuals.md) · [R1-B 对照](t07-r1b-sandbox.md) · [路线图](t07-restart-roadmap.md) · [草稿 PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52110003233)

@@ -313,7 +313,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     return local;
 }
 bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
-    if (!portable(a.kind) || a.exitFrom>=0) return drawBodyRaw(c,v,a,crossing);
+    if (!portable(a.kind) || (a.exitFrom>=0 && !Relight::specialists)) return drawBodyRaw(c,v,a,crossing);
     return v.lighting7.unit(c.r,v,a,[&]{return drawBodyRaw(c,v,a,crossing);});
 }
 void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealth) {
@@ -355,7 +355,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
     }
     if (showHealth || chosen || a.hp<a.def().hp)
-        meter(c,x+3,y-3,widthPx-6,a.hp,a.def().hp,color);
+        meter(c,x+3,y-(Relight::specialists && a.exitFrom>=0?10.f:3.f),widthPx-6,a.hp,a.def().hp,color);
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
@@ -857,12 +857,16 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
             factoryActor.born>b.born || factoryActor.side!=b.side) continue;
         paired[owner]=i+1; deferred[i]=true;
     }
+    // A relit door is depth-clipped, not a two-layer flat sprite. Its
+    // silhouette must not exempt a departing sprite from the night tint.
+    std::vector<int> departures;
     for (std::size_t i=0;i<order.size();++i) if (!deferred[i]) {
         if (!paired[i]) { painted[i]=drawBody(c,*this,*order[i].second); continue; }
         const int j=paired[i]-1;
         bool rendered=false;
         auto cross=[&] {
-            painted[j]=drawBody(c,*this,*order[j].second);
+            if (skyNow.darkness>0 && lighting7.depthDoor(*order[j].second)) departures.push_back(j);
+            else painted[j]=drawBody(c,*this,*order[j].second);
             rendered=true;
         };
         painted[i]=drawBody(c,*this,*order[i].second,cross);
@@ -870,8 +874,11 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     }
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
-    if (world.effects.empty()) lighting.paint(r,*this,skyNow);
-    else lighting.paint(r,*this,skyNow,[&]{ effects(c,*this,Pass::lit); });
+    if (world.effects.empty() && departures.empty()) lighting.paint(r,*this,skyNow);
+    else lighting.paint(r,*this,skyNow,[&]{
+        for (int j:departures) painted[j]=drawBody(c,*this,*order[j].second);
+        if (!world.effects.empty()) effects(c,*this,Pass::lit);
+    });
     lighting7.spill(r,*this);
     lighting7.sparks(r,*this);
     effects(c,*this,Pass::signals);
@@ -912,11 +919,18 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.magnify(1);
     control(c,*this,a);
     if (Relight::yardB) {
-        const int yards=lighting7.counts().studyYards;
-        c.box(ox+8,oy+8,260,21,ink);
-        c.label(ox+14,oy+14,std::string(Relight::yardC?"R1-C ":"R1-B ")+Relight::yardVersion+"  "+
-                (Relight::yardStudy==YardStudy::hybrid?"HYBRID":"REALTIME")+
-                "  DRAWN "+to_string(yards),yards?paper:gold,1);
+        const auto counts=lighting7.counts();
+        const int yards=counts.studyYards;
+        if (Relight::specialists) {
+            c.box(ox+8,oy+8,290,21,ink);
+            c.label(ox+14,oy+14,"R1-C  Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+                    "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
+        } else {
+            c.box(ox+8,oy+8,260,21,ink);
+            c.label(ox+14,oy+14,std::string(Relight::yardC?"R1-C ":"R1-B ")+Relight::yardVersion+"  "+
+                    (Relight::yardStudy==YardStudy::hybrid?"HYBRID":"REALTIME")+
+                    "  DRAWN "+to_string(yards),yards?paper:gold,1);
+        }
     }
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         !match.free()?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);

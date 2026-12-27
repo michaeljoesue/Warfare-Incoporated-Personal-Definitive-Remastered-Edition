@@ -457,6 +457,243 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     fs::remove(assets/"relight");fs::remove(assets);
     std::printf("T07 swatches driver=%s dxil=%d accepted=2 rejected=2 day=%u night=%u\n",SDL_GetRendererName(r),int(gpu),day,dark);
 }
+// The real Sandbox and production queues, with a separate output folder
+// per run. Capture and timing are intentionally disjoint.
+void reviewStations(SDL_Renderer* r,bool gpu) {
+    namespace b=wi::basin;
+    namespace lens=wi::basin::ui;
+    const auto dir=std::filesystem::path("Stations-"+std::to_string(SDL_GetPerformanceCounter()));
+    check(std::filesystem::create_directory(dir),"station folder");
+    SDL_SetRenderVSync(r,0);
+    Front f(dir);choose(f,0);choose(f,3);
+    auto& v=*f.field;auto& w=v.world;auto& lighting=v.lighting7;
+    v.art.load(r);v.reset(2);v.x=1050;v.y=99;w.fog=0;
+    const auto camera=[&](int x,int y,float zoom) {
+        v.cam.zoom=zoom;v.center(b::cell(x,y));
+    };
+    const auto four=[&] {camera(14,8,1.5f);};
+    four();
+    w.light={3,0};w.team[0].credits=20000;
+    const int yard=w.spawn(0,b::hq,b::cell(10,4),0);
+    const int power=w.spawn(0,b::generator,b::cell(16,5),0);
+    const int bar=w.spawn(0,b::hrc,b::cell(10,9),0);
+    const int works=w.spawn(0,b::vts,b::cell(15,9),0);
+    check(yard && power && bar && works,"station footprint");
+    const auto reset=std::make_unique<b::World>(w);
+    auto restore=[&] {w=*reset;v.subTick=0;four();};
+    auto snapshot=[&](const std::string& key) {
+        const auto before=std::make_unique<b::World>(w);
+        const auto tape=v.tape.size();
+        v.until=0;
+        frame(f,r,(dir/(key+".png")).string().c_str());
+        const auto c=lighting.counts();
+        std::printf("SITE %s y=%d g=%d b=%d w=%d rotor=%d warning=%.4f pilot=%.4f door=%d reader=%.4f room=%.3f gate=%d fan=%d sill=%.3f coldA=%.3f coldB=%.3f exhaust=%d clips=%d rejected=%d\n",
+            key.c_str(),c.studyYards,c.station[0],c.station[1],c.station[2],c.turbine,c.warning,c.pilot,c.infantryDoor,
+            c.reader,c.room,c.vehicleDoor,c.factoryFan,c.sill,c.headerA,c.headerB,c.exhaust,c.clipped,lighting.rejected());
+        check(w==*before && tape==v.tape.size() && lighting.gpu()==gpu && !lighting.rejected(),"station state drift");
+        return c;
+    };
+    auto shown=[](const auto& c) {
+        return c.studyYards==1 && c.station[0]==1 && c.station[1]==1 && c.station[2]==1;
+    };
+    auto demand=[&] {
+        for (int j=0;j<3;++j)
+            check(w.spawn(0,b::hrc,b::cell(40+j*5,36),0)!=0,"extra demand");
+        check(w.grid(0).brownout(),"test shortage");
+    };
+    const auto cold=SDL_GetTicksNS();
+    const auto idle=snapshot("night");
+    std::printf("FIRST sites_draw_and_capture=%.3f\n",(SDL_GetTicksNS()-cold)/1e6);
+    check(shown(idle) && idle.warning>.99f && idle.reader>0 && !idle.room && !idle.sill,"night sample missing");
+    for (int phase=0;phase<4;++phase) {
+        w.light={phase,0};
+        const auto c=snapshot("period-"+std::to_string(phase));
+        check(shown(c) && (phase!=1 || !c.warning),"day beacon");
+    }
+    for (int site=0;site<3;++site) {
+        restore();
+        auto* a=w.get(site==0?power:site==1?bar:works);
+        a->facing=1;
+        check(!snapshot("rotated-"+std::to_string(site)).station[site],"wrong direction reused");
+        a->facing=0;a->hp=a->def().hp/3;
+        check(!snapshot("damaged-"+std::to_string(site)).station[site],"intact reused for damage");
+    }
+    restore();
+    for (int n:{2,18,27,60,76,120}) {
+        const double t=n/4.8;
+        w.ticks=int(t);v.subTick=float(t-w.ticks);
+        auto c=snapshot("age-"+std::to_string(n));
+        check(c.turbine==n%60 && c.factoryFan==n%60,"independent rotors");
+        if (n==2) check(c.pilot==1,"pilot pulse");
+        if (n==60) check(c.warning==0,"half beacon period");
+        if (n==76) check(std::abs(c.pilot-.16f)<.001f,"pilot period");
+        if (n==120) check(c.warning>.99f,"beacon period");
+    }
+    restore();demand();
+    const auto dark=snapshot("outage");
+    check(!dark.pilot && dark.warning>.99f && !dark.room && dark.reader>0 && dark.exhaust>=3,"backup supply");
+    restore();
+    check(!w.order(bar,b::guard) && !w.order(works,b::eagle),"start orders");
+    for (int n=0;n<9;++n) w.step();
+    check(snapshot("producing").room>0,"dormitory");
+    w.team[0].credits=0;
+    const auto held=snapshot("broke");
+    for (int n=0;n<5;++n) w.step();
+    const auto later=snapshot("broke-5");
+    check(held.reader==later.reader && held.headerA==later.headerA && held.factoryFan!=later.factoryFan,"funding clocks");
+    demand();
+    const auto low=snapshot("broke-outage");
+    check(!low.room && low.reader>0 && !low.headerA && !low.headerB,"working power");
+    check(w.cancel(bar) && w.cancel(works),"cancel orders");
+    const auto cancelled=snapshot("cancel");
+    check(!cancelled.room && std::abs(cancelled.reader-.09f)<.001f,"cancel reader");
+    for (int kind:{b::hrc,b::vts}) {
+        const bool infantry=kind==b::hrc;
+        const int id=infantry?bar:works,unit=infantry?b::guard:b::eagle;
+        const std::string prefix=infantry?"infantry-":"vehicle-";
+        restore();
+        check(!w.order(id,unit) && !w.order(id,unit),"dispatch queue");
+        w.team[0].credits=b::cost(unit);
+        for (int k=0;k<b::duration(unit);++k) w.step();
+        check(w.get(id)->recruit==unit && !w.team[0].credits,"paid order");
+        const auto pads=b::apron(kind,w.get(id)->pos,0);
+        auto block=[&](int pos) {
+            const int wall=w.spawn(0,b::guard,pos);
+            check(wall!=0,"block pad");w.get(wall)->action=b::guarding;
+            return wall;
+        };
+        const int nearBlock=block(pads.cells[0]);
+        const int remove=infantry?block(pads.cells[1]):nearBlock;
+        for (int n=0;n<=w.get(id)->openAt();++n) w.step();
+        check(w.get(id)->exitBlocked() && !w.team[0].trained,"paid gate hold");
+        camera(infantry?11:17,11,3);
+        const auto stuck=snapshot(prefix+"blocked");
+        for (int k=0;k<4;++k) w.step();
+        const auto waiting=snapshot(prefix+"still");
+        check(w.get(id)->exitBlocked() && !w.team[0].trained && (infantry?
+              (stuck.infantryDoor==waiting.infantryDoor && stuck.infantryDoor>=30):
+              (stuck.vehicleDoor==waiting.vehicleDoor && stuck.vehicleDoor>=76 && waiting.factoryFan!=stuck.factoryFan)),
+              "blocked pose drift");
+        demand();
+        const auto backup=snapshot(prefix+"outage");
+        check(infantry?(!backup.room && backup.reader>0):(!backup.headerA && backup.sill>0),"door backup");
+        check(w.erase(remove),"unblock");
+        w.step();
+        const auto* recruit=w.get(w.at(pads.cells[infantry?1:0]));
+        check(recruit && recruit->kind==unit && recruit->exitFrom==w.get(id)->pos &&
+              w.team[0].trained==1 && !w.team[0].credits,"paid release");
+        const auto leaving=snapshot(prefix+"release");
+        if (infantry) check(leaving.infantryDoor>=126,"wrong wing");
+        check(leaving.ambientCrossings==1,"departure was not shaded independently");
+        for (int k=0;k<w.get(id)->cycleTicks();++k) {
+            w.step();
+            if (k==2 || k==6 || k==9) snapshot(prefix+"cross-"+std::to_string(k));
+        }
+        check(w.team[0].trained==1 && !w.get(id)->dispatch && w.get(id)->n==1,"queued hold");
+        snapshot(prefix+"closed");
+    }
+    restore();
+    for (int index=0;index<3;++index) for (int mode:{1,3}) {
+        camera(index==1?11:17,index==0?6:11,3);w.light={mode,0};
+        const auto c=snapshot("close-"+std::to_string(index)+"-"+std::to_string(mode));
+        check(c.station[index]==1,"missing close-up");
+    }
+    restore();
+    check(!w.order(yard,b::generator) && !w.order(bar,b::guard) && !w.order(works,b::eagle),"parallel orders");
+    for (int n=0;n<b::duration(b::guard)-5;++n) w.step();
+    const auto base=std::make_unique<b::World>(w);
+    auto advance=[&](int n) {
+        const double t=base->ticks+n/4.8;
+        while (w.ticks<int(t)) w.step();
+        v.subTick=float(t-w.ticks);
+    };
+    if (SDL_getenv("WI_SITES_FILM")) {
+        check(std::filesystem::create_directory(dir/"film"),"film directory");
+        for (int n=0;n<240;++n) {
+            advance(n);
+            if (n>=144) {
+                camera(14,11,1.5f+(n-144)*.009f);
+                w.light={1,0};
+            }
+            snapshot("film/"+std::to_string(n));
+        }
+    } else if (gpu) for (int z:{100,150,200}) {
+        struct Cost { int index;double total,draw; lens::Relight::Counts sample; };
+        std::vector<Cost> profile;
+        profile.reserve(144);
+        w=*base;v.subTick=0;camera(14,8,z/100.f);
+        std::vector<double> frames;
+        for (int n=0;n<144;++n) {
+            advance(n);
+            auto start=SDL_GetTicksNS();
+            f.draw(r);
+            const auto submit=SDL_GetTicksNS();
+            check(SDL_RenderPresent(r),"present sites");
+            auto end=SDL_GetTicksNS();
+            const auto c=lighting.counts();
+            check(shown(c) && !lighting.rejected(),"station benchmark fallback");
+            profile.push_back({n,(end-start)/1e6,(submit-start)/1e6,c});
+            if (n>=24) frames.push_back((end-start)/1e6);
+        }
+        std::sort(frames.begin(),frames.end());
+        for (const auto& line:profile) {
+            const auto& c=line.sample;
+            const auto* sites=c.siteNS;
+            std::printf("COST zoom=%d n=%d total=%.3f draw=%.3f present=%.3f yard=%.3f gen=%.3f bar=%.3f works=%.3f project=%.3f proxy=%.3f raster=%.3f stamp=%.3f refresh=%.3f upload=%.3f cast=%.3f particles=%.3f cache=%llu\n",
+                z,line.index,line.total,line.draw,line.total-line.draw,(c.poseNS-sites[0]-sites[1]-sites[2])/1e6,
+                sites[0]/1e6,sites[1]/1e6,sites[2]/1e6,c.projectNS/1e6,c.proxyNS/1e6,c.rasterNS/1e6,c.stampNS/1e6,
+                c.updateNS/1e6,c.uploadNS/1e6,c.castNS/1e6,c.particleNS/1e6,
+                static_cast<unsigned long long>(c.siteBytes[0]+c.siteBytes[1]+c.siteBytes[2]));
+        }
+        std::printf("STATIONS zoom=%d p50=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
+            z,frames[59],frames[113],frames[118],frames.back(),
+            int(std::count_if(frames.begin(),frames.end(),[](double x){return x>100./3;})));
+    }
+    if (SDL_getenv("WI_VERIFY_SITES")) {
+        using Study=lens::YardSample;
+        int tested=0;
+        for (int slot=0;slot<3;++slot) for (int tier=0;tier<3;++tier) {
+            Study sample;
+            sample.site=slot;
+            const int length=slot==0?60:slot==1?252:204;
+            for (int i=0;i<length;++i) {
+                const int pose=slot==0?0:i,rotor=slot==1?0:i%60;
+                const auto response=slot==2 && i%3?Study::Response::coldHeader:Study::Response::realtime;
+                const auto live=sample.frame(tier,pose,rotor,response,i%2!=0);
+                check(sample.last.cacheBytes<=32u*1024*1024,"site geometry budget");
+                const auto serial=sample.frame(tier,pose,rotor,response,i%2!=0,true);
+                check(live->atlas.size()==serial->atlas.size() &&
+                      !std::memcmp(live->atlas.data(),serial->atlas.data(),serial->atlas.size()*sizeof(SDL_Color)),
+                      "cached doors or fans differ");
+                check(live->moving.size()==serial->moving.size() &&
+                      std::equal(live->moving.begin(),live->moving.end(),serial->moving.begin(),
+                          [](const auto& x,const auto& y) {
+                              return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
+                          }),"site caster differs");
+                ++tested;
+            }
+        }
+        std::printf("SERIAL sites=%d\n",tested);
+        // Compare the live camera's projection with the replay interpreter
+        // while the zoom passes through both material transitions.
+        const auto oldCamera=v.cam;
+        const auto oldScreen=v.screen;
+        for (int step=0;step<=200;++step) {
+            camera(25,21,1.f+step*.01f);
+            const int tile=v.locate(655.3f,339.7f);
+            const auto origin=v.base();
+            const auto z=v.scale();
+            v.screen.density=v.gridDensity();v.recordedGrid=true;
+            check(tile==v.locate(655.3f,339.7f) && z==v.scale() &&
+                  origin.x==v.base().x && origin.y==v.base().y,"recorded camera mismatch");
+            v.recordedGrid=false;v.screen=oldScreen;
+        }
+        v.cam=oldCamera;
+        std::printf("CAMERA projection=201\n");
+    }
+    std::printf("STATIONS verified independent_power=ok stall=ok lanes=ok blocked=ok paid=ok\n");
+}
+
 // Run the actual sandbox twice, at the historical exhibit's coordinates.
 // Keep readback and PNG encoding out of the timed pass.
 void reviewYard(SDL_Renderer* r,bool gpu) {
@@ -596,8 +833,21 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
         f.draw(r);
         check(!lighting.counts().studyHalos,"R1 hidden lamp leak");
         w.fog=0;
+        struct Detail {
+            Uint64 project,shadow,raster,stamps,light,update,bytes;
+            explicit Detail(const lens::Relight::Counts& row):
+                project(row.projectNS),shadow(row.proxyNS),raster(row.rasterNS),stamps(row.stampNS),
+                light(row.localNS),update(row.updateNS),bytes(row.stampBytes) {}
+            void report(int zoom,int tick,int yards,int spacing) const {
+                std::printf("BREAKDOWN zoom=%d tick=%d yards=%d spacing=%d project=%.3f proxy=%.3f raster=%.3f cached=%.3f lights=%.3f refresh=%.3f bytes=%llu\n",
+                    zoom,tick,yards,spacing,project/1e6,shadow/1e6,raster/1e6,stamps/1e6,light/1e6,update/1e6,
+                    static_cast<unsigned long long>(bytes));
+            }
+        };
         for (int zoom:{100,150,300}) {
             w=*startMotion;
+            std::vector<Detail> detail;
+            detail.reserve(120);
             v.cam.zoom=zoom*.01f;v.center(b::cell(10,7));
             std::vector<double> times,poses;
             int loads=0;
@@ -616,12 +866,14 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     times.push_back((end-begin)/1e6);
                     poses.push_back(c.poseNS/1e6);
                     samples[n-24]={end-begin,end-drawn,c.poseNS,c.decodeNS,c.uploadNS,c.castNS,c.particleNS};
+                    detail.emplace_back(c);
                     loads+=c.decodes;
                 }
             }
             std::sort(times.begin(),times.end());
             std::sort(poses.begin(),poses.end());
             if (lens::Relight::yardC) for (int i=0;i<120;++i) {
+                detail[i].report(zoom,378+i,2,-1);
                 const auto& t=samples[i];
                 std::printf("TIMING zoom=%d tick=%d total=%.3f pose=%.3f decode=%.3f upload=%.3f cast=%.3f particles=%.3f present=%.3f\n",
                     zoom,378+i,t.total/1e6,t.pose/1e6,t.decode/1e6,t.upload/1e6,t.cast/1e6,t.particles/1e6,t.present/1e6);
@@ -709,19 +961,33 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             for (int tier:{0,1,2}) {
                 Study study;
                 int live=0,compared=0;
+                const auto equivalent=[&](const auto& actual,int tick,int fan,bool solid) {
+                    auto ref=study.frame(tier,tick,fan,Response::continuous,solid,true);
+                    check(actual->atlas.size()==ref->atlas.size() &&
+                          !std::memcmp(actual->atlas.data(),ref->atlas.data(),ref->atlas.size()*sizeof(SDL_Color)),
+                          "R1-C strip or recycled texel drift");
+                    check(actual->moving.size()==ref->moving.size() &&
+                          std::equal(actual->moving.begin(),actual->moving.end(),ref->moving.begin(),
+                            [](const auto& x,const auto& y) {
+                                return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
+                            }),"R1-C caster drift");
+                };
+                // Enter and leave the invariant interval from both directions.
+                // Keep rotor time independent of construction and toggle sunlight.
+                for (int tick:{0,299,300,301,455,456,457,539,540,719,300,0}) {
+                    for (bool solid:{false,true}) {
+                        const int rotor=(tick*7+19)%60;
+                        const auto actual=study.frame(tier,tick,rotor,Response::continuous,solid);
+                        const auto bytes=study.last.cacheBytes;
+                        check(bytes>0 && bytes<=16u*1024*1024,"R1-D missing or unbounded cache");
+                        equivalent(actual,tick,rotor,solid);
+                    }
+                }
                 for (int tick=354;tick<=482;++tick) {
                     const bool solid=(tick%5)<2;
                     const auto actual=study.frame(tier,tick,tick%60,Response::continuous,solid);
                     if (tick%11==0 || tick==362 || tick==409 || tick==428 || tick==475) {
-                        auto ref=study.frame(tier,tick,tick%60,Response::continuous,solid,true);
-                        check(actual->atlas.size()==ref->atlas.size() &&
-                              !std::memcmp(actual->atlas.data(),ref->atlas.data(),ref->atlas.size()*sizeof(SDL_Color)),
-                              "R1-C strip or recycled texel drift");
-                        check(actual->moving.size()==ref->moving.size() &&
-                              std::equal(actual->moving.begin(),actual->moving.end(),ref->moving.begin(),
-                                [](const auto& x,const auto& y) {
-                                    return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
-                                }),"R1-C caster drift");
+                        equivalent(actual,tick,tick%60,solid);
                         ++compared;
                     }
                     const bool arc=(tick>=362 && tick<=409) || (tick>=428 && tick<=475);
@@ -802,6 +1068,30 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 check(lighting.counts().studyYards==2,"R1-C zoom fallback");
             }
             probe={};
+            // Opt in only for a separate visual run. Never include capture I/O
+            // in performance measurements or reuse it as wall-clock evidence.
+            if (gpu && SDL_getenv("WI_YARD_FILM")) {
+                const auto film=root/"film";
+                check(std::filesystem::create_directory(film),"R1-D clip directory");
+                for (int take=0;take<2;++take) for (int n=354;n<=498;++n) {
+                    poseAt(n);
+                    if (take) {
+                        w.light={0,4,w.ticks-375};
+                        v.cam.zoom=1.5f+(n-354)/96.f;
+                        v.center(b::cell(10,7));
+                    }
+                    const auto frozen=std::make_unique<b::World>(w);
+                    const auto tape=v.tape.size();
+                    const int index=take*145+n-354;
+                    frame(f,r,(film/(std::to_string(index)+".png")).string().c_str());
+                    const auto c=lighting.counts();
+                    check(*frozen==w && tape==v.tape.size() && !lighting.rejected() &&
+                          lighting.gpu() && c.studyYards==2 && c.work==n &&
+                          c.arcs==(((n>=362 && n<=409) || (n>=428 && n<=475))?2:0),
+                          "R1-D capture clock, emitter, simulation or fallback");
+                }
+                return;
+            }
             // Separate simultaneous and staggered starts: one build queue per side.
             // Keep simulation outside the timed draw, exactly as above.
             if (gpu) for (int spacing:{0,7}) for (int count:{2,4}) {
@@ -816,13 +1106,15 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     for (int j=0;j<spacing;++j) v.step();
                 }
                 std::vector<double> ms,poses;
+                std::vector<Detail> detail;
+                detail.reserve(120);
                 const int first=w.ticks+52;
                 Uint64 wait=0;
                 for (int j=0;j<144;++j) {
                     const double tick=first+j*12.5/60;
                     while (w.ticks<int(tick)) v.step();
                     v.subTick=float(tick-int(tick));
-                    const auto start=SDL_GetTicksNS();
+                    const auto loadStart=SDL_GetTicksNS();
                     f.draw(r);
                     const auto drawn=SDL_GetTicksNS();
                     check(SDL_RenderPresent(r),"R1-C load present");
@@ -831,9 +1123,11 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     check(c.studyYards==count && !lighting.rejected(),"R1-C stress fallback");
                     if (j<24) continue;
                     wait+=end-drawn;
-                    ms.push_back((end-start)/1e6);
+                    ms.push_back((end-loadStart)/1e6);
                     poses.push_back(c.poseNS/1e6);
+                    detail.emplace_back(c);
                 }
+                for (int i=0;i<120;++i) detail[i].report(150,24+i,count,spacing);
                 std::sort(ms.begin(),ms.end());
                 std::sort(poses.begin(),poses.end());
                 std::printf("YARDS count=%d spacing=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f pose95=%.3f presentMean=%.3f over33=%d\n",

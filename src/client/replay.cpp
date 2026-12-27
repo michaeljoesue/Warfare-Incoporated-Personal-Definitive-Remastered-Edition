@@ -50,7 +50,9 @@ void View::replayInputs(View& copy,std::size_t& index) const {
         const float mx=copy.x,my=copy.y;
         copy.subTick=cmd.subTick;
         copy.cam=cmd.cam; copy.screen=cmd.screen;
+        copy.recordedGrid=true;
         copy.process(cmd.event,cmd.modifiers);
+        copy.recordedGrid=false;
         copy.cam=camera; copy.screen=seat; copy.x=mx; copy.y=my;
     }
     copy.paused=false; copy.until=0;

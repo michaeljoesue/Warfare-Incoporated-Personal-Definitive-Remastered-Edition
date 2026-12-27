@@ -169,6 +169,10 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
             for (int c=0;c<3;++c) rgb[c]+=glow*f.radiance[i][c];
         }
         if (d2*q[3]>=1) continue;
+        if (lens<0) {
+            const float bounce=-lens*f.radiance[i][3]*sq(1-d2*q[3])*(orm.r/255.f)*(1-.60f*metal);
+            for (int c=0;c<3;++c) rgb[c]+=bounce*f.radiance[i][c]*base[c];
+        }
         const float inv=1/std::sqrt(d2);
         light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
     }

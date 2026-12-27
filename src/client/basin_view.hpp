@@ -137,7 +137,12 @@ struct View {
     float shift() const { return screen.w-designW; }
     // Natural size is as far out as it goes.
     static constexpr float leastZoom=1,mostZoom=3;
-    // The zoom rounded so that a tile is a whole number of real pixels.
+    // Map positions and input use one raster grid. Recorded commands carry
+    // the density of their original grid, independent of the viewer's DPI.
+    bool recordedGrid=false;
+    float gridDensity() const {
+        return Relight::specialists && !recordedGrid?std::min(16.f,16.f*screen.density):screen.density;
+    }
     float scale() const;
     // Where the map's upper left corner falls, in map pixels.
     SDL_FPoint base() const;
