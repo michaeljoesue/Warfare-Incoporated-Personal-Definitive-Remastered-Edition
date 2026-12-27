@@ -1,8 +1,10 @@
 # 项目开发总表
 
-2026-12-25　·　**T07.18**　·　[返回目录](README.md)　·　[版本日志](devlog.md)
+2026-12-28　·　**T07 重启 R1-D**　·　[返回目录](README.md)　·　[版本日志](devlog.md)
 
-**当前可验收的是 T01 双楼在现有游戏中的表现。** [#75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 的测试程序 `c7f9f322` 与合并后的 `6b2ebe5` 文件树一致。[云端回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)已通过。玩家是否接受视觉表现单独记录，本表不以合并代替玩家验收。T02 和正式高清地形尚未接入。
+**当前进度为四栋同场评审。** [#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84) 已合并，正向完好样件已做专项和同场复测。见[四项评审与未结课题](t07-r1d-residuals.md)。画面待玩家确认，正式四向替换与完整战场光照仍在[后续分期](t07-restart-roadmap.md)。
+
+**T07.18 历史基线为 T01 双楼。** [#75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 的测试程序 `c7f9f322` 与合并后的 `6b2ebe5` 文件树一致。[云端回归](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)已通过。玩家是否接受视觉表现单独记录，本表不以合并代替玩家验收。T02 和正式高清地形尚未接入。
 
 ## 立项至今
 
@@ -21,6 +23,8 @@
 | T07–T07.2 · #73 | 可配置灯具、机械层、四向旋转、前景与出入口、让位和堵口等待 | [合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/73) · [入口规则](sandbox.md)。旧无朝向车厂保留兼容尺寸 |
 | T07.3–T07.14 · #74 | 地坪居中、太阳长影、局部遮挡、灯组、粒子和 WI7C 运行库 | [合成与实物边界](t07-3-6-acceptance.md) · [T01 初评](t07-t01-in-game-review.md) · [T07.14 基线](t07-14-in-game-review.md) |
 | T07.15–T07.18 · #75 | 贴地细节、机械分层投影、三档覆盖率过渡、焊点与烟流、紧凑上传 | [双楼实测](t07-18-in-game-review.md)。四厂错峰两轮 P95 为 15.39、14.00 ms，仍有长帧 |
+| T07 重启 R0–R1-B · #83 | 四栋基准、临时地表、建造厂转换和混合光照 | [基准与回退](t07-r0-refresh.md) · [T71 单栋记录](t07-r1c-acceptance.md)。沿用旧试验命令 |
+| T07 重启 R1-C、R1-D · #84 | 三栋专项、四栋实机画质、录像、性能和包体评审 | [复测与残课题](t07-r1d-residuals.md)。限 0° 完好样件，私有资源未发布 |
 
 <a id="pc"></a>
 
@@ -47,13 +51,15 @@
 
 | 优先复查 | 已知表现 | 复查办法 |
 | --- | --- | --- |
-| 百车长帧 | 1440×900 中单帧 46.805 ms，当帧无解码 | 对齐第 116 帧，拆分驱动排队、提交和窗口合成。保留相同机位与预热条件 |
-| 四厂与软件渲染 | 硬件错峰 P99 仍超过 16.67 ms。软件高倍率慢，建造厂跨版本有约 1 像素差异 | 同步、错峰各测两轮，分别看 CPU、GPU、最大值及边缘对齐 |
+| 百车第 116 帧 | 同程序切回旧合成可复现 71.784 ms，新路径三轮约 3.89–4.07 ms | 保留原顺序、相同机位与预热条件。换显卡和驱动复测，另跟踪 500 车偶发峰值 |
+| 四厂与软件渲染 | 四座建造厂错峰 P95 为 24.659 ms。软件与硬件的黄昏画面差异较大 | 分开测同步、错峰和后台渲染，记录活动部件、纹理更新与呈现。另测低配置软件路径 |
 | 投影与烟火 | 雪地桁架投影偏厚，焊芯遮住工具，薄孔与烟气相交仍有近似 | 固定工序换太阳，固定太阳换工序。另看岸线、雾边和多楼叠放 |
 | 大编队和长局 | 两张地图的固定样例通过，未穷尽反复堵车条件 | 连续对局保留种子、指令、最长等待和录像，单独检查 Glacier Pass 与 Delta Reach |
 
 ## 接下来的验收顺序
 
-1. **T07.19 拟做单向装配。** 按[发电机建造方案](t07-generator-and-environment.md)先检查 0° 六姿态。落地立即供电，25 刻内完成外观过渡。取消、损毁、同格重建、暂停、变速和回放跳转均不得重复装配。
-2. **T07.20 拟做累计回归。** 双楼、四厂、旧兵种、矿车、遭遇战、存档与回放在同一程序中验证。单独报告冷读、长帧和多机长局。详见[美术交接](t07-next-rendering-and-art.md)。
-3. **待另行定范围。** 高清地形、任务与编辑器、全面移植 T02 和 T08 发行验证均未随 #75 交付。T06.8 报告提出的任务方向只代表当时的计划。
+1. **R1-D 复核与 R2。** 先复核错峰、冷入镜及夜战读图。按[重启路线图](t07-restart-roadmap.md)使用三种临时地表统一建筑与环境受光。
+2. **R3 与 R4。** 四向、损伤、队色和出口接入累计游戏，再核查环境、密集行军、交火与长局。
+3. **R5 承接原 T07.19 单向装配计划。** 按[发电机建造方案](t07-generator-and-environment.md)先检查 0° 六姿态。落地立即供电，25 刻内完成外观过渡。取消、损毁、同格重建、暂停、变速和回放跳转均不得重复装配。
+4. **R6 承接原 T07.20 累计回归计划。** 双楼、四厂、旧兵种、矿车、遭遇战、存档与回放在同一程序中验证。单独报告冷读、长帧和多机长局。详见[美术交接](t07-next-rendering-and-art.md)。
+5. **待另行定范围。** 正式高清地形、任务与编辑器、T08 发行验证仍待安排。T06.8 报告与旧版 T02 移植计划保留为历史记录。

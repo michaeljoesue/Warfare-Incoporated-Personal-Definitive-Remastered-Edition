@@ -1,5 +1,5 @@
 遭遇战  /  SKIRMISH
-适用版本 T07.18。
+适用版本 T07 重启 R1-D，沿用 T07.18 的遭遇战操作。四栋评审样件不随公开程序发布。
 运行 wi_front.exe，选择 PLAY → SKIRMISH。先选战场，再点席位中要修改的项目，在下方选择具体选项。
 点 START BATTLE 进入游戏，按空格运行。所有参战方都从一座 4×4 的 Construction Yard 开始。
 开局可先建 GENERATOR，再建 PROCESSOR。加工厂南侧留出空间供采矿车通行。操作详见 sandbox.txt。

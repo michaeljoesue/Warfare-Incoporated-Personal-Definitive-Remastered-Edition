@@ -1,6 +1,6 @@
 # Copper Crossing 游戏操作手册
 
-**T07.18**　[文档目录](README.md) · [双楼测试条件](t07-18-in-game-review.md) · [现行规则与验收](sandbox.md)
+**T07 重启 R1-D**　[文档目录](README.md) · [四栋评审条件](t07-r1d-residuals.md) · [T07.18 双楼测试](t07-18-in-game-review.md) · [现行规则与验收](sandbox.md)
 
 完整解压 Windows 试玩包，运行 `wi_front.exe`。如果包内有 `assets` 文件夹，请把它和程序放在同一目录。手册截图来自带素材的离线版，公开构建使用内置画面。下文使用默认按键，改键后以游戏内显示为准。
 

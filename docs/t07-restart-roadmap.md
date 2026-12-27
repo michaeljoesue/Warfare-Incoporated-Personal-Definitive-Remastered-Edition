@@ -1,10 +1,10 @@
 # T07 重启路线图与交稿审查规范
 
-**[R0 第二次基准](t07-r0-refresh.md) · [R1-A 转换](t07-r1a-converter.md) · [R1-B 沙盒评审](t07-r1b-sandbox.md) · [建造厂混合光照首轮](t07-r1c-hybrid.md) · [建造厂回路与投影](t07-r1c-lighting.md) · [T71 建造厂验收](t07-r1c-acceptance.md) · [残课题](t07-r1c-residuals.md) · [R1 历史小样](t07-r1-study.md) · R2–R6 待启动**　依据 [main #82 · 4ed2b4f](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/4ed2b4f12dfd917d1fdff84a3fa7052426d7fb8a)。实际进度以第 4 节的分期表为准，保留原 T07.1–T07.18 的历史记录。本文不变更已验收规则、正式美术规范或运行接口。
+**[R0 第二次基准](t07-r0-refresh.md) · [R1-A 转换](t07-r1a-converter.md) · [R1-B 沙盒评审](t07-r1b-sandbox.md) · [建造厂混合光照首轮](t07-r1c-hybrid.md) · [建造厂回路与投影](t07-r1c-lighting.md) · [T71 建造厂验收](t07-r1c-acceptance.md) · [四栋评审与残课题](t07-r1d-residuals.md) · [R1 历史小样](t07-r1-study.md) · R2–R6 待启动**　原案依据 [main #82 · 4ed2b4f](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/4ed2b4f12dfd917d1fdff84a3fa7052426d7fb8a)。实际进度以第 4 节的分期表为准，保留原 T07.1–T07.18 的历史记录。本文不变更已验收规则、正式美术规范或运行接口。
 
 [文档目录](README.md) · [开发日志](devlog.md) · [现有进度](roadmap.md) · [现行操作手册](player-guide.md)
 
-**当前进度**　已锁定四栋母版基准，正用建造厂 0° 的三组灯光验证混合方案。样件通过评审后再修改通用交稿规范。旧版 T07.19 装配与 T07.20 累计验收分别排入 R5 和 R6。
+**当前进度**　#84 已合并，四栋 0° 完好样件已完成同场评审，画面待玩家确认。后续事项见[残课题与关闭依据](t07-r1d-residuals.md)。尚未修改通用交稿规范。旧版 T07.19 装配与 T07.20 累计验收分别排入 R5 和 R6。
 
 ## 1. 一张完整战场是交付单位
 
@@ -54,11 +54,11 @@
 | --- | --- | --- |
 | R0 更新 | 四栋母版基准和历史问题复查 | [输入锁与历史反例](t07-r0-refresh.md) 已建立。新一轮为建造厂 T71、发电厂 T69、兵营 T65、车厂 T34，逐项保留未关闭问题。 |
 | R0 补齐 | 可启动回滚包、游戏基准、版本追踪 | 已有可启动对照、清单和版本追踪。之后换版单独记录，旧包不替代新母版验证。 |
-| R1-A | 新母版自动转换 | [正向完好建造厂转换](t07-r1a-converter.md) 已有三档样本。三栋通用转换尚未证明。 |
+| R1-A | 新母版自动转换 | [正向完好建造厂转换](t07-r1a-converter.md) 已有三档样本。另三栋已按锁定版本转换，通用导出规则仍待定。 |
 | R1-B | Construction Yard T69 完整光影实验 | [T69 沙盒](t07-r1b-sandbox.md) 和 [T71 复验](t07-r1c-acceptance.md) 已完成正向完好态的技术对照，已选混合光照。遮挡与运动观感仍需复核。 |
-| R1-C | Generator、Barracks、War Factory 专项验证 | **当前主阶段**。逐栋核对供电、时序、动作与出入口，分列母版检查、现有玩法回归和新样件实机结果。#83 未接入这三份新样件。[#84 的专项入口](devlog.md) 采用三栋正向完好态，保留旧版对照和其他状态回退。 |
-| R1-D | 实机画质、动态录像、性能和包体评审 | **部分先行**。建造厂有静帧、帧时和样包数据。补连续实机画面、错峰四厂与 300% 慢帧复测。待三栋专项有证据后再做整体判断。 |
-| R2 | 建筑与环境统一实时光照 | 后续工作。 |
+| R1-C | Generator、Barracks、War Factory 专项验证 | T69、T65、T34 已与 T71 同场，复查独立供电、停工、堵口与放行。[专项结论](t07-r1d-residuals.md)限正向完好样件。 |
+| R1-D | 实机画质、动态录像、性能和包体评审 | [四项评审已完成](t07-r1d-residuals.md)，#84 已合并。画面待玩家确认。四厂错峰、冷入镜和长局仍需复测。 |
+| R2 | 建筑与环境统一实时光照 | 尚未启动。先在临时草地、雪地与沙漠核对受光、接地、近门单位和连续晨昏。 |
 | R3 | 四栋建筑累计实装 | 后续工作。四向、状态、玩法联动和回放在同一游戏验收。 |
 | R4 | 战场环境与大规模性能 | 后续工作。 |
 | R5 | 真实建设、损毁及摧毁过程 | 后续工作。 |

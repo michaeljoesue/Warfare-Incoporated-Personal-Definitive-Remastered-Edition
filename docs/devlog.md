@@ -1,14 +1,23 @@
 # 开发日志
 
+## 2026-12-28 · T07 重启 R1-D 合并与交接
+
+[#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84) 已合并到 main。[试玩候选 b57b42ef](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/b57b42efa138029e0a94f5082acc85ba1e42a51a) 与 [合并提交 249932a2](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/249932a28e29b2cae52bc234cb242095a0bab924) 文件树一致。[云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52140651437) · [四项评审与残课题](t07-r1d-residuals.md) · [后续分期](t07-restart-roadmap.md)
+
+- **R1-C 专项**　发电厂 T69、兵营 T65、车厂 T34 与建造厂 T71 已在累计游戏内同场验证。保留独立风扇、缺资停工、低供电例外、双出口和付清后放行。四栋正向完好样件仅在配齐本机运行库后用 `--r1c-sites` 查看。公开程序保留普通入口。
+- **R1-D 评审**　实机录像 240 帧。四种建筑在 1440×900 下，100%、150%、200% 各测三轮，P95 中位数为 10.548、13.556、10.272 ms，九轮均达到常规分位目标。私人累计包 590.49 MiB，四份运行库共 50.02 MiB。
+- **已修待守**　门与风扇分开复用，三档 1,548 组与串行结果一致。夜间单位单独受光，车厂门楣去除重复亮斑。变焦 96 帧的血条横坐标从 28 个增至 96 个。普通入口百车第 116 帧三轮约 3.89–4.07 ms，同程序切回旧合成路径为 71.784 ms。
+- **未关闭**　四座建造厂错峰 P95 为 24.659 ms，较上一候选增加 0.825 ms。继续记录冷入镜、长局显存、软件路径、夜间可读性、受损遮挡映射、关门时存读及动态雾边。画面待玩家确认，R2 尚未启动。
+
 ## T07 重启 R1-D · 四栋评审修订
 
-草稿 #84 沿用四栋专项入口。独立复用门件与风扇姿态，保留深度、投影和供电的逐帧计算。四栋入口使用细分地图坐标，输入记录携带实际坐标精度，旧命令按原有精度还原。近门出兵单独接受夜色，工作灯强化局部受光。两帧在途的试验仍有百车停顿，已恢复原呈现队列。硬件空遮罩场景直接合成两层常量环境光，工厂门灯改由材质反射及实物发光层表现。
+本轮 #84 沿用四栋专项入口。独立复用门件与风扇姿态，保留深度、投影和供电的逐帧计算。四栋入口使用细分地图坐标，输入记录携带实际坐标精度，旧命令按原有精度还原。近门出兵单独接受夜色，工作灯强化局部受光。两帧在途的试验仍有百车停顿，已恢复原呈现队列。硬件空遮罩场景直接合成两层常量环境光，工厂门灯改由材质反射及实物发光层表现。
 
 四栋循环保留每帧绘制、呈现、各楼合成与上传用时。设置 `WI_VERIFY_SITES=1` 另查三档活动件与串行合成。`WI_MASK_PASS=1` 可对照原环境光路径。普通夜战保留第 114–118 帧明细。`WI_CONVOY_TRACE=1` 用于独立的两段连续百车诊断，另行运行整个普通回归。既有全分辨率、画面与游戏回归继续执行。实测结论和母版留在本机。
 
 ## T07 重启 R1-C · 三栋专项接入
 
-[重启分期](t07-restart-roadmap.md) · [草稿 #84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84)
+[重启分期](t07-restart-roadmap.md) · [#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84)
 
 新增独立评审入口 `--r1c-sites`。沿用建造厂的材质、光照、遮挡与游戏时钟，增加 Generator T69 转子、Barracks T65 双门以及 War Factory T34 门板和风扇。只选正向完好样件，其他方向、损伤、废墟和摆放预览保留原有路径。游戏窗口左上角 Y、G、B、W 为各栋当帧绘制数量。旧 `--r1c-hybrid` 仍用于建造厂对照。
 

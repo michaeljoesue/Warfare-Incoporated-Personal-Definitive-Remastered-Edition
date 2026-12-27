@@ -1,5 +1,6 @@
 沙盒    BASIN    64 × 64
-适用版本 T07.18。公开程序使用内置画面，T01 机械投影需要配套本机运行库。
+适用版本 T07 重启 R1-D，沿用 T07.18 操作。公开程序使用内置画面。
+四栋评审需要配套本机运行库。启用后，Y、G、B、W 只统计正向完好样件。
 完整解压 WI-Windows-x64，运行 wi_front.exe，选 PLAY → SANDBOX / FREE PLAY。
 LOAD SAVED GAME → SANDBOX SAVE 直接读取上次的沙盒存档。
 默认进入暂停的 OUTPOSTS。F1 打开帮助，按任意键关闭。左上角返回箭头或 Esc 退出前需确认。

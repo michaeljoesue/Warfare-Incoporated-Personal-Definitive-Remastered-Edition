@@ -1,10 +1,10 @@
 # 开发与试玩文档
 
-**[T07 重启当前分期](t07-restart-roadmap.md)**　R1-C 核查发电厂、兵营和车厂。R1-D 先行复测建造厂。#83 的旧编号保留以便复现。
+**[T07 重启当前分期](t07-restart-roadmap.md)**　#84 已合并。R1-C 三栋专项和 R1-D 四栋评审已有实机记录。[查看残课题与复测条件](t07-r1d-residuals.md)。画面待玩家确认，R2 尚未启动。
 
-**T07.18 已合入主线**　[当前进度及 12 项 PC 体验计划](roadmap.md) · [开发日志](devlog.md) · [#75 合并后检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)
+**T07.18 历史基线**　[当前进度及 12 项 PC 体验计划](roadmap.md) · [开发日志](devlog.md) · [#75 合并后检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)
 
-公开程序可用内置造型试玩。双楼实测使用独立的 T01 运行库。报告中的私人素材、整包、截图和原始录像不随仓库发布。
+公开程序保留内置造型。R1-D 四栋正向完好样件与旧版 T01 双楼分开记录。私人素材、整包、截图和原始录像不随仓库发布。
 
 ## 进入游戏
 
@@ -34,13 +34,13 @@
 
 ## T07 重启
 
-[当前交接与未关闭项目](t07-r1c-residuals.md)　公开文档记录阶段结果和复现条件。文中的本地检视工具、私有标定包和实测附件不随公开程序提供。
+[R1-D 四栋同场评审与残课题](t07-r1d-residuals.md)　四栋画质、动态录像、常规与压力帧时、包体及复测条件。下方 #83 记录沿用当时的试验编号，建造厂混合光照归入 R1-B。
 
 [R1-C 第三轮 · T71 建造厂验收](t07-r1c-acceptance.md)　试玩入口、地表与队色、逐帧对照、雾边、错峰负载和母版导出问题。
 
 [R1-C 第二轮 · 缺资熄弧与动态投影](t07-r1c-lighting.md)　T69 逐回路对照、投影方向、性能与新版四栋输入核查。
 
-[R0 至 R1-C 残课题总表](t07-r1c-residuals.md) · [R1-C 混合光照实测](t07-r1c-hybrid.md)　玩家已选混合光照。截至第三轮范围限 T71 正向完好建造厂，未冻结母版和通用导出规则。百车夜战的呈现等待、错峰多厂与双厂高倍合成分开追踪。
+[#83 历史残课题](t07-r1c-residuals.md) · [R1-C 混合光照实测](t07-r1c-hybrid.md)　玩家已选混合光照。当时第三轮范围限 T71 正向完好建造厂，未冻结母版和通用导出规则。百车夜战的呈现等待、错峰多厂与双厂高倍合成分开追踪。
 
 [R1-B 建造厂实机对照](t07-r1b-sandbox.md)　T69 正向完好建造厂在累计沙盒中的启动、灯光、工序与帧耗。其余三栋保留旧运行库。
 
