@@ -313,7 +313,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     return local;
 }
 bool drawBody(Canvas& c,const View& v,const Actor& a,const std::function<void()>& crossing={}) {
-    if (!portable(a.kind) || a.exitFrom>=0) return drawBodyRaw(c,v,a,crossing);
+    if (!portable(a.kind) || (a.exitFrom>=0 && !Relight::specialists)) return drawBodyRaw(c,v,a,crossing);
     return v.lighting7.unit(c.r,v,a,[&]{return drawBodyRaw(c,v,a,crossing);});
 }
 void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealth) {
@@ -912,11 +912,18 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.magnify(1);
     control(c,*this,a);
     if (Relight::yardB) {
-        const int yards=lighting7.counts().studyYards;
-        c.box(ox+8,oy+8,260,21,ink);
-        c.label(ox+14,oy+14,std::string(Relight::yardC?"R1-C ":"R1-B ")+Relight::yardVersion+"  "+
-                (Relight::yardStudy==YardStudy::hybrid?"HYBRID":"REALTIME")+
-                "  DRAWN "+to_string(yards),yards?paper:gold,1);
+        const auto counts=lighting7.counts();
+        const int yards=counts.studyYards;
+        if (Relight::specialists) {
+            c.box(ox+8,oy+8,290,21,ink);
+            c.label(ox+14,oy+14,"R1-C  Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+                    "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
+        } else {
+            c.box(ox+8,oy+8,260,21,ink);
+            c.label(ox+14,oy+14,std::string(Relight::yardC?"R1-C ":"R1-B ")+Relight::yardVersion+"  "+
+                    (Relight::yardStudy==YardStudy::hybrid?"HYBRID":"REALTIME")+
+                    "  DRAWN "+to_string(yards),yards?paper:gold,1);
+        }
     }
     if (world.result) button(c,ox+mapW()/2-167,oy+10,334,34,world.result==3?"DRAW":
         !match.free()?(world.result==1?"VICTORY":"DEFEAT"):world.result==1?"WEST VICTORY":"EAST VICTORY",ink,gold,2);

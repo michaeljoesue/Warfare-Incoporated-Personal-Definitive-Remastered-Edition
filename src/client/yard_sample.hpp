@@ -26,6 +26,8 @@ struct YardSample {
     } last;
     struct Data;
     inline static std::shared_ptr<Data> data;
+    inline static std::array<std::shared_ptr<Data>,3> buildings{};
+    int site=-1; // -1 retains the original yard; each site owns its own pose cache.
     using Changes=std::array<SDL_Rect,3>;
     struct Slot {
         Materials::Frame image;
@@ -34,7 +36,7 @@ struct YardSample {
     std::list<Slot> frames;
     static void mount(const std::filesystem::path&);
     void controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs&) const;
-    enum class Response { realtime, nearest, continuous, noWeld };
+    enum class Response { realtime, nearest, continuous, noWeld, coldHeader };
     Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false);
 };
 }

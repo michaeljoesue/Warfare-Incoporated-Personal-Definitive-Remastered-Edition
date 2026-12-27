@@ -254,8 +254,10 @@ void rotatedFactories() {
         int far=kind==hrc?sentry(w,lanes.cells[1]):0;
         run(w,b.openAt()+1);
         check(block && b.exitBlocked() && !w.team[0].trained,"hold at open door");
+        check(w.dispatchLane(b)==-1,"render lane blocked");
         resume(w,3);
         check(w.erase(far?far:block),"unblock one bay");
+        check(w.dispatchLane(b)==(far?1:0),"render lane matches next release");
         w.step();
         const int landing=lanes.cells[far?1:0];
         const auto* a=w.get(w.at(landing));

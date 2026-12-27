@@ -34,7 +34,13 @@ void need(bool ok,const string& what) {
 // A re-export, mixed channels, an incomplete ZIP or the reference bank
 // must all fail closed. The normal game doesn't touch this file.
 constexpr std::size_t baselineSize=41084167,currentSize=43352417;
-void checkBuild(string& bytes) {
+struct Specimen { const char* asset;std::size_t size;std::string_view sha; };
+constexpr Specimen sites[]{
+    {"Generator-T69",1586449,"021f94c8745df5af852ec6b77a185e9ef55e548fa6cd9645838ad2ca0b6c90fa"},
+    {"Barracks-T65",2278688,"904e7f967e764dc0f7d364f785c9a05f3340f4f6574a27f4d682d602cb190cff"},
+    {"WarFactory-T34",5236879,"a144e132b0e6383628fb485e850d86f1c40b9792fb2aa0e5ec86535e46fe21c5"}
+};
+void checkBuild(string& bytes,const Specimen* site) {
 #ifdef _WIN32
     constexpr unsigned char expected[]{
         0x70,0xa0,0xfa,0x41,0x72,0xb8,0x9f,0x0f,0x47,0x72,0xec,0x2e,0x39,0xb5,0x07,0x71,
@@ -47,9 +53,16 @@ void checkBuild(string& bytes) {
     need(BCryptOpenAlgorithmProvider(&api,BCRYPT_SHA256_ALGORITHM,nullptr,0)==0,"SHA-256 unavailable");
     const auto rc=BCryptHash(api,nullptr,0,reinterpret_cast<PUCHAR>(bytes.data()),ULONG(bytes.size()),digest,32);
     BCryptCloseAlgorithmProvider(api,0);
+    if (site) {
+        constexpr char hex[]="0123456789abcdef";
+        string hash;
+        for (auto value:digest) {hash+=hex[value>>4];hash+=hex[value&15];}
+        need(!rc && hash==site->sha,string(site->asset)+" different version or corrupt channels");
+        return;
+    }
     need(!rc && std::memcmp(digest,bytes.size()==currentSize?current:expected,32)==0,"different version or corrupt channels in assets/r1b/yard.r1a");
 #else
-    (void)bytes;
+    (void)bytes;(void)site;
     need(false,"the locked study requires the Windows build");
 #endif
 }
@@ -117,14 +130,15 @@ struct Bank {
     string data,index;
     std::map<string,Entry> entries;
     Node root;
-    explicit Bank(const std::filesystem::path& file) {
+    explicit Bank(const std::filesystem::path& file,const Specimen* site=nullptr) {
         std::ifstream in(file,std::ios::binary|std::ios::ate);
-        need(bool(in),"missing assets/r1b/yard.r1a");
+        need(bool(in),site?string("missing ")+site->asset:"missing assets/r1b/yard.r1a");
         const auto length=std::streamoff(in.tellg());
-        need(length==std::streamoff(baselineSize) || length==std::streamoff(currentSize),"wrong size or version of assets/r1b/yard.r1a");
+        if (site) need(length==std::streamoff(site->size),string(site->asset)+" wrong size or version");
+        else need(length==std::streamoff(baselineSize) || length==std::streamoff(currentSize),"wrong size or version of assets/r1b/yard.r1a");
         data.resize(std::size_t(length));
         need(bool(in.seekg(0).read(data.data(),std::streamsize(data.size()))),"short read");
-        checkBuild(data);
+        checkBuild(data,site);
         auto word=[&](std::size_t i,int count=4) {
             unsigned n=0;
             for (int j=0;j<count;++j) n|=unsigned(Uint8(data.at(i+j)))<<(j*8);
@@ -143,7 +157,7 @@ struct Bank {
         Reader r{index};
         root=r.parse();
         need(r.pos==index.size() && root.at("asset").value==
-             (data.size()==currentSize?"ConstructionYard-T71":"ConstructionYard-T69") &&
+             (site?site->asset:data.size()==currentSize?"ConstructionYard-T71":"ConstructionYard-T69") &&
              root.at("format").value=="r1a.study.1" && root.at("part").value=="yard","study version");
     }
     string decode(const string& key) const {
@@ -286,9 +300,9 @@ template<class Fn> void raster(V a,V b,V c,int n,Fn pixel,int first=0,int rowEnd
 constexpr float lift=.61566148f,down=.78801075f;
 struct Camera {
     V right,away;
-    float scale,cx,cy,span;
+    float scale,cx,cy,span,bias=.033f;
     V normal(V v) const {return {right.dot(v),-away.dot(v),v.z};}
-    float height(float z) const {return std::max(0.f,(z+.033f)*scale*span);}
+    float height(float z) const {return std::max(0.f,(z+bias)*scale*span);}
     V project(V p,float n) const {
         const float y=away.dot(p);
         return {(cx+right.dot(p)*scale)*n,(cy-(down*y+lift*p.z)*scale)*n,lift*y-down*p.z};
@@ -312,6 +326,7 @@ struct Layer {
     F base;
     vector<float> depth;
     vector<Patch> patches;
+    vector<std::pair<int,Uint8>> header;
 };
 // Contiguous source ranges only. Never reorder coincident edges or move
 // a fan across a work triangle. A stamp contains no lighting or actor state.
@@ -477,7 +492,59 @@ struct YardSample::Data {
         patch(b,layer,394,"Beacon",rig.at(394).at(1).s);
         for (int tick:{367,394,447}) patch(b,layer,tick,"Weld",arcs.at(tick).s);
     }
-    explicit Data(const Bank& b) {
+    // Reuse the exact material atlas, depth rasterizer, shadow projection
+    // and draw-time light gates from the yard. No beauty frames on disk.
+    void loadSite(const Bank& b,const Node& m,const Node& sockets) {
+        const auto& obj=m.at("mesh");
+        const int cells=m.at("body")[0].integer();
+        camera.bias=0;
+        if (obj.at("work").integer()) work.load(b,"work",obj.at("work").integer());
+        if (obj.at("fan").value=="true") fan.load(b,"fan",60);
+        rig.resize(std::max<std::size_t>(1,obj.at("work").integer()));
+        const int side=int(std::ceil(camera.span));
+        const auto high=b.read<Uint8>("column","|u1",side);
+        for (int i=0;i<3;++i) {
+            auto& layer=layers[i];
+            auto& f=layer.base;
+            const auto& view=m.at("views")[i];
+            const int n=f.n=view.at("size").integer();
+            need(n==(64*cells<<i),"site tier");
+            f.cols=f.rows=cells;f.rect={0,0,n,n};f.span=camera.span;f.maxZ=64;
+            f.ax=view.at("anchor")[0].number();f.ay=view.at("anchor")[1].number();
+            const auto stem=std::to_string(n);
+            f.atlas=b.read<SDL_Color>(stem+"/atlas","|u1");
+            need(f.atlas.size()==std::size_t(4*n*n),"atlas extent");
+            if (cells==4) {
+                // Restore the original warm lenses when a job finishes.
+                // Split the four header positions along the projected rail.
+                int left=n,right=0;
+                for (int j=0;j<n*n;++j) if (f.atlas[j+(j/n)*n+2*n*n+n].a==11) {
+                    left=std::min(left,j%n);right=std::max(right,j%n);
+                }
+                for (int j=0;j<n*n;++j) if (f.atlas[j+(j/n)*n+2*n*n+n].a==11) {
+                    const int slot=4*(j%n-left)/(right-left+1);
+                    layer.header.emplace_back(j,Uint8(13+slot%2));
+                }
+            }
+            layer.depth=b.read<float>(stem+"/depth","<f4",n);
+            f.columns.reserve(high.size());
+            for (auto z:high) f.columns.push_back({0,z});
+            for (const auto& s:sockets.at("lamps").elements) {
+                auto p=vec(s.at("relative")),c=vec(s.at("color"));
+                const int group=s.at("group").integer();
+                need(group>=0 && group<32,"lamp group");
+                f.sockets.push_back({p.x,p.y,p.z,s.at("radius").number(),c.x,c.y,c.z,
+                                     s.at("gain").number(),group,s.at("ground").value=="true"});
+            }
+            for (const auto& vent:sockets.at("vents").elements) {
+                const auto p=vec(vent.at("relative"));
+                f.emitters.push_back({vent.at("production").value=="true"?0:1,p.x,p.y,p.z,0,0,1,vent.at("gain").number()});
+            }
+            for (const auto& pt:sockets.at("thresholds").elements)
+                f.thresholds.push_back({pt[0].number(),pt[1].number()});
+        }
+    }
+    explicit Data(const Bank& b,bool site=false) {
         const auto& m=b.root.at("metadata");
         const auto& sockets=m.at("rig");
         const auto& basis=sockets.at("basis");
@@ -486,15 +553,6 @@ struct YardSample::Data {
         camera={{basis[0].number(),basis[1].number(),0},{basis[2].number(),basis[3].number(),0},
                 std::hypot(p[0][0].number(),p[0][1].number())/canvas,
                 p[0][3].number()/canvas,p[1][3].number()/canvas,m.at("span").number()};
-        const auto& clock=m.at("clock");
-        for (auto& x:clock.at("beacon").at("curve").elements) beacon.push_back(x.number());
-        for (auto& x:clock.at("entrance").at("curve").elements) entrance.push_back(x.number());
-        for (const auto& pose:sockets.at("rig").elements) {
-            auto& lights=rig.emplace_back();
-            for (const auto& s:pose.elements) lights.emplace_back(s);
-        }
-        for (const auto& [tick,s]:sockets.at("arc").fields) arcs.emplace(std::stoi(tick),Lamp(s));
-        need(beacon.size()==60 && entrance.size()==38 && rig.size()==720 && arcs.size()==96,"clock tracks");
         for (auto& f:m.at("mesh").at("materials").elements) {
             finishes.push_back({rgb(vec(f.at("rgb")),255),
                 {223,byte(f.at("roughness").number()),byte(f.at("metallic").number()),byte(f.at("paint").number())},
@@ -505,6 +563,16 @@ struct YardSample::Data {
         object=b.read<Uint16>("mesh/object","<u2");material=b.read<Uint16>("mesh/material","<u2");
         faces=b.read<Tri>("mesh/indices","<u4");
         projected.resize(pos.size());
+        if (site) {loadSite(b,m,sockets);return;}
+        const auto& clock=m.at("clock");
+        for (auto& x:clock.at("beacon").at("curve").elements) beacon.push_back(x.number());
+        for (auto& x:clock.at("entrance").at("curve").elements) entrance.push_back(x.number());
+        for (const auto& pose:sockets.at("rig").elements) {
+            auto& lights=rig.emplace_back();
+            for (const auto& s:pose.elements) lights.emplace_back(s);
+        }
+        for (const auto& [tick,s]:sockets.at("arc").fields) arcs.emplace(std::stoi(tick),Lamp(s));
+        need(beacon.size()==60 && entrance.size()==38 && rig.size()==720 && arcs.size()==96,"clock tracks");
         work.load(b,"work",720);fan.load(b,"fan",60);
         partition(clock);
         const auto points=b.read<V>("caster/position","<f4");
@@ -685,6 +753,15 @@ struct YardSample::Data {
         for (int i=0;i<side*side;++i) if (heights[i])
             f.moving.push_back({Uint16(i%side),Uint16(i/side),heights[i],heights[i]});
         profile.cacheBytes=cachedBytes;
+        if (responseMode==Response::coldHeader) {
+            for (const auto& [j,group]:base.header) {
+                auto& emission=f.atlas[j+(j/n)*n+2*n*n+n];
+                if (emission.a!=11) continue;
+                emission={124,218,255,group};
+                mark(j%n,j/n);
+            }
+            return;
+        }
         if (responseMode==Response::realtime) return;
         const auto lightingStart=SDL_GetTicksNS();
         const auto put=[&](int x,int y,SDL_Color light,const F::Socket& lamp) {
@@ -754,6 +831,14 @@ void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
     const Bank bank(path);
     data=std::make_shared<Data>(bank);
+    if (Relight::specialists) {
+        for (int i=0;i<3;++i) {
+            const auto& src=sites[i];
+            const Bank specimen(path.parent_path()/(string(src.asset)+".r1a"),&src);
+            buildings[i]=std::make_shared<Data>(specimen,true);
+            std::printf("R1-C loaded %s 0 Normal triangles=%zu\n",src.asset,buildings[i]->faces.size());
+        }
+    }
     Relight::yardVersion=bank.data.size()==currentSize?"T71":"T69";
     std::printf("%s loaded ConstructionYard-%s 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",
                 Relight::yardC?"R1-C":"R1-B",Relight::yardVersion,data->arcs.size(),(SDL_GetTicksNS()-start)/1e6);
@@ -814,15 +899,16 @@ void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Cha
 }
 }
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
+    const auto& model=site<0?data:buildings.at(site);
     last={};
-    last.cacheBytes=data->cachedBytes;
-    const auto name=string(Relight::yardVersion)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
+    last.cacheBytes=model->cachedBytes;
+    const auto name=string(site<0?Relight::yardVersion:sites[site].asset)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
-    const auto& base=data->layers[tier];
+    const auto& base=model->layers[tier];
     if (reference) {
         auto oracle=std::make_shared<F>(base.base);
         Changes dirty{};
-        data->compose(*oracle,base,pose,rotor,response,solidCasters,dirty,last,true);
+        model->compose(*oracle,base,pose,rotor,response,solidCasters,dirty,last,true);
         return oracle;
     }
     auto reuse=frames.end();
@@ -850,7 +936,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     f.name=name;
     const auto prior=slot.changes;
     slot.changes={};
-    data->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
+    model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
         refresh(f,base.base,prior,slot.changes);

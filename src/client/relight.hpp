@@ -34,6 +34,7 @@ SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
 // A launch-only comparison. Never persisted in a replay, save or preferences.
 enum class YardStudy { disabled, realtime, hybrid };
 struct Relight {
+    inline static bool specialists=false; // Four locked samples, opt-in only.
     inline static bool yardB=false; // Mount a pinned specimen for either study.
     inline static const char* yardVersion="unloaded";
     inline static bool yardC=false; // Continuous hybrid response.
@@ -63,6 +64,8 @@ struct Relight {
         int arcs=0,explicitArcs=0,steered=0;
         int studyYards=0,studyHalos=0,vents=0,rotor=-1,work=-1;
         float beacon=0,entrance=0;
+        int station[3]{},turbine=-1,infantryDoor=-1,vehicleDoor=-1,factoryFan=-1,exhaust=0;
+        float warning=0,pilot=0,reader=0,room=0,sill=0,headerA=0,headerB=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
         Uint64 projectNS=0,proxyNS=0,rasterNS=0,stampNS=0,localNS=0,updateNS=0,stampBytes=0;
     };

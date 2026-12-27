@@ -348,6 +348,10 @@ struct World {
     void step(Rules rules=currentRules);
     void regrow();
     const Actor* acquire(const Actor& a,int from,int range,bool towers) const;
+    // Read-only view of the same clearance decision used by release().
+    int dispatchLane(const Actor& a) const {
+        return factory(a.kind) && a.recruit>=0?openLane(a,a.recruit,currentRules):-1;
+    }
     bool operator==(const World&) const=default;
 private:
     void signal(const Actor& a,int event);

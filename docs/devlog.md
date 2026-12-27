@@ -1,5 +1,13 @@
 # 开发日志
 
+## T07 重启 R1-C · 三栋专项接入
+
+[重启分期](t07-restart-roadmap.md) · [草稿 #84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84)
+
+新增独立评审入口 `--r1c-sites`。沿用建造厂的材质、光照、遮挡与游戏时钟，增加 Generator T69 转子、Barracks T65 双门以及 War Factory T34 门板和风扇。只选正向完好样件，其他方向、损伤、废墟和摆放预览保留原有路径。游戏窗口左上角 Y、G、B、W 为各栋当帧绘制数量。旧 `--r1c-hybrid` 仍用于建造厂对照。
+
+专项复查用 `--r1c-sites-gpu` 和 `--r1c-sites-software`。同一游戏中核对两类工厂的排队、停资、断电、堵口、付清后放行和方向回退。`WI_SITES_FILM=1` 用于单独采集画面。公开检查覆盖通道选择与原有玩法，真实样件需本机单独验证。私人转换输入、样件和实测记录不随仓库发布。
+
 ## #83 合并后的分期更正与建造厂评审
 
 [玩家确认的分期表](t07-restart-roadmap.md) 将建造厂 T69 与 T71 实验划入 R1-B。原 R1-C 命令仍可复现建造厂。发电厂、兵营和车厂另作 R1-C 专项。普通入口沿用原有运行库。
