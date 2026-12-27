@@ -1,10 +1,10 @@
 # T07 重启 · R1-A 建造厂自动转换与读回
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
+> 本页复现 #83 的 T69 样件。通用脚本已随 #85 发布，版本参数、依赖和实测配置见[工具说明](relight-tools.md)。
 
 2026-12-27 · [R0 输入锁](t07-r0-refresh.md) · [重启路线](t07-restart-roadmap.md) · [开发日志](devlog.md)
 
-**已交付本机转换工具和独立数据样包。** 实测使用 Construction Yard T69、正向 0°、完好态，包含 256、512、1024 三档。当前程序 `18bd9dab` 的旧小样入口仍使用 T55。T69 尚未接入该程序，不能用这次结果确认战场画质、灯具门控、帧时或生产行为。
+**已交付本机转换工具和独立数据样包。** 实测使用 Construction Yard T69、正向 0°、完好态，包含 256、512、1024 三档。当时程序 `18bd9dab` 的旧小样入口仍使用 T55。T69 尚未接入该程序，不能用这次结果确认战场画质、灯具门控、帧时或生产行为。
 
 ## 1. 这次可以验证什么
 

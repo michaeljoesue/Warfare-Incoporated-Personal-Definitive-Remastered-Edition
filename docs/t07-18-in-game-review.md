@@ -2,7 +2,7 @@
 
 2026-12-25　·　Windows x64　·　[PR #75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 已合并　·　验收程序 `c7f9f322`　·　主线 `6b2ebe5`
 
-**代码已合并，可供玩家验收。** 使用 T01，未导入 T02。两个提交的文件树相同。[合并后的三组检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)均通过。双楼实测使用本机离线包，公开下载的程序不含私人素材。
+**历史基线 · #75。** 使用 T01，未导入 T02。两个提交的文件树相同。[合并后的三组检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)均通过。双楼实测使用本机离线包，公开下载的程序不含私人素材。 本页数值限 T01。后续四栋使用[另一组样件和测试条件](t07-r1d-residuals.md)。
 
 | 最值得先看的场景 | 结论 |
 | --- | --- |
@@ -192,7 +192,7 @@
 
 - 这轮使用既有 T01，暂不要求重渲染两栋。日后重新生成同一运动库需要恢复配套的 T01 母版几何、轨道、相机及映射。工作库中保留已核验的本机运行数据，不能用另一版本母版去补同一套 T01。
 - 建议把进一步投入放在细梁和镂空的分层遮挡、复杂地表的逐像素分类，以及连贯长镜头的时间稳定性。若要表现近景烟火与某个具体工件碰撞，可另提供简化的工件碰撞面、局部深度和明确的喷口方向。现有粒子由客户端生成，无需烘焙整段火花和烟雾。
-- 本轮不包含 T07.19 的 Generator 首次装配。后续先试一个方向的六个装配姿态，再决定是否做四向。高清地形、长局与多机型压力、所有岸线和前后遮挡组合留给后续累计验收。
+- 本轮不包含 T07.19 的 Generator 首次装配。[R5 的提案](t07-restart-roadmap.md#stages)先试一个方向的六个装配姿态，再决定是否做四向。高清地形、长局与多机型压力、所有岸线和前后遮挡组合留给后续累计验收。
 
 ## 构建和校验范围
 

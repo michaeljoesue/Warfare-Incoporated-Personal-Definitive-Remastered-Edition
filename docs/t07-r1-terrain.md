@@ -1,8 +1,8 @@
 # T07-R1 临时地表材质与实测方法
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
+> #83 的临时地表测试。下文启动脚本随当时的评审包提供。普通游戏的地表切换见[按键表](player-guide.md#keys)。
 
-2026-12-26 · [建造厂小样](t07-r1-study.md) · [重启路线图](t07-restart-roadmap.md) · [草稿 PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83)
+2026-12-26 · [建造厂小样](t07-r1-study.md) · [重启路线图](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83)
 
 ## 如何看出材质差异
 

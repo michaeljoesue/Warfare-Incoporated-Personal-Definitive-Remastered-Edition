@@ -1,8 +1,6 @@
 # Phase A　项目开发总表
 
 > **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/README.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)
->
-> 以下阶段、数值与验收状态沿用当时记录。旧代码及插图指向相同提交，早期构建下载可能已过期。
 
 **项目定位**　个人自用的传统 2D RTS。开发目标是让作者在 Windows 上独立游玩和制作任务。实时 3D、公开发行和商业化均不在计划内。
 

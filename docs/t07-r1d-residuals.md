@@ -8,6 +8,8 @@
 - **边界**　建造厂 T71 4×4、发电厂 T69 2×2、兵营 T65 3×3、车厂 T34 4×4。四栋新画面仅用于 0° 完好态。其他方向、受损、废墟和摆放预览沿用既有画面。公开程序保留普通入口，私人运行库、原始截图、录像、母版和实测附件不随仓库发布。
 - **复现**　配齐四份本机样件后使用 `--r1c-sites` 进入 Sandbox。让同方四栋正向完好建筑入镜，确认 Y、G、B、W 各为 1。按 F12 对照时段。用 `--r1c-sites-gpu` 和 `--r1c-sites-software` 复查四栋，`--r1c-gpu` 只复查建造厂，`--review-gpu` 复查普通入口。
 
+- **工具**　[#85](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/85) 已发布[转换和回归工具](relight-tools.md)。公开检出可运行合成反例。复现实测还需与该版匹配的本机校准和运行库。
+
 ## 优先处理的残课题
 
 以下按复验顺序排列。编号沿用既有登记，数值均对应上面的候选版本。未给出通过数字的项目先采集证据。

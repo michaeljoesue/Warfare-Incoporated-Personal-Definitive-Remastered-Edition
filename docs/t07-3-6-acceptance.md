@@ -1,6 +1,6 @@
 # T07.3–7.6 引擎验收记录
 
-> **历史实测**　下列数据对应 #74 合并前注明的提交，保留当时的渲染路径与测试条件。#74 已合并。后续变化见 [T07.14](t07-14-in-game-review.md) 与 [T07.18](t07-18-in-game-review.md)。
+> 引擎测试 · #74。此时使用合成数据，原版双楼首次接入的结果见[T01 初评](t07-t01-in-game-review.md)。
 
 2026-12-25 · [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) · [c3110cd5](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c3110cd5f4aaf5652a8b2488f489ee5542a1759a) · [云端验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51644364001)
 

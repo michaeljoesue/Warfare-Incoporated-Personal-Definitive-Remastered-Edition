@@ -1,8 +1,6 @@
 # T03.34 评审报告 · 通用地面寻路与同屏负载
 
 > **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/T03-modern.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)
->
-> 以下阶段、数值与验收状态沿用当时记录。旧代码及插图指向相同提交，早期构建下载可能已过期。
 
 **2026-12-17，作者确认 T03.34 通过阶段验收，T03 已收尾。** [开发日志](T03-devlog.md)记录 8 项遗留课题和复验条件。
 

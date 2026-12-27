@@ -1,12 +1,10 @@
-# T07 重启 · R1-C 混合光照首轮实测
+# T07 重启 · R1-B 混合光照首轮实测
 
-> **分期校正**　本文沿用 #83 的试验编号。建造厂混合光照归入 R1-B，画质、录像、性能和包体的证据归入 R1-D。R1-C 指发电厂、兵营和车厂专项，进度见[重启路线图](t07-restart-roadmap.md)。
+> 建造厂 T69 首轮，旧命令保留 R1-C 名称。新分期见[路线图](t07-restart-roadmap.md#stages)。
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
+2026-12-27　[残课题总表](t07-r1c-residuals.md) · [R1-B 对照](t07-r1b-sandbox.md) · [路线图](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52110003233)
 
-2026-12-27　[残课题总表](t07-r1c-residuals.md) · [R1-B 对照](t07-r1b-sandbox.md) · [路线图](t07-restart-roadmap.md) · [草稿 PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52110003233)
-
-**本轮决定**　采用混合光照。提交 `b58bbc0417f1e70995c6c759182b1c19b52023a1`。当前评审对象是 T69 正向完好建造厂。太阳、环境、投影、粒子和工况继续实时运行。入口、信标和焊光使用本楼局部响应，外部地面与镜头效果另算。游戏逻辑、T03、存档、回放、母版和 R1-A 主包均未修改。其他朝向和受损、废墟、摆放预览以及其余三栋保留原运行库。
+**本轮决定**　采用混合光照。提交 `b58bbc0417f1e70995c6c759182b1c19b52023a1`。当时的评审对象是 T69 正向完好建造厂。太阳、环境、投影、粒子和工况继续实时运行。入口、信标和焊光使用本楼局部响应，外部地面与镜头效果另算。游戏逻辑、T03、存档、回放、母版和 R1-A 主包均未修改。其他朝向和受损、废墟、摆放预览以及其余三栋保留原运行库。
 
 ## 试玩
 

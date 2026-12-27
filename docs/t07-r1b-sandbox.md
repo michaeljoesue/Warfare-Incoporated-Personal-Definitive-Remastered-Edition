@@ -1,10 +1,10 @@
-# T07 重启 · R1-B  建造厂实机对照
+# T07 重启 · R1-B 建造厂实机对照
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
+> #83 已合并。此处保留 T69 两种对照入口，后续采用[混合光照](t07-r1c-hybrid.md)。
 
-2026-12-27 · [重启路线](t07-restart-roadmap.md) · [R1-A 转换](t07-r1a-converter.md) · [R0 输入锁](t07-r0-refresh.md) · [草稿 PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52104555629)
+2026-12-27 · [重启路线](t07-restart-roadmap.md) · [R1-A 转换](t07-r1a-converter.md) · [R0 输入锁](t07-r0-refresh.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52104555629)
 
-**范围**　提交 `fdc9abc5d81fca474177892664bc91ee335c82e9`。普通程序、T55 旧样件和两套 T69 入口共用同一份游戏程序。项目仍在草稿分支，未合并到 main。尚未定稿母版通道和正式运行格式。
+**范围**　提交 `fdc9abc5d81fca474177892664bc91ee335c82e9`。普通程序、T55 旧样件和两套 T69 入口共用同一份游戏程序。尚未定稿母版通道和正式运行格式。
 
 ## 怎么试玩
 
@@ -104,7 +104,7 @@ python -B tools/r1a/audit_r1b.py $game "$gpu/GPU-1" "$gpu/GPU-2" "$gpu/GPU-3" "$
 
 本机评审页 `index.html` 共 16 个选项。按工序回看有 80 个采样，其中双数刻对照 T01 的蓝方画面，奇数刻不使用相邻图代替。T01 生产兵营，T69 生产发电机，只按首次施焊阶段对齐。实机录像 `R1B.mp4` 保留 1440×900 原画面，30 fps，共 1,244 帧，已重新解码核对数量。前半段实时，后半段混合。每组含正午、黄昏、夜间和停工等状态的定帧、第一次施焊区间的原速与三分之一速度回看。回看不用于判断真实帧率。
 
-**后续决定**　玩家已选混合光照，见 [R1-C 首轮](t07-r1c-hybrid.md) 与 [残课题总表](t07-r1c-residuals.md)。以下保留 R1-B 交付时的判断。
+**后续决定**　玩家已选混合光照，见 [建造厂首轮](t07-r1c-hybrid.md) 与 [#83 问题记录](t07-r1c-residuals.md)。以下保留 R1-B 交付时的判断。
 
 **可以开始视觉评审。** 不冻结通用素材规则，不扩大到四栋的全部朝向和损坏态。下一步先检查这些事项。
 
