@@ -56,7 +56,7 @@ struct Relight {
         int arcs=0,explicitArcs=0,steered=0;
         int studyYards=0,studyHalos=0,vents=0,rotor=-1,work=-1;
         float beacon=0,entrance=0;
-        Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0;
+        Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
     };
     Counts counts() const;
     bool gpu() const;

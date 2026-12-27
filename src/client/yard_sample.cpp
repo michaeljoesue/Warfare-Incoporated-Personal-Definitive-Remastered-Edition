@@ -250,8 +250,8 @@ struct Camera {
                 side*.5f+(cy-f.ay/f.n-down*away.dot(p)*scale)*span,height(p.z)};
     }
 };
-SDL_Color nh(V n,float height) {
-    return {byte(.5f+.5f*n.x),byte(.5f+.5f*n.y),byte(.5f+.5f*n.z),byte(height/64)};
+SDL_Color nh(V n,float elevation) {
+    return {byte(.5f+.5f*n.x),byte(.5f+.5f*n.y),byte(.5f+.5f*n.z),byte(elevation/64)};
 }
 struct Spot {int x,y;SDL_Color light;};
 struct Patch {int group;float x,y;vector<Spot> points;};
@@ -390,8 +390,15 @@ struct YardSample::Data {
         for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
     }
 
-    void compose(F& f,const Layer& base,int tick,int rotor,bool hybrid) {
+    void compose(F& f,const Layer& base,int tick,int rotor,bool hybrid,Changes& dirty) {
         const int n=f.n;
+        const auto mark=[&](int x,int y) {
+            auto& b=dirty[3*y/n];
+            if (!b.w) {b={x,y,1,1};return;}
+            const int right=std::max(b.x+b.w,x+1),bottom=std::max(b.y+b.h,y+1);
+            b.x=std::min(b.x,x);b.y=std::min(b.y,y);
+            b.w=right-b.x;b.h=bottom-b.y;
+        };
         const auto& lamps=rig.at(tick);
         for (const auto& l:lamps) f.sockets.push_back(l.s);
         auto weld=arcs.find(tick);
@@ -426,6 +433,7 @@ struct YardSample::Data {
                 auto& old=depth[y*n+x];
                 if (z>=old) return;
                 old=z;
+                mark(x,y);
                 const float w=1-u-v;
                 const int i=2*y*n+x;
                 f.atlas[i]=mat.paint;
@@ -447,6 +455,7 @@ struct YardSample::Data {
                 // A moving crane can pass in front of a source. Don't
                 // project its local response onto the top of the crane.
                 if (f.atlas[i+n].a*64.f/255>lamp.z+7 && patch.group==4) continue;
+                mark(x,y);
                 emission=spot.light;
             }
         };
@@ -473,23 +482,80 @@ void YardSample::controls(double age,bool powered,float night,int pose,bool inhi
     args.gates[3]=powered?data->entrance[(tick%76)/2]:0.f;
     args.gates[4]=!inhibit && data->arcs.contains(pose)?1.f:0.f;
 }
+namespace {
+// Keep two recent GPU surfaces hot. The fixed shell never changes. Upload
+// the union of the old and new silhouettes, including vacated pixels.
+void restore(F& f,const F& base,const YardSample::Changes& changes) {
+    for (auto box:changes) for (int row=box.y;row<box.y+box.h;++row)
+        for (int offset:{0,f.n,2*f.n*f.n,2*f.n*f.n+f.n}) {
+            const int i=offset+2*f.n*row+box.x;
+            std::copy_n(base.atlas.begin()+i,box.w,f.atlas.begin()+i);
+        }
+    f.moving.clear();
+    f.sockets=base.sockets;
+    f.emitters=base.emitters;
+    f.pair.reset();f.pairBytes=0;f.mate.clear();
+}
+void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Changes& now) {
+    const int n=f.n;
+    vector<SDL_Color> mask;
+    for (std::size_t i=0;i<now.size();++i) {
+        SDL_Rect box{};
+        if (!SDL_GetRectUnion(&before[i],&now[i],&box) || !box.w || !box.h) continue;
+        if (f.image) for (int x:{0,n}) for (int y:{0,n}) {
+            const SDL_Rect dst{box.x+x,box.y+y,box.w,box.h};
+            need(SDL_UpdateTexture(f.image.get(),&dst,f.atlas.data()+dst.y*2*n+dst.x,8*n),"surface refresh");
+        }
+        if (!f.silhouette) continue;
+        bool visibleEdge=false;
+        mask.resize(box.w*box.h);
+        for (int y=0;y<box.h;++y) for (int x=0;x<box.w;++x) {
+            const int j=2*n*(y+box.y)+x+box.x;
+            visibleEdge|=base.atlas[j].a<255;
+            mask[y*box.w+x]={255,255,255,f.atlas[j].a};
+        }
+        if (visibleEdge)
+            need(SDL_UpdateTexture(f.silhouette.get(),&box,mask.data(),4*box.w),"silhouette refresh");
+    }
+}
+}
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,bool hybrid) {
     const auto name=string(hybrid?"T69/H/":"T69/R/")+std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
-    for (auto i=frames.begin();i!=frames.end();++i) if ((*i)->name==name) {
-        frames.splice(frames.begin(),frames,i);
-        return frames.front();
+    const auto& base=data->layers[tier];
+    auto reuse=frames.end();
+    int capacity=0;
+    for (auto i=frames.begin();i!=frames.end();++i) {
+        if (i->image->name==name) {
+            frames.splice(frames.begin(),frames,i);
+            return frames.front().image;
+        }
+        // Drawing and the depth survey can retain references across actors.
+        // Never overwrite a pending pose or an active night mask.
+        if (i->image->n==base.base.n) {
+            ++capacity;
+            if (i->image.use_count()==1 && i->image->silhouette.use_count()<=1) reuse=i;
+        }
     }
-    auto& base=data->layers[tier];
-    auto f=std::make_shared<F>(base.base);
-    f->name=name;
-    data->compose(*f,base,pose,rotor,hybrid);
-    frames.push_front(f);
+    const bool recycled=capacity>=2 && reuse!=frames.end();
+    Slot slot;
+    if (recycled) {
+        slot=std::move(*reuse);
+        frames.erase(reuse);
+        restore(*slot.image,base.base,slot.changes);
+    } else slot.image=std::make_shared<F>(base.base);
+    auto& f=*slot.image;
+    f.name=name;
+    const auto prior=slot.changes;
+    slot.changes={};
+    data->compose(f,base,pose,rotor,hybrid,slot.changes);
+    if (recycled) refresh(f,base.base,prior,slot.changes);
+    frames.push_front(std::move(slot));
     std::size_t bytes=0;
-    for (auto& entry:frames) bytes+=Materials::cost(entry);
+    for (auto& entry:frames) bytes+=Materials::cost(entry.image);
     while (frames.size()>1 && (frames.size()>4 || bytes>Materials::budget/2)) {
-        bytes-=Materials::cost(frames.back());
+        bytes-=Materials::cost(frames.back().image);
         frames.pop_back();
     }
-    return f;
+    return frames.front().image;
 }
 }

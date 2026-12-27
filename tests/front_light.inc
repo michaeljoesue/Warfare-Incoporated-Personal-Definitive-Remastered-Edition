@@ -517,8 +517,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             check(yc.work*2+yc.half==n,"R1 clock drift");
             if (current) {
                 const bool live=(n>=362 && n<=409) || (n>=428 && n<=475);
-                if (!(n%4) || n==361 || n==362 || n==367 || n==394 || n==409 || n==410 ||
-                    n==427 || n==447 || n==475 || n==477) sample("motion-"+std::to_string(n),live?2:0);
+                if (!(n%2) || n==361 || n==367 || n==409 || n==427 || n==447 || n==475 || n==477) sample("motion-"+std::to_string(n),live?2:0);
                 else f.draw(r);
                 const auto c=lighting.counts();
                 check(c.work==n && c.rotor==n%60 && c.explicitArcs==(live?2:0) &&
@@ -548,6 +547,33 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 for (int tower:loads) check(w.erase(tower),"R1 restore");
             }
         }
+        if (current) {
+            // Reuse an older surface after the emitter vanishes. Catch
+            // stale material, mask and pose changes across funding gates.
+            sample("post-weld",0);
+            const auto copy=std::make_unique<b::World>(w);
+            const float sub=v.subTick;
+            const int other=w.first(1,b::hq);
+            w.get(other)->facing=1;
+            f.draw(r);
+            check(lighting.counts().studyYards==1 && lighting.painted(other),"T69 rotated fallback");
+            w.get(other)->facing=0;
+            w.get(other)->hp=1;
+            f.draw(r);
+            check(lighting.counts().studyYards==1 && lighting.painted(other),"T69 damaged fallback");
+            w=*copy;
+            w.fog=1;
+            std::fill(w.sight.begin(),w.sight.end(),0);
+            for (int x=0;x<=9;++x) for (int y=3;y<14;++y)
+                w.sight[b::cell(x,y)]=1<<w.sides();
+            frame(f,r,(dir/"fog-edge.png").string().c_str());
+            check(!lighting.painted(other) && lighting.painted(id),"T69 fog exposure");
+            w=*copy;v.subTick=sub;
+            advance(540);sample("loop",0);
+            advance(624);sample("return");
+            advance(960);sample("idle-again",0);
+            w=*copy;v.subTick=sub;
+        }
         w.fog=1;std::fill(w.sight.begin(),w.sight.end(),0);
         f.draw(r);
         check(!lighting.counts().studyHalos,"R1 hidden lamp leak");
@@ -555,7 +581,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
         for (int zoom:{100,150,300}) {
             w=*startMotion;
             v.cam.zoom=zoom*.01f;v.center(b::cell(10,7));
-            std::vector<double> times;
+            std::vector<double> times,poses;
             int loads=0;
             for (int n=0;n<144;++n) {
                 advance(354+n);
@@ -566,11 +592,13 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 check(c.studyYards==2 && !lighting.rejected(),"R1 benchmark fallback");
                 if (n>=24) {
                     times.push_back((end-begin)/1e6);
+                    poses.push_back(c.poseNS/1e6);
                     loads+=c.decodes;
                 }
             }
             std::sort(times.begin(),times.end());
-            if (current) std::printf("T69 tail %s zoom=%d over33=%d\n",label,zoom,
+            std::sort(poses.begin(),poses.end());
+            if (current) std::printf("T69 tail %s zoom=%d pose95=%.3f over33=%d\n",label,zoom,poses[113],
                                     int(std::count_if(times.begin(),times.end(),[](double x){return x>100./3;})));
             std::printf("R1 PERF %s zoom=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f decodes=%d\n",
                         label,zoom,times[59],times[113],times[118],times.back(),loads);

@@ -546,7 +546,14 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
         const int period=arc?1:dust?3:4;
         const int step=period*(far?2:1);
         const int last=std::min(stop,w.ticks);
-        if (p.type==4 && last==w.ticks) {
+        const bool measured=Relight::yardB && p.type==4 && src.owner &&
+                            w.get(src.owner) && w.get(src.owner)->kind==hq && w.get(src.owner)->facing<=0 &&
+                            w.get(src.owner)->hp*2>=w.get(src.owner)->def().hp;
+        // The measured contact already has a lens and a material response.
+        // Keep a small incandescent tip without adding a second broad flare.
+        if (measured && last==w.ticks) {
+            particle(p.x,p.y,p.z+2,2.2f,{152,217,255,255},.32f*p.gain,true);
+        } else if (p.type==4 && last==w.ticks) {
             const float pulse=.77f+.23f*std::sin(seconds*78+float(src.seed%71));
             particle(p.x,p.y,p.z+2,9,{59,135,255,255},.66f*pulse*p.gain,true);
             particle(p.x,p.y,p.z+2,4,{174,226,255,255},p.gain,true);
@@ -589,7 +596,8 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
                         const int tileIndex=at(tx,ty);
                         if (after>0 && (!valid(tileIndex) || w.surface(tileIndex)=='~')) continue;
                         particle(tx,ty,sparkZ+1,far?2.3f:1.45f,after>0?SDL_Color{255,140,52,255}:tint,
-                                 p.gain*sat(1.65f*(1-u))*(1-.18f*trail)*(after>0?.48f:1.f),true);
+                                 p.gain*sat(1.65f*(1-u))*(1-.18f*trail)*(after>0?.48f:1.f)*
+                                 (measured?(.26f+.59f*sat(t*2)):1.f),true);
                     }
                 }
                 if (p.type==4 && !far) {
@@ -781,7 +789,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const bool hybrid=study && yardStudy==YardStudy::hybrid;
     auto& bank=studyFrame?*scene->study:scene->bank;
     auto get=[&](const std::string& action,const std::string& part,int quality) {
-        if (modern) return scene->sample.frame(quality,workPose,sample%60,hybrid);
+        if (modern) {
+            const auto begin=SDL_GetTicksNS();
+            auto rendered=scene->sample.frame(quality,workPose,sample%60,hybrid);
+            scene->stats.poseNS+=SDL_GetTicksNS()-begin;
+            return rendered;
+        }
         auto layer=bank.get(a.kind,state,action,quality,a.facing,part);
         if (!study && !layer && action!="idle") layer=bank.get(a.kind,state,"idle",quality,a.facing,part);
         return layer;
@@ -975,13 +988,13 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             // Recheck the actual outer radius, including the last texel.
             auto lens=b;
             lens.radius=clearance(v,b.x,b.y,code==2?13.f:18.f);
-            lens.gain=(code==2?.40f:.23f)*sat(gain)*buildFade;
+            lens.gain=(code==2?.40f:modern?.11f:.23f)*sat(gain)*buildFade;
             if (lens.radius>=.5f && lens.gain>.004f) scene->lenses.push_back(lens);
         }
         // Cold entrance lamps are material-only. Never put them in the
         // lens or ground lists. The hybrid bank stores the three isolated
         // owner responses in emission slots 2/3/4, before film mapping.
-        if (!hybrid || !authored) add(b,study && code==4?.84f:response);
+        if (!hybrid || !authored) add(b,study && code==4?(modern?.58f:.84f):response);
         // Entrance light belongs to the material, not to the surrounding lawn.
         if (socket.ground && socket.group!=3 &&
             (socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {

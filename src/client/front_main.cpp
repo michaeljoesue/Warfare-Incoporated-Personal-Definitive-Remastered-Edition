@@ -16,7 +16,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
     if (basin::ui::Relight::yardB) {
         const auto* base=SDL_GetBasePath();
         require(base!=nullptr);
-        basin::ui::YardSample::mount(std::filesystem::u8path(base)/"assets"/"r1b"/"yard.r1a");
+        basin::ui::YardSample::mount(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)))/"assets"/"r1b"/"yard.r1a");
         SDL_SetWindowTitle(window.get(),"WI  /  Copper Crossing    R1-B   Construction Yard T69   0 degrees / normal");
     }
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
