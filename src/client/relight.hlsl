@@ -199,6 +199,10 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
             float core=saturate(1-dot(delta2,delta2)*lens);
             hdr+=radiance[i].rgb*radiance[i].w*(core*core*1.45+.09*gain*gain);
         }
+        if(lens<0 && gain>0) {
+            float returned=-lens*radiance[i].w*gain*gain*orm.r*(1.-.60*orm.b);
+            hdr+=returned*radiance[i].rgb*albedo;
+        }
         if(gain>0 && radiance[i].w>0 && dot(n,delta)>0)
             hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
     }

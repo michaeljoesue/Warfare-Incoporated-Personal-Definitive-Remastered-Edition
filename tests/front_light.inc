@@ -674,6 +674,22 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             }
         }
         std::printf("SERIAL sites=%d\n",tested);
+        // Compare the live camera's projection with the replay interpreter
+        // while the zoom passes through both material transitions.
+        const auto oldCamera=v.cam;
+        const auto oldScreen=v.screen;
+        for (int step=0;step<=200;++step) {
+            camera(25,21,1.f+step*.01f);
+            const int tile=v.locate(655.3f,339.7f);
+            const auto origin=v.base();
+            const auto z=v.scale();
+            v.screen.density=v.gridDensity();v.recordedGrid=true;
+            check(tile==v.locate(655.3f,339.7f) && z==v.scale() &&
+                  origin.x==v.base().x && origin.y==v.base().y,"recorded camera mismatch");
+            v.recordedGrid=false;v.screen=oldScreen;
+        }
+        v.cam=oldCamera;
+        std::printf("CAMERA projection=201\n");
     }
     std::printf("STATIONS verified independent_power=ok stall=ok lanes=ok blocked=ok paid=ok\n");
 }

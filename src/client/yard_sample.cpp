@@ -346,7 +346,7 @@ struct Stamp {
     }
 };
 struct Stamps {
-    Stamp parked;
+    Stamp parked,idle;
     std::array<Stamp,60> rotors;
     std::map<int,Stamp> doors;
 };
@@ -801,8 +801,13 @@ struct YardSample::Data {
         } else if (parallel && rotors.end && side<=255) {
             auto& stored=cache[&base-layers];
             const bool stationary=tick>=holdFirst && tick<=holdLast;
-            if (stationary) applyStamp(parked,stored.parked);
-            paint({stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first},nullptr);
+            if (!tick) {
+                // The idle crane has a fixed pose but the fans keep turning.
+                applyStamp({0,rotors.begin,0,rotors.first},stored.idle);
+            } else {
+                if (stationary) applyStamp(parked,stored.parked);
+                paint({stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first},nullptr);
+            }
             applyStamp(rotors,stored.rotors.at(rotor));
         } else paint({0,pos.size(),0,faces.size()},nullptr);
         for (int i=0;i<side*side;++i) if (heights[i])

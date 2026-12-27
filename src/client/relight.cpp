@@ -808,7 +808,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         } else if (a.kind==hrc) {
             const auto bc=BarracksClock::at(w,a,v.subTick);
             const bool release=bc.frame>=bc.last;
-            const auto pads=apron(hrc,a.pos,a.facing);
+            const auto exits=apron(hrc,a.pos,a.facing);
             int lane=0;
             if (!release) scene->releaseSide.erase(a.id);
             else {
@@ -819,7 +819,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                     // A paid unit keeps its lane while crossing and the
                     // shutter must finish closing even after it steps away.
                     for (int i=0;i<2;++i) {
-                        const auto* u=w.get(w.at(pads.cells[i]));
+                        const auto* u=w.get(w.at(exits.cells[i]));
                         if (u && u->exitFrom==a.pos && u->exitFacing==a.facing && u->side==a.side) last=i;
                     }
                 }
@@ -1109,7 +1109,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const bool sill=special && a.kind==vts && code==12;
         // Near-field bounce is evaluated on the owner's surface only. Keep
         // the spill radius, fog clipping and the actual supply gates intact.
-        const float response=dorm?.070f:header?.068f:sill?.14f:
+        // Door lights already have an emitting surface. Give nearby
+        // receivers a short diffuse bounce instead of another lens.
+        const float response=dorm?-.40f:header?-.29f:sill?-.24f:
                              code==2?.58f:code==3?.66f:code==4?.28f:0.f;
         const bool authored=code==2 || code==3 || code==4;
         if ((study || special) && (code==2 || code==4) && b.radius>0) {
@@ -1129,7 +1131,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         // owner responses in emission slots 2/3/4, before film mapping.
         if (dorm || header || sill || (special && code==1 && (a.kind==hrc || a.kind==vts))) {
             auto local=b;
-            local.radius=clearance(v,b.x,b.y,socket.radius*(1.f+night*(header?.9f:.46f)));
+            local.radius=clearance(v,b.x,b.y,socket.radius*(1.f+night*(header?1.7f:.46f)));
             local.gain*=1.f+night*(dorm?.24f:header?.36f:.5f);
             add(local,response);
         } else if (!hybrid || !authored) add(b,study && code==4?(modern?.58f:.84f):response);

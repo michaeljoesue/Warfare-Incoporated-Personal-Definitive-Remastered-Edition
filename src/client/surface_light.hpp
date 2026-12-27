@@ -24,7 +24,7 @@ struct alignas(16) LightArgs {
         const auto lane=unsigned(shade[y*2+x/16][(x/4)%4]);
         return .65f*float((lane>>(6*(x%4)))&63u)/63;
     }
-    float micro[9][4]; // projected point-source response, separate from area lighting
+    float micro[9][4]; // positive = projected lens, negative = local diffuse return
     float bounce[4];
     float lod[4]; // lower tier side, high tier weight, display pixel footprint, gate per texel
     float crop[4]; // upper atlas window, in canvas texels
