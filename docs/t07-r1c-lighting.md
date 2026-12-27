@@ -1,8 +1,6 @@
-# R1-C 第二轮 · 缺资熄弧、灯组与建造厂投影
+# R1-B 第二轮 · 缺资熄弧、灯组与建造厂投影
 
-> **分期校正**　本文沿用 #83 的试验编号。建造厂混合光照归入 R1-B，画质、录像、性能和包体的证据归入 R1-D。R1-C 指发电厂、兵营和车厂专项，进度见[重启路线图](t07-restart-roadmap.md)。
-
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
+> 建造厂 T69 第二轮，沿用首轮输入和命令。三栋专项的证据另见[四栋评审](t07-r1d-residuals.md)。
 
 2026-12-27　[首轮数据](t07-r1c-hybrid.md) · [残课题](t07-r1c-residuals.md) · [重启路线](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52112503220)
 

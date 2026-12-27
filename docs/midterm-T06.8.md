@@ -2,9 +2,7 @@
 
 **立项至 T06.8 · 2026 年 12 月 14 日至 22 日 · Windows 单人版**
 
-> **阅读提示**　[当前进度](roadmap.md)更新到 T07.18。[早期计划与验收档案](archive/README.md)恢复了原始设计和阶段记录。文末 T07、T08 是当时的提案，实际阶段见[开发日志](devlog.md)。
-
-> 本报告以 PR #58 合并时的版本为准，第七节另附 #59 的修复结果。后续进展见[开发日志](devlog.md)，当前玩法见[游戏操作手册](player-guide.md)。
+> 本报告以 #58 为准，第七节附 #59 的修复结果。末尾的 T07、T08 是当时的提案。后续变更见[早期日志](devlog-early.md)，现行范围见[进度总表](roadmap.md)。
 
 > **2026-12-25 续记**　[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 已合入主线。T07 已用于实时光照、四向摆放、材质、投影与环境融合。下文的旧车厂、即时回放及 T07 候选规划保留为 T06.8 历史记录。现行车厂为 4×4，旧无朝向 VTS 仍为 3×2。现行回放支持单独保存。阶段进度见[主线日志](devlog.md)，验证范围见[沙盒记录](sandbox.md)。
 

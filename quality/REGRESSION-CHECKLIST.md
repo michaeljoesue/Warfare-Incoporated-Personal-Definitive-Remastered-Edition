@@ -35,16 +35,9 @@
 
 ## 本地自动检查
 
-在游戏仓库中，把环境变量 ACME_STRUCTURES 指到已确认的 01. Structures 根目录，显式输入本次四个版本。两个工具只读母版。示例适用于旧版基准，后续不自动选目录。
+按[转换工具说明](../docs/relight-tools.md)配置依赖和校准，明确指定四栋版本。旧版的锁文件和风扇命令仅用于复查[R0 对照组](../docs/t07-r0-refresh.md)。不得用示例版本猜测当次母版。
 
-```powershell
-python quality/audit_masters.py "$env:ACME_STRUCTURES" T69 T67 T64 T33 --sha
-python quality/lock_r0.py "$env:ACME_STRUCTURES" T69 T67 T64 T33
-python quality/test_r0.py
-node quality/fan_regression.cjs "$env:ACME_STRUCTURES" T69 T67
-```
-
-- 第一项需要 Python、NumPy、Pillow。检查清单、预览覆盖、投影和档位、预留格、四向时钟、焊枪位置、地板及单体轮廓。EXR 只读文件头，不能证明像素正确。着色器特征是复核提示，改名也会改变匹配结果。
+- `audit_masters.py` 需要 Python、NumPy、Pillow。检查清单、预览覆盖、投影和档位、预留格、四向时钟、焊枪位置、地板及单体轮廓。EXR 只读文件头，不能证明像素正确。着色器特征是复核提示，改名也会改变匹配结果。
 - lock_r0.py 另需 OpenEXR 3.3，实际解码主体、位置、独立直射与单灯样本，交叉核对综合页、四向摆放和预留格。加 `--compare` 和本地 masters.json 可拒绝内容漂移。test_r0.py 有版本错配、预留格错位及帧时记录误判的反例。见 [R0 复测](../docs/t07-r0-refresh.md)。
 - 风扇复测需要[本机测量配置](../docs/relight-tools.md)、Edge 及 Node 可加载的 Playwright。离线测试 0° 黎明、正午、黄昏和夜晚完好态、关闭供电、固定建造厂机械姿态、警示灯同亮度时刻 18 → 27 → 18。1024 检查画布上检查井内运动和受遮挡的外板。场景或相机改变先复标，不能靠移动检查框消掉异常。该检查不覆盖其余角度、连续太阳高度及损毁态。
 - 工具返回非零先查明具体输出。已知缺陷当前应触发失败。数据或依赖缺失标未验证。自动检查通过以后仍需对照模型、所有角度和素材、实机及录像。

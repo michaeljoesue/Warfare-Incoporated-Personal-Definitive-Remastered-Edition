@@ -4,6 +4,8 @@
 
 这里收录清理旧试场前的 17 份 Markdown。底本为 [475507a](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs)，即 2026-12-18 精简旧工程之前的版本。每篇附原文入口。为便于阅读，档案之间的链接留在本目录，旧版代码、图片和文字附件指向原提交。未恢复旧程序或复制图像。旧版下载记录可能已过期。
 
+档案中的阶段、数值、未完成事项与验收结论均按当时版本理解。A01 示例以占位符代替本机目录。核实后续变更可查[早期日志](../devlog-early.md)和[现行路线](../t07-restart-roadmap.md#stages)。
+
 ## 先看设计
 
 | 原始文件 | 当时解决的问题 |

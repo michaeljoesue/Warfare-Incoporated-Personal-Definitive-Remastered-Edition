@@ -1,63 +1,42 @@
-# 开发与试玩文档
+# 游戏与开发文档
 
-**[T07 重启当前分期](t07-restart-roadmap.md)**　#84 已合并。R1-C 三栋专项和 R1-D 四栋评审已有实机记录。[查看残课题与复测条件](t07-r1d-residuals.md)。画面待玩家确认，R2 尚未启动。
+**T07 重启 R1-D**　[项目首页与下载](../README.md) · [开发进度与 PC 体验清单](roadmap.md) · [开发日志](devlog.md)
 
-**T07.18 历史基线**　[当前进度及 12 项 PC 体验计划](roadmap.md) · [开发日志](devlog.md) · [#75 合并后检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)
+四栋建筑已做同场评审，画面待玩家确认。公开构建使用内置画面。要复查 0° 完好态的专用样件，请从[四栋评审与残课题](t07-r1d-residuals.md)开始。
 
-公开程序保留内置造型。R1-D 四栋正向完好样件与旧版 T01 双楼分开记录。私人素材、整包、截图和原始录像不随仓库发布。
+## 试玩与排查
 
-## 进入游戏
-
-| 需要做什么 | 从这里开始 |
+| 想做什么 | 阅读入口 |
 | --- | --- |
-| 开第一局、选图、编队、存读档和回放 | [操作手册](player-guide.md) · [可随包阅读的遭遇战说明](skirmish.txt) |
-| 试建造、训练、采矿、断电或堵门 | [沙盒操作](sandbox.txt) · [参数与复查步骤](sandbox.md) |
-| 核对规则与车队表现 | [66 项规则的历史对照](rules.md) · [Atlas 与 OpenD2K Modern](modern.md) |
+| 开第一局、编队、回放、查按键 | [玩家手册](player-guide.md) · [随包遭遇战速查](skirmish.txt) |
+| 查建造、采矿、断电与堵门 | [随包沙盒速查](sandbox.txt) · [单位参数与验证步骤](sandbox.md) |
+| 核对规则和寻路 | [66 项历史规则对照](rules.md) · [Atlas 车队测试](modern.md) · [OpenD2K 对比边界](opend2k-comparison.md) |
 
-## 追踪一次改动
+## 重启后的版本和证据
 
-按照下表从上往下读，可看到同一问题从提出到复测的过程。早期报告中的性能数据只适用于注明的程序与素材组合。
+以[路线图与交稿审查](t07-restart-roadmap.md#stages)确定工作范围。#83 的 R1-C 文件名和命令沿用实验编号，下表按实际验证对象归类。
 
-| 阶段 | 证据 | 重点 |
+| 阶段 | 记录 | 核对重点 |
 | --- | --- | --- |
-| 立项至 T06.5 | [早期文档索引](archive/README.md) | 设计、移动验收、经济、指令和早期沙盒 |
-| T06.8 | [中期总结](midterm-T06.8.md) | 整合后的范围、问题与当时的后续设想 |
-| T07–T07.2 | [开发日志](devlog.md) · [沙盒验证](sandbox.md) | 四向、独立部件、预留出口与让路 |
-| T07.3–T07.6 | [引擎验证](t07-3-6-acceptance.md) | 合成测试、净空工具、缓存边界 |
-| 首次接入 T01 | [双楼初评](t07-t01-in-game-review.md) | 高倍开销、灯位和投影缺口 |
-| T07.14 | [第一次完整双楼回归](t07-14-in-game-review.md) | 灯光时序、地坪居中与静态遮挡 |
-| T07.18 | [双楼实机报告](t07-18-in-game-review.md) | 刚体运动、材质过渡、焊接和错峰帧时 |
-| 光效倒退 | [建筑光效与粒子开发课题](t07-lighting-topics.md) | T06 光效为何消失、保留效果为何变差、L01–L14 课题 |
-| OpenD2K 对比 | [与 OpenD2K 的整体对比](opend2k-comparison.md) | 已超越、尚未赶上、已列课题、不在范围 |
-| 写实画面 | [对照 Generals 2 的评估与建议](t07-realism-roadmap.md) | 能做到哪些、素材与引擎的优先顺序、范围控制 |
-| 后续方案 | [发电机与环境](t07-generator-and-environment.md) · [美术交接](t07-next-rendering-and-art.md) | 首次装配样件、累计验收和素材边界 |
+| R0 | [初次盘点](t07-r0-baseline.md) · [第二次基准](t07-r0-refresh.md) | 21 项效果、版本锁、可启动回退 |
+| R1 预研 | [建造厂小样](t07-r1-study.md) · [临时地表](t07-r1-terrain.md) | 光照对照与地表测试方式 |
+| R1-A | [建造厂转换](t07-r1a-converter.md) · [转换与回归工具](relight-tools.md) | 独立读回、校准和合成反例 |
+| R1-B | [T69 沙盒](t07-r1b-sandbox.md) · [混合光照](t07-r1c-hybrid.md) · [回路与投影](t07-r1c-lighting.md) · [T71 复验](t07-r1c-acceptance.md) | 单栋实验，旧问题见 [#83 记录](t07-r1c-residuals.md) |
+| R1-C、R1-D | [三栋专项与四栋同场](t07-r1d-residuals.md) | 版本、录像、帧时、包体和关闭条件 |
 
-## T07 重启
+## 维护与交付
 
-[转换和回归工具](relight-tools.md)　新检出先运行合成反例，再按需恢复本机校准。参见[工作顺序](../quality/PROJECT-RULES.md)、[已确认决定](../quality/DECISIONS.md)和[错误档案](../quality/ERROR-REGISTER.md)。
+- [工作入口](../AGENTS.md) · [已确认决定](../quality/DECISIONS.md) · [历史错误](../quality/ERROR-REGISTER.md) · [回归清单](../quality/REGRESSION-CHECKLIST.md)
+- [游戏标准](../quality/GAME-STANDARDS.md) · [美术标准](../quality/ART-STANDARDS.md) · [交付检查](../quality/DELIVERY-CHECKLIST.md) · [文档发布检查](maintenance.md)
 
-[R1-D 四栋同场评审与残课题](t07-r1d-residuals.md)　四栋画质、动态录像、常规与压力帧时、包体及复测条件。下方 #83 记录沿用当时的试验编号，建造厂混合光照归入 R1-B。
+## 历史资料
 
-[R1-C 第三轮 · T71 建造厂验收](t07-r1c-acceptance.md)　试玩入口、地表与队色、逐帧对照、雾边、错峰负载和母版导出问题。
+以下材料按当时版本保留。旧提案中的下一阶段、素材目录和测试数值仅适用于原记录。
 
-[R1-C 第二轮 · 缺资熄弧与动态投影](t07-r1c-lighting.md)　T69 逐回路对照、投影方向、性能与新版四栋输入核查。
-
-[#83 历史残课题](t07-r1c-residuals.md) · [R1-C 混合光照实测](t07-r1c-hybrid.md)　玩家已选混合光照。当时第三轮范围限 T71 正向完好建造厂，未冻结母版和通用导出规则。百车夜战的呈现等待、错峰多厂与双厂高倍合成分开追踪。
-
-[R1-B 建造厂实机对照](t07-r1b-sandbox.md)　T69 正向完好建造厂在累计沙盒中的启动、灯光、工序与帧耗。其余三栋保留旧运行库。
-
-[R1-A 建造厂转换与读回](t07-r1a-converter.md)　T69 正向完好态三档、焊芯对照、独立数据包与 R1-B 接入边界。
-
-[R1 临时地表材质与实测方法](t07-r1-terrain.md)　草地、雪地、沙漠的对照步骤、检查灯、通道和实机数据。
-
-[R1 建造厂光照小样](t07-r1-study.md)　两种启动方式、画面对照、性能缺口和回退方法。历史样板见 #83 的开发记录。
-
-[R0 第二次基准与回退](t07-r0-refresh.md)　四栋母版、三份可启动版本、三轮压力数据及进入 R1 的待办。该次基准尚未接入新母版。
-
-[R0 首次实机基准与四栋资产盘点](t07-r0-baseline.md)　历史版与主线的同场景对照、21 项效果、三轮性能数据、复查命令和建造厂最小样件范围。
-
-[T07 重启路线图与交稿审查规范](t07-restart-roadmap.md)　保留与重做范围、R0–R6 交付顺序、四栋母版复用、混合光照样件、五次交稿审查和竞品验收表。R0 已更新。T55 小样保留对照，T69 已完成 R1-A 离线读回，在 R1-B 进入沙盒评审，已选混合光照。
-
-## 维护记录
-
-[文档排查及处理结果](documentation-audit-pr75.md) · [同步与发布检查](maintenance.md) · [项目首页](../README.md)
+| 时期 | 原始记录 |
+| --- | --- |
+| 立项至 T06.8 | [档案索引](archive/README.md) · [中期总结](midterm-T06.8.md) · [早期开发日志](devlog-early.md) |
+| 遭遇战与回放 | [地图、生产、交通与旧版回归日志](devlog-skirmish.md) |
+| 首轮 T07 | [开发日志](devlog-t07.md) · [T07.3–6 引擎验证](t07-3-6-acceptance.md) · [T01 双楼初评](t07-t01-in-game-review.md) · [T07.14](t07-14-in-game-review.md) · [T07.18](t07-18-in-game-review.md) |
+| 视觉方案 | [光效与粒子缺口](t07-lighting-topics.md) · [写实画面评估](t07-realism-roadmap.md) · [发电机与环境](t07-generator-and-environment.md) · [美术交接提案](t07-next-rendering-and-art.md) |
+| 文档追溯 | [#75 后排查](documentation-audit-pr75.md) |

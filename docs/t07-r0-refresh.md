@@ -1,6 +1,6 @@
 # T07 重启 · R0 第二次基准
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
+> 这是 #83 的第二次基准。下文版本用于重现当时的回滚包。后续四栋清单见[实机评审](t07-r1d-residuals.md)。
 
 2026-12-27 · [开发日志](devlog.md) · [首次基准与 21 项效果](t07-r0-baseline.md) · [重启路线](t07-restart-roadmap.md) · 四栋复查（本地 `ACME-T07-AUDIT.md`）
 

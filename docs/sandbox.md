@@ -1,10 +1,10 @@
-# Basin 自由沙盒：规则、参数与验收
+# Basin 自由沙盒 · 规则、参数与验收
 
 [操作说明](sandbox.txt) · [车队与 OpenD2K Modern 的对照](modern.md) · [T07 重启 R1-D 四栋评审](t07-r1d-residuals.md)
 
 普通入口保留原操作。配齐四份样件并启用四栋评审入口后，选正向完好建筑，左上角 Y、G、B、W 分别显示新建造厂、发电厂、兵营和车厂的绘制数量。其他方向和受损状态仍用既有造型。
 
-运行 **wi_front.exe → PLAY → SANDBOX / FREE PLAY**。两个阵营都由你指挥，共用一个时钟，没有战略 AI。默认有两座预置基地。TOOLS 页可改为双方各一座总部的开局或空白地图。
+运行 **wi_front.exe → PLAY → SANDBOX / FREE PLAY**。两个阵营都由你指挥，共用一个时钟，没有战略 AI。默认有两座预置基地。TOOLS 页可改为双方各一座建造厂的开局或空白地图。
 
 ## 代码分工
 
@@ -25,9 +25,9 @@
 
 兵营占地 3×3。带朝向的兵营依次检查近门、远门两个落点，任一可出且有后续通路即可放行。四向车厂占地 4×4，车辆落点及两格通道均须可用。出口受阻可请求己方空闲单位让位。无法让位时保留已付款订单，通路恢复后只交付一次。旧无朝向工厂沿用原出口布局。
 
-T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门卡灯每 36 帧脉动一次。出兵动画有两套，各 63 帧。队列还有订单时宿舍灯常亮，关门后门卡灯恢复脉动。最后一名士兵出门后，宿舍灯熄灭，门卡灯恢复弱光。取消唯一一项未完成的训练会回到待机。出兵时取消所有后续订单，动画从当前帧转入末单版本，已付清的士兵照常出门。缺钱暂停生产动画。断电时兵营维持半速训练，只有门卡灯使用备用电源。
+放行和下一笔扣款分开处理。已付清的士兵不会因余额清零、低供电或取消后续订单而消失。若完全堵口，后续订单暂停扣款。清障后只放行一次。可按[出兵提示表](player-guide.md#training)区分缺资和堵口。旧版 T40 的 36 帧脉动与两套 63 帧动画只适用于[原素材路径](../src/client/barracks.cpp)。
 
-- G 点地面后守卫该区域，点友军后跟随护卫，按 P 指定往返巡逻终点。随行距离为两格，警戒半径五格，脱离八格后返回。护卫对象死亡或易主会解除命令。S 停止后原地警戒，H 切换停火。Ctrl 右键持续射击指定格，可造成友伤，友伤不增加击杀数。
+- 守卫与巡逻的按键见[单位指令](player-guide.md#orders)。护卫距离两格，警戒半径五格，脱离八格后返回，目标死亡或易主则解除。强制射击会造成友伤，友伤不增加击杀数。
 - 在移动、攻击移动或攻击期间 Shift 右键追加最多十六项后续命令。队列保存目的地、命令类型及敌方对象编号，攻击目标丢失后执行下一项。指定矿区后优先返回该区域，M 恢复自动采矿。
 - F7 暂停并查看本方收支、仓容、电力、训练、施工、占领及战损。训练只统计工厂交付，附送矿车和免费放置单独处理。击杀含建筑与接管。接管另计占领次数，原主计入损失。总损失含出售，编辑擦除不计。
 
@@ -37,17 +37,17 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 
 | 项目 | 现在的规则 | 依据 |
 | --- | --- | --- |
-| 射程 | 使用原版的格距表，斜向不再按直线距离缩水 | [Unit.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Unit.cpp) |
-| 选择目标 | 按威胁、距离和克制打分。炮塔已锁定的目标不会轻易更换。推进和待命的单位不主动打建筑 | [MobileUnit.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileUnit.cpp)、[Tower.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tower.cpp) |
+| 射程 | 以格距表计算斜向射程 | [Unit.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Unit.cpp) |
+| 选择目标 | 按威胁、距离与克制关系排序，炮塔倾向维持锁定。推进或待命时不主动攻击建筑 | [MobileUnit.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileUnit.cpp)、[Tower.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tower.cpp) |
 | 还击 | 被打后还击，四格内的友军一起支援 | 同上 |
-| 开火 | 炮塔先转向再开火。炮弹按飞行时间命中。Eagle、Gatling 连发三次，Liberator 两次 | [Tank.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tank.cpp) |
+| 开火 | 炮塔转向后射击，命中有飞行延迟。Eagle 和 Gatling 三连发，Liberator 两连发 | [Tank.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Tank.cpp) |
 | 采矿 | 优先选择可达处理厂，堵塞后检查备选。进厂 25、卸货 50、出厂 25 次更新。仓容不足 10 时保留车内余矿 | [Miner.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Miner.cpp) |
 | 矿脉 | 从相邻矿格蔓延，恢复到 60% 为止 | 同上 |
 | 电力 | 缺电时工厂半速，炮塔停火。建造厂不需要电 | [Player.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Player.cpp) |
 | 建造 | 按 OpenD2K：建造厂先把建筑造好再放置，每方同时只造一座。放置范围沿用旧版：建筑三格内、炮塔四格内，炮塔不延伸基地。建造速度不随建造厂数量和电力变化。第一次取消暂停，第二次退还已付款项。建造厂被毁时已付款项不退 | [OpenD2K production.cpp](https://github.com/OpenD2K/opend2k) |
 | 其他 | Dominion 先开到指定地点再展开。出售和被占领计入损失。命令最多排十六项 | 各单位源文件 |
 
-**有意保留的差异**　移动由 Atlas 统一调度，没有照搬原版的单车寻路。F4 的现代迷雾、F5 回放、战报、护卫、巡逻和自由放置是本工程新增。
+移动统一使用 [Atlas](modern.md)，包含矿车。原版机制与本项目扩展的逐项差异见[历史对照](rules.md)。
 
 **沙盒里没有的内容**　电脑对手在遭遇战里，见 [match.cpp](../src/match.cpp)。旧版的难度系数、原版战役关卡和联网没有移植。
 
@@ -60,13 +60,13 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | Guard | Barracks | — | 150 | 39 | 18 | 0 | 2 | 9/3/3 |
 | Trooper | Barracks | — | 300 | 50 | 11 | 0 | 3 | 6/17/6 |
 | Raider | Barracks | — | 550 | 50 | 10 | 0 | 1 | 占领 |
-| Eagle | VTS | — | 300 | 75 | 24 | 0 | 3 | 6/3/3 |
-| Broadsword | VTS | — | 450 | 125 | 16 | 0 | 3 | 6/9/15 |
-| Hydra | VTS | — | 450 | 100 | 14 | 0 | 3 | 5/20/8 |
-| Liberator | VTS | — | 600 | 150 | 15 | 0 | 3 | 16/6/4 |
-| Cyclops | VTS | — | 500 | 50 | 10 | 0 | 4 | 7/24/48 |
-| Bullpup | VTS | 处理厂 | 600 | 200 | 14 | 0 | 0 | — |
-| Dominion | VTS | — | 1200 | 200 | 12 | 0 | 0 | — |
+| Eagle | War Factory | — | 300 | 75 | 24 | 0 | 3 | 6/3/3 |
+| Broadsword | War Factory | — | 450 | 125 | 16 | 0 | 3 | 6/9/15 |
+| Hydra | War Factory | — | 450 | 100 | 14 | 0 | 3 | 5/20/8 |
+| Liberator | War Factory | — | 600 | 150 | 15 | 0 | 3 | 16/6/4 |
+| Cyclops | War Factory | — | 500 | 50 | 10 | 0 | 4 | 7/24/48 |
+| Bullpup | War Factory | 处理厂 | 600 | 200 | 14 | 0 | 0 | — |
+| Dominion | War Factory | — | 1200 | 200 | 12 | 0 | 0 | — |
 | Barracks | Construction Yard | 发电机 | 1000 | 250 | 3×3 | -10 | 0 | — |
 | Processor | Construction Yard | 发电机 | 1500 | 350 | 3×2 | -10 | 0 | — |
 | Generator | Construction Yard | — | 750 | 200 | 2×2 | 40 | 0 | — |
@@ -75,7 +75,7 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 | Warehouse | Construction Yard | 发电机及处理厂 | 750 | 200 | 2×2 | -7 | 0 | — |
 | Wall | SPAWN | — | 100 | 300 | 1×1 | 0 | 0 | — |
 | Gatling | Construction Yard | 发电机 | 750 | 150 | 1×1 | -10 | 3 | 15/3/6 |
-| Rocket Twr | Construction Yard | 发电机 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
+| Rocket Tower | Construction Yard | 发电机 | 850 | 150 | 1×1 | -10 | 3 | 6/18/6 |
 
 ## 验收路线
 
@@ -85,17 +85,11 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 4. 让受损的 Dominion 在空地按 D，检查展开后总部的生命比例。参考[移动总部](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/MobileHQ.cpp)。
 5. 生产中途 F6，继续运行再次 F6。按 Shift+F9 返回上次备份，F9 读取最新现场。模型存储地形、矿量、时钟、资金、建造进度、队列、移动进度、攻击目标与计时。读档后暂停。选区、编组、界面倍率和面板属于临时控制状态，单独处理。
 
-## T07.18 主线回归
+## 光照回归按入口分开
 
-[合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) · [主线检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258) · [双楼报告](t07-18-in-game-review.md) · [上轮基线](t07-14-in-game-review.md)
-
-摆放时用滚轮转动发电机、建造厂、兵营和车厂，退出摆放后滚轮恢复缩放。发电机 2×2，建造厂 4×4。地坪中心、悬空结构、接触暗部和太阳投影只影响画面。按 Shift + F8 切换两档动态光照，新配置默认显示太阳投影。用 F12 回到循环，Shift + F12 切换时长，待游戏运行后比较上午与下午。
-
-专项检查可在独立工作目录运行 `--t07-gpu` 或 `--t07-software`。合成样本覆盖灯组、材质、遮挡、停工和损坏记录。两套本地材质齐备时再测双楼四向、通断电、停资恢复、收弧、昼夜和压力场景。公开构建不附带本地美术。
-
-在 T01 新运动库下，逐项检查草地、雪地、沙地的地坪接触，上午与下午投影换向，四向损坏时 135% 和 225% 的五层过渡。连续平移后回原位，不应出现累计偏移。缺资停焊、风扇独立运行，仅断电时保留焊接。旧运行库仅验证回退和原能力。地面光影不会改变 T03 路径、碰撞和预留格。
-
-专项覆盖没有取代实战。邻接、桥头、雾边、长局与多显卡仍需复查。当前最明确的性能残留为 1440×900 百车测试中的画面提交长帧。
+- **普通游戏**　摆放时用滚轮转动发电机、建造厂、兵营和车厂，退出摆放后滚轮恢复缩放。发电机 2×2，建造厂 4×4。地坪中心、悬空结构、接触暗部和太阳投影只影响画面。按 Shift + F8 切换两档动态光照，新配置默认显示太阳投影。用 F12 回到循环，Shift + F12 切换时长，待游戏运行后比较上午与下午。
+- **R1-D 四栋**　按[同场步骤](t07-r1d-residuals.md)检查独立风扇、缺资再降供电、门卡、启闭和清障。仅替换正向完好态。另测四座建造厂错峰、冷入镜和动态雾边。
+- **历史双楼**　[T07.18](t07-18-in-game-review.md) 的 T01 双楼用 `--t07-gpu` 或 `--t07-software` 复现。重点是四向损坏、135% 与 225% 过渡、机械投影与平移复位。早期百车第 116 帧在 #84 同机复测中已改善，跨设备复测仍开放。
 
 ## 本机画面与验证边界
 
@@ -105,8 +99,8 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 - [音效库](../src/client/sound_bank.cpp)在离线包中根据 all.sfx 从 sounds 读取 151 个音效事件，忽略带目录的文件名。缺失或关闭时可用内置提示音。
 - 草地、雪地和沙漠由游戏生成，F10 切换。旧地形 .tc 和关卡 .ld 原文件已在本机归档，游戏暂时不能直接使用这些格式。
 - 64 × 64，显示区域 32 × 22，共 1,100 个对象槽，模拟每 80 毫秒更新一次。沙盒没有电脑对手，也没有联网。
-- 画面在模拟更新之间按预约路段和当前速度插值。点选、框选和悬停共用画面坐标，暂停时冻结，回放记录输入时的显示进度。
-- 沙盒读取 BASIN-13 和 BASIN-14，遭遇战读取 MATCH-4 和 MATCH-5。覆盖前保留 .previous 副本。保存行驶路段与进度、避让、视野、战斗、生产、队列、指定矿区、护卫对象、巡逻端点与双方战报。主档和备份分别查找，文件损坏时提示错误并保留当前对局。读档清空临时选区、编组和本局输入记录。F5 播放即时回放，Shift + F5 可将回放保存到列表。
+- 点选、框选和悬停都应命中两次模拟更新间的插值位置。暂停时位置冻结，回放以输入时的画面进度为准。
+- 沙盒读取 BASIN-13 和 BASIN-14，遭遇战读取 MATCH-4 和 MATCH-5。有效旧档轮换到 .bak，不兼容格式另存 .previous。保存行驶路段与进度、避让、视野、战斗、生产、队列、指定矿区、护卫对象、巡逻端点与双方战报。主档和备份分别查找，文件损坏时提示错误并保留当前对局。读档清空临时选区、编组和本局输入记录。F5 播放即时回放，Shift + F5 可将回放保存到列表。
 
 ## 自动测试
 
@@ -116,4 +110,4 @@ T40 兵营待机时门卡灯保持弱光。训练时左侧宿舍灯亮起，门�
 
 窗口回归直接从菜单开场，通过键鼠建成五座建筑、训练两种单位、采矿并跨图作战。无放置、加钱或开图，胜利后重演整局并读回战报。运行 wi_front.exe --check-library 可在本机逐帧试绘并检查交货和战斗，发电站、建造厂或兵营素材缺失或过期时报 ASSET ERROR 并返回失败。带检查功能的试玩构建还支持 --review-library，在当前目录创建独立的 Field-review 文件夹，以本机素材重跑窗口回归。两项操作都不会使用正式存档写入路径。
 
-[逻辑检查](../tests/basin_test.cpp)覆盖各兵种、双向窄道、24 单位恢复、经济、双车交货、生产、建造与放置、同轮摧毁、中途存档和总部开局到胜利。[对局检查](../tests/match_test.cpp)让电脑互相打完 24 局，核对存档接续、拒读旧存档、迷雾公平、收支平衡和最长等待。[窗口检查](../tests/front_smoke.cpp)在八种屏幕形状和四档界面大小下核对铺满与点击位置，再从菜单进入并使用鼠标键盘操作，检查小地图、视野、回放、建造与放置、编组、倒矿和备份。沙盒 500 与 1,000 单位各执行 80 次更新并检查行驶间距和保存恢复，不能据此推断整局帧率。
+[逻辑检查](../tests/basin_test.cpp)覆盖各兵种、双向窄道、24 单位恢复、经济、双车交货、生产、建造与放置、同轮摧毁、中途存档和总部开局到胜利。[对局检查](../tests/match_test.cpp)让电脑互相打完 24 局，核对存档接续、拒读不兼容存档、迷雾公平、收支平衡和最长等待。[窗口检查](../tests/front_smoke.cpp)在八种屏幕形状和四档界面大小下核对铺满与点击位置，再从菜单进入并使用鼠标键盘操作，检查小地图、视野、回放、建造与放置、编组、倒矿和备份。沙盒 500 与 1,000 单位各执行 80 次更新并检查行驶间距和保存恢复，不能据此推断整局帧率。

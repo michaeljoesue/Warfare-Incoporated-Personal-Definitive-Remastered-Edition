@@ -1,8 +1,6 @@
 # T07-R0 复现基准与资产盘点
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
-
-> 本文保存首轮结果。当前四栋输入和回退包见 [2026-12-27 第二次基准](t07-r0-refresh.md)。下文 T55 样件范围、文件数量、ZIP 和母版清单只适用于当时的版本。
+> 本文保存首轮结果。第二轮输入和回退包见 [2026-12-27 第二次基准](t07-r0-refresh.md)。下文 T55 样件范围、文件数量、ZIP 和母版清单只适用于当时的版本。
 
 2026-12-26 · [重启路线图](t07-restart-roadmap.md) · [开发日志](devlog.md) · [原始效果清单](t07-lighting-topics.md)
 

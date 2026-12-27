@@ -1,12 +1,10 @@
 # T07-R1 建造厂灯光路线评审
 
-> [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 阶段记录。状态与版本以测试当时为准。[后续结论与残课题](t07-r1c-residuals.md) 另列。私人资源、原始证据和本地专用工具不随公开仓库提供。
-
 > 历史 T55 小样。新一轮输入见 [R0 第二次基准](t07-r0-refresh.md)。以下结果不覆盖 T69。
 
-2026-12-26 · [R0 基准](t07-r0-baseline.md) · [重启路线图](t07-restart-roadmap.md) · [草稿 PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51933762324)
+2026-12-26 · [R0 基准](t07-r0-baseline.md) · [重启路线图](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51933762324)
 
-**状态为可评审。** 实机小样覆盖 Construction Yard T55 的 0° 完好态，4×4 占地、独立风扇、两方供电和施工时钟沿用现有游戏。光照方案还没有定稿，性能尚未通过全部门槛。测试时尚未合入主线。
+**T55 历史样件。** 实机小样覆盖 Construction Yard T55 的 0° 完好态，4×4 占地、独立风扇、两方供电和施工时钟沿用现有游戏。当时尚未选定光照方案，性能尚未通过全部门槛。其后的[建造厂实验](t07-r1c-hybrid.md)已选择混合光照。
 
 ## 试玩与回退
 

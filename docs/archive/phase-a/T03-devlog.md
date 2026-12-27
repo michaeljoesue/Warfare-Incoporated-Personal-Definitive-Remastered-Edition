@@ -1,8 +1,6 @@
 # T03 开发日志 · 地面移动与指令
 
 > **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/T03-devlog.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)
->
-> 以下阶段、数值与验收状态沿用当时记录。旧代码及插图指向相同提交，早期构建下载可能已过期。
 
 **2026-12-17　作者确认验收，T03 收尾。** 以 [T03.34 · 17c0050](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/tree/17c0050256dd3b631ae6b853a9166248979b10dc) 为代码基线。验收覆盖当前试场的寻路、混合通行、改令、动态路障及离屏负载。下列 8 项留给后续集成和优化，均保持开放。批次沿用[开发计划](../migration.md)，表示适合复验的时点。
 

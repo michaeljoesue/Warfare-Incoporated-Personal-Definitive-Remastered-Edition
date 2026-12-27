@@ -1,6 +1,6 @@
 # T07 实机评审 · Generator 与 Construction Yard
 
-> **历史实测**　下列数据对应 #74 合并前注明的提交，保留当时的渲染路径与测试条件。#74 已合并。后续变化见 [T07.14](t07-14-in-game-review.md) 与 [T07.18](t07-18-in-game-review.md)。
+> 双楼初评 · #74 合并前。这里记录最初暴露的问题，后续复测见[T07.14](t07-14-in-game-review.md)和[T07.18](t07-18-in-game-review.md)。
 
 2026-12-25　·　[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74)　·　[c5169c79](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c5169c7941c2e2438e46e05f28c4a6a0baacf77e)　·　[云端测试](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51701232978)
 
