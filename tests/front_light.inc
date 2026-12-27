@@ -596,8 +596,21 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
         f.draw(r);
         check(!lighting.counts().studyHalos,"R1 hidden lamp leak");
         w.fog=0;
+        struct Detail {
+            Uint64 project,shadow,raster,stamps,light,update,bytes;
+            explicit Detail(const lens::Relight::Counts& row):
+                project(row.projectNS),shadow(row.proxyNS),raster(row.rasterNS),stamps(row.stampNS),
+                light(row.localNS),update(row.updateNS),bytes(row.stampBytes) {}
+            void report(int zoom,int tick,int yards,int spacing) const {
+                std::printf("BREAKDOWN zoom=%d tick=%d yards=%d spacing=%d project=%.3f proxy=%.3f raster=%.3f cached=%.3f lights=%.3f refresh=%.3f bytes=%llu\n",
+                    zoom,tick,yards,spacing,project/1e6,shadow/1e6,raster/1e6,stamps/1e6,light/1e6,update/1e6,
+                    static_cast<unsigned long long>(bytes));
+            }
+        };
         for (int zoom:{100,150,300}) {
             w=*startMotion;
+            std::vector<Detail> detail;
+            detail.reserve(120);
             v.cam.zoom=zoom*.01f;v.center(b::cell(10,7));
             std::vector<double> times,poses;
             int loads=0;
@@ -616,12 +629,14 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     times.push_back((end-begin)/1e6);
                     poses.push_back(c.poseNS/1e6);
                     samples[n-24]={end-begin,end-drawn,c.poseNS,c.decodeNS,c.uploadNS,c.castNS,c.particleNS};
+                    detail.emplace_back(c);
                     loads+=c.decodes;
                 }
             }
             std::sort(times.begin(),times.end());
             std::sort(poses.begin(),poses.end());
             if (lens::Relight::yardC) for (int i=0;i<120;++i) {
+                detail[i].report(zoom,378+i,2,-1);
                 const auto& t=samples[i];
                 std::printf("TIMING zoom=%d tick=%d total=%.3f pose=%.3f decode=%.3f upload=%.3f cast=%.3f particles=%.3f present=%.3f\n",
                     zoom,378+i,t.total/1e6,t.pose/1e6,t.decode/1e6,t.upload/1e6,t.cast/1e6,t.particles/1e6,t.present/1e6);
@@ -709,19 +724,33 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             for (int tier:{0,1,2}) {
                 Study study;
                 int live=0,compared=0;
+                const auto equivalent=[&](const auto& actual,int tick,int fan,bool solid) {
+                    auto ref=study.frame(tier,tick,fan,Response::continuous,solid,true);
+                    check(actual->atlas.size()==ref->atlas.size() &&
+                          !std::memcmp(actual->atlas.data(),ref->atlas.data(),ref->atlas.size()*sizeof(SDL_Color)),
+                          "R1-C strip or recycled texel drift");
+                    check(actual->moving.size()==ref->moving.size() &&
+                          std::equal(actual->moving.begin(),actual->moving.end(),ref->moving.begin(),
+                            [](const auto& x,const auto& y) {
+                                return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
+                            }),"R1-C caster drift");
+                };
+                // Enter and leave the invariant interval from both directions.
+                // Keep rotor time independent of construction and toggle sunlight.
+                for (int tick:{0,299,300,301,455,456,457,539,540,719,300,0}) {
+                    for (bool solid:{false,true}) {
+                        const int rotor=(tick*7+19)%60;
+                        const auto actual=study.frame(tier,tick,rotor,Response::continuous,solid);
+                        const auto bytes=study.last.cacheBytes;
+                        check(bytes>0 && bytes<=16u*1024*1024,"R1-D missing or unbounded cache");
+                        equivalent(actual,tick,rotor,solid);
+                    }
+                }
                 for (int tick=354;tick<=482;++tick) {
                     const bool solid=(tick%5)<2;
                     const auto actual=study.frame(tier,tick,tick%60,Response::continuous,solid);
                     if (tick%11==0 || tick==362 || tick==409 || tick==428 || tick==475) {
-                        auto ref=study.frame(tier,tick,tick%60,Response::continuous,solid,true);
-                        check(actual->atlas.size()==ref->atlas.size() &&
-                              !std::memcmp(actual->atlas.data(),ref->atlas.data(),ref->atlas.size()*sizeof(SDL_Color)),
-                              "R1-C strip or recycled texel drift");
-                        check(actual->moving.size()==ref->moving.size() &&
-                              std::equal(actual->moving.begin(),actual->moving.end(),ref->moving.begin(),
-                                [](const auto& x,const auto& y) {
-                                    return x.x==y.x && x.y==y.y && x.low==y.low && x.high==y.high;
-                                }),"R1-C caster drift");
+                        equivalent(actual,tick,tick%60,solid);
                         ++compared;
                     }
                     const bool arc=(tick>=362 && tick<=409) || (tick>=428 && tick<=475);
@@ -802,6 +831,30 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 check(lighting.counts().studyYards==2,"R1-C zoom fallback");
             }
             probe={};
+            // Opt in only for a separate visual run. Never include capture I/O
+            // in performance measurements or reuse it as wall-clock evidence.
+            if (gpu && SDL_getenv("WI_YARD_FILM")) {
+                const auto film=root/"film";
+                check(std::filesystem::create_directory(film),"R1-D clip directory");
+                for (int take=0;take<2;++take) for (int n=354;n<=498;++n) {
+                    poseAt(n);
+                    if (take) {
+                        w.light={0,4,w.ticks-375};
+                        v.cam.zoom=1.5f+(n-354)/96.f;
+                        v.center(b::cell(10,7));
+                    }
+                    const auto frozen=std::make_unique<b::World>(w);
+                    const auto tape=v.tape.size();
+                    const int index=take*145+n-354;
+                    frame(f,r,(film/(std::to_string(index)+".png")).string().c_str());
+                    const auto c=lighting.counts();
+                    check(*frozen==w && tape==v.tape.size() && !lighting.rejected() &&
+                          lighting.gpu() && c.studyYards==2 && c.work==n &&
+                          c.arcs==(((n>=362 && n<=409) || (n>=428 && n<=475))?2:0),
+                          "R1-D capture clock, emitter, simulation or fallback");
+                }
+                return;
+            }
             // Separate simultaneous and staggered starts: one build queue per side.
             // Keep simulation outside the timed draw, exactly as above.
             if (gpu) for (int spacing:{0,7}) for (int count:{2,4}) {
@@ -816,13 +869,15 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     for (int j=0;j<spacing;++j) v.step();
                 }
                 std::vector<double> ms,poses;
+                std::vector<Detail> detail;
+                detail.reserve(120);
                 const int first=w.ticks+52;
                 Uint64 wait=0;
                 for (int j=0;j<144;++j) {
                     const double tick=first+j*12.5/60;
                     while (w.ticks<int(tick)) v.step();
                     v.subTick=float(tick-int(tick));
-                    const auto start=SDL_GetTicksNS();
+                    const auto loadStart=SDL_GetTicksNS();
                     f.draw(r);
                     const auto drawn=SDL_GetTicksNS();
                     check(SDL_RenderPresent(r),"R1-C load present");
@@ -831,9 +886,11 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     check(c.studyYards==count && !lighting.rejected(),"R1-C stress fallback");
                     if (j<24) continue;
                     wait+=end-drawn;
-                    ms.push_back((end-start)/1e6);
+                    ms.push_back((end-loadStart)/1e6);
                     poses.push_back(c.poseNS/1e6);
+                    detail.emplace_back(c);
                 }
+                for (int i=0;i<120;++i) detail[i].report(150,24+i,count,spacing);
                 std::sort(ms.begin(),ms.end());
                 std::sort(poses.begin(),poses.end());
                 std::printf("YARDS count=%d spacing=%d frames=120 p50=%.3f p95=%.3f p99=%.3f max=%.3f pose95=%.3f presentMean=%.3f over33=%d\n",

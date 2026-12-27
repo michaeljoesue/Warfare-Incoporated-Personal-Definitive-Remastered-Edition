@@ -1,5 +1,11 @@
 # 开发日志
 
+## #83 合并后的分期更正与建造厂评审
+
+[玩家确认的分期表](t07-restart-roadmap.md) 将建造厂 T69 与 T71 实验划入 R1-B。原 R1-C 命令仍可复现建造厂。发电厂、兵营和车厂另作 R1-C 专项。普通入口沿用原有运行库。
+
+R1-D 覆盖实机画质、连续录像、性能和包体。先对建造厂按连续几何范围复用静止部件和独立风扇的结果，每帧更新光照与遮挡。实测分开记录投影、光栅化、局部受光和纹理更新。串行对照覆盖复用区间边界、切换太阳投影和第 455–457 刻。可用环境变量 `WI_YARD_FILM=1` 单独运行 `--r1c-gpu` 采集双厂两段连续画面，录像轮不计性能。样件和原始画面仅在本机留存。
+
 ## 2026-12-27 · #83 的 R0 至 R1-C 交接
 
 [重启路线](t07-restart-roadmap.md) · [R1-C 实测](t07-r1c-acceptance.md) · [残课题和关闭条件](t07-r1c-residuals.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83)

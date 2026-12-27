@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdio>
 #include <stdexcept>
+#include <span>
 #ifdef _MSC_VER
 #include <execution>
 #endif
@@ -312,6 +313,27 @@ struct Layer {
     vector<float> depth;
     vector<Patch> patches;
 };
+// Contiguous source ranges only. Never reorder coincident edges or move
+// a fan across a work triangle. A stamp contains no lighting or actor state.
+struct Slice {
+    std::size_t begin=0,end=0,first=0,last=0;
+};
+struct Stamp {
+    struct Pixel { int index; float z; SDL_Color normal; Uint16 material; };
+    std::array<vector<Pixel>,9> parts;
+    struct Shadow { Uint16 cell; Uint8 vertex,face; };
+    vector<Shadow> shadow;
+    bool ready=false,declined=false;
+    std::size_t bytes() const {
+        auto size=shadow.capacity()*sizeof(Shadow);
+        for (const auto& band:parts) size+=band.capacity()*sizeof(Pixel);
+        return size;
+    }
+};
+struct Stamps {
+    Stamp parked;
+    std::array<Stamp,60> rotors;
+};
 struct Track {
     vector<Uint16> objects;
     vector<Matrix> poses;
@@ -344,6 +366,46 @@ struct YardSample::Data {
     std::map<int,Lamp> arcs;
     Layer layers[3];
     vector<V> response; // Reuse only the small rectangle around the active torch.
+
+    // Identify the invariant prefix from the actual matrices in the locked
+    // work loop. If packing changes, the whole-mesh path remains valid.
+    Slice parked,rotors;
+    std::array<Stamps,3> cache;
+    vector<int> seen;
+    std::size_t cachedBytes=0;
+    int holdFirst=0,holdLast=-1;
+    void partition(const Node& clock) {
+        const auto& range=clock.at("work").at("weld");
+        const int lo=range[0].integer(),hi=range[1].integer();
+        if (lo<0 || hi<=lo || hi>=720) return;
+        vector<int> kind(transforms.size());
+        for (std::size_t j=0;j<work.objects.size();++j) {
+            const auto& m=work.poses[lo*work.objects.size()+j];
+            bool still=true;
+            for (int k=lo+1;k<=hi && still;++k)
+                still=std::memcmp(m.m,work.poses[k*work.objects.size()+j].m,sizeof(m.m))==0;
+            if (still) kind.at(work.objects[j])=1;
+        }
+        for (auto j:fan.objects) kind.at(j)=2;
+        std::size_t front=0,back=object.size();
+        while (front<back && kind.at(object[front])==1) ++front;
+        while (back>front && kind.at(object[back-1])==2) --back;
+        if (!front || back==object.size()) return;
+        std::size_t left=0,right=faces.size();
+        while (left<right && faces[left].i<front) ++left;
+        while (right>left && faces[right-1].i>=back) --right;
+        const auto inside=[](std::size_t i,std::size_t a,std::size_t b) {
+            return i<a?0:(i<b?1:2);
+        };
+        for (std::size_t i=0;i<faces.size();++i) {
+            const auto& t=faces[i];
+            for (auto vertex:{t.i,t.j,t.k})
+                if (inside(vertex,front,back)!=inside(i,left,right)) return;
+        }
+        parked={0,front,0,left};
+        rotors={back,object.size(),right,faces.size()};
+        holdFirst=lo;holdLast=hi;
+    }
 
     static void shadow(F& f,const Camera& cam,vector<V> points,const vector<Tri>& tris) {
         const int n=int(std::ceil(f.span));
@@ -444,6 +506,7 @@ struct YardSample::Data {
         faces=b.read<Tri>("mesh/indices","<u4");
         projected.resize(pos.size());
         work.load(b,"work",720);fan.load(b,"fan",60);
+        partition(clock);
         const auto points=b.read<V>("caster/position","<f4");
         const auto tris=b.read<Tri>("caster/indices","<u4");
         for (int i=0;i<3;++i) loadShell(b,m.at("views")[i],layers[i]);
@@ -451,7 +514,7 @@ struct YardSample::Data {
         for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
     }
 
-    void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty,bool serial=false) {
+    void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty,Profile& profile,bool serial=false) {
         const int n=f.n;
         const auto expand=[](SDL_Rect& b,int x,int y) {
             if (!b.w) {b={x,y,1,1};return;}
@@ -470,86 +533,160 @@ struct YardSample::Data {
         work.apply(transforms,tick);
         fan.apply(transforms,rotor);
         const bool parallel=Relight::yardC && !serial;
-        depth.resize(base.depth.size());
+        depth=base.depth;
         const int side=int(std::ceil(f.span));
-        // An open hook above the apron casts at its own height, not a solid
-        // column reaching the floor. Keep these samples out of World.
-        vector<Uint8> high(side*side);
-        if (solidCasters) feet.resize(pos.size());
-        for (auto& h:tops) h.assign(side*side,0);
-        distribute(parallel,[&](int band) {
-            auto& local=tops[band];
-            const auto from=base.depth.size()*band/9,to=base.depth.size()*(band+1)/9;
-            std::copy(base.depth.begin()+from,base.depth.begin()+to,depth.begin()+from);
-            const auto last=pos.size()*(band+1)/9;
-            for (std::size_t i=pos.size()*band/9;i<last;++i) {
-                const auto& m=transforms[object[i]];
-                const V p=m.matrix.point(pos[i]);
-                projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
-                const auto q=camera.foot(p,f,side);
-                if (solidCasters) feet[i]=q;
-                const int x=int(q.x),y=int(q.y);
-                if (x>=0 && y>=0 && x<side && y<side && q.z>f.columns[y*side+x].high+1) {
-                    auto& h=local[y*side+x];
-                    h=std::max(h,Uint8(std::ceil(q.z)));
+        vector<Uint8> heights(side*side);
+        const auto paint=[&](Slice part,Stamp* save) {
+            const auto triangles=std::span<const Tri>(faces).subspan(part.first,part.last-part.first);
+            const bool solid=solidCasters || save;
+            if (solid) feet.resize(pos.size());
+            vector<Uint8> scratch;
+            if (save) {
+                seen.resize(base.depth.size(),-1);
+                scratch.resize(side*side);
+            }
+            auto& high=save?scratch:heights;
+            const auto projecting=SDL_GetTicksNS();
+            for (auto& h:tops) h.assign(side*side,0);
+            distribute(parallel,[&](int band) {
+                auto& local=tops[band];
+                const auto last=part.begin+(part.end-part.begin)*(band+1)/9;
+                for (std::size_t i=part.begin+(part.end-part.begin)*band/9;i<last;++i) {
+                    const auto& m=transforms[object[i]];
+                    const V p=m.matrix.point(pos[i]);
+                    projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
+                    const auto q=camera.foot(p,f,side);
+                    if (solid) feet[i]=q;
+                    const int x=int(q.x),y=int(q.y);
+                    if (x>=0 && y>=0 && x<side && y<side && q.z>f.columns[y*side+x].high+1) {
+                        auto& h=local[y*side+x];
+                        h=std::max(h,Uint8(std::ceil(q.z)));
+                    }
+                }
+            });
+            for (const auto& local:tops) for (int i=0;i<side*side;++i)
+                high[i]=std::max(high[i],local[i]);
+            const auto shadowStart=SDL_GetTicksNS();
+            profile.projectNS+=shadowStart-projecting;
+            const auto vertexOnly=save?high:vector<Uint8>{};
+            if (solid) {
+                // Vertices alone leave holes across the boom and tool platform.
+                // Sample the face at its projected height, not a column down to ground.
+                for (const auto& t:triangles) {
+                    const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
+                    if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
+                        int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
+                    raster(a,b,c,side,[&](int x,int y,float,float,float z) {
+                        const int i=y*side+x;
+                        if (z>f.columns[i].high+1) high[i]=std::max(high[i],Uint8(std::ceil(z)));
+                    });
                 }
             }
-        });
-        for (const auto& local:tops) for (int i=0;i<side*side;++i)
-            high[i]=std::max(high[i],local[i]);
-        if (solidCasters) {
-            // Vertices alone leave holes across the boom and tool platform.
-            // Sample the face at its projected height, not a column down to ground.
-            for (const auto& t:faces) {
-                const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
-                if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
-                    int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
-                raster(a,b,c,side,[&](int x,int y,float,float,float z) {
-                    const int i=y*side+x;
-                    if (z>f.columns[i].high+1) high[i]=std::max(high[i],Uint8(std::ceil(z)));
+            if (save) for (int i=0;i<side*side;++i)
+                if (high[i]) save->shadow.push_back({Uint16(i),vertexOnly[i],high[i]});
+            const auto painting=SDL_GetTicksNS();
+            profile.shadowNS+=painting-shadowStart;
+            // Preserve source triangle order even on shared edges and depth ties.
+            // The reference path rasterizes unsplit triangles for the pixel audit.
+            std::array<SDL_Rect,9> changed{};
+            const auto draw=[&](Tri t,int band,int first,int rowEnd) {
+                const auto& mat=finishes[material[t.i]];
+                const auto& a=projected[t.i];const auto& b=projected[t.j];const auto& c=projected[t.k];
+                raster(a.pos,b.pos,c.pos,n,[&](int x,int y,float u,float v,float z) {
+                    const int cell=y*n+x;
+                    if (save) {
+                        // Build against the immutable shell. A work surface in
+                        // front of this fan at one tick may move away later.
+                        if (z>=base.depth[cell]) return;
+                        int& location=seen[cell];
+                        auto& pixels=save->parts[band];
+                        if (location<0) {
+                            location=int(pixels.size());
+                            pixels.push_back({cell,z,{},0});
+                        } else if (z>=pixels[location].z) return;
+                        auto& dst=pixels[location];
+                        dst.z=z;dst.material=material[t.i];
+                        const float w=1-u-v;
+                        dst.normal=nh((a.normal*w+b.normal*u+c.normal*v).unit(),a.height*w+b.height*u+c.height*v);
+                        return;
+                    }
+                    auto& old=depth[cell];
+                    if (z>=old) return;
+                    old=z;
+                    if (!parallel) mark(x,y); else expand(changed[band],x,y);
+                    const float w=1-u-v;
+                    const int i=2*y*n+x;
+                    f.atlas[i]=mat.paint;
+                    f.atlas[i+n]=nh((a.normal*w+b.normal*u+c.normal*v).unit(),a.height*w+b.height*u+c.height*v);
+                    f.atlas[i+2*n*n]=mat.orm;
+                    f.atlas[i+2*n*n+n]=mat.glow;
+                },first,rowEnd);
+            };
+            if (!parallel) {
+                for (auto t:triangles) draw(t,0,0,0);
+            } else {
+                for (auto& strip:strips) strip.clear();
+                for (auto t:triangles) {
+                    const auto a=projected[t.i].pos.y,b=projected[t.j].pos.y,c=projected[t.k].pos.y;
+                    const int lo=std::max(0,int(std::min({a,b,c})));
+                    const int hi=std::min(n-1,int(std::max({a,b,c})));
+                    for (int j=9*lo/n;j<=9*hi/n && lo<=hi;++j) strips[j].push_back(t);
+                }
+                distribute(parallel,[&](int j) {
+                    for (auto t:strips[j]) draw(t,j,(j*n+8)/9,((j+1)*n+8)/9);
                 });
+                for (int j=0;j<9;++j) if (const auto box=changed[j];box.w) {
+                    expand(dirty[j/3],box.x,box.y);
+                    expand(dirty[j/3],box.x+box.w-1,box.y+box.h-1);
+                }
             }
-        }
-        for (int i=0;i<side*side;++i) if (high[i])
-            f.moving.push_back({Uint16(i%side),Uint16(i/side),high[i],high[i]});
-        // Preserve source triangle order even on shared edges and depth ties.
-        // The reference path rasterizes unsplit triangles for the pixel audit.
-        std::array<SDL_Rect,9> changed{};
-        const auto draw=[&](Tri t,int band,int first,int rowEnd) {
-            const auto& mat=finishes[material[t.i]];
-            const auto& a=projected[t.i];const auto& b=projected[t.j];const auto& c=projected[t.k];
-            raster(a.pos,b.pos,c.pos,n,[&](int x,int y,float u,float v,float z) {
-                auto& old=depth[y*n+x];
-                if (z>=old) return;
-                old=z;
-                if (!parallel) mark(x,y); else expand(changed[band],x,y);
-                const float w=1-u-v;
-                const int i=2*y*n+x;
+            profile.rasterNS+=SDL_GetTicksNS()-painting;
+        };
+        const auto applyStamp=[&](Slice part,Stamp& stamp) {
+            if (stamp.declined) {paint(part,nullptr);return;}
+            if (!stamp.ready) {
+                paint(part,&stamp);
+                for (auto& band:stamp.parts) for (const auto& px:band) seen[px.index]=-1;
+                // Cap retained CPU geometry separately from the live textures.
+                if (cachedBytes+stamp.bytes()>16u*1024*1024) {
+                    stamp={};stamp.declined=true;
+                    paint(part,nullptr);
+                    return;
+                }
+                cachedBytes+=stamp.bytes();
+                stamp.ready=true;
+            }
+            const auto applying=SDL_GetTicksNS();
+            for (const auto& column:stamp.shadow) {
+                auto& h=heights[column.cell];
+                h=std::max(h,solidCasters?column.face:column.vertex);
+            }
+            for (const auto& band:stamp.parts) for (const auto& px:band) {
+                auto& z=depth[px.index];
+                if (px.z>=z) continue;
+                z=px.z;
+                const int y=px.index/n,i=px.index+y*n;
+                mark(px.index-y*n,y);
+                const auto& mat=finishes[px.material];
                 f.atlas[i]=mat.paint;
-                f.atlas[i+n]=nh((a.normal*w+b.normal*u+c.normal*v).unit(),a.height*w+b.height*u+c.height*v);
+                f.atlas[i+n]=px.normal;
                 f.atlas[i+2*n*n]=mat.orm;
                 f.atlas[i+2*n*n+n]=mat.glow;
-            },first,rowEnd);
+            }
+            profile.stampNS+=SDL_GetTicksNS()-applying;
         };
-        if (!parallel) {
-            for (auto t:faces) draw(t,0,0,0);
-        } else {
-            for (auto& strip:strips) strip.clear();
-            for (auto t:faces) {
-                const auto a=projected[t.i].pos.y,b=projected[t.j].pos.y,c=projected[t.k].pos.y;
-                const int lo=std::max(0,int(std::min({a,b,c})));
-                const int hi=std::min(n-1,int(std::max({a,b,c})));
-                for (int j=9*lo/n;j<=9*hi/n && lo<=hi;++j) strips[j].push_back(t);
-            }
-            distribute(parallel,[&](int j) {
-                for (auto t:strips[j]) draw(t,j,(j*n+8)/9,((j+1)*n+8)/9);
-            });
-            for (int j=0;j<9;++j) if (const auto box=changed[j];box.w) {
-                expand(dirty[j/3],box.x,box.y);
-                expand(dirty[j/3],box.x+box.w-1,box.y+box.h-1);
-            }
-        }
+        if (parallel && rotors.end && side<=255) {
+            auto& stored=cache[&base-layers];
+            const bool stationary=tick>=holdFirst && tick<=holdLast;
+            if (stationary) applyStamp(parked,stored.parked);
+            paint({stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first},nullptr);
+            applyStamp(rotors,stored.rotors.at(rotor));
+        } else paint({0,pos.size(),0,faces.size()},nullptr);
+        for (int i=0;i<side*side;++i) if (heights[i])
+            f.moving.push_back({Uint16(i%side),Uint16(i/side),heights[i],heights[i]});
+        profile.cacheBytes=cachedBytes;
         if (responseMode==Response::realtime) return;
+        const auto lightingStart=SDL_GetTicksNS();
         const auto put=[&](int x,int y,SDL_Color light,const F::Socket& lamp) {
             if (x<0 || y<0 || x>=n || y>=n) return;
             const int i=2*y*n+x;
@@ -602,6 +739,7 @@ struct YardSample::Data {
                     const auto c=response[y*patchW+x];
                     if (c.x+c.y+c.z>0) put(x+x0,y+y0,rgb(c,4,.4f),s);
                 }
+                profile.lightNS=SDL_GetTicksNS()-lightingStart;
                 return;
             }
             const auto distance=[&](const Patch& p){return std::hypot(p.x-s.x,p.y-s.y);};
@@ -609,6 +747,7 @@ struct YardSample::Data {
                 [&](const Patch& a,const Patch& b){return distance(a)<distance(b);});
             apply(*best,s);
         }
+        profile.lightNS=SDL_GetTicksNS()-lightingStart;
     }
 };
 void YardSample::mount(const std::filesystem::path& path) {
@@ -675,13 +814,15 @@ void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Cha
 }
 }
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
+    last={};
+    last.cacheBytes=data->cachedBytes;
     const auto name=string(Relight::yardVersion)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
     const auto& base=data->layers[tier];
     if (reference) {
         auto oracle=std::make_shared<F>(base.base);
         Changes dirty{};
-        data->compose(*oracle,base,pose,rotor,response,solidCasters,dirty,true);
+        data->compose(*oracle,base,pose,rotor,response,solidCasters,dirty,last,true);
         return oracle;
     }
     auto reuse=frames.end();
@@ -709,8 +850,12 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     f.name=name;
     const auto prior=slot.changes;
     slot.changes={};
-    data->compose(f,base,pose,rotor,response,solidCasters,slot.changes);
-    if (recycled) refresh(f,base.base,prior,slot.changes);
+    data->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
+    if (recycled) {
+        const auto upload=SDL_GetTicksNS();
+        refresh(f,base.base,prior,slot.changes);
+        last.updateNS=SDL_GetTicksNS()-upload;
+    }
     frames.push_front(std::move(slot));
     std::size_t bytes=0;
     for (auto& entry:frames) bytes+=Materials::cost(entry.image);

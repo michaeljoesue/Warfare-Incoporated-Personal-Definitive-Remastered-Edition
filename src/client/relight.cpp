@@ -804,6 +804,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             const bool solid=yardC && !yardProbe.oldShadow && mode==LightMode::shadows && args.sun.power>0;
             auto rendered=scene->sample.frame(quality,workPose,sample%60,response,solid);
             scene->stats.poseNS+=SDL_GetTicksNS()-begin;
+            const auto& timing=scene->sample.last;
+            scene->stats.projectNS+=timing.projectNS;
+            scene->stats.proxyNS+=timing.shadowNS;
+            scene->stats.rasterNS+=timing.rasterNS;
+            scene->stats.stampNS+=timing.stampNS;
+            scene->stats.localNS+=timing.lightNS;
+            scene->stats.updateNS+=timing.updateNS;
+            scene->stats.stampBytes=timing.cacheBytes;
             return rendered;
         }
         auto layer=bank.get(a.kind,state,action,quality,a.facing,part);

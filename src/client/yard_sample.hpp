@@ -21,6 +21,9 @@ struct WeldShift {
 };
 // Opt-in study only. Keep the ordinary materials, simulation and saves independent.
 struct YardSample {
+    struct Profile {
+        Uint64 projectNS=0,shadowNS=0,rasterNS=0,stampNS=0,lightNS=0,updateNS=0,cacheBytes=0;
+    } last;
     struct Data;
     inline static std::shared_ptr<Data> data;
     using Changes=std::array<SDL_Rect,3>;
