@@ -30,3 +30,10 @@ __pycache__/
 sandbox-trial-*/
 Render-review-*/
 Field-review-*/
+
+# Local art measurements, report attachments and per-machine calibration.
+/quality/ACME-T07-AUDIT.md
+/quality/inspection-evidence.json
+/quality/*.local.json
+/quality/*.local.md
+*.r1a

@@ -1,5 +1,14 @@
 # 开发日志
 
+## 2026-12-28 · R1-D 工具和回归规范入库
+
+[使用与恢复](relight-tools.md) · [开发规则](../AGENTS.md) · [回归清单](../quality/REGRESSION-CHECKLIST.md) · [四栋残课题](t07-r1d-residuals.md)
+
+- 公布 R0 输入检查、建造厂与三栋转换、独立读回、光影片段检查和实机复测工具。保留旧试验编号与报告复现步骤。
+- 将样件摘要、旧遮挡映射例外、出入口坐标和风扇实测区域拆到本机校准表。缺失或错版时拒绝依赖它们的操作。新检出可单独做合成测试。
+- 本机用现有四份运行库复查了数据读回，重新计算的建造厂负载统计与原报告一致。本次未重新导出母版，未改游戏、存档格式或上次试玩包。私人材料和原始证据留在本机。
+
+
 ## 2026-12-28 · T07 重启 R1-D 合并与交接
 
 [#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84) 已合并到 main。[试玩候选 b57b42ef](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/b57b42efa138029e0a94f5082acc85ba1e42a51a) 与 [合并提交 249932a2](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/249932a28e29b2cae52bc234cb242095a0bab924) 文件树一致。[云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52140651437) · [四项评审与残课题](t07-r1d-residuals.md) · [后续分期](t07-restart-roadmap.md)

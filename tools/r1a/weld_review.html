@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>R1-A · 建造厂焊芯检查</title>
+<style>
+:root{color-scheme:dark;--mint:#94edce;--line:#344348;--soft:#afbfbe}
+*{box-sizing:border-box}
+body{background:#101619;color:#f0f4f4;font:15px/1.65 'Segoe UI','Microsoft Yahei',sans-serif;margin:0;padding:clamp(14px,3vw,48px)}
+main{max-width:1340px;margin:auto}header,.tools,section,footer,figcaption{display:flex;gap:16px;align-items:center;justify-content:space-between}
+h1{font-size:clamp(24px,2.6vw,36px);margin:4px 0 0;letter-spacing:.035em}
+small{font:600 12px/1.5 Consolas,monospace;letter-spacing:.12em;color:var(--mint)}
+p,footer{color:var(--soft);margin:6px 0}header>span{border:1px solid var(--line);border-radius:20px;padding:6px 16px;color:var(--soft)}
+.tools{justify-content:flex-start;flex-wrap:wrap;margin:20px 0 16px;padding:14px 0;border-block:1px solid var(--line)}
+label{color:var(--soft)}select{margin-left:6px;background:#1c292e;padding:8px;color:#f4f8f7;font:inherit;border:1px solid #40565e;border-radius:5px}
+select:focus-visible,input:focus-visible{outline:2px solid var(--mint)}
+input{accent-color:var(--mint)}section{align-items:stretch}
+figure{margin:0;background:#182226;border:1px solid var(--line);flex:1;min-width:0;border-radius:9px;overflow:hidden}
+figcaption{font-weight:600;padding:10px 14px}
+figure:nth-child(2) figcaption{color:#efbf89}figure:last-child figcaption{color:var(--mint)}
+canvas{display:block;width:100%;aspect-ratio:1/1;image-rendering:pixelated;background:#090f12}
+figure div{padding:9px 14px;color:var(--soft);font-variant-numeric:tabular-nums}
+footer{justify-content:flex-start;flex-wrap:wrap;padding:12px 0 3px;color:var(--mint);font-variant-numeric:tabular-nums}
+#issue{color:#f99} @media(max-width:760px){header>span{display:none}section{display:grid;grid-template-columns:1fr}figure{max-width:480px;width:100%;margin:auto}}
+</style></head><body><main>
+<header><div><small>R1-A　/　CONSTRUCTION YARD　·　T69</small><h1>焊芯缩放对照</h1></div><span>离线读回　·　0° 完好</span></header>
+<p>同一时刻，固定机位。图中为焊枪附近的局部放大，数据来自母版单灯测试与转换包。</p>
+<div class="tools">
+<label>时段<select id="hour"><option value="Night">夜晚</option><option value="Noon">正午</option></select></label>
+<label>施工刻<select id="tick"><option>367</option><option>394</option><option>447</option></select></label>
+<label>档位<select id="size"><option>256</option><option>512</option><option>1024</option></select></label>
+<label>显示<select id="layer"><option value="full">关灯基底 + 焊光</option><option value="1">只看焊芯</option><option value="2">建筑表面</option><option value="3">地坪受光</option><option value="4">光晕</option><option value="0">关灯基底</option></select></label>
+<label>共同曝光 <input id="exp" type="range" min="-3" max="4" step=".5" value="0"><output id="ev">0 EV</output></label>
+</div>
+<section>
+<figure><figcaption>母版原始采样<small>1440</small></figcaption><canvas></canvas><div></div></figure>
+<figure><figcaption>最近邻反例<small class="n"></small></figcaption><canvas></canvas><div></div></figure>
+<figure><figcaption>样包读回<small class="n"></small></figcaption><canvas></canvas><div></div></figure>
+</section>
+<footer><span id="err"></span><span id="drift"></span></footer><p id="issue" role="alert"></p>
+<p>像素数统计焊芯蓝通道的非零位置。面积改变时，比较归一化亮度总量与亮度中心偏移。两个缩小样本使用相同的关灯基底，仅改变单灯层的取样方式。</p>
+<p>合成按线性通道相加一次，再统一压缩高光并转为 sRGB。这是分层检视，游戏曝光、遮挡、粒子和连续动作留到实机验证。</p>
+</main><script>
+"use strict";
+const data=/*DATA*/{};
+const byId=id=>document.getElementById(id), canvases=[...document.querySelectorAll("canvas")];
+function half(x){
+ const e=(x>>10)&31,f=x&1023;
+ return (x&32768?-1:1)*(e===0?f/16777216:(1+f/1024)*Math.pow(2,e-15));
+}
+async function unpack(value){
+ const bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+ const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+ const ints=new Uint16Array(await new Response(stream).arrayBuffer());
+ return Float32Array.from(ints,half);
+}
+let token=0, planes;
+function draw(){
+ if(!planes)return;
+ const ev=+byId("exp").value, mode=byId("layer").value;
+ byId("ev").textContent=ev+" EV";
+ for(const [i,arr] of planes.entries()){
+  const side=Math.sqrt(arr.length/18), c=canvases[i];
+  if(!Number.isInteger(side))throw Error("数据尺寸不一致");
+  c.width=c.height=side; const ctx=c.getContext("2d"), pix=ctx.createImageData(side,side);
+  for(let j=0;j<side*side;j++){
+   for(let ch=0;ch<3;ch++){
+    let x=0;
+    if(mode==="full"){for(let k=0;k<6;k++) x+=arr[j*18+k*3+ch];}
+    else x=arr[j*18+Number(mode)*3+ch];
+    x=Math.max(x*2**ev,0); x=x/(1+x);
+    pix.data[4*j+ch]=255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055);
+   }
+   pix.data[4*j+3]=255;
+  }
+  ctx.putImageData(pix,0,0);
+ }
+}
+async function refresh(){
+ const id=++token, key=byId("hour").value+"/"+byId("tick").value, size=byId("size").value;
+ const group=data[key], row=group[size];
+ try{
+  const a=await Promise.all([group.source,row.bad,row.bank].map(unpack));
+  if(id!==token)return;
+  planes=a;draw();
+  for(const el of document.querySelectorAll(".n"))el.textContent=size;
+  document.querySelectorAll("figure div").forEach((el,i)=>{
+   const n=[row.sourcePixels,row.nearestPixels,row.bankPixels][i];
+   el.textContent=n?"焊芯覆盖 "+n+" 个像素":"焊芯消失";
+  });
+  byId("err").textContent="焊芯蓝通道亮度总量误差　"+(row.energyError*100).toFixed(4)+"%";
+  byId("drift").textContent="亮度中心偏移　"+row.drift.toFixed(3)+" px";
+  document.body.dataset.sample=key+"/"+size;
+ }catch(e){byId("issue").textContent="读回失败　"+e.message;}
+}
+for(const id of ["hour","tick","size"])byId(id).onchange=refresh;
+byId("exp").oninput=byId("layer").onchange=draw;refresh();
+</script></body></html>
