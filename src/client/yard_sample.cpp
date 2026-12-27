@@ -229,10 +229,32 @@ template<class Fn> void raster(V a,V b,V c,int n,Fn pixel) {
     const int x0=std::max(0,int(std::min({a.x,b.x,c.x}))),y0=std::max(0,int(std::min({a.y,b.y,c.y})));
     const int x1=std::min(n-1,int(std::max({a.x,b.x,c.x}))),y1=std::min(n-1,int(std::max({a.y,b.y,c.y})));
     const float inv=1/d;
-    for (int y=y0;y<=y1;++y) for (int x=x0;x<=x1;++x) {
-        const float dx=x+.5f-a.x,dy=y+.5f-a.y;
-        const float s=(dx*v.y-dy*v.x)*inv,t=(dy*u.x-dx*u.y)*inv;
-        if (s>=0 && t>=0 && s+t<=1) pixel(x,y,s,t,a.z+s*u.z+t*v.z);
+    const auto scan=[&](int y,int left,int right) {
+        for (int x=left;x<=right;++x) {
+            const float dx=x+.5f-a.x,dy=y+.5f-a.y;
+            const float s=(dx*v.y-dy*v.x)*inv,t=(dy*u.x-dx*u.y)*inv;
+            if (s>=0 && t>=0 && s+t<=1) pixel(x,y,s,t,a.z+s*u.z+t*v.z);
+        }
+    };
+    // Thin diagonal arms and cables span large, mostly empty rectangles.
+    // Bound the scanline conservatively and keep the original pixel test,
+    // including along horizontal and shared edges.
+    if (x1-x0<10 || y1-y0<3) {
+        for (int y=y0;y<=y1;++y) scan(y,x0,x1);
+        return;
+    }
+    V lo=a,mid=b,hi=c;
+    if (lo.y>mid.y) std::swap(lo,mid);
+    if (mid.y>hi.y) std::swap(mid,hi);
+    if (lo.y>mid.y) std::swap(lo,mid);
+    const auto slope=[](V p,V q) {return q.y==p.y?0.f:(q.x-p.x)/(q.y-p.y);};
+    const float whole=slope(lo,hi),top=slope(lo,mid),bottom=slope(mid,hi);
+    for (int y=y0;y<=y1;++y) {
+        const float yc=y+.5f;
+        if (yc<lo.y || yc>hi.y) continue;
+        const float l=lo.x+(yc-lo.y)*whole;
+        const float r=yc<mid.y?lo.x+(yc-lo.y)*top:mid.x+(yc-mid.y)*bottom;
+        scan(y,std::max(x0,int(std::min(l,r))-1),std::min(x1,int(std::max(l,r))+1));
     }
 }
 constexpr float lift=.61566148f,down=.78801075f;
@@ -499,6 +521,18 @@ void restore(F& f,const F& base,const YardSample::Changes& changes) {
 void refresh(F& f,const F& base,YardSample::Changes before,const YardSample::Changes& now) {
     const int n=f.n;
     vector<SDL_Color> mask;
+    if (n<=512) {
+        // At small sizes two transfers cost less than submitting each
+        // quadrant separately. Keep the allocated textures in both cases.
+        if (f.image) need(SDL_UpdateTexture(f.image.get(),nullptr,f.atlas.data(),8*n),"small surface");
+        if (f.silhouette) {
+            mask.resize(n*n);
+            for (int y=0;y<n;++y) for (int x=0;x<n;++x)
+                mask[y*n+x]={255,255,255,f.atlas[2*y*n+x].a};
+            need(SDL_UpdateTexture(f.silhouette.get(),nullptr,mask.data(),4*n),"small silhouette");
+        }
+        return;
+    }
     for (std::size_t i=0;i<now.size();++i) {
         SDL_Rect box{};
         if (!SDL_GetRectUnion(&before[i],&now[i],&box) || !box.w || !box.h) continue;

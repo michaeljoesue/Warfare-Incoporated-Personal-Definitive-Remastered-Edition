@@ -561,13 +561,16 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             w.get(other)->hp=1;
             f.draw(r);
             check(lighting.counts().studyYards==1 && lighting.painted(other),"T69 damaged fallback");
-            w=*copy;
+            w=*startMotion;
+            advance(384);
             w.fog=1;
             std::fill(w.sight.begin(),w.sight.end(),0);
             for (int x=0;x<=9;++x) for (int y=3;y<14;++y)
-                w.sight[b::cell(x,y)]=1<<w.sides();
+                w.sight[b::cell(x,y)]=w.sightBits(v.side);
+            check(w.known(v.side,w.get(id)->pos) && !w.visible(v.side,w.get(other)->pos),"T69 fog fixture");
             frame(f,r,(dir/"fog-edge.png").string().c_str());
-            check(!lighting.painted(other) && lighting.painted(id),"T69 fog exposure");
+            check(!lighting.painted(other) && lighting.painted(id) && lighting.counts().explicitArcs==1 &&
+                  lighting.counts().studyYards==1,"T69 fog exposure");
             w=*copy;v.subTick=sub;
             advance(540);sample("loop",0);
             advance(624);sample("return");
