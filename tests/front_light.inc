@@ -530,8 +530,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             const auto d0=SDL_GetTicksNS();
             check(SDL_RenderPresent(r),"first present");
             const auto stats=lighting.counts();
-            std::printf("COLD draw=%.3f readback=%.3f png=%.3f present=%.3f decode=%.3f upload=%.3f pose=%.3f cast=%.3f
-",
+            std::printf("COLD draw=%.3f readback=%.3f png=%.3f present=%.3f decode=%.3f upload=%.3f pose=%.3f cast=%.3f\n",
                 (b0-a)/1e6,(c0-b0)/1e6,(d0-c0)/1e6,(SDL_GetTicksNS()-d0)/1e6,
                 stats.decodeNS/1e6,stats.uploadNS/1e6,stats.poseNS/1e6,stats.castNS/1e6);
         } else frame(f,r,(dir/(key+".png")).string().c_str());
@@ -606,22 +605,19 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                         if (p.x>=lo.x && p.y>=lo.y && p.x<hi.x && p.y<hi.y) ++visible;
                     }
                     visiblePeak=std::max(visiblePeak,visible);
-                    if (n%600==0) std::printf("DENSE zoom=%d frame=%d visible=%d legs=%d cache=%llu
-",
+                    if (n%600==0) std::printf("DENSE zoom=%d frame=%d visible=%d legs=%d cache=%llu\n",
                         zoom,n,visible,int(w.legs),static_cast<unsigned long long>(counts.stampBytes));
                 }
                 if (n<24) continue;
                 ms.push_back((end-before)/1e6);
                 simulation.push_back((end-start)/1e6);
-                if (ms.back()>16.67) std::printf("HITCH zoom=%d frame=%d draw=%.3f present=%.3f pose=%.3f cast=%.3f
-",
+                if (ms.back()>16.67) std::printf("HITCH zoom=%d frame=%d draw=%.3f present=%.3f pose=%.3f cast=%.3f\n",
                     zoom,n,(drawn-before)/1e6,(end-drawn)/1e6,counts.poseNS/1e6,counts.castNS/1e6);
             }
             check(w.safe() && w.legs>0 && visiblePeak>0,"R2 joint traffic");
             std::sort(ms.begin(),ms.end());std::sort(simulation.begin(),simulation.end());
             const auto p95=(95*ms.size()+99)/100-1,p99=(99*ms.size()+99)/100-1;
-            std::printf("JOINT zoom=%d cars=500 visible=%d frames=%d ticks=%d legs=%d p95=%.3f p99=%.3f max=%.3f over33=%d all95=%.3f all99=%.3f allmax=%.3f
-",
+            std::printf("JOINT zoom=%d cars=500 visible=%d frames=%d ticks=%d legs=%d p95=%.3f p99=%.3f max=%.3f over33=%d all95=%.3f all99=%.3f allmax=%.3f\n",
                 zoom,visiblePeak,int(ms.size()),w.ticks,int(w.legs),ms[p95],ms[p99],ms.back(),
                 int(std::count_if(ms.begin(),ms.end(),[](double t){return t>33.3;})),simulation[p95],simulation[p99],simulation.back());
             frame(f,r,(dir/("joint-"+std::to_string(zoom)+".png")).string().c_str());
@@ -789,8 +785,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                 check(b::encode(*resumed)==b::encode(*loaded),"door playback drift");
                 resumed->step();loaded->step();
             }
-            std::printf("DOOR kind=%d stage=%s dispatch=%d trained=%d cash=%d restore=ok
-",
+            std::printf("DOOR kind=%d stage=%s dispatch=%d trained=%d cash=%d restore=ok\n",
                 int(kind),phase,w.get(id)->dispatch,w.team[0].trained,w.team[0].credits);
         };
         roundtrip("paid");
