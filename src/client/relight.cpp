@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 
 namespace wi::basin::ui {
 namespace {

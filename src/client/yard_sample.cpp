@@ -712,14 +712,21 @@ struct YardSample::Data {
             }
             auto& high=save?scratch:heights;
             const auto projecting=SDL_GetTicksNS();
+            std::array<int,9> minRow{},maxRow{};
+            minRow.fill(n-1);
             for (auto& h:tops) h.assign(side*side,0);
             distribute(parallel,[&](int band) {
                 auto& local=tops[band];
+                int firstY=n-1,lastY=0;
                 const auto last=part.begin+(part.end-part.begin)*(band+1)/9;
                 for (std::size_t i=part.begin+(part.end-part.begin)*band/9;i<last;++i) {
                     const auto& m=transforms[object[i]];
                     const V p=m.matrix.point(pos[i]);
                     projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
+                    if (save) {
+                        const int y=int(projected[i].pos.y);
+                        firstY=std::min(firstY,y);lastY=std::max(lastY,y);
+                    }
                     const auto q=camera.foot(p,f,side);
                     if (solid) feet[i]=q;
                     const int x=int(q.x),y=int(q.y);
@@ -728,6 +735,7 @@ struct YardSample::Data {
                         h=std::max(h,Uint8(std::ceil(q.z)));
                     }
                 }
+                minRow[band]=firstY;maxRow[band]=lastY;
             });
             for (const auto& local:tops) for (int i=0;i<side*side;++i)
                 high[i]=std::max(high[i],local[i]);
@@ -737,15 +745,25 @@ struct YardSample::Data {
             if (solid) {
                 // Vertices alone leave holes across the boom and tool platform.
                 // Sample the face at its projected height, not a column down to ground.
-                for (const auto& t:triangles) {
-                    const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
-                    if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
-                        int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
-                    raster(a,b,c,side,[&](int x,int y,float,float,float z) {
-                        const int i=y*side+x;
-                        if (z>f.columns[i].high+1) high[i]=std::max(high[i],Uint8(std::ceil(z)));
-                    });
-                }
+                // A maximum of integer heights is order independent. Reuse
+                // the per-worker projection slabs and keep vertex-only values
+                // separate for the comparison path.
+                distribute(parallel,[&](int band) {
+                    auto& dst=tops[band];
+                    const auto end=triangles.size()*(band+1)/9;
+                    for (std::size_t i=triangles.size()*band/9;i<end;++i) {
+                        const auto& t=triangles[i];
+                        const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
+                        if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
+                            int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
+                        raster(a,b,c,side,[&](int x,int y,float,float,float z) {
+                            const int j=y*side+x;
+                            if (z>f.columns[j].high+1) dst[j]=std::max(dst[j],Uint8(std::ceil(z)));
+                        });
+                    }
+                });
+                for (const auto& local:tops) for (int i=0;i<side*side;++i)
+                    high[i]=std::max(high[i],local[i]);
             }
             if (save) for (int i=0;i<side*side;++i)
                 if (high[i]) save->shadow.push_back({Uint16(i),vertexOnly[i],high[i]});
@@ -790,15 +808,21 @@ struct YardSample::Data {
             if (!parallel) {
                 for (auto t:triangles) draw(t,0,0,0);
             } else {
+                // The narrow working arm may occupy just two full-canvas
+                // bands. Distribute its actual pixel interval instead. For
+                // uncached poses retain the fixed three dirty rectangles.
+                const int top=save?std::max(0,*std::min_element(minRow.begin(),minRow.end())):0;
+                const int bottom=save?std::min(n-1,*std::max_element(maxRow.begin(),maxRow.end())):n-1;
+                const int rows=bottom-top+1;
                 for (auto& strip:strips) strip.clear();
                 for (auto t:triangles) {
                     const auto a=projected[t.i].pos.y,b=projected[t.j].pos.y,c=projected[t.k].pos.y;
                     const int lo=std::max(0,int(std::min({a,b,c})));
                     const int hi=std::min(n-1,int(std::max({a,b,c})));
-                    for (int j=9*lo/n;j<=9*hi/n && lo<=hi;++j) strips[j].push_back(t);
+                    if (lo<=hi) for (int j=9*(lo-top)/rows;j<=9*(hi-top)/rows;++j) strips[j].push_back(t);
                 }
                 distribute(parallel,[&](int j) {
-                    for (auto t:strips[j]) draw(t,j,(j*n+8)/9,((j+1)*n+8)/9);
+                    for (auto t:strips[j]) draw(t,j,top+(j*rows+8)/9,top+((j+1)*rows+8)/9);
                 });
                 for (int j=0;j<9;++j) if (const auto box=changed[j];box.w) {
                     expand(dirty[j/3],box.x,box.y);

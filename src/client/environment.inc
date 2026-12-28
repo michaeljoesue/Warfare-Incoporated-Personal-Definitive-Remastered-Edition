@@ -70,33 +70,50 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
             }
         }
         lightmap.assign(w*h,{0,0,0,255});
-        for (const auto& s:lamps) {
-            const auto& b=s.beam;
-            const float cy=b.y+b.z*.36f,inv=1/square(b.radius);
-            const auto& owner=sites[indices.at(s.owner)];
-            const float ax=b.x-owner.cx,ay=b.y-owner.cy,fall=1.f/(14*std::max(1.f,std::hypot(ax,ay)));
-            const int left=std::max(0,int((b.x-b.radius-l)*.5f)),right=std::min(w,1+int((b.x+b.radius-l)*.5f));
-            const int top=std::max(0,int((cy-b.radius-t)*.5f)),bottom=std::min(h,1+int((cy+b.radius-t)*.5f));
-            for (int j=top;j<bottom;++j) for (int i=left;i<right;++i) {
-                const int x=l+i*2+1,y=t+j*2+1;
-                const float dx=b.x-x,dy=cy-y,d=(dx*dx+1.36f*dy*dy)*inv;
-                if (d>=1) continue;
-                if (!clear(v,s,float(x),float(y))) {++stats.blocked;continue;}
-                const auto info=v.ground.receiver(v.biome,x,y);
-                const float nx=(int(info>>16&255)-128)*.008f,ny=(int(info>>8&255)-128)*.008f;
-                const float ao=o.on(R2::AO)?float(info>>24)/255:1.f;
-                const float rough=o.on(R2::Roughness)?float(info&255)/255:.72f;
-                const float slope=o.on(R2::Relief) && o.on(R2::Normals)?
-                    std::clamp((dx*nx+dy*ny)/b.radius,-.32f,.32f):0;
-                const float facing=lampLevel(sat(.28f-(dx*ax+dy*ay)*fall));
-                const float f=facing*b.gain*square(1-d)/(1+1.8f*d)*ao*(1+slope+.28f*(1-rough));
-                auto& c=lightmap[j*w+i];
-                // The ground receives the sky once in Lighting::paint.
-                // Compensate for its RGB tint before that common pass.
-                auto sum=[&](Uint8 a,float e){return Uint8(std::min(236.f,a+e*f));};
-                c.r=sum(c.r,(90+145*night)*b.r);c.g=sum(c.g,(90+108*night)*b.g);
-                c.b=sum(c.b,(90+52*night)*b.b);++stats.pools;
+        // Interleave scan lines to balance a cluster of small lamps.
+        // A worker owns every contribution to its rows in submission order.
+        struct Totals { int blocked=0,hits=0; };
+        std::array<Totals,8> totals{};
+        constexpr std::array<int,8> stripes{0,1,2,3,4,5,6,7};
+        const auto paint=[&](int stripe) {
+            int hits=0,blocked=0;
+            for (const auto& s:lamps) {
+                const auto& b=s.beam;
+                const float cy=b.y+b.z*.36f,inv=1/square(b.radius);
+                const auto& owner=sites[indices.at(s.owner)];
+                const float ax=b.x-owner.cx,ay=b.y-owner.cy,fall=1.f/(14*std::max(1.f,std::hypot(ax,ay)));
+                const int left=std::max(0,int((b.x-b.radius-l)*.5f)),right=std::min(w,1+int((b.x+b.radius-l)*.5f));
+                const int top=std::max(0,int((cy-b.radius-t)*.5f)),bottom=std::min(h,1+int((cy+b.radius-t)*.5f));
+                for (int j=top+(stripe-top%8+8)%8;j<bottom;j+=8) for (int i=left;i<right;++i) {
+                    const int x=l+i*2+1,y=t+j*2+1;
+                    const float dx=b.x-x,dy=cy-y,d=(dx*dx+1.36f*dy*dy)*inv;
+                    if (d>=1) continue;
+                    if (!clear(v,s,float(x),float(y))) {++blocked;continue;}
+                    const auto info=v.ground.receiver(v.biome,x,y);
+                    const float nx=(int(info>>16&255)-128)*.008f,ny=(int(info>>8&255)-128)*.008f;
+                    const float ao=o.on(R2::AO)?float(info>>24)/255:1.f;
+                    const float rough=o.on(R2::Roughness)?float(info&255)/255:.72f;
+                    const float slope=o.on(R2::Relief) && o.on(R2::Normals)?
+                        std::clamp((dx*nx+dy*ny)/b.radius,-.32f,.32f):0;
+                    const float facing=lampLevel(sat(.28f-(dx*ax+dy*ay)*fall));
+                    const float f=facing*b.gain*square(1-d)/(1+1.8f*d)*ao*(1+slope+.28f*(1-rough));
+                    auto& c=lightmap[j*w+i];
+                    // The ground receives the sky once in Lighting::paint.
+                    // Compensate for its RGB tint before that common pass.
+                    auto sum=[&](Uint8 a,float e){return Uint8(std::min(236.f,a+e*f));};
+                    c.r=sum(c.r,(90+145*night)*b.r);c.g=sum(c.g,(90+108*night)*b.g);
+                    c.b=sum(c.b,(90+52*night)*b.b);++hits;
+                }
             }
+            totals[stripe]={blocked,hits};
+        };
+#ifdef _MSC_VER
+        std::for_each(std::execution::par,stripes.begin(),stripes.end(),paint);
+#else
+        for (int stripe:stripes) paint(stripe);
+#endif
+        for (const auto& row:totals) {
+            stats.blocked+=row.blocked;stats.pools+=row.hits;
         }
         const SDL_FRect dest{base.x+l,base.y+t,float(w*2),float(h*2)};
         if (pools && SDL_UpdateTexture(pools.get(),nullptr,lightmap.data(),w*sizeof(SDL_Color)))

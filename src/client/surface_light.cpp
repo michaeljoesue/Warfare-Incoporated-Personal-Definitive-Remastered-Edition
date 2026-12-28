@@ -124,7 +124,14 @@ Uint8 film(float x) {
     return Uint8(255*std::sqrt(unit(std::min(x,.65f)+.35f*d/(d+.35f)))+.5f);
 }
 // Reduced-cost CPU lighting for software output and drivers without DXIL.
-SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float y) {
+// A lamp's projection of a world-space sphere is at most
+// sqrt(1 + lift^2) times its radius. Include the lens' independent radius.
+// Keep original light order; each retained sample uses the full equations.
+struct LightList {
+    int count=0;
+    int ids[34]{};
+};
+SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,int w,int h,float x,float y) {
     if (!p->a) return {};
     const auto ns=p[w],orm=p[2*w*h],em=p[2*w*h+w];
     float nx=ns.r/127.5f-1,ny=ns.g/127.5f-1,nz=ns.b/127.5f-1;
@@ -174,7 +181,8 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
         direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,cells-1)),v-int(v));
     }
     light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
-    for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
+    for (int k=0;k<lights.count;++k) {
+        const int i=lights.ids[k];
         auto& q=f.lamps[i];
         const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
         const float lens=f.micro[i/4][i%4];
@@ -401,19 +409,37 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     void* out=nullptr;
     int pitch=0;
     if (!SDL_LockTexture(software.get(),nullptr,&out,&pitch)) return false;
+    constexpr int block=32;
+    const int nx=(w+block-1)/block,ny=(h+block-1)/block;
+    std::vector<LightList> bins(nx*ny);
+    const float blockSpan=block*span/n;
+    for (int i=0;i<34 && args.radiance[i][3]>0;++i) {
+        const auto& lamp=args.lamps[i];
+        const float cx=lamp[0]-rect.x*span/n,cy=lamp[1]-.61566f*lamp[2]-rect.y*span/n;
+        const float lens=args.micro[i/4][i%4];
+        const float radius=lamp[3]>0?1.2f/std::sqrt(lamp[3]):0;
+        const float reach=.01f+std::max(radius,lens>0?1.f/std::sqrt(lens):0.f);
+        for (int j=0;j<ny;++j) for (int k=0;k<nx;++k) {
+            if (radius>0 && (cx+reach<blockSpan*k || cx-reach>blockSpan*(k+1) ||
+                             cy+reach<blockSpan*j || cy-reach>blockSpan*(j+1))) continue;
+            auto& list=bins[j*nx+k];
+            list.ids[list.count++]=i;
+        }
+    }
     // Lock/present remain on the render thread. Independent scanlines
     // evaluate the full material, lights and alpha at the native tier.
     const auto scan=[&](int y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
         for (int x=0;x<w;++x) {
             const float u=(x+rect.x+.5f)/n,v=(y+rect.y+.5f)/n;
-            auto c=shade(args,atlas.data()+2*y*w+x,w,h,u*span,v*span);
+            const auto& lights=bins[(y/block)*nx+x/block];
+            auto c=shade(args,lights,atlas.data()+2*y*w+x,w,h,u*span,v*span);
             if (lower) {
                 const auto& box=lower->rect;
                 const int i=int(u*lower->n)-box.x,j=int(v*lower->n)-box.y;
                 SDL_Color d{};
                 if (i>=0 && i<box.w && j>=0 && j<box.h)
-                    d=shade(args,lower->atlas.data()+2*box.w*j+i,box.w,box.h,u*span,v*span);
+                    d=shade(args,lights,lower->atlas.data()+2*box.w*j+i,box.w,box.h,u*span,v*span);
                 const float a=d.a*(1-args.lod[1]),b=c.a*args.lod[1];
                 const auto channel=[&](float p,float q){return Uint8((a*p+b*q)/std::max(.001f,a+b)+.5f);};
                 c={channel(d.r,c.r),channel(d.g,c.g),channel(d.b,c.b),Uint8(a+b+.5f)};
