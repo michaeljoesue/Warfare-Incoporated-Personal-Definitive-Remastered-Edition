@@ -10,7 +10,7 @@ def inspect(root, game):
     run = json.loads((root/'run.json').read_text('utf-8-sig'))
     require(run["exit"] == 0 and run["exe"].lower() == digest(game/'wi_front.exe'), "wrong build")
     folder, = root.glob("R1C-*/acceptance")
-    require(len(list(folder.glob("*.png"))) == 104 and run["pictures"] == 276, "missing acceptance frame")
+    require(len(list(folder.glob("*.png"))) == 104 and run["pictures"] == 288, "missing acceptance frame")
     lines = (root/"result.txt").read_text("utf-8-sig").splitlines()
     matches = [fields(s) for s in lines if s.startswith("MATCH ")]
     require(len(matches) == 3 and all(int(m["compared"]) >= 12 and int(m["live"]) == 96

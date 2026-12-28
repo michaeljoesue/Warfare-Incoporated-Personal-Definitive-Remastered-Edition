@@ -1246,7 +1246,9 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             }
             for (int n:{362,447}) {
                 poseAt(n);
-                for (int slot:{1,2,3,6}) {
+                // Fixed dawn/dusk exercise the outer ground strips. Keep
+                // the intermediate slots for moving geometry and receivers.
+                for (int slot:{0,1,2,3,4,6}) {
                     const auto prefix="sun-"+std::to_string(n)+"-"+std::to_string(slot)+"-";
                     w.light={0,4,w.ticks-375*slot};
                     f.prefs.lighting=lens::LightMode::shadows;

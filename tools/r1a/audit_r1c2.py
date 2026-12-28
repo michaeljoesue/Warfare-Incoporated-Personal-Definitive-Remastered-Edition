@@ -31,7 +31,7 @@ def probes(path, exe):
     lines = (path / "result.txt").read_text("utf-8-sig").splitlines()
     log = {line.split()[1]: fields(line) for line in lines if line.startswith("PROBE ")}
     names = {p.stem for p in folder.glob("*.png")}
-    require(names == set(log) and len(names) == 65, "incomplete controls")
+    require(names == set(log) and len(names) == 77, "incomplete controls")
 
     def read(key):
         return pixels(folder / (key+".png"))
@@ -83,7 +83,7 @@ def probes(path, exe):
     sunlight = {}
     for tick in (362, 447):
         phases = {}
-        for slot in (1, 2, 3, 6):
+        for slot in (0, 1, 2, 3, 4, 6):
             prefix = f"sun-{tick}-{slot}-"
             fine, coarse, flat = (read(prefix+k) for k in ("fine", "coarse", "contact"))
             row = log[prefix+"fine"]
@@ -99,10 +99,12 @@ def probes(path, exe):
             sides = []
             for strip in (np.s_[310:708,26:100], np.s_[310:708,968:1045]):
                 sides.append(delta(fine[strip], flat[strip])["absolute"])
-            if slot == 1:
-                require(sides[0] > sides[1], "morning shadow did not extend west")
-            if slot == 3:
-                require(sides[1] > sides[0], "afternoon shadow did not extend east")
+            # G29. Only the low-angle disc is guaranteed to reach the
+            # outer strips. Test the actual morning/evening reference keys.
+            if slot == 0:
+                require(sides[1] > sides[0], "dawn shadow did not extend right")
+            if slot == 4:
+                require(sides[0] > sides[1], "dusk shadow did not extend left")
             if slot == 6:
                 equal(prefix+"fine", prefix+"contact")
             phases[slot] = dict(fineVsOld=delta(fine[region], coarse[region]),
