@@ -102,6 +102,17 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
                     continue
                 kind = {'damage':2, 'electric':3, 'destruction':6}[fx['type']]
                 effects.append(dict(kind=kind, point=relative(view, fx['xyz']), gain=fx['gain']))
+        elif state == 'Damaged':
+            particles = doc(role('timeline'))['particles']
+            require(particles['space'] == 'Blender XYZ' and particles['smokePowerIndependent']
+                    and particles['sparkRequiresPower'], 'damage event contract')
+            proj = np.asarray(view['blenderToSourcePixel'])
+            unit = a['worldSpan'] / ix['source']
+            for kind, field in ((2, 'damageSmoke'), (3, 'damageSpark')):
+                for row in particles[field]:
+                    xy = (proj[:,:3] @ row[:3] + proj[:,3] - view['anchor']) * unit
+                    z = row[2] * np.linalg.norm(proj[0,:3]) * unit
+                    effects.append(dict(kind=kind, point=[*xy, z], gain=row[3] if kind==2 else .65))
         metadata['effects'] = effects
         w.finish(metadata)
     readback(target/'yard.r1a', record, i, angle, state)

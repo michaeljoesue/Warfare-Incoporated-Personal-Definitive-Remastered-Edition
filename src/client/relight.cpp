@@ -1158,6 +1158,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             } else if (modern && fx.type==1) ++scene->stats.vents;
             else if ((fx.type==0 || fx.type==1) && (!powered || (a.kind!=generator && !gate[7]))) return;
             if ((fx.type==2 || fx.type==3) && !state) return;
+            if (fx.type==3 && !powered && special && factory(a.kind)) return;
             if (fx.type==2) fx.gain*=sat(1.5f-2.f*a.hp/a.def().hp);
             if (fx.type==5) {
                 if (fade>=1) return;
@@ -1421,7 +1422,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         return drew;
     }
     if (!ruin) scene->painted.insert(a.id);
-    if (special || modern) scene->stats.viewMask[siteIndex+1]|=1<<view;
+    if (special || modern) {
+        scene->stats.viewMask[siteIndex+1]|=1<<view;
+        const int px=a.def().w*64;
+        scene->stats.tierMask[siteIndex+1]|=frame->n==px?1:frame->n==px*2?2:frame->n==px*4?4:8;
+    }
     if (special) ++scene->stats.station[siteIndex];
     if (study) {
         ++scene->stats.studyYards;

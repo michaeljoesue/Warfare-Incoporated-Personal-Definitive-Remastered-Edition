@@ -823,12 +823,20 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                     check(!w.at(pos) && w.effects.back().facing==a,"wreck rotation");
                 }
             }
+            // Do not let the original blast hide all four wrecks in the proof.
+            if (s==2) for (int j=0;j<36;++j) w.step();
             for (int tier=1;tier<=3;++tier) {
                 f.review.options.tier=tier;
                 w.light={tier==2?3:1,0};
-                const auto c=snapshot("matrix-"+std::to_string(a)+"-"+std::to_string(s)+"-"+std::to_string(tier));
-                for (int mask:c.viewMask) check(mask==(1<<(4*s+a)),"wrong building view");
-                if (s==2) check(!c.arcs && !c.exhaust && !c.pools,"powered debris");
+                const auto tag="matrix-"+std::to_string(a)+"-"+std::to_string(s)+"-"+std::to_string(tier);
+                const int colors=SDL_getenv("WI_R3_PALETTE")?8:1;
+                for (int color=0;color<colors;++color) {
+                    if (colors>1) w.banner[0]=b::paintBase+color;
+                    const auto c=snapshot(tag+"-"+std::to_string(color));
+                    for (int mask:c.viewMask) check(mask==(1<<(4*s+a)),"wrong building view");
+                    for (int mask:c.tierMask) check(mask==(1<<(tier-1)),"wrong building tier");
+                    if (s==2) check(!c.arcs && !c.exhaust && !c.pools,"powered debris");
+                }
             }
         }
         f.review.options={};
@@ -864,16 +872,20 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     check(w.cancel(bar) && w.cancel(works),"cancel orders");
     const auto cancelled=snapshot("cancel");
     check(!cancelled.room && std::abs(cancelled.reader-.09f)<.001f,"cancel reader");
-    for (int kind:{b::hrc,b::vts}) {
+    const int configurations=lens::YardSample::expanded() && SDL_getenv("WI_R3_DOORS")?8:1;
+    for (int config=0;config<configurations;++config) for (int kind:{b::hrc,b::vts}) {
         const bool infantry=kind==b::hrc;
         const int id=infantry?bar:works,unit=infantry?b::guard:b::eagle;
-        const std::string prefix=infantry?"infantry-":"vehicle-";
+        const auto prefix=std::string(infantry?"infantry-":"vehicle-")+
+                          (config?std::to_string(config)+"-":"");
         restore();
+        w.get(id)->facing=config%4;
+        if (config>=4) w.get(id)->hp=w.get(id)->def().hp/3;
         check(!w.order(id,unit) && !w.order(id,unit),"dispatch queue");
         w.team[0].credits=b::cost(unit);
         for (int k=0;k<b::duration(unit);++k) w.step();
         check(w.get(id)->recruit==unit && !w.team[0].credits,"paid order");
-        const auto pads=b::apron(kind,w.get(id)->pos,0);
+        const auto pads=b::apron(kind,w.get(id)->pos,config%4);
         auto roundtrip=[&](const char* phase) {
             auto loaded=std::make_unique<b::World>();
             const auto bytes=b::encode(w);
@@ -915,6 +927,8 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
               w.team[0].trained==1 && !w.team[0].credits,"paid release");
         roundtrip("release");
         const auto leaving=snapshot(prefix+"release");
+        if (configurations>1) check(leaving.viewMask[infantry?2:3]==(1<<config) &&
+                                  recruit->exitFacing==config%4,"release orientation");
         if (infantry) check(leaving.infantryDoor>=126,"wrong wing");
         check(leaving.ambientCrossings==1,"departure was not shaded independently");
         for (int k=0;k<w.get(id)->cycleTicks();++k) {

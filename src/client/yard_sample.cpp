@@ -999,7 +999,7 @@ Views loadViews(const std::filesystem::path& dir,const Study& study) {
     need(stream && stream.tellg()>0 && stream.tellg()<8192,"missing or invalid direction catalog");
     string text(std::size_t(stream.tellg()),' ');
     need(bool(stream.seekg(0).read(text.data(),std::streamsize(text.size()))) &&
-         archiveDigest(text)=="ba5bde047ef09bc927aba3d1399da1a7d4c4b907a6770925db9317c2ea3a3040","wrong direction catalog");
+         archiveDigest(text)=="bb7c70ddfc61b3c1b72219fd4240fd0c4635702f34fe01d8ed3d94c10c9b7ac6","wrong direction catalog");
     std::istringstream list(text);
     struct Entry {string key,sha;std::size_t size{};};
     std::array<Entry,48> entries{};
