@@ -207,6 +207,9 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     // the roughness cone; metals tint the reflection, not the diffuse sky.
     float nv=saturate(dot(n,v));
     orm.g=saturate(sqrt(orm.g*orm.g+.045*lod.z*saturate(1.4-dot(n,v))));
+    // Give polished metal a finite daylight reflection lobe. Roll
+    // off isolated highlights on near-mirror roofs without flattening paint.
+    orm.g=sqrt(orm.g*orm.g+.036*orm.b*pow(1.-orm.g,2.)*sun.w);
     float horizon=saturate(.5+(2*nv*n.z-v.z)/(.42+1.65*orm.g));
     float3 env=lerp(bounce.rgb,float3(.74,.86,1.),horizon)*(1+.18*(1-orm.g)*dot(n.xy,sun.xy)*sun.w);
     float3 f0=lerp(.04,albedo,orm.b);

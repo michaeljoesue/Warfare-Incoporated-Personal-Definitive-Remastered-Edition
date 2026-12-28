@@ -827,7 +827,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
     clampView();
-    const auto solarFrame=daylightAt(world.light.position(world.ticks,subTick),lighting7.options);
+    const auto solarFrame=daylightAt(world.light.position(world.ticks,subTick),lighting7.options,biome==Biome::snow);
     const auto& skyNow=solarFrame.air;
     art.darkness=skyNow.darkness;
     art.nightMasks.clear();

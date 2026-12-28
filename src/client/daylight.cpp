@@ -22,7 +22,7 @@ Sun ray(float x,float y,float z,float power) {
     return {x*k,y*k,z*k,power};
 }
 }
-DayLighting daylightAt(double phase,const RenderOptions& options) {
+DayLighting daylightAt(double phase,const RenderOptions& options,bool snow) {
     const double cycle=phase-4*std::floor(phase/4);
     const float offset=float(cycle>=3?cycle-5:cycle-1);
     const bool evening=offset>0;
@@ -73,6 +73,16 @@ DayLighting daylightAt(double phase,const RenderOptions& options) {
     for (int i=0;i<3;++i) d.direct[i]=std::lerp(day.tint[i],edge.tint[i],u*(1-hidden));
     if (options.on(RenderOptions::Grade)) {
         d.air.red+=13*night;d.air.green+=10*night;d.air.blue+=3*night;
+        // Snow already has a cool diffuse base. At night soften the
+        // second blue tint, preserving luminance and both twilight keys.
+        if (snow) {
+            auto neutral=[rise](float& r,float& g,float& b) {
+                const float y=.2126f*r+.7152f*g+.0722f*b;
+                for (auto p:{&r,&g,&b}) *p=std::lerp(*p,y,.55f*rise);
+            };
+            neutral(d.air.red,d.air.green,d.air.blue);
+            neutral(d.air.hazeR,d.air.hazeG,d.air.hazeB);
+        }
         d.exposure=std::lerp(day.exposure,edge.exposure,u)*(1-rise)+midnight.exposure*rise;
         d.desaturation=std::lerp(day.desaturation,edge.desaturation,u)*(1-rise)+midnight.desaturation*rise;
     }

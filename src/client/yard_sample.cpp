@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <stdexcept>
 #include <span>
+#include <future>
+#include <sstream>
 #ifdef _MSC_VER
 #include <execution>
 #endif
@@ -532,7 +534,7 @@ struct YardSample::Data {
         if (origin.group==4) need(origin.gain>0 && !patch.points.empty(),"empty weld calibration");
     }
 
-    void loadShell(const Bank& b,const Node& view,Layer& layer) {
+    void loadShell(const Bank& b,const Node& view,Layer& layer,bool authored) {
         auto& f=layer.base;
         f.n=view.at("size").integer();
         const int n=f.n;
@@ -563,19 +565,22 @@ struct YardSample::Data {
             const auto p=vec(vent.at("relative")),v=vec(vent.at("direction"));
             f.emitters.push_back({1,p.x,p.y,p.z,v.x,v.y,v.z,vent.at("gain").number()});
         }
+        if (!authored) return;
         patch(b,layer,394,"Entrance",f.sockets.front());
         patch(b,layer,394,"Beacon",rig.at(394).at(1).s);
         for (int tick:{367,394,447}) patch(b,layer,tick,"Weld",arcs.at(tick).s);
     }
     // Reuse the exact material atlas, depth rasterizer, shadow projection
     // and draw-time light gates from the yard. No beauty frames on disk.
-    void loadSite(const Bank& b,const Node& m,const Node& sockets) {
-        const auto& obj=m.at("mesh");
+    void loadSite(const Bank& b,const Node& m,const Node& sockets,bool debris) {
         const int cells=m.at("body")[0].integer();
         camera.bias=0;
-        if (obj.at("work").integer()) work.load(b,"work",obj.at("work").integer());
-        if (obj.at("fan").value=="true") fan.load(b,"fan",60);
-        rig.resize(std::max<std::size_t>(1,obj.at("work").integer()));
+        if (!debris) {
+            const auto& obj=m.at("mesh");
+            if (obj.at("work").integer()) work.load(b,"work",obj.at("work").integer());
+            if (obj.at("fan").value=="true") fan.load(b,"fan",60);
+            rig.resize(std::max<std::size_t>(1,obj.at("work").integer()));
+        }
         const int side=int(std::ceil(camera.span));
         const auto high=b.read<Uint8>("column","|u1",side);
         for (int i=0;i<3;++i) {
@@ -619,7 +624,7 @@ struct YardSample::Data {
                 f.thresholds.push_back({pt[0].number(),pt[1].number()});
         }
     }
-    explicit Data(const Bank& b,bool site=false) {
+    explicit Data(const Bank& b,bool site=false,bool variant=false,bool debris=false) {
         const auto& m=b.root.at("metadata");
         const auto& sockets=m.at("rig");
         const auto& basis=sockets.at("basis");
@@ -628,6 +633,12 @@ struct YardSample::Data {
         camera={{basis[0].number(),basis[1].number(),0},{basis[2].number(),basis[3].number(),0},
                 std::hypot(p[0][0].number(),p[0][1].number())/canvas,
                 p[0][3].number()/canvas,p[1][3].number()/canvas,m.at("span").number()};
+        if (variant) for (const auto& fx:m.at("effects").elements) {
+            const auto q=vec(fx.at("point"));
+            for (auto& layer:layers)
+                layer.base.emitters.push_back({fx.at("kind").integer(),q.x,q.y,q.z,0,0,1,fx.at("gain").number()});
+        }
+        if (debris) {loadSite(b,m,sockets,true);return;}
         for (auto& f:m.at("mesh").at("materials").elements) {
             finishes.push_back({rgb(vec(f.at("rgb")),255),
                 {223,byte(f.at("roughness").number()),byte(f.at("metallic").number()),byte(f.at("paint").number())},
@@ -640,7 +651,7 @@ struct YardSample::Data {
              [&](auto k){return k<finishes.size();}),"mesh material index");
         faces=b.read<Tri>("mesh/indices","<u4");
         projected.resize(pos.size());
-        if (site) {loadSite(b,m,sockets);splitSite();return;}
+        if (site) {loadSite(b,m,sockets,false);splitSite();return;}
         const auto& clock=m.at("clock");
         for (auto& x:clock.at("beacon").at("curve").elements) beacon.push_back(x.number());
         for (auto& x:clock.at("entrance").at("curve").elements) entrance.push_back(x.number());
@@ -654,7 +665,7 @@ struct YardSample::Data {
         partition(clock);
         const auto points=b.read<V>("caster/position","<f4");
         const auto tris=b.read<Tri>("caster/indices","<u4");
-        for (int i=0;i<3;++i) loadShell(b,m.at("views")[i],layers[i]);
+        for (int i=0;i<3;++i) loadShell(b,m.at("views")[i],layers[i],!variant);
         shadow(layers[0].base,camera,points,tris);
         for (int i:{1,2}) layers[i].base.columns=layers[0].base.columns;
     }
@@ -676,6 +687,7 @@ struct YardSample::Data {
     }
 
     void compose(F& f,const Layer& base,int tick,int rotor,Response responseMode,bool solidCasters,Changes& dirty,Profile& profile,bool serial=false) {
+        if (rig.empty()) return; // Ruins have no running machinery.
         const int n=f.n;
         const auto expand=[](SDL_Rect& b,int x,int y) {
             if (!b.w) {b={x,y,1,1};return;}
@@ -907,7 +919,7 @@ struct YardSample::Data {
             }
             return;
         }
-        if (responseMode==Response::realtime) return;
+        if (responseMode==Response::realtime || base.patches.empty()) return;
         const auto lightingStart=SDL_GetTicksNS();
         const auto put=[&](int x,int y,SDL_Color light,const F::Socket& lamp) {
             if (x<0 || y<0 || x>=n || y>=n) return;
@@ -972,6 +984,51 @@ struct YardSample::Data {
         profile.lightNS=SDL_GetTicksNS()-lightingStart;
     }
 };
+
+// Only a complete, locked set can extend the four original frontal banks.
+// Decode on CPU before publishing. No I/O, waiting or texture work on a
+// simulation tick, a camera cut or a change of health.
+namespace {
+using Views=std::array<std::shared_ptr<YardSample::Data>,48>;
+Views views;
+Views loadViews(const std::filesystem::path& dir,const Study& study) {
+    Views result{};
+    if (!std::filesystem::exists(dir)) return result;
+    need(study.stations==approvedSites,"direction set requires the T01 cohort");
+    std::ifstream stream(dir/"catalog.txt",std::ios::binary|std::ios::ate);
+    need(stream && stream.tellg()>0 && stream.tellg()<8192,"missing or invalid direction catalog");
+    string text(std::size_t(stream.tellg()),' ');
+    need(bool(stream.seekg(0).read(text.data(),std::streamsize(text.size()))) &&
+         archiveDigest(text)=="ba5bde047ef09bc927aba3d1399da1a7d4c4b907a6770925db9317c2ea3a3040","wrong direction catalog");
+    std::istringstream list(text);
+    struct Entry {string key,sha;std::size_t size{};};
+    std::array<Entry,48> entries{};
+    for (int i=0;i<4;++i) for (int a=0;a<4;++a) for (int s=0;s<3;++s) {
+        if (!a && !s) continue;
+        auto& e=entries[12*i+4*s+a];
+        need(bool(list>>e.key>>e.size>>e.sha) && e.key==std::to_string(i)+"-"+std::to_string(a)+"-"+std::to_string(s),
+             "direction set order");
+    }
+    std::array<std::future<void>,4> workers;
+    for (int j=0;j<4;++j) workers[j]=std::async(std::launch::async,[&,j]{
+        for (int k=j;k<48;k+=4) if (k%12) {
+            const auto& e=entries[k];
+            const int i=k/12,s=k%12/4;
+            const Specimen spec{i?study.stations[i-1].asset:study.yard.asset,e.size,e.sha};
+            const Bank bank(dir/(e.key+".r1a"),&spec);
+            const auto& selection=bank.root.at("metadata").at("selection");
+            constexpr const char* states[]{"Normal","Damaged","Ruin"};
+            need(selection.at("degrees").integer()==(k%4)*90 && selection.at("state").value==states[s],"view identity");
+            result[k]=std::make_shared<YardSample::Data>(bank,i!=0 || s==2,true,s==2);
+        }
+    });
+    for (auto& worker:workers) worker.get();
+    return result;
+}
+}
+
+bool YardSample::expanded() {return bool(views[1]);}
+
 void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
     const Bank bank(path);
@@ -989,6 +1046,9 @@ void YardSample::mount(const std::filesystem::path& path) {
         }
     }
     // Publish only once every requested bank has passed integrity and readback.
+    auto nextViews=Relight::specialists?loadViews(path.parent_path()/"views",study):Views{};
+    views=std::move(nextViews);
+    if (expanded()) std::printf("R3 four directions, three states: 48 views ready\n");
     data=std::move(nextYard);
     buildings=std::move(nextSites);
     Relight::yardVersion=study.version;
@@ -1146,11 +1206,13 @@ struct YardSample::Transfers {
 #endif
 };
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
-    const auto& model=site<0?data:buildings.at(site);
+    const auto& model=view?views.at(12*(site+1)+view):(site<0?data:buildings.at(site));
+    need(bool(model),"unmounted view");
+    if (view>=8) {pose=rotor=0;response=Response::realtime;solidCasters=false;}
     last={};
     last.cacheBytes=model->cachedBytes+model->poseBytes;
-    if (site>=0) pose=model->doorKey.at(pose);
-    const auto name=string(Relight::yardVersion)+"/"+std::to_string(site)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
+    if (site>=0 && view<8) pose=model->doorKey.at(pose);
+    const auto name=string(Relight::yardVersion)+"/"+std::to_string(site)+"/"+std::to_string(view)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
     const auto& base=model->layers[tier];
     if (reference) {
@@ -1169,7 +1231,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
         }
         // Drawing and the depth survey can retain references across actors.
         // Never overwrite a pending pose or an active night mask.
-        if (i->image->n==base.base.n) {
+        if (i->view==view && i->image->n==base.base.n) {
             ++capacity;
             if (i->image.use_count()==1 && i->image->silhouette.use_count()<=1) reuse=i;
         }
@@ -1193,6 +1255,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
             refresh(f,base.base,prior,slot.changes);
         last.updateNS=SDL_GetTicksNS()-upload;
     }
+    slot.view=view;
     slot.used=submitted;
     frames.push_front(std::move(slot));
     std::size_t bytes=0;

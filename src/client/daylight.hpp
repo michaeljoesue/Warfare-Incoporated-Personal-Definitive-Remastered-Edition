@@ -28,7 +28,7 @@ struct DayLighting {
     std::array<float,3> direct,lunar;
     float exposure,desaturation,terrainSky;
 };
-DayLighting daylightAt(double phase,const RenderOptions&);
+DayLighting daylightAt(double phase,const RenderOptions&,bool snow=false);
 Atmosphere sky(double phase);
 Sun solarDirection(double phase);
 inline thread_local std::array<float,3> actorLight{1,1,1};

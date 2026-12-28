@@ -62,6 +62,7 @@ struct Relight {
         int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0,casters=0,prefetched=0,intervals=0,bounces=0,blends=0;
         // Subcounts identify accepted SITE emitters and directed socket fallbacks.
         int arcs=0,explicitArcs=0,steered=0;
+        int viewMask[4]{},previewFacing=-1;
         int studyYards=0,studyHalos=0,vents=0,rotor=-1,work=-1,previewKind=-1;
         float beacon=0,entrance=0;
         int station[3]{},turbine=-1,infantryDoor=-1,vehicleDoor=-1,factoryFan=-1,exhaust=0;

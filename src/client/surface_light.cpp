@@ -143,8 +143,9 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
     const float metal=orm.b/255.f;
-    const float rough=std::min(1.f,std::sqrt(sq(f.omit[1]?.72f:orm.g/255.f)+
+    float rough=std::min(1.f,std::sqrt(sq(f.omit[1]?.72f:orm.g/255.f)+
         .045f*f.lod[2]*unit(1.4f-(.61566f*ny+.78801f*nz))));
+    rough=std::sqrt(sq(rough)+.036f*metal*sq(1-rough)*f.sun.power);
     const float nv=unit(.61566f*ny+.78801f*nz);
     const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
     const float reflected[]{.74f,.86f,1};

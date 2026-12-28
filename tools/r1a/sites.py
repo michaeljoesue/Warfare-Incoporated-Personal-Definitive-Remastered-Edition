@@ -23,7 +23,7 @@ def glb(q):
   return np.frombuffer(raw,dtype,a['count']*n,28+size+v.get('byteOffset',0)+a.get('byteOffset',0)).reshape(-1,n)
  return model,get
 
-def mesh(i,role,w,sh):
+def mesh(i,role,w,sh,state="Normal",reference=None):
  xyz=[];norm=[];tri=[];objects=[];mats=[];finishes=[];tracks={'work':[],'fan':[]}
  def mat(rgb,rough,metal,paint=0):
   finishes.append(dict(rgb=list(map(float,rgb)),roughness=float(rough),metallic=float(metal),paint=float(paint),em=[0,0,0],group=0))
@@ -41,16 +41,23 @@ def mesh(i,role,w,sh):
  if i==1:
   a=doc(role('objects.Normal'))
   with np.load(role('moving.Normal')) as f,np.load(role('poses.Normal')) as g:
-   require(len(g['objects'])==1 and set(f['object'])==set(g['objects']) and len(g['matrices'])==60,'fan binding')
-   idx=obj(g['matrices'][:,0],'fan')
+   require(len(g['objects'])==(1 if state=='Normal' else 4) and set(f['object'])==set(g['objects']) and len(g['matrices'])==60,'fan binding')
+   require(len(set(g['objects']))==len(g['objects']),'duplicate rotor object')
    for m in a['materials']:
     require(m['id']==mat(m['rgb'],m['roughness'],m['metallic'],m['paint']),'material index')
-   add(idx,f['position'],f['normal'],f['material'],f['indices'])
+   owners=f['object']
+   faces=f['indices']
+   require(np.all(owners[faces]==owners[faces[:,0],None]),'split rotor triangle')
+   for part,identity in enumerate(g['objects']):
+    idx=obj(g['matrices'][:,part],'fan')
+    vertices=np.flatnonzero(owners==identity)
+    subset=faces[owners[faces[:,0]]==identity]
+    add(idx,f['position'][vertices],f['normal'][vertices],f['material'][vertices],np.searchsorted(vertices,subset))
  elif i==2:
   model,get=glb(role('exchange.Normal'))
   desc=doc(role('doors'));seq=desc['sequences']['1']
   require(len(seq)==126 and all(s['lead']==seq[15]['lead'] and s['follow']==0 for s in seq[15:22]),'door pause')
-  for leaf in desc['byState']['Normal']['slide']:
+  for leaf in desc['byState'][state]['slide']:
    node=model['nodes'][leaf['node']]
    require(node['name']==leaf['name'] and leaf['rest']==node['translation'] and not ('rotation' in node or 'scale' in node),'leaf binding')
    # dispatch samples 0-125 near, 126-251 far. Keep the opposite wing closed.
@@ -67,6 +74,7 @@ def mesh(i,role,w,sh):
     mid=mat(props['baseColorFactor'][:3],.52,.38)
     add(idx,p,n,np.full(len(p),mid),faces)
  else:
+  if reference is not None:sh=reference
   with np.load(role('moving.Normal')) as a:
    for k in range(84):
     pick=(sh['MaterialID']==k)&(sh['Coverage']>0)
@@ -75,7 +83,7 @@ def mesh(i,role,w,sh):
      mat([0,0,0],1,0);continue
     def value(key):return float(np.median(sh[key][pick].astype('f')))
     mat([value('BaseColor.'+c) for c in 'RGB'],value('ORM.G'),value('ORM.B'),value('Team'))
-   for group in doc(role('groups'))['Normal']:
+   for group in doc(role('groups'))[state]:
     k=group['prefix']+'_';poses=a[k+'pose']
     require(len(poses)==group['count'] and not a[k+'optic'].any(),'factory clip')
     idx=obj(T@poses[:,:3,:],'fan' if len(poses)==60 else 'work')
@@ -88,8 +96,8 @@ def mesh(i,role,w,sh):
    w.put(tag+'/matrices',np.stack([seq for _,seq in streams],axis=1).astype('<f4'))
  return dict(objects=list(range(len(tracks['work'])+len(tracks['fan']))),materials=finishes,work=[0,0,252,204][i],fan=i!=2)
 
-def surfaces(i,ix,role,sh,w,span,markers):
- size=ix['source'];view=ix['views'][0];p=np.array(view['blenderToSourcePixel'])
+def surfaces(i,ix,role,sh,w,span,markers,state='Normal',angle=0):
+ size=ix['source'];view=dict(ix['views'][angle],source=size);p=np.array(view['blenderToSourcePixel'])
  scale=np.linalg.norm(p[0,:3]);ax,ay=view['anchor'];unit=span/size
  right=p[0,:3]/scale;away=-p[1,:3]/scale;away[2]=0;away/=np.linalg.norm(away)
  basis=np.array([right,-away,[0.,0.,1.]])
@@ -126,15 +134,24 @@ def surfaces(i,ix,role,sh,w,span,markers):
  L=doc(role('lights'));time=doc(role('timeline'))
  warm=[1.,.52,.17];cool=[.27,.75,1.]
  emission=np.zeros_like(colors);group=np.zeros(mask.shape,'u1')
- if i==1:
+ facing=str(view['degrees'])
+ if state=='Ruin':
+  # Static debris casts from its own shell, with no functioning circuits.
+  pass
+ elif i==1:
   require(time['rotor']['rpm']==60 and time['rotor']['loop']==60 and not time['rotor']['powerRequired'],'fan speed')
-  for l in L['visible']['0/Normal']['static']:
+  for l in L['visible'][facing+'/'+state]['static']:
    g={'grid':1,'beacon':2,'powered':0,'frontCold':3,'rearCold':3}[l['group']]
    lamp(g,relative(view,l['xyz']),l['radius']*span/view['siteSpan'],l['color'],l['gain'],l['ground'])
-  for fx in doc(role('site'))['0']['fx']['normal']:
+  for fx in doc(role('site'))[facing]['fx'][state.lower()]:
    if fx['type']=='vent':vent(relative(view,fx['xyz']),fx['gain'])
   require(len(vents)==1,'single outlet')
   emission=rgb('Emission');group=sh['Lamp.ID'].astype('u1');group[group>=8]=3
+  if state=='Damaged':
+   # Only energise circuits surviving on this facade.
+   for code,k in [(8,'frontCold'),(9,'rearCold')]:
+    if not any(l['group']==k for l in L['visible'][facing+'/'+state]['static']):
+     emission[sh['Lamp.ID']==code]=0
  elif i==2:
   light=sh['Lamp.ID']>.5
   for name,q in L['world'].items():
@@ -142,14 +159,14 @@ def surfaces(i,ix,role,sh,w,span,markers):
    g=(8 if rear else 5) if reader else (9 if rear else 6) if header else 1
    color=([.09,.88,1.] if reader else warm if ('Tower' in name or header) else cool)
    point=yUp(q);socket=rel(point)
-   require(np.linalg.norm(np.array(socket[:2])/unit+view['anchor']-L['facings']['0'][name])<.1,'lantern aim')
+   require(np.linalg.norm(np.array(socket[:2])/unit+view['anchor']-L['facings'][facing][name])<.1,'lantern aim')
    lamp(g,socket,5.3 if reader else (13 if header else 11),color,1.1 if reader else .91,'StepLight' in name)
    # Retain luminous surfaces only on the measured fixture; room IDs also
    # include non-emitting wall faces. Light spread is evaluated by the game.
    dist=np.linalg.norm(pos-point,axis=2)
    zone=(light & (dist<(.31 if reader else .72))) | (dist<(.115 if reader else .10))
    emission[zone]=color;group[zone]=g
-  for key,row in doc(role('openings'))['Normal'].items():
+  for key,row in doc(role('openings'))[state].items():
    if not row[3]:continue
    socket=rel(yUp(row[:3]))
    if 'Observation' in key or 'Clerestory' in key:
@@ -164,7 +181,7 @@ def surfaces(i,ix,role,sh,w,span,markers):
   for value,g,color in [(2,10,cool),(3,10,cool),(4,8,cool),(5,9,cool),(6,11,warm),(7,11,warm),(8,1,warm),(9,0,warm),(11,0,warm),(13,12,warm)]:
    take=oid==value
    emission[take]=color;group[take]=g
-  for fixture in L['fixtures']['Normal']:
+  for fixture in L['fixtures'][state]:
    label=fixture['node'];point=rel(fixture['world'])
    if 'pool' in label:
     k=int(label[-1]);lamp(11,point,7,warm,.39);lamp(13+(k-1)%2,point,7,cool,.61)
@@ -172,13 +189,14 @@ def surfaces(i,ix,role,sh,w,span,markers):
    elif 'Sill' in label:lamp(12,point,7,warm,.82,True)
    elif 'Landing' in label or '42 /' in label or 'access light' in label:lamp(0,point,10,warm,.72)
    elif 'Inspection' in label:lamp(10,point,9,cool,.40)
-  require(set([4,5,6,7,13]).issubset(np.unique(oid)), 'factory optical groups')
-  lamp(12,rel(pos[oid==13].mean(0)),10,warm,1.1,True)
+  if not angle and state=='Normal':
+   require(set([4,5,6,7,13]).issubset(np.unique(oid)), 'factory optical groups')
+  if np.any(oid==13):lamp(12,rel(pos[oid==13].mean(0)),10,warm,1.1,True)
   fx=time['exhaust']
-  for q in fx['chimney']['Normal']:vent(rel(q),.42)
-  for q in fx['roof']['anchors'][0]:vent(rel(q),.085,True)
+  for q in fx['chimney'][state]:vent(rel(q),.42)
+  for q in fx['roof']['anchors'][int(state=='Damaged')]:vent(rel(q),.085,True)
   thresholds.append(rel(markers['thresholds'][0])[:2])
- require(0<len(lamps)<=32 and len(thresholds)==[0,0,2,1][i],'circuit count')
+ if state!='Ruin':require(0<len(lamps)<=32 and len(thresholds)==[0,0,2,1][i],'circuit count')
  def byte(a):return np.rint(np.clip(a,0,1)*255).astype('u1')
  for n in ix['lod']:
   alpha=area(mask,n)

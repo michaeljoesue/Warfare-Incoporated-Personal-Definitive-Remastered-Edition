@@ -834,14 +834,18 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (!scene) return false;
     // The placement ghost uses the same material and footprint as a placed
     // site, but cannot own a light, cast, door, particle or production state.
-    const bool modern=yardB && (!preview || specialists) && a.kind==hq && a.facing<=0 && a.alive() && 2*a.hp>=a.def().hp;
-    const int siteIndex=a.kind==generator?0:a.kind==hrc?1:a.kind==vts?2:-1;
-    const bool special=specialists && siteIndex>=0 && a.alive() && 2*a.hp>=a.def().hp &&
-                       (a.facing==0 || (a.kind==generator && a.facing<0));
-    if (!modern && !special && !scene->bank.mounted[a.kind]) return false;
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
     const int state=ruin?2:int(2*a.hp<a.def().hp);
+    const int siteIndex=a.kind==generator?0:a.kind==hrc?1:a.kind==vts?2:-1;
+    // A legacy factory has a different footprint/exit convention. Never
+    // project it into a modern gate by interpreting -1 as north.
+    const int facing=std::max(0,a.facing);
+    const int view=state*4+facing;
+    const bool supported=facing<4 && (!view || (specialists && YardSample::expanded()));
+    const bool modern=yardB && (!preview || specialists) && a.kind==hq && supported;
+    const bool special=specialists && siteIndex>=0 && supported && (a.facing>=0 || a.kind==generator);
+    if (!modern && !special && !scene->bank.mounted[a.kind]) return false;
     const double age=std::max(0.,w.ticks-a.born+double(v.subTick));
     const GeneratorClock clock(age);
     const int sample=options.on(R2::Rotors)?int(std::fmod(age,25.)*4.8+2e-6)%120:0;
@@ -869,7 +873,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     bool stalled=false;
     if (!ruin && a.kind!=hrc && a.kind!=vts) {
         gate[2]=night*GeneratorClock::beacon(clock.blink);
-        if (powered && (a.kind!=generator || !state) && clock.cool<GeneratorClock::coolPulse)
+        if (powered && (a.kind!=generator || !state || special) && clock.cool<GeneratorClock::coolPulse)
             gate[3]=doorPulse;
     }
     std::string pose="idle";
@@ -930,7 +934,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Power and work gates never enter the saved world or the geometry cache.
     int mechanism=0,rotor=0;
     bool activeHeader=false;
-    if (special) {
+    if (special && !ruin) {
         args.lod[3]=1;
         Counts ghostMetrics;
         auto& metrics=preview?ghostMetrics:scene->stats;
@@ -1001,7 +1005,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         }
     }
     const float zoom=v.scale();
-    const int tier=options.tier?options.tier-1:zoom>=2.11f?2:zoom>=1.21f?1:0;
+    // Software shades every source texel. For a 441 px wide yard at
+    // 300% choose the 512 tier until the display needs more samples.
+    // Explicit inspection tiers always show their full native resolution.
+    const bool nativeCPU=(special || modern) && !gpu() && zoom*v.screen.density<=3.f;
+    const int tier=options.tier?options.tier-1:zoom>=2.11f && !nativeCPU?2:zoom>=1.21f?1:0;
     const float blend=options.tier || !options.on(R2::Transition)?1.f:sat((zoom-(tier==2?2.11f:1.21f))/.28f);
     args.lod[1]=blend*blend*(3-2*blend);
     args.lod[2]=sat(.94f/std::max(.5f,zoom)-.23f);
@@ -1011,13 +1019,15 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                          a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
     auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};
     const bool study=modern || bool(studyFrame);
-    const bool hybrid=study && yardStudy==YardStudy::hybrid;
+    // Only the original front carries measured response patches. All
+    // other views light the current surface using their projected lamps.
+    const bool hybrid=study && !view && yardStudy==YardStudy::hybrid;
     auto& bank=studyFrame?*scene->study:scene->bank;
     auto get=[&](const std::string& action,const std::string& part,int quality) {
         if (special) {
             const auto start=SDL_GetTicksNS();
             auto& banked=scene->stations[siteIndex];
-            banked.site=siteIndex;
+            banked.site=siteIndex;banked.view=view;
             using Response=YardSample::Response;
             const bool solid=options.on(R2::Moving) && mode==LightMode::shadows && args.sun.power>0;
             auto image=banked.frame(quality,mechanism,rotor,activeHeader?Response::coldHeader:Response::realtime,solid);
@@ -1043,6 +1053,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 else if (!yardProbe.nearest) response=Response::continuous;
             }
             const bool solid=options.on(R2::Moving) && yardC && !yardProbe.oldShadow && mode==LightMode::shadows && args.sun.power>0;
+            scene->sample.view=view;
             auto rendered=scene->sample.frame(quality,workPose,sample%60,response,solid);
             scene->stats.poseNS+=SDL_GetTicksNS()-begin;
             const auto& timing=scene->sample.last;
@@ -1403,10 +1414,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     for (const auto& layer:front) if (!paint(layer)) ++scene->bank.errors;
     if (preview) {
         scene->fixtures.resize(first);
-        if (drew && (special || modern)) scene->stats.previewKind=a.kind;
+        if (drew && (special || modern)) {
+            scene->stats.previewKind=a.kind;
+            scene->stats.previewFacing=facing;
+        }
         return drew;
     }
     if (!ruin) scene->painted.insert(a.id);
+    if (special || modern) scene->stats.viewMask[siteIndex+1]|=1<<view;
     if (special) ++scene->stats.station[siteIndex];
     if (study) {
         ++scene->stats.studyYards;

@@ -35,6 +35,10 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
               "R3 twilight hue and saturation");
         lens::RenderOptions off;
         off.toggle(lens::RenderOptions::Grade);
+        const auto snow=lens::daylightAt(3,{},true);
+        check(snow.air.blue-snow.air.red < .5f*(night.air.blue-night.air.red) &&
+              snow.air.blue>snow.air.red && snow.moon.power==night.moon.power &&
+              lens::daylightAt(2,{},true).air.blue==dusk.air.blue,"R3 snow tint");
         auto raw=lens::daylightAt(3,off);
         check(raw.terrainSky==night.terrainSky && !raw.desaturation && !raw.exposure && raw.air.darkness==night.air.darkness &&
               raw.moon.power==night.moon.power && raw.air.red<night.air.red,"R3 grade isolation");
@@ -703,7 +707,9 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                   ghost.station[0]==placed.station[0] && ghost.station[1]==placed.station[1] &&
                   ghost.station[2]==placed.station[2],"R3 ghost missing or affected real sites");
             v.rotation=1;
-            check(render("placement-turn-"+std::to_string(k)).previewKind<0,"R3 wrong facing ghost");
+            const auto turned=render("placement-turn-"+std::to_string(k));
+            check(lens::YardSample::expanded()?turned.previewKind==k && turned.previewFacing==1:
+                  turned.previewKind<0,"R3 wrong facing ghost");
         }
         v.rotation=0;v.tool=-1;v.x=oldX;v.y=oldY;
         check(render("placement-restored").previewKind<0,"R3 ghost persisted after cancel");
@@ -794,11 +800,42 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         restore();
         auto* a=w.get(site==0?power:site==1?bar:works);
         a->facing=1;
-        check(!snapshot("rotated-"+std::to_string(site)).station[site],"wrong direction reused");
+        const auto side=snapshot("rotated-"+std::to_string(site));
+        check(side.viewMask[site+1]==(lens::YardSample::expanded()?2:0),"wrong direction reused");
         a->facing=0;a->hp=a->def().hp/3;
-        check(!snapshot("damaged-"+std::to_string(site)).station[site],"intact reused for damage");
+        const auto hit=snapshot("damaged-"+std::to_string(site));
+        check(hit.viewMask[site+1]==(lens::YardSample::expanded()?16:0),"intact reused for damage");
     }
     restore();
+    if (lens::YardSample::expanded() && SDL_getenv("WI_R3_MATRIX")) {
+        const int actors[]{yard,power,bar,works};
+        // Use the actual map damage command. An invalid turn or an old
+        // snapshot remaining on screen must fail even if it looks plausible.
+        for (int a=0;a<4;++a) for (int s=0;s<3;++s) {
+            restore();
+            for (auto id:actors) {
+                auto* actor=w.get(id);
+                actor->facing=a;
+                if (s==1) actor->hp=actor->def().hp/3;
+                if (s==2) {
+                    const int pos=actor->pos;
+                    actor->hp=1;v.tab=3;v.choose(lens::damage);v.apply(pos);v.clearTool();v.tab=0;
+                    check(!w.at(pos) && w.effects.back().facing==a,"wreck rotation");
+                }
+            }
+            for (int tier=1;tier<=3;++tier) {
+                f.review.options.tier=tier;
+                w.light={tier==2?3:1,0};
+                const auto c=snapshot("matrix-"+std::to_string(a)+"-"+std::to_string(s)+"-"+std::to_string(tier));
+                for (int mask:c.viewMask) check(mask==(1<<(4*s+a)),"wrong building view");
+                if (s==2) check(!c.arcs && !c.exhaust && !c.pools,"powered debris");
+            }
+        }
+        f.review.options={};
+        restore();
+        check(shown(snapshot("restored-views")),"lost front view");
+        std::printf("R3 matrix all four sites x 12 views x 3 tiers OK\n");
+    }
     for (int n:{2,18,27,60,76,120}) {
         const double t=n/4.8;
         w.ticks=int(t);v.subTick=float(t-w.ticks);
