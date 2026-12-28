@@ -1,4 +1,4 @@
-"""Build the 44 additional views for the locked four-site T01 edition."""
+"""Build the 44 additional views for the locked four-site editions."""
 import argparse
 import json
 from pathlib import Path
@@ -53,6 +53,8 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
     def role(key):
         return source(ix['roles'][key.replace('.Normal', '.' + state)])
 
+    def actual(key):
+        return source(ix['roles'][key])
     view = dict(ix['views'][angle], source=ix['source'])
     a = spec['angles'][angle]
     require(a['degrees'] == view['degrees'] == angle*90, 'view order')
@@ -93,7 +95,7 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
                 # Resolve its finish from the locked full frontal swatch.
                 reference = shell_at(ix['views'][0]['layers'][state]) if i == 3 else None
                 metadata['mesh'] = mesh(i, role, w, shell, state, reference)
-            sockets = surfaces(i, ix, role, shell, w, a['worldSpan'], markers, state, angle)
+            sockets = surfaces(i, ix, actual, shell, w, a['worldSpan'], markers, state, angle)
             metadata['rig'] = sockets
         effects = []
         if i < 2:
@@ -113,6 +115,12 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
                     xy = (proj[:,:3] @ row[:3] + proj[:,3] - view['anchor']) * unit
                     z = row[2] * np.linalg.norm(proj[0,:3]) * unit
                     effects.append(dict(kind=kind, point=[*xy, z], gain=row[3] if kind==2 else .65))
+        if ix['asset'].endswith('-T04'):
+            from integration import destruction, returns
+            if i == 0:
+                returns(w,ix,actual,state,angle)
+            if i>=2 and state=='Ruin':
+                effects.extend(destruction(doc(role('timeline'))['particles'],view,a['worldSpan']))
         metadata['effects'] = effects
         w.finish(metadata)
     readback(target/'yard.r1a', record, i, angle, state)
@@ -123,10 +131,11 @@ def build(root, lock, output, review="ACME-4-Review.html"):
             'new output outside masters required')
     records = doc(lock)
     items = records['buildings']
-    require(site_editions(items) == ('T01',)*4, 'unsupported edition')
+    editions = site_editions(items)
+    require(editions in (('T01',)*4,('T04',)*4), 'unsupported edition')
     page = file_under(root, review)
     require(digest(page) == records['reviewSha256'], 'review changed')
-    active = select(read(page), ['T01']*4)
+    active = select(read(page), list(editions))
     output.mkdir()
     rows = []
     for i, (item, record) in enumerate(zip(active, items, strict=True)):

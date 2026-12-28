@@ -148,12 +148,16 @@ float4 soil(float2 uv) {
 }
 // A disabled circuit contributes zero even when a neighbouring texel is
 // live. Decode and gate each tap before interpolating linear radiance.
-float3 emissionAt(int2 pos) {
+float4 emissionAt(int2 pos) {
     float4 e=atlas.Load(int3(pos,0));
     uint group=min(31u,(uint)round(e.a*255));
-    return e.rgb*e.rgb*gates[group/4][group%4];
+    if (group==31u && gates[7].w<0) {
+        float day=saturate(sun.w);
+        return float4(0,0,0,lerp(e.b,lerp(e.r,e.g,day),saturate(day*4.)));
+    }
+    return float4(e.rgb*e.rgb*gates[group/4][group%4],0.);
 }
-void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
+void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float4 glow) {
     float2 pos=clamp(q,.5,side-.5);
     float2 texel=.5/float2(max(crop.z,coarse.z),crop.w+coarse.w);
     float2 a=pos+float2(0,top);
@@ -170,7 +174,7 @@ void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out fl
     }
     float3 e=atlas.SampleLevel(linearClamp,(a+side)*texel,0).rgb;
     uint g=min(31u,(uint)round(atlas.Load(int3(int2(a+side),0)).a*255));
-    glow=e*e*gates[g/4][g%4];
+    glow=(g==31u && gates[7].w<0)?emissionAt(int2(a+side)):float4(e*e*gates[g/4][g%4],0.);
 }
 // SDL's shipped DXIL is cross-compiled. Its vertex outputs are TEXCOORD0
 // (float4 colour) and TEXCOORD1 (float2 UV), regardless of HLSL source names.
@@ -180,11 +184,11 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float2 local=uv*2*float2(max(crop.z,coarse.z),crop.w+coarse.w);
     float2 tc=(local+crop.xy)*.5/layout.x;
     float4 paint,normalH,orm;
-    float3 emit;
+    float4 emit;
     layerAt(local,crop.zw,0,paint,normalH,orm,emit);
     if(lod.x>0) {
         float4 baseB,nhB,propsB;
-        float3 glowB;
+        float4 glowB;
         float2 lower=tc*2*lod.x-coarse.xy;
         layerAt(lower,coarse.zw,2*crop.w,baseB,nhB,propsB,glowB);
         if (any(lower<0) || any(lower>=coarse.zw)) baseB.a=0;
@@ -219,6 +223,7 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 hdr=(diffuse+reflection)*(.12+.88*orm.r)*sky.rgb+sky.w;
     hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*direct.rgb;
     if (moon.w>0.) hdr+=moon.w*lunar.rgb*lightResponse(n,v,moon.xyz,albedo,orm.g,orm.b);
+    hdr=lerp(hdr,luma(hdr)*(.24+1.48*team.rgb),emit.a);
     hdr=gradeField(hdr);
     [loop] for(int i=0;i<34;++i) {
         if(radiance[i].w<=0) break;
@@ -238,6 +243,6 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
         if(gain>0 && radiance[i].w>0 && dot(n,delta)>0)
             hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
     }
-    hdr+=emit*2.5*(1.-grade.x);
+    hdr+=emit.rgb*2.5*(1.-grade.x);
     return float4(film(hdr),paint.a)*vertex;
 }

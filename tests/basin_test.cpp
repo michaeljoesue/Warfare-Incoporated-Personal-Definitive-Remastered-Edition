@@ -245,6 +245,27 @@ void rotatedFactories() {
         check(!w.ore[bay],"active apron remains clear of ore");
         resume(w,1);
         check(w.paint(neighbour,0),"ore cleanup");
+        {
+            auto test=w;
+            auto& actor=*test.get(id);
+            check(!test.order(id,unit) && actor.roomLevel(test.ticks)==0,"first order light");
+            run(test,2);
+            const double level=actor.roomLevel(test.ticks);
+            check(level>.34 && level<.36 && encode(test).starts_with("BASIN-15 "),"production rise");
+            resume(test,6);
+            check(test.cancel(id) && std::abs(actor.roomLevel(test.ticks)-level)<.001,"cancel from current level");
+            run(test,1);
+            const double fall=actor.roomLevel(test.ticks);
+            check(fall>0 && fall<level,"gradual cancellation");
+            resume(test,6);
+            check(!test.order(id,unit) && std::abs(actor.roomLevel(test.ticks)-fall)<.001,"resume from current level");
+            run(test,5);
+            check(actor.roomLevel(test.ticks)==1 && encode(test).starts_with("BASIN-14 "),"settled production");
+            actor.dispatch=actor.cycleTicks();
+            check(actor.roomLevel(test.ticks)==1,"queued dispatch");
+            actor.n=0;
+            check(actor.roomLevel(test.ticks)<.08,"last dispatch");
+        }
         check(!w.order(id,unit) && !w.order(id,unit),"two orders");
         w.team[0].credits=cost(unit);
         run(w,duration(unit));

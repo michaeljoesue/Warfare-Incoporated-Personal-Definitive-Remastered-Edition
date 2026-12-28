@@ -866,6 +866,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const Uint32 color=factionColor[w.banner[a.side]];
     for (int i=0;i<3;++i) args.team[i]=float((color>>(16-i*8))&255)/255;
     const float night=scene->night;
+    const bool current=(special || modern) && std::string_view(yardVersion)=="T04";
     auto& gate=args.gates;
     gate[0]=powered?1.f:0.f;
     gate[1]=powered?night:0;
@@ -948,6 +949,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             const bool release=bc.frame>=bc.last;
             const auto exits=apron(hrc,a.pos,a.facing);
             int lane=0;
+            if (current && !release) lane=a.n?std::max(0,w.productionLane(a)):a.fadingLane;
             if (release) {
                 if (a.recruit>=0) lane=std::max(0,w.dispatchLane(a));
                 else {
@@ -977,6 +979,22 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             gate[8]=lane?reader:.09f;
             gate[6]=powered && bc.frame>=0 && (!lane || a.n)?1.f:0.f;
             gate[9]=powered && lane?1.f:0.f;
+            if (current) {
+                const float level=powered?float(a.roomLevel(w.ticks,v.subTick)):0.f;
+                const float room=level*(.48f+.70f*night);
+                // The paid exit stays lit while the next recruit starts work.
+                const int next=a.n?std::max(0,w.productionLane(a)):lane;
+                gate[6]=(!lane || (release && a.n && !next))?room:0.f;
+                gate[9]=(lane || (release && a.n && next))?room:0.f;
+                const float opening=release && powered?float(Actor::eased(mechanism%126,6)*
+                    (1.-Actor::eased(mechanism%126-102,23))):0.f;
+                gate[19]=lane?0.f:opening;
+                gate[20]=lane?opening:0.f;
+                gate[17]=powered?1.f-gate[19]:0.f;
+                gate[18]=powered?1.f-gate[20]:0.f;
+                gate[5]*=.92f-.405f*night;
+                gate[8]*=.92f-.405f*night;
+            }
             metrics.infantryDoor=mechanism;
             metrics.reader=reader;metrics.room=std::max(gate[6],gate[9]);
         } else {
@@ -1000,7 +1018,22 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             const float fade=release && !a.n?sat((204-mechanism)/22.f):1.f;
             gate[13]=powered && activeHeader?fade*(release?1.f:.15f+.85f*alternate):0.f;
             gate[14]=powered && activeHeader?fade*(release?1.f:1.f-.85f*alternate):0.f;
+            if (current) {
+                const float level=powered?float(a.roomLevel(w.ticks,v.subTick)):0.f;
+                const float open=release?float(Actor::eased(mechanism,15)*(1.-Actor::eased(mechanism-183,20))):0.f;
+                // Emergency supply belongs to the jamb and inset floor strip only.
+                gate[10]=(release?1.f:a.n?.09f+.78f*alternate:.09f)*(.62f+.38f*night);
+                gate[12]=open*(.66f+.86f*night);
+                gate[15]=level*(.48f+.70f*night);
+                gate[16]=powered?open:0.f;
+                const float following=release && a.n?float(Actor::eased(mechanism-182,21)):0.f;
+                const float both=release?1.f-following:0.f;
+                gate[13]=level*std::lerp(.15f+.85f*alternate,1.f,both);
+                gate[14]=level*std::lerp(1.f-.85f*alternate,1.f,both);
+                gate[11]=powered && !activeHeader?1.f:0.f;
+            }
             metrics.vehicleDoor=mechanism;metrics.factoryFan=rotor;
+            metrics.roof=gate[15];metrics.jamb=gate[10];metrics.feet=gate[0];
             metrics.sill=gate[12];metrics.headerA=gate[13];metrics.headerB=gate[14];
         }
     }
@@ -1122,12 +1155,16 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (a.kind==hrc) {
         if (!options.on(R2::Reader)) gate[5]=gate[8]=0;
         if (!options.on(R2::Hall)) gate[6]=gate[9]=0;
+        if (current && !options.on(R2::Task)) gate[17]=gate[18]=gate[19]=gate[20]=0;
     }
     if (a.kind==vts) {
+        if (current && !options.on(R2::Factory)) gate[15]=gate[16]=0;
         if (!options.on(R2::Factory)) gate[8]=gate[9]=gate[11]=gate[13]=gate[14]=0;
         if (!options.on(R2::Sill)) gate[10]=gate[12]=0;
     }
     if (!options.on(R2::Lights)) std::fill_n(gate,32,0.f);
+    // Reserved for T04 first-bounce data. It is not a powered lamp.
+    if (current && a.kind==hq) gate[31]=-1.f;
     const float cx=x+a.def().w*16+frame->shiftX,cy=y+a.def().h*16+frame->shiftY;
     if (scene->surveying) {
         const auto base=v.base();
@@ -1158,7 +1195,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             } else if (modern && fx.type==1) ++scene->stats.vents;
             else if ((fx.type==0 || fx.type==1) && (!powered || (a.kind!=generator && !gate[7]))) return;
             if ((fx.type==2 || fx.type==3) && !state) return;
-            if (fx.type==3 && !powered && special && factory(a.kind)) return;
+            if (fx.type==3 && !powered && (modern || special)) return;
+            if (fx.type==3) ++scene->stats.liveSparks;
             if (fx.type==2) fx.gain*=sat(1.5f-2.f*a.hp/a.def().hp);
             if (fx.type==5) {
                 if (fade>=1) return;
@@ -1284,7 +1322,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         if (std::abs(cx-v.base().x-b.x)<b.radius+frame->span*.5f &&
             std::abs(cy-v.base().y-b.y)<b.radius+frame->span*.5f) add(b);
     }
+    int neighborLimit=34;
+    if (current) for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
+        for (const auto& light:layer->sockets) if (light.gain*gate[light.group]>0) --neighborLimit;
     if (!preview && options.on(R2::Neighbours)) for (const auto& source:scene->lamps) {
+        // Reserve capacity for the building's own active fixtures, including the rear windows.
+        if (current && used>=neighborLimit) break;
         if (source.owner==a.id || used>=6) continue;
         auto light=source.beam;
         const float x0=cx-v.base().x,y0=cy-v.base().y;
@@ -1306,13 +1349,15 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         b.radius=clearance(v,b.x,b.y,b.radius);
         const int code=special || socket.group<8?socket.group:frame->circuits[socket.group-8].trigger;
         const bool dorm=special && a.kind==hrc && (code==6 || code==9);
-        const bool header=special && a.kind==vts && (code==11 || code==13 || code==14);
+        const bool header=(special && a.kind==vts && (code==11 || code==13 || code==14)) ||
+                          (current && a.kind==hrc && code>=17 && code<=20);
+        const bool pilot=current && a.kind==vts && (code==8 || code==9);
         const bool sill=special && a.kind==vts && code==12;
         // Near-field bounce is evaluated on the owner's surface only. Keep
         // the spill radius, fog clipping and the actual supply gates intact.
         // Door lights already have an emitting surface. Give nearby
         // receivers a short diffuse bounce instead of another lens.
-        const float response=dorm?-.40f:header?-.29f:sill?-.24f:
+        const float response=pilot?.58f:dorm?-.40f:header?-.29f:sill?-.24f:
                              code==2?.58f:code==3?.66f:code==4?.28f:0.f;
         const bool authored=code==2 || code==3 || code==4;
         if (!preview && (study || special) && (code==2 || code==4) && b.radius>0) {
@@ -1330,7 +1375,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         // Cold entrance lamps are material-only. Never put them in the
         // lens or ground lists. The hybrid bank stores the three isolated
         // owner responses in emission slots 2/3/4, before film mapping.
-        if (dorm || header || sill || (special && code==1 && (a.kind==hrc || a.kind==vts))) {
+        if (pilot || dorm || header || sill || (special && code==1 && (a.kind==hrc || a.kind==vts))) {
             auto local=b;
             local.radius=clearance(v,b.x,b.y,socket.radius*(1.f+night*(header?1.7f:.46f)));
             local.gain*=1.f+night*(dorm?.24f:header?.36f:.5f);

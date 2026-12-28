@@ -962,6 +962,39 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     check(w.cancel(bar) && w.cancel(works),"cancel orders");
     const auto cancelled=snapshot("cancel");
     check(!cancelled.room && std::abs(cancelled.reader-.09f)<.001f,"cancel reader");
+    if (std::string_view(lens::Relight::yardVersion)=="T04") {
+        for (int angle=0;angle<4;++angle) for (int damage=0;damage<2;++damage) {
+            restore();
+            for (const int id:{yard,power,bar,works}) {
+                auto& actor=*w.get(id);
+                actor.facing=angle;
+                if (damage) actor.hp=actor.def().hp/3;
+            }
+            const auto label="handoff-"+std::to_string(angle)+"-"+std::to_string(damage);
+            auto steady=snapshot(label+"-idle");
+            check(!steady.room && !steady.roof && !steady.sill && steady.feet && steady.jamb>0,"standby circuits");
+            if (damage) check(steady.liveSparks==8,"damaged sparks not bound to all four sites");
+            check(!w.order(bar,b::guard) && !w.order(works,b::eagle),"handoff order");
+            auto start=snapshot(label+"-start");
+            check(!start.room && !start.roof && !start.sill,"first order flash");
+            w.step();w.step();
+            auto mid=snapshot(label+"-rise");
+            check(mid.room>0 && mid.roof>0 && mid.roof<.6f && !mid.sill,"smooth rise");
+            check(w.cancel(bar) && w.cancel(works),"partial order cancel");
+            w.step();
+            auto fall=snapshot(label+"-fall");
+            check(fall.room>0 && fall.room<mid.room && fall.roof>0 && fall.roof<mid.roof,"cancel from live light");
+            for (int i=0;i<3;++i) w.step();
+            auto end=snapshot(label+"-end");
+            check(!end.room && !end.roof && !end.sill && end.feet,"end of cancellation");
+            demand();
+            auto outage=snapshot(label+"-cut");
+            check(!outage.liveSparks && !outage.feet && outage.jamb>0 && !outage.sill && outage.exhaust>0,
+                  "independent emergency supplies");
+        }
+        restore();
+        std::printf("T04 production, cancel, damage and emergency circuits OK\n");
+    }
     const int configurations=lens::YardSample::expanded() && SDL_getenv("WI_R3_DOORS")?8:1;
     for (int config=0;config<configurations;++config) for (int kind:{b::hrc,b::vts}) {
         const bool infantry=kind==b::hrc;

@@ -109,7 +109,7 @@ def inspect(directory, lock=None, core_only=False):
     primary, reference = [directory/(n+".r1a") for n in ("yard", "reference")]
     with Bank(primary) as bank, (nullcontext() if core_only else Bank(reference, yard=bank)) as ref:
         m = bank.meta
-        require(m["asset"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01") and m["selection"] == {"degrees":0,"state":"Normal"}
+        require(m["asset"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04") and m["selection"] == {"degrees":0,"state":"Normal"}
                 and m["body"] == [4,4] and m["grid"] == 32 and m["pitch"] == 52, "wrong input")
         if lock:
             frozen = json.loads(lock.read_text("utf-8-sig"))

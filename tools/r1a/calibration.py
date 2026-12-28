@@ -27,15 +27,15 @@ def digest(value):
 def yard_release(value):
     versions = section("yardBundles")
     matches = [name for name, expected in versions.items() if digest(expected) == value]
-    require(len(matches) == 1 and matches[0] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01"),
+    require(len(matches) == 1 and matches[0] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04"),
             "wrong specimen")
     return matches[0]
 
 
 def proxy_size(version, table, previous, mesh):
     # The current study has its own explicit approval. Never fall back to an older pin.
-    config = section("yardProxyT01" if version == "ConstructionYard-T01" else "yardProxy")
-    require(version in ("ConstructionYard-T71", "ConstructionYard-T01") and config.get("version") == version
+    config = section("yardProxyT04" if version=="ConstructionYard-T04" else "yardProxyT01" if version == "ConstructionYard-T01" else "yardProxy")
+    require(version in ("ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04") and config.get("version") == version
             and all(digest(config.get(k)) == v for k, v in
                     (("table", table), ("previous", previous), ("mesh", mesh))),
             "unknown occlusion binding")

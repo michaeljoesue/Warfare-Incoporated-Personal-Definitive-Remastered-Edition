@@ -191,6 +191,13 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
     }
     light(f.sun.x,f.sun.y,f.sun.z,direct,f.direct);
     if (f.moon.power>0) light(f.moon.x,f.moon.y,f.moon.z,f.moon.power,f.lunar);
+    // The first-bounce mask is a reflectance fraction, not a self-lit surface.
+    if (em.a==31 && f.gates[31]<0) {
+        const float day=unit(f.sun.power);
+        const float weight=std::lerp(em.b/255.f,std::lerp(em.r/255.f,em.g/255.f,day),unit(day*4));
+        const float gray=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
+        for (int c=0;c<3;++c) rgb[c]=std::lerp(rgb[c],gray*(.24f+1.48f*f.team[c]),weight);
+    }
     const float luminance=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
     for (float& c:rgb) c=std::max(0.f,std::lerp(c,luminance,f.grade[3])*(1+f.grade[2]));
     for (int k=0;k<lights.count;++k) {
@@ -211,7 +218,7 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
         const float inv=1/std::sqrt(d2);
         light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
     }
-    const float gain=2.5f*f.gates[em.a]*(1-f.grade[0]);
+    const float gain=em.a==31 && f.gates[31]<0?0.f:2.5f*f.gates[em.a]*(1-f.grade[0]);
     rgb[0]+=gain*sq(em.r/255.f);rgb[1]+=gain*sq(em.g/255.f);rgb[2]+=gain*sq(em.b/255.f);
     return {film(rgb[0]),film(rgb[1]),film(rgb[2]),p->a};
 }

@@ -46,6 +46,11 @@ constexpr Specimen approvedSites[]{
     {"Barracks-T01",2167510,"70e8bd1a202fa7de7afe0b7202e94963ae19a37f301424f9013b147ce1292df9"},
     {"WarFactory-T01",5228513,"183ca0c1e8f1c6295b3788ee8ca3af877e35b211845939f0e5a3bc23ea4a4b15"}
 };
+constexpr Specimen integratedSites[]{
+    {"Generator-T04",1555052,"b5f036b249569260fb8f376acbaca2ed184c1f02cfb58d03dae7ba96ebed58d7"},
+    {"Barracks-T04",2167673,"3c4e8d04921f00781306816e444892be7951084bd9851966af33b6b91c353f94"},
+    {"WarFactory-T04",5308401,"e685c23b6c6bcb77bf1eb978ef01e71ca2dc3d935b9f2ae3a1122daad6d37a90"}
+};
 struct Study {
     Specimen yard;
     const char* version;
@@ -53,6 +58,7 @@ struct Study {
     const char* versions;
 };
 constexpr Study studies[]{
+    {{"ConstructionYard-T04",43637854,"652aa1ad463a2d97d4653a09cdfd6739e029050b3ce89e105e269803811946de"},"T04",integratedSites,"T04 T04 T04 T04"},
     {{"ConstructionYard-T69",41084167,"70a0fa4172b89f0f4772ec2e39b5077104b84dedef00475f0afeda9b973bc2d9"},"T69",nullptr,""},
     {{"ConstructionYard-T71",43352417,"0063d5dbf084f7e031ac07e009fa7c1bc2b1ab0274f315f768532be97a2a0335"},"T71",sites,"T71 T69 T65 T34"},
     {{"ConstructionYard-T01",43516767,"34dbffd32ec7c67c0ccc6b26bc11cc84f8a11ef79876bab5731723ae52d685bd"},"T01",approvedSites,"T01 T01 T01 T01"}
@@ -534,6 +540,21 @@ struct YardSample::Data {
         if (origin.group==4) need(origin.gain>0 && !patch.points.empty(),"empty weld calibration");
     }
 
+    static void bindReturn(const Bank& b,F& f) {
+        const int n=f.n;
+        const auto key=std::to_string(n)+"/return";
+        if (!b.root.at("arrays").fields.contains(key)) return;
+        const auto band=b.read<SDL_Color>(key,"|u1");
+        need(band.size()==std::size_t(n*n),"first bounce extent");
+        for (int i=0;i<n*n;++i) {
+            const int j=i+(i/n)*n;
+            auto& e=f.atlas[j+2*n*n+n];
+            if (!f.atlas[j].a || e.a || e.r || e.g || e.b) continue;
+            const auto p=band[i];
+            if (p.r || p.g || p.b || p.a)
+                e={Uint8((int(p.r)+p.b+1)/2),p.g,p.a,31};
+        }
+    }
     void loadShell(const Bank& b,const Node& view,Layer& layer,bool authored) {
         auto& f=layer.base;
         f.n=view.at("size").integer();
@@ -559,6 +580,7 @@ struct YardSample::Data {
             f.atlas[j+2*n*n]={byte(half(sky[i])),byte(half(rough[i])),byte(half(metal[i])),byte(half(team[i]))};
             f.atlas[j+2*n*n+n]=rgb({half(er[i]),half(eg[i]),half(eb[i])},group[i]);
         }
+        bindReturn(b,f);
         const auto& rigData=b.root.at("metadata").at("rig");
         for (const auto& s:rigData.at("static").elements) f.sockets.push_back(Lamp(s).s);
         for (const auto& vent:rigData.at("vents").elements) {
@@ -594,7 +616,15 @@ struct YardSample::Data {
             const auto stem=std::to_string(n);
             f.atlas=b.read<SDL_Color>(stem+"/atlas","|u1");
             need(f.atlas.size()==std::size_t(4*n*n),"atlas extent");
-            if (cells==4) {
+            if (debris) bindReturn(b,f);
+            if (!debris && cells==4 && b.root.at("arrays").fields.contains(stem+"/header")) {
+                const auto groups=b.read<Uint8>(stem+"/header","|u1",n);
+                for (int j=0;j<n*n;++j) {
+                    const bool header=f.atlas[j+(j/n)*n+2*n*n+n].a==11;
+                    need(header ? (groups[j]==13 || groups[j]==14) : groups[j]==0,"header source");
+                    if (header) layer.header.emplace_back(j,groups[j]);
+                }
+            } else if (cells==4) {
                 // Restore the original warm lenses when a job finishes.
                 // Split the four header positions along the projected rail.
                 int left=n,right=0;
@@ -993,13 +1023,14 @@ using Views=std::array<std::shared_ptr<YardSample::Data>,48>;
 Views views;
 Views loadViews(const std::filesystem::path& dir,const Study& study) {
     Views result{};
-    if (!std::filesystem::exists(dir)) return result;
-    need(study.stations==approvedSites,"direction set requires the T01 cohort");
+    const bool current=study.stations==integratedSites;
+    if (!current && !std::filesystem::exists(dir)) return result;
+    need(current || study.stations==approvedSites,"unapproved direction set");
     std::ifstream stream(dir/"catalog.txt",std::ios::binary|std::ios::ate);
     need(stream && stream.tellg()>0 && stream.tellg()<8192,"missing or invalid direction catalog");
     string text(std::size_t(stream.tellg()),' ');
     need(bool(stream.seekg(0).read(text.data(),std::streamsize(text.size()))) &&
-         archiveDigest(text)=="bb7c70ddfc61b3c1b72219fd4240fd0c4635702f34fe01d8ed3d94c10c9b7ac6","wrong direction catalog");
+         archiveDigest(text)==(current?"2c8007754213c176a14e6f15dc88c6a0f29f762346c0917446ef3943d37e75b2":"bb7c70ddfc61b3c1b72219fd4240fd0c4635702f34fe01d8ed3d94c10c9b7ac6"),"wrong direction catalog");
     std::istringstream list(text);
     struct Entry {string key,sha;std::size_t size{};};
     std::array<Entry,48> entries{};

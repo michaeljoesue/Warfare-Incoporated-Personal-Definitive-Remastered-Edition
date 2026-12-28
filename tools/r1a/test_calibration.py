@@ -125,9 +125,9 @@ class ProfileTests(unittest.TestCase):
             return [dict(building=n+"-"+v) for n,v in zip(labels,versions)]
         legacy = ("T71", "T69", "T65", "T34")
         current = ("T01",)*4
-        for editions in (current,legacy):
+        for editions in (current,legacy,("T04",)*4):
             self.assertEqual(site_editions(group(editions)), editions)
-        for versions in (current[:2], ("T01",)+legacy[1:], ("T02",)*4):
+        for versions in (current[:2], ("T04",)+current[1:], ("T01",)+legacy[1:], ("T02",)*4):
             with self.assertRaisesRegex(ValueError,"mixed"):
                 site_editions(group(versions))
         with self.assertRaises(ValueError):
@@ -158,6 +158,26 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(checked_files(self.path.parent / "mock-FINAL"))
         self.assertEqual(list(checked_files(self.path.parent)), [self.path])
+
+
+class TransferChecks(unittest.TestCase):
+    def test_first_bounce_and_glass_are_not_paint(self):
+        from integration import glass
+        props = dict(roughnessFactor=.25,metallicFactor=.02)
+        self.assertEqual(glass(dict(name="a.DoorPane.b",pbrMetallicRoughness=props)), (.25,.02))
+        self.assertEqual(glass(dict(name="a.Handle.b",pbrMetallicRoughness={})), (.52,.38))
+
+    def test_debris_is_not_a_single_fallback_at_the_origin(self):
+        from integration import destruction
+        view=dict(source=64,anchor=[32,32],blenderToSourcePixel=[[2,0,0,32],[0,2,0,32]])
+        sample=dict(space="Blender XYZ", destructionTrigger="destroyed once",
+                    destruction=[[x,0,1,.5] for x in range(4)])
+        items=destruction(sample,view,32)
+        self.assertEqual([i["point"][0] for i in items],[0,1,2,3])
+        self.assertTrue(all(i["kind"]==6 for i in items))
+        sample["destruction"][0]=sample["destruction"][1]
+        with self.assertRaises(ValueError):
+            destruction(sample,view,32)
 
 
 if __name__ == "__main__":

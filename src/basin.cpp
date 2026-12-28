@@ -205,6 +205,7 @@ const char* World::order(int id,int k,int pos) {
     if (const auto err=requirement(a->side,k)) return err;
     if (a->n>=(factory(a->kind)?queueMax:1)) return "QUEUE FULL";
     if (a->kind==hq) a->enabled=1;
+    if (!a->n) a->changeRoom(ticks);
     a->queue[a->n++]=k;
     if (factory(a->kind)) a->last=k;
     return nullptr;
@@ -223,6 +224,7 @@ bool World::cancel(int id) {
     if (a->kind==hq && a->enabled && a->work<duration(a->queue[0])*100) { a->enabled=0; return true; }
     if (a->n>1) { a->queue[--a->n]=0; return true; }
     book(a->side,a->paid,true);
+    a->changeRoom(ticks,productionLane(*a));
     if (a->kind==vts && a->facing>=0 && a->work) a->cancelTick=ticks;
     finish(*a);
     a->enabled=1;
@@ -240,6 +242,7 @@ int World::hold(int side,int k) {
         b.queue[--b.n]=0; b.repeat=-1; return 2;
     }
     for (auto& b:all) if (making(b) && b.queue[0]==k) {
+        if (b.n==1) b.changeRoom(ticks,productionLane(b));
         if (b.kind==vts && b.facing>=0 && b.work) b.cancelTick=ticks;
         book(side,b.paid,true); finish(b); b.enabled=1; b.repeat=-1; return 2;
     }
@@ -293,7 +296,7 @@ void World::retire(Actor& a,bool take,int owner) {
         b.home=b.service=b.ticket=0;
     }
     if (take) {
-        a.dispatch=0; a.recruit=-1; a.yard={}; a.cancelTick=-1;
+        a.dispatch=0; a.recruit=-1; a.yard={}; a.cancelTick=a.lightTick=-1; a.lightFrom=a.fadingLane=0;
         a.side=owner; a.repair=a.n=a.paid=a.work=a.freeMiner=0; a.enabled=1;
         a.queue={}; a.repeat=a.last=a.rally=-1; stop(a);
         ++team[owner].captured; ++team[prev].lost; ++team[owner].kills; signal(a,taken);
@@ -463,6 +466,10 @@ void World::produce(Actor& a,Rules rules) {
     if (a.freeMiner && release(a,bullpup)) a.freeMiner=0;
     // A paid recruit is independent of the next job. Finish the door
     // motion even during a power loss, research or cancellation of the tail.
+    if (a.lightTick>=0 && ticks-a.lightTick>=(a.n?5:4)) {
+        a.lightTick=-1;
+        a.lightFrom=a.fadingLane=0;
+    }
     if (a.cancelTick>=0 && ticks-a.cancelTick>=4) a.cancelTick=-1;
     if (a.dispatch) {
         if (a.recruit>=0 && a.dispatch>=a.openAt()) {
@@ -512,6 +519,7 @@ void World::produce(Actor& a,Rules rules) {
         if (++a.work<time) return;
     }
     if (a.kind==hrc || (a.kind==vts && a.facing>=0)) {
+        a.lightTick=-1; a.lightFrom=a.fadingLane=0;
         a.dispatch=1; a.recruit=k;
     } else if (!release(a,k,rules)) return;
     finish(a);
