@@ -192,7 +192,6 @@ int HdLibrary::length(int code) const {
     return it==strips.end()?0:int(it->second.pictures[0].size());
 }
 SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon) {
-    if (icon && p.ready[livery]) return p.ready[livery].get();
     // Window pixels per logical pixel. A resize remakes what is on screen.
     SDL_FRect view{};
     int lw=0,lh=0;
@@ -203,11 +202,15 @@ SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon)
     float magnified=1;
     if (SDL_GetRenderScale(r,&magnified,nullptr)) zoom*=magnified;
     zoom=std::max(.25f,zoom);
-    if (std::abs(p.made-zoom)>.001f && p.ready[livery] && limit && SDL_GetTicksNS()>limit) return p.ready[livery].get();
-    if (std::abs(p.made-zoom)>.001f) { p.ready={}; p.made=zoom; }
-    auto& slot=p.ready[livery];
-    if (slot) return slot.get();
+    // Raster dimensions, not elapsed wall time or the order of nearby
+    // buildings, determine which version of a picture can be used. Adjacent
+    // zoom values commonly share the same exact reconstruction.
     int w=0,h=0,mw=0,mh=0;
+    if (!qoiSize(p.image,w,h)) return nullptr;
+    const float target=std::min(1.f,zoom/p.scale);
+    const int tw=std::max(1,int(std::ceil(w*target))),th=std::max(1,int(std::ceil(h*target)));
+    auto& slot=icon?p.icons[livery]:p.ready[livery];
+    if (slot && slot->w==tw && slot->h==th) return slot.get();
     auto image=qoi(p.image,w,h);
     if (image.empty()) return nullptr;
     if (!p.team.empty()) {
@@ -216,14 +219,13 @@ SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon)
     }
     for (std::size_t i=0;i<image.size();i+=4) for (int c=0;c<3;++c)
         image[i+c]=Uint8((image[i+c]*image[i+3]+127)/255);
-    const float target=std::min(1.f,zoom/p.scale);
-    const int tw=std::max(1,int(std::ceil(w*target))),th=std::max(1,int(std::ceil(h*target)));
     if (tw<w || th<h) image=shrink(image,w,h,tw,th);
-    const int uw=tw<w || th<h?tw:w,uh=tw<w || th<h?th:h;
-    slot.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,uw,uh),SDL_DestroyTexture);
-    if (!slot || !SDL_UpdateTexture(slot.get(),nullptr,image.data(),uw*4) ||
-        !SDL_SetTextureBlendMode(slot.get(),SDL_BLENDMODE_BLEND_PREMULTIPLIED) ||
-        !SDL_SetTextureScaleMode(slot.get(),SDL_SCALEMODE_LINEAR)) { slot.reset(); return nullptr; }
+    std::shared_ptr<SDL_Texture> ready(
+        SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,tw,th),SDL_DestroyTexture);
+    if (!ready || !SDL_UpdateTexture(ready.get(),nullptr,image.data(),tw*4) ||
+        !SDL_SetTextureBlendMode(ready.get(),SDL_BLENDMODE_BLEND_PREMULTIPLIED) ||
+        !SDL_SetTextureScaleMode(ready.get(),SDL_SCALEMODE_LINEAR)) return nullptr;
+    slot=std::move(ready);
     return slot.get();
 }
 bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,float x,float y,

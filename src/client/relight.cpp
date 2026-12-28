@@ -5,12 +5,25 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 
 namespace wi::basin::ui {
 namespace {
 float sat(float x) { return std::clamp(x,0.f,1.f); }
 int at(float x,float y) { return cell(int(std::floor(x/tile)),int(std::floor(y/tile))); }
 float square(float v) { return v*v; }
+void controls(LightArgs& args,const R2& o,float night) {
+    args.omit[0]=!o.on(R2::Normals);args.omit[1]=!o.on(R2::Roughness);
+    args.omit[2]=!o.on(R2::Specular);args.omit[3]=!o.on(R2::AO);
+    args.grade[0]=!o.on(R2::Emission);args.grade[1]=!o.on(R2::Sky);
+    if (o.on(R2::Grade)) {
+        args.grade[2]=.12f*night;
+        args.grade[3]=.10f*night;
+    }
+    args.water[0]=!o.on(R2::Relief);args.water[1]=!o.on(R2::Water);args.water[2]=!o.on(R2::Landscape);
+}
 struct Flash { Beam light; float age; int seed; int otherOnly=0; };
 constexpr int lifetime=125;
 constexpr int resolution=2;
@@ -101,13 +114,15 @@ Sun solarDirection(double phase) {
     return {x*norm,y*norm,z*norm,.86f*lampLevel(sat(z*1.8f))};
 }
 struct Relight::Scene {
-    Pipeline pipeline;
+    std::shared_ptr<Pipeline> pipeline;
     Materials bank;
     std::unique_ptr<Materials> study;
     YardSample sample;
     std::array<YardSample,3> stations;
-    std::map<int,int> releaseSide;
     std::vector<Beam> lenses;
+    std::vector<SDL_Vertex> tread;
+    struct Drift { float x,y,radius,gain; SDL_Color tint; };
+    std::vector<Drift> drifts;
     Sun sun{};
     float night=0,seconds=0;
     Tex7 halo,soft,shadow,headlight;
@@ -116,6 +131,20 @@ struct Relight::Scene {
     std::unordered_set<int> painted;
     std::vector<Flash> flashes;
     std::vector<Beam> fixtures;
+    struct Light {
+        Beam beam; int owner;
+        std::vector<std::size_t> nearby{};
+    };
+    std::vector<Light> lamps;
+    std::array<space::Occluder,width*height> blockers{};
+    Tex7 pools,foliage;
+    int plantPhase=-1;
+    std::vector<SDL_Color> lightmap;
+    std::vector<SDL_FPoint> mounts;
+    void environment(SDL_Renderer*,const View&);
+    void guides(SDL_Renderer*,const View&) const;
+    bool clear(const View&,const Light&,float x,float y,int target=0,float z=0) const;
+    std::array<float,3> receiver(const View&,float x,float y,float z,bool local,int& count) const;
     struct Door { int pos,facing,side,born; std::vector<SDL_FPoint> points; bool depth; };
     std::vector<Door> doors;
     std::vector<space::Site> sites;
@@ -133,7 +162,7 @@ struct Relight::Scene {
     std::vector<Source> cooling;
     int lastTick=-1;
     void particles(SDL_Renderer*,const View&);
-    explicit Scene(SDL_Renderer* r):pipeline(r),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)),
+    explicit Scene(SDL_Renderer* r):pipeline(Pipeline::acquire(r)),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)),
         headlight(falloff(r,SDL_BLENDMODE_ADD,true)) {}
     void cast(SDL_Renderer*,const View&);
 };
@@ -173,12 +202,27 @@ Relight::Counts Relight::counts() const {
     return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
-    if (!scene || scene->sites.empty() || !portable(a.kind)) return draw();
+    if (!scene || !portable(a.kind)) return draw();
+    struct RestoreLight {
+        std::array<float,3> previous=actorLight;
+        ~RestoreLight() { actorLight=previous; }
+    } lightScope;
+    const auto pos=v.point(a),origin=v.base();
+    if (!scene->sites.empty())
+        actorLight=scene->receiver(v,pos.x-origin.x,pos.y-origin.y,7,options.on(R2::Units),scene->stats.litUnits);
+    // Compensate dark team paint before the common atmospheric pass.
+    // Limit the fill on already lit sprites; do not brighten their backdrop.
+    if (options.on(R2::NightFill) && scene->night>0) {
+        const float factor=scene->night*(a.kind<eagle?.55f:.24f);
+        for (int i=0;i<3;++i)
+            actorLight[i]+=factor*(i==2?.67f:1.f)*sat(1.8f-actorLight[i]);
+    }
+    if (scene->sites.empty()) return draw();
     if (a.exitFrom>=0) {
         if (!depthDoor(a)) return draw();
         if (scene->night>0) ++scene->stats.ambientCrossings;
     }
-    const auto p=v.point(a),base=v.base();
+    const auto p=pos,base=origin;
     // Clip only actors near a material. Keep map clipping and draw the actual
     // sprite (including its turret), without changing selection or the radar.
     constexpr int reach=44;
@@ -230,7 +274,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
     return local;
 }
 
-bool Relight::gpu() const { return scene && scene->pipeline.pass; }
+bool Relight::gpu() const { return scene && scene->pipeline->pass; }
 int Relight::surfaces() const { return scene?int(scene->painted.size()):0; }
 int Relight::rejected() const { return scene?scene->bank.errors+(scene->study?scene->study->errors:0):0; }
 bool Relight::painted(int id) const { return scene && scene->painted.contains(id); }
@@ -239,6 +283,7 @@ bool Relight::terrain(SDL_Renderer* r,const View& v,bool beginPass) const {
     if (!beginPass) return SDL_SetGPURenderState(r,nullptr);
     LightArgs args{};
     args.sun=scene->sun;
+    controls(args,options,scene->night);
     args.layout[0]=float(v.biome); args.layout[1]=float(height*tile);
     args.layout[2]=float(Terrain::detailSide); args.layout[3]=2;
     args.team[3]=scene->seconds;args.lod[0]=v.scale()*v.screen.density;
@@ -254,7 +299,7 @@ bool Relight::terrain(SDL_Renderer* r,const View& v,bool beginPass) const {
             }
         }
     }
-    return scene->pipeline.bind(r,args);
+    return scene->pipeline->bind(r,args);
 }
 void Relight::advance(const World& w) {
     while (!marks.empty() && (w.ticks-marks.front().tick>lifetime || w.ticks<marks.back().tick)) marks.pop_front();
@@ -288,14 +333,19 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
         s.study->scan(v.art.audio.parent_path()/"r1");
     }
     if (s.study) {s.study->decodeNS=0;s.study->decodes=0;}
-    s.lenses.clear();
+    s.lenses.clear();s.lamps.clear();s.mounts.clear();
     s.sun=solarDirection(phase);
+    // A finite solar disc. Fixed dawn/dusk straddle the horizon, and cast
+    // long shadows that fade continuously into the adjacent night interval.
+    const float elevation=float(std::sin(phase*1.5707963267948966));
+    const float horizon=lampLevel(sat((elevation+.25f)*4));
+    s.sun.power=options.on(R2::Sunlight)?std::max(s.sun.power,.47f*horizon):0;
     s.night=lampLevel(v.art.darkness);
     s.painted.clear(); s.flashes.clear(); s.fixtures.clear(); s.doors.clear();
     const double now=v.world.ticks+double(v.subTick);
     s.seconds=float(std::fmod(now/12.5,4096.));
     for (const auto& e:v.world.effects) {
-        if (now<e.start || e.damage>forced) continue;
+        if ((!options.on(R2::Flashes) && !options.on(R2::Hits)) || now<e.start || e.damage>forced) continue;
         const float age=float(now-e.due),elapsed=float(now-e.start);
         const bool ruin=e.damage==destroyed;
         const float x=col(e.origin)*32.f+16,y=row(e.origin)*32.f+16;
@@ -316,7 +366,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     }
     s.sites.clear();s.indices.clear();s.stats={};s.projection.data.clear();
     s.bank.decodeNS=0;s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
-    if (v.world.ticks<s.lastTick) {s.cooling.clear();s.releaseSide.clear();}
+    if (v.world.ticks<s.lastTick) {s.cooling.clear();}
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
     const auto lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
@@ -329,12 +379,38 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
         object(r,v,a,p.x-16,p.y-16);
     }
     s.surveying=false;
+    // Never scan the actor list for each lighting sample. Only visible
+    // structures may block a pool, so concealed objects cannot betray fog.
+    if (!s.lamps.empty()) {
+        s.blockers.fill({});
+        // Collect the actual visible meshes once per emitter. Include the
+        // parts outside the building footprint. Never query unseen sites.
+        for (auto& light:s.lamps) for (std::size_t i=0;i<s.sites.size();++i) {
+            const auto& wall=s.sites[i];
+            if (wall.id==light.owner || wall.columns.empty()) continue;
+            const auto& b=light.beam;
+            const float reach=b.radius+.5f*wall.size+2;
+            if (std::abs(b.x-wall.cx)<=reach && std::abs(b.y+b.z*space::lift-wall.cy)<=reach+12)
+                light.nearby.push_back(i);
+        }
+        for (const auto& a:v.world.all) {
+            if (!a.alive() || portable(a.kind) || !v.world.seen(v.side,a)) continue;
+            for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
+                const int p=offset(a.pos,x,y);
+                if (valid(p)) {
+                    const auto entry=s.indices.find(a.id);
+                    s.blockers[p]={a.id,entry!=s.indices.end() && !s.sites[entry->second].columns.empty()};
+                }
+            }
+        }
+    }
     s.stats.sites=int(s.sites.size());
     for (auto& flash:s.flashes) {
         auto& b=flash.light;
         b.radius=clearance(v,b.x,b.y,b.radius);
     }
 }
+#include "environment.inc"
 // Project the footprint in the direction opposite the sun. Contact and
 // penumbra share a max mask, so overlapping actors cannot double-darken.
 void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
@@ -374,9 +450,9 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
             const char surface=v.world.surface(tileIndex);
             const bool dry=surface!='~' && surface!='=' && surface!='#';
             const float track=surface=='+'?.24f:1.f;
-            const float driftRidge=dry?track*e.ridge*(v.biome==Biome::snow?.84f:v.biome==Biome::grass?.21f:.61f):0;
-            const float dust=dry?track*e.soil*(.20f+.39f*grain):0.f;
-            const float contact=dry?e.contact*(1-.53f*night):0.f;
+            const float driftRidge=dry && v.lighting7.options.on(R2::Footing)?track*e.ridge*(v.biome==Biome::snow?.84f:v.biome==Biome::grass?.21f:.61f):0;
+            const float dust=dry && v.lighting7.options.on(R2::Footing)?track*e.soil*(.20f+.39f*grain):0.f;
+            const float contact=dry && v.lighting7.options.on(R2::Contact)?e.contact*(1-.53f*night):0.f;
             const float shade=std::max(contact,cover*sun.power*136);
             const float alpha=dust+driftRidge+shade;
             if (alpha<1) continue;
@@ -397,6 +473,27 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
         const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
         const bool mobile=portable(a.kind);
         const float rx=mobile?(a.kind<eagle?3.f:9.f):a.def().w*13.f,ry=mobile?rx*.65f:a.def().h*12.f;
+        if (mobile && !longShadows) {
+            if (!v.lighting7.options.on(R2::Contact)) continue;
+            // Outside 1.36 times the squared radius both contributions
+            // are exactly zero when the sun has set.
+            const int x0=std::max(0,int((x-left-1.2f*rx-1)/resolution));
+            const int x1=std::min(w,int((x-left+1.2f*rx+1)/resolution)+1);
+            const int y0=std::max(0,int((y-top-1.2f*ry-1)/resolution));
+            const int y1=std::min(h,int((y-top+1.2f*ry+1)/resolution)+1);
+            for (int j=y0;j<y1;++j) {
+                const float b=top+j*resolution+1;
+                const float y2=square(std::abs(b-y)/ry);
+                for (int i=x0;i<x1;++i) {
+                    const float u=left+i*resolution+1;
+                    const float d=square(std::abs(u-x)/rx)+y2;
+                    if (d>=1.36f || !v.world.visible(v.side,at(u,b))) continue;
+                    auto& alpha=line(j)[i].a;
+                    alpha=std::max(alpha,Uint8(98.f*sat((1.36f-d)*2.1f)*(1-.65f*night)));
+                }
+            }
+            continue;
+        }
         const float ht=mobile?7.f:std::min(41.f,ry+7);
         const float scale=ht/std::sqrt(sun.z*sun.z+.128f);
         const float dx=-scale*sun.x,dy=-scale*sun.y*.78801f;
@@ -414,7 +511,7 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
             const float u=left+i*resolution+1,v0=top+j*resolution+1;
             if (!v.world.visible(v.side,at(u,v0))) continue;
             const float a0=u-x,b0=v0-y,t=sat((dx*a0/square(rx)+dy*b0/square(ry))*inv);
-            const float contact=98*sat((1.36f-edge(a0,b0))*2.1f)*(1-.65f*night);
+            const float contact=v.lighting7.options.on(R2::Contact)*98.f*sat((1.36f-edge(a0,b0))*2.1f)*(1-.65f*night);
             const float castLight=116*sun.power*sat((1.21f-edge(a0-dx*t,b0-dy*t))*(3.1f-1.8f*t));
             auto& alpha=line(j)[i].a;
             alpha=std::max(alpha,Uint8(std::max(contact,castLight)*fade));
@@ -432,9 +529,10 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
         scene->stats.castNS+=SDL_GetTicksNS()-started;
     }
     const auto base=v.base(),lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
+    scene->environment(r,v);
     // Directional vehicle lights belong on the ground, behind sprites.
     // Do not synthesize light pools at buildings without authored sockets.
-    if (scene->night>0 && scene->headlight) {
+    if (options.on(R2::Headlights) && scene->night>0 && scene->headlight) {
         auto* beam=scene->headlight.get();
         SDL_SetTextureColorMod(beam,255,235,184);
         SDL_SetTextureAlphaModFloat(beam,scene->night*.83f);
@@ -449,7 +547,7 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
                 a.oldDir+turn*(a.motion.elapsed+v.subTick)/4.:a.dir;
             const float radius=clearance(v,float(p.x),float(p.y),65);
             if (radius<8) continue;
-            if (!scene->pipeline.pass) {
+            if (!scene->pipeline->pass) {
                 constexpr int n=BeamStamp::headings;
                 const int index=(int(std::round(face*n/8))+n)%n;
                 scene->beams[index].draw(r,index,x,y,radius,scene->night*.83f);
@@ -460,6 +558,15 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
         }
     }
     const SDL_Color color=v.biome==Biome::snow?SDL_Color{70,100,131,255}:SDL_Color{42,27,14,255};
+    auto& tread=scene->tread;
+    auto& drifts=scene->drifts;
+    tread.clear();drifts.clear();
+    const bool batch=scene->pipeline->pass!=nullptr;
+    auto flush=[&] {
+        if (!tread.empty()) wi::ui::require(SDL_RenderGeometry(r,nullptr,tread.data(),int(tread.size()),nullptr,0));
+        for (const auto& d:drifts) puff(r,scene->soft,base,d.x,d.y,d.radius,d.tint,d.gain);
+        tread.clear();drifts.clear();
+    };
     for (const auto& m:marks) {
         const float x=m.x+base.x,y=m.y+base.y;
         if (x<lo.x-22 || x>hi.x+22 || y<lo.y-22 || y>hi.y+22 ||
@@ -468,21 +575,36 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
         const float f=sat(1-age/lifetime);
         if (v.world.fog && clearance(v,m.x,m.y,m.crater?16.f:8.f)<(m.crater?16.f:8.f)) continue;
         if (m.crater) {
+            if (!options.on(R2::Crater)) continue;
+            flush();
             puff(r,scene->soft,base,m.x,m.y,16,{15,11,8,255},.88f*f,.76f);
         } else {
-            SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
-            for (float d:{-5.f,5.f}) {
+            if (!batch) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
+            if (options.on(R2::Tracks)) for (float d:{-5.f,5.f}) {
                 const float u=x+d*m.dy,t=y-d*m.dx;
-                SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
+                if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
+                else {
+                    // Keep the two wheel paths at native width. Paint
+                    // airborne dust over the tread, retaining crater order.
+                    const SDL_FColor tint{color.r/255.f,color.g/255.f,color.b/255.f,Uint8(84*f)/255.f};
+                    auto vertex=[&](float along,float across) {
+                        return SDL_Vertex{{u+.5f+along*m.dx-across*m.dy,t+.5f+along*m.dy+across*m.dx},tint,{}};
+                    };
+                    const auto a=vertex(-4.5f,-.5f),b=vertex(4.5f,-.5f),c=vertex(4.5f,.5f),d0=vertex(-4.5f,.5f);
+                    tread.insert(tread.end(),{a,b,c,a,c,d0});
+                }
             }
-            if (age<10) {
+            if (options.on(R2::Dust) && age<10) {
                 const auto dirt=space::dustColor(v.biome);
                 const float u=m.x+age*(.44f+.23f*std::sin(scene->seconds*.27f));
                 const float t=m.y+age*(.15f*std::cos(scene->seconds*.19f)-space::lift);
-                puff(r,scene->soft,base,u,t,clearance(v,u,t,6+age),dirt,(1-age*.1f)*.42f);
+                const float radius=clearance(v,u,t,6+age);
+                if (batch) drifts.push_back({u,t,radius,(1-age*.1f)*.42f,dirt});
+                else puff(r,scene->soft,base,u,t,radius,dirt,(1-age*.1f)*.42f);
             }
         }
     }
+    flush();
 }
 void Relight::spill(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
@@ -491,8 +613,14 @@ void Relight::spill(SDL_Renderer* r,const View& v) const {
         puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale);
         puff(r,scene->halo,v.base(),b.x,b.y,b.radius*.26f,c,b.gain*.48f);
     };
-    for (const auto& f:scene->flashes) if (!f.otherOnly) glow(f.light,.34f+.34f*scene->night);
-    for (const auto& b:scene->fixtures) glow(b,.26f);
+    if (options.on(R2::Flashes)) for (const auto& f:scene->flashes) if (!f.otherOnly) glow(f.light,.34f+.34f*scene->night);
+    if (options.on(R2::Bloom)) for (const auto& b:scene->fixtures) {
+        auto wide=b;
+        wide.radius=clearance(v,b.x,b.y,std::min(24.f,b.radius*.85f));
+        wide.gain*=.22f;
+        glow(wide,.33f);
+    }
+    if (!options.on(R2::Lens)) return;
     // Lens scatter is drawn after the structures. It does not illuminate
     // terrain, trigger another emitter or inherit the sprite alpha edge.
     for (const auto& light:scene->lenses) {
@@ -541,7 +669,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
                 }
                 red+=f*b.r;green+=f*b.g;blue+=f*b.b;
             };
-            for (const auto& flash:flashes) scatter(flash.light);
+            if (v.lighting7.options.on(R2::Flashes)) for (const auto& flash:flashes) scatter(flash.light);
             for (const auto& beam:fixtures) scatter(beam);
             color.r=Uint8(std::min(red,255.f));color.g=Uint8(std::min(green,255.f));color.b=Uint8(std::min(blue,255.f));
         }
@@ -550,6 +678,8 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     };
     auto plume=[&](const Source& src,int stop) {
         const auto& p=src.fx;
+        constexpr R2::Item kind[]{R2::Smoke,R2::Steam,R2::Damage,R2::Electric,R2::Sparks,R2::Dust,R2::Damage};
+        if (p.type>=0 && p.type<7 && p.type!=4 && !v.lighting7.options.on(kind[p.type])) return;
         if (stats.particles>=budget || !w.visible(v.side,at(p.x,p.y))) return;
         const bool arc=p.type==4 || p.type==3;
         const bool dust=p.type==5;
@@ -570,6 +700,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             particle(p.x,p.y,p.z+2,4,{174,226,255,255},p.gain,true);
             particle(p.x,p.y,p.z+2,1.9f,{255,253,237,255},p.gain,true);
         }
+        if (p.type==4 && !v.lighting7.options.on(R2::Sparks)) return;
         for (int tick=last-last%step;tick>=src.born && w.ticks-tick<life;tick-=step) {
             const float age=w.ticks-tick+v.subTick,u=age/life;
             if (u>=1) continue;
@@ -594,7 +725,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
                     const float vz=speed*p.dz+2.2f*space::noise(hash+5*ray+2);
                     const float fall=std::sqrt(vz*vz+3.8f*p.z);
                     const float impact=(vz+fall)/1.9f;
-                    const float rebound=.31f*fall;
+                    const float rebound=v.lighting7.options.on(R2::Bounce)?.31f*fall:0.f;
                     if (age>=impact && age<impact+rebound/.95f) ++stats.bounces;
                     for (int trail=0;trail<(far?1:5);++trail) {
                         const float t=age-trail*.105f;
@@ -691,6 +822,8 @@ void Relight::sparks(SDL_Renderer* r,const View& v) const {
     const auto started=SDL_GetTicksNS();
     scene->particles(r,v);
     scene->stats.particleNS+=SDL_GetTicksNS()-started;
+    if (options.guides) scene->guides(r,v);
+    if (!options.on(R2::Hits)) return;
     for (const auto& f:scene->flashes) {
         if (f.age<0 || f.light.radius<4) continue;
         for (int i=0;i<7;++i) {
@@ -715,17 +848,22 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const int state=ruin?2:int(2*a.hp<a.def().hp);
     const double age=std::max(0.,w.ticks-a.born+double(v.subTick));
     const GeneratorClock clock(age);
-    const int sample=int(std::fmod(age,25.)*4.8+2e-6)%120;
+    const int sample=options.on(R2::Rotors)?int(std::fmod(age,25.)*4.8+2e-6)%120:0;
     LightArgs args{};
     args.sun=scene->sun;
-    const auto skyNow=sky(w.light.position(w.ticks,v.subTick));
+    controls(args,options,scene->night);
+    const auto skyNow=atmosphere(w.light.position(w.ticks,v.subTick),options);
     args.sky[0]=square(skyNow.red/255);args.sky[1]=square(skyNow.green/255);args.sky[2]=square(skyNow.blue/255);
     // Diffuse skylight and reflected earth remain when direct sun reaches
     // zero. Use the same twilight curve as the ground and local lamps.
-    args.sky[0]+=.124f*skyNow.darkness;args.sky[1]+=.119f*skyNow.darkness;
-    args.sky[2]+=.083f*skyNow.darkness;
+    if (!options.on(R2::Sky)) args.sky[0]=args.sky[1]=args.sky[2]=0;
+    if (options.on(R2::NightFill)) {
+        args.sky[0]+=.124f*skyNow.darkness;args.sky[1]+=.119f*skyNow.darkness;
+        args.sky[2]+=.083f*skyNow.darkness;
+    }
     const auto soil=space::dustColor(v.biome);
     args.bounce[0]=.46f*soil.r/255;args.bounce[1]=.46f*soil.g/255;args.bounce[2]=.46f*soil.b/255;
+    if (!options.on(R2::GroundBounce)) args.bounce[0]=args.bounce[1]=args.bounce[2]=0;
     const Uint32 color=factionColor[w.banner[a.side]];
     for (int i=0;i<3;++i) args.team[i]=float((color>>(16-i*8))&255)/255;
     const float night=scene->night;
@@ -750,7 +888,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         if (work && !stalled) paidFrame=yc.work*2+yc.half;
         gate[4]=yc.welding()?1.f:0.f;
         if (modern) {
-            workPose=work?yc.work*2+yc.half:0;
+            workPose=work && options.on(R2::Work)?yc.work*2+yc.half:0;
             scene->sample.controls(age,powered,night,workPose,!work || yc.suppressArc(),args);
             if (yardC) {
                 args.lod[3]=yardProbe.oldFilter?0.f:1.f;
@@ -810,20 +948,27 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             const bool release=bc.frame>=bc.last;
             const auto exits=apron(hrc,a.pos,a.facing);
             int lane=0;
-            if (!release) scene->releaseSide.erase(a.id);
-            else {
-                auto& last=scene->releaseSide[a.id];
-                if (a.recruit>=0) {
-                    last=std::max(0,w.dispatchLane(a));
-                } else {
-                    // A paid unit keeps its lane while crossing and the
-                    // shutter must finish closing even after it steps away.
-                    for (int i=0;i<2;++i) {
-                        const auto* u=w.get(w.at(exits.cells[i]));
-                        if (u && u->exitFrom==a.pos && u->exitFacing==a.facing && u->side==a.side) last=i;
+            if (release) {
+                if (a.recruit>=0) lane=std::max(0,w.dispatchLane(a));
+                else {
+                    // Reconstruct from simulation records on every draw.
+                    // A camera cut, seek or fresh load has no render history.
+                    const int born=w.ticks-(a.dispatch-a.openAt()-1);
+                    int best=4;
+                    for (const auto& effect:w.effects)
+                        if (effect.damage==built && effect.side==a.side && effect.start==born &&
+                            effect.kind<eagle && exits.contains(effect.origin)) {
+                            lane=int(effect.origin==exits.cells[1]);best=0;break;
+                        }
+                    if (best) for (const auto& u:w.all) {
+                        if (!u.alive() || u.kind>=eagle || u.born!=born || u.side!=a.side ||
+                            (u.exitFrom>=0 && u.exitFrom!=a.pos)) continue;
+                        for (int i=0;i<2;++i) {
+                            const int d=std::abs(col(u.pos)-col(exits.cells[i]))+std::abs(row(u.pos)-row(exits.cells[i]));
+                            if (d<best) {best=d;lane=i;}
+                        }
                     }
                 }
-                lane=last;
                 mechanism=lane*126+((bc.frame-bc.last)%bc.dispatchFrames)*2+bc.half;
             }
             const int stage=bc.frame<0?0:2*bc.frame+bc.half;
@@ -860,8 +1005,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         }
     }
     const float zoom=v.scale();
-    const int tier=zoom>=2.11f?2:zoom>=1.21f?1:0;
-    const float blend=sat((zoom-(tier==2?2.11f:1.21f))/.28f);
+    const int tier=options.tier?options.tier-1:zoom>=2.11f?2:zoom>=1.21f?1:0;
+    const float blend=options.tier || !options.on(R2::Transition)?1.f:sat((zoom-(tier==2?2.11f:1.21f))/.28f);
     args.lod[1]=blend*blend*(3-2*blend);
     args.lod[2]=sat(.94f/std::max(.5f,zoom)-.23f);
     // The optional sample lives alongside the original bank. An absent
@@ -878,7 +1023,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             auto& banked=scene->stations[siteIndex];
             banked.site=siteIndex;
             using Response=YardSample::Response;
-            const bool solid=mode==LightMode::shadows && args.sun.power>0;
+            const bool solid=options.on(R2::Moving) && mode==LightMode::shadows && args.sun.power>0;
             auto image=banked.frame(quality,mechanism,rotor,activeHeader?Response::coldHeader:Response::realtime,solid);
             const auto elapsed=SDL_GetTicksNS()-start;
             auto& stats=scene->stats;
@@ -901,7 +1046,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 if (yardProbe.omitStalled && !gate[4]) response=Response::noWeld;
                 else if (!yardProbe.nearest) response=Response::continuous;
             }
-            const bool solid=yardC && !yardProbe.oldShadow && mode==LightMode::shadows && args.sun.power>0;
+            const bool solid=options.on(R2::Moving) && yardC && !yardProbe.oldShadow && mode==LightMode::shadows && args.sun.power>0;
             auto rendered=scene->sample.frame(quality,workPose,sample%60,response,solid);
             scene->stats.poseNS+=SDL_GetTicksNS()-begin;
             const auto& timing=scene->sample.last;
@@ -963,6 +1108,19 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const auto t=(std::int64_t(age*4.8+2e-6)+c.phase)%c.period;
         gate[8+i]=gain*c.curve[std::size_t(t)*c.curve.size()/c.period];
     }
+    if (!options.on(R2::Beacon)) gate[2]=0;
+    if (!options.on(R2::Entrance)) gate[3]=0;
+    if (!options.on(R2::Weld)) gate[4]=0;
+    if (!options.on(R2::Task)) gate[0]=gate[1]=0;
+    if (a.kind==hrc) {
+        if (!options.on(R2::Reader)) gate[5]=gate[8]=0;
+        if (!options.on(R2::Hall)) gate[6]=gate[9]=0;
+    }
+    if (a.kind==vts) {
+        if (!options.on(R2::Factory)) gate[8]=gate[9]=gate[11]=gate[13]=gate[14]=0;
+        if (!options.on(R2::Sill)) gate[10]=gate[12]=0;
+    }
+    if (!options.on(R2::Lights)) std::fill_n(gate,32,0.f);
     const float cx=x+a.def().w*16+frame->shiftX,cy=y+a.def().h*16+frame->shiftY;
     if (scene->surveying) {
         const auto base=v.base();
@@ -1002,11 +1160,25 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             if (fx.type==6) return; // resolved on the wreck, not on the live structure
             fx.gain*=fx.type==5?1.f:fade;
             scene->sources.push_back({fx,a.id,a.born,seed});
-            if (fx.type==3 && space::mix(seed^unsigned(w.ticks)*101u)%6==0)
+            if (options.on(R2::Electric) && fx.type==3 && space::mix(seed^unsigned(w.ticks)*101u)%6==0)
                 scene->flashes.push_back({{fx.x,fx.y,fx.z,12,.26f,.62f,1,fx.gain*.63f},-1,a.id});
         };
         for (const auto* stack:{&body,&front}) for (const auto& layer:*stack) {
             site.add(*layer);
+            // Register each real external source once in the survey, before
+            // shading any receiver. Beacon and entry pulse stay on the owner.
+            for (const auto& b:layer->sockets) {
+                const float x0=px+b.x,y0=py+b.y;
+                if (options.guides && w.visible(v.side,at(x0,y0))) scene->mounts.push_back({x0,y0});
+                const float gain=b.gain*gate[b.group]*fade;
+                if (gain<.005f || b.group==2 || b.group==3 || b.group==4) continue;
+                const bool threshold=special && ((a.kind==hrc && (b.group==6 || b.group==9)) ||
+                    (a.kind==vts && (b.group==10 || b.group==12)));
+                if (!b.ground && !threshold) continue;
+                const float radius=clearance(v,x0,y0,std::clamp(2.2f*b.radius+26.f,26.f,58.f));
+                if (radius>2) scene->lamps.push_back({{x0,y0,b.z,radius,b.r,b.g,b.b,
+                    std::min(1.45f,gain)*(.16f+.84f*night)},a.id});
+            }
             if (!scene->pinned.contains(layer.get())) cost+=Materials::cost(layer);
             for (auto fx:layer->emitters) emit(fx);
         }
@@ -1015,6 +1187,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         });
         scene->stats.intervals+=int(site.moving.size());
         site.perimeter();
+        if (!options.on(R2::Moving)) site.moving.clear();
         // An existing weld light can also locate the nozzle. Do not add
         // another light for it. An explicit moving emitter takes precedence.
         if (gate[4] && !special) {
@@ -1061,7 +1234,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         return true;
     }
     if (!preview && !ruin && mapped(a.id) && mode==LightMode::shadows && args.sun.power>0)
-        scene->projection.receive(scene->sites[scene->indices.at(a.id)],args,special || (modern && yardC && !yardProbe.oldShadow));
+        scene->projection.receive(scene->sites[scene->indices.at(a.id)],args,special || (modern && yardC && !yardProbe.oldShadow),
+                                  options.on(R2::Self),options.on(R2::Receive));
     if (ruin && !preview) for (const auto& event:w.effects)
         if (event.damage==destroyed && event.kind==a.kind && event.dest==a.pos) {
             for (auto fx:frame->emitters) if (fx.type==6) {
@@ -1076,6 +1250,13 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const float exposure=1.f+.66f*night;
         for (int k=0;k<3;++k) args.sky[k]*=exposure;
     }
+    // Raised roofs face the sky even when the lit side of the facade
+    // turns away. Avoid losing the barracks and workshop in deep shade.
+    if (special && options.on(R2::Sky)) {
+        const float openSky=a.kind==hrc?1.38f:a.kind==vts?1.16f:1.05f;
+        const float fill=options.on(R2::NightFill)?night*(a.kind==hrc?.29f:a.kind==vts?.38f:0.f):0.f;
+        for (int c=0;c<3;++c) args.sky[c]*=openSky+fill*(c==2?.74f:1.f);
+    }
     const float pixel=frame->span/frame->n;
     const SDL_FRect dest{cx-frame->ax*pixel,cy-frame->ay*pixel,frame->span,frame->span};
     args.layout[0]=float(frame->n);args.layout[1]=frame->span;args.layout[2]=frame->maxZ;
@@ -1088,12 +1269,24 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         p[2]=b.z;p[3]=1/square(b.radius);
         q[0]=b.r;q[1]=b.g;q[2]=b.b;q[3]=b.gain;
     };
-    for (const auto& flash:scene->flashes) {
+    if (options.on(R2::Flashes)) for (const auto& flash:scene->flashes) {
         const auto& b=flash.light;
         if (used>=2) break;
         if (flash.otherOnly && (flash.otherOnly==a.id || preview)) continue;
         if (std::abs(cx-v.base().x-b.x)<b.radius+frame->span*.5f &&
             std::abs(cy-v.base().y-b.y)<b.radius+frame->span*.5f) add(b);
+    }
+    if (!preview && options.on(R2::Neighbours)) for (const auto& source:scene->lamps) {
+        if (source.owner==a.id || used>=6) continue;
+        auto light=source.beam;
+        const float x0=cx-v.base().x,y0=cy-v.base().y;
+        const float u=x0+std::clamp(light.x-x0,-a.def().w*16.f,a.def().w*16.f);
+        const float t=y0+std::clamp(light.y-y0,-a.def().h*16.f,a.def().h*16.f);
+        if (square(u-light.x)+square(t-light.y)>=square(light.radius) ||
+            !scene->clear(v,source,u,t,a.id)) continue;
+        light.gain*=1.13f;
+        add(light,-.74f);
+        ++scene->stats.neighbors;
     }
     const auto first=scene->fixtures.size();
     for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
@@ -1133,8 +1326,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             auto local=b;
             local.radius=clearance(v,b.x,b.y,socket.radius*(1.f+night*(header?1.7f:.46f)));
             local.gain*=1.f+night*(dorm?.24f:header?.36f:.5f);
-            add(local,response);
-        } else if (!hybrid || !authored) add(b,study && code==4?(modern?.58f:.84f):response);
+            if (options.on(R2::Local)) add(local,response);
+        } else if (options.on(R2::Local) && (!hybrid || !authored)) add(b,study && code==4?(modern?.58f:.84f):response);
         // Entrance light belongs to the material, not to the surrounding lawn.
         if (socket.ground && socket.group!=3 &&
             (special || socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {
@@ -1182,7 +1375,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         setWindow(args.crop,layer->rect);
         setWindow(args.coarse,lower?lower->rect:SDL_Rect{});
         args.lod[0]=lower?float(lower->n):0.f;
-        const bool bound=scene->pipeline.bind(r,args);
+        const bool bound=scene->pipeline->bind(r,args);
         bool ok=false;
         try {
             if (bound && !layer->image) {

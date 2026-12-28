@@ -1,5 +1,6 @@
 #pragma once
 #include "wi/basin.hpp"
+#include "render_settings.hpp"
 #include <SDL3/SDL.h>
 #include <array>
 #include <functional>
@@ -17,6 +18,8 @@ struct Atmosphere {
     float darkness=0;
 };
 Atmosphere sky(double phase);
+Atmosphere atmosphere(double phase,const R2& options);
+inline thread_local std::array<float,3> actorLight{1,1,1};
 // Smooth response to the loss of ambient light. This is shared by
 // T07 materials and the built-in status lamps.
 constexpr float lampLevel(float darkness) {

@@ -353,7 +353,14 @@ struct Slice {
     std::size_t begin=0,end=0,first=0,last=0;
 };
 struct Stamp {
-    struct Pixel { int index; float z; SDL_Color normal; Uint16 material; };
+    // A 1024² tier needs 20 bits. Preserve full precision for Z and
+    // the authored normal while sharing the index word with the finish.
+    struct Pixel {
+        unsigned index:20,material:12;
+        float z;
+        SDL_Color normal;
+    };
+    static_assert(sizeof(Pixel)==12);
     std::array<vector<Pixel>,9> parts;
     struct Shadow { Uint16 cell; Uint8 vertex,face; };
     vector<Shadow> shadow;
@@ -406,6 +413,21 @@ struct YardSample::Data {
     // work loop. If packing changes, the whole-mesh path remains valid.
     Slice parked,rotors;
     std::array<Stamps,3> cache;
+    // A crane follows paid work, whereas fans follow elapsed time. Retain
+    // geometry only, never team colour, power, arc response or the final image.
+    struct CachedPose { Stamp stamp; std::list<int>::iterator age; };
+    std::map<int,CachedPose> poses;
+    std::list<int> recent;
+    std::size_t poseBytes=0;
+    static constexpr std::size_t poseBudget=16u*1024*1024;
+    void trimPoses() {
+        while (poseBytes+cachedBytes>poseBudget && !recent.empty()) {
+            auto oldest=poses.find(recent.back());
+            poseBytes-=oldest->second.stamp.bytes();
+            poses.erase(oldest);
+            recent.pop_back();
+        }
+    }
     vector<int> seen;
     std::size_t cachedBytes=0;
     int holdFirst=0,holdLast=-1;
@@ -614,6 +636,8 @@ struct YardSample::Data {
         transforms.resize(m.at("mesh").at("objects").elements.size());
         pos=b.read<V>("mesh/position","<f4");norm=b.read<V>("mesh/normal","<f4");
         object=b.read<Uint16>("mesh/object","<u2");material=b.read<Uint16>("mesh/material","<u2");
+        need(material.size()==pos.size() && std::all_of(material.begin(),material.end(),
+             [&](auto k){return k<finishes.size();}),"mesh material index");
         faces=b.read<Tri>("mesh/indices","<u4");
         projected.resize(pos.size());
         if (site) {loadSite(b,m,sockets);splitSite();return;}
@@ -670,10 +694,14 @@ struct YardSample::Data {
         work.apply(transforms,tick);
         fan.apply(transforms,rotor);
         const bool parallel=Relight::yardC && !serial;
+        const bool compact=n<=1024 && finishes.size()<=4096;
         depth=base.depth;
         const int side=int(std::ceil(f.span));
         vector<Uint8> heights(side*side);
         const auto paint=[&](Slice part,Stamp* save) {
+            const bool againstParked=save && !independent && parked.end && part.begin==parked.end &&
+                                      part.end==rotors.begin;
+            const auto& shell=againstParked?depth:base.depth;
             const auto triangles=std::span<const Tri>(faces).subspan(part.first,part.last-part.first);
             const bool solid=solidCasters || save;
             if (solid) feet.resize(pos.size());
@@ -684,14 +712,21 @@ struct YardSample::Data {
             }
             auto& high=save?scratch:heights;
             const auto projecting=SDL_GetTicksNS();
+            std::array<int,9> minRow{},maxRow{};
+            minRow.fill(n-1);
             for (auto& h:tops) h.assign(side*side,0);
             distribute(parallel,[&](int band) {
                 auto& local=tops[band];
+                int firstY=n-1,lastY=0;
                 const auto last=part.begin+(part.end-part.begin)*(band+1)/9;
                 for (std::size_t i=part.begin+(part.end-part.begin)*band/9;i<last;++i) {
                     const auto& m=transforms[object[i]];
                     const V p=m.matrix.point(pos[i]);
                     projected[i]={camera.project(p,float(n)),camera.normal(m.normal(norm[i])),camera.height(p.z)};
+                    if (save) {
+                        const int y=int(projected[i].pos.y);
+                        firstY=std::min(firstY,y);lastY=std::max(lastY,y);
+                    }
                     const auto q=camera.foot(p,f,side);
                     if (solid) feet[i]=q;
                     const int x=int(q.x),y=int(q.y);
@@ -700,6 +735,7 @@ struct YardSample::Data {
                         h=std::max(h,Uint8(std::ceil(q.z)));
                     }
                 }
+                minRow[band]=firstY;maxRow[band]=lastY;
             });
             for (const auto& local:tops) for (int i=0;i<side*side;++i)
                 high[i]=std::max(high[i],local[i]);
@@ -709,15 +745,25 @@ struct YardSample::Data {
             if (solid) {
                 // Vertices alone leave holes across the boom and tool platform.
                 // Sample the face at its projected height, not a column down to ground.
-                for (const auto& t:triangles) {
-                    const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
-                    if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
-                        int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
-                    raster(a,b,c,side,[&](int x,int y,float,float,float z) {
-                        const int i=y*side+x;
-                        if (z>f.columns[i].high+1) high[i]=std::max(high[i],Uint8(std::ceil(z)));
-                    });
-                }
+                // A maximum of integer heights is order independent. Reuse
+                // the per-worker projection slabs and keep vertex-only values
+                // separate for the comparison path.
+                distribute(parallel,[&](int band) {
+                    auto& dst=tops[band];
+                    const auto end=triangles.size()*(band+1)/9;
+                    for (std::size_t i=triangles.size()*band/9;i<end;++i) {
+                        const auto& t=triangles[i];
+                        const auto a=feet[t.i],b=feet[t.j],c=feet[t.k];
+                        if (int(a.x)==int(b.x) && int(a.x)==int(c.x) &&
+                            int(a.y)==int(b.y) && int(a.y)==int(c.y)) continue;
+                        raster(a,b,c,side,[&](int x,int y,float,float,float z) {
+                            const int j=y*side+x;
+                            if (z>f.columns[j].high+1) dst[j]=std::max(dst[j],Uint8(std::ceil(z)));
+                        });
+                    }
+                });
+                for (const auto& local:tops) for (int i=0;i<side*side;++i)
+                    high[i]=std::max(high[i],local[i]);
             }
             if (save) for (int i=0;i<side*side;++i)
                 if (high[i]) save->shadow.push_back({Uint16(i),vertexOnly[i],high[i]});
@@ -734,12 +780,12 @@ struct YardSample::Data {
                     if (save) {
                         // Build against the immutable shell. A work surface in
                         // front of this fan at one tick may move away later.
-                        if (z>=base.depth[cell]) return;
+                        if (z>=shell[cell]) return;
                         int& location=seen[cell];
                         auto& pixels=save->parts[band];
                         if (location<0) {
                             location=int(pixels.size());
-                            pixels.push_back({cell,z,{},0});
+                            pixels.push_back({unsigned(cell),0,z,{}});
                         } else if (z>=pixels[location].z) return;
                         auto& dst=pixels[location];
                         dst.z=z;dst.material=material[t.i];
@@ -762,15 +808,21 @@ struct YardSample::Data {
             if (!parallel) {
                 for (auto t:triangles) draw(t,0,0,0);
             } else {
+                // The narrow working arm may occupy just two full-canvas
+                // bands. Distribute its actual pixel interval instead. For
+                // uncached poses retain the fixed three dirty rectangles.
+                const int top=save?std::max(0,*std::min_element(minRow.begin(),minRow.end())):0;
+                const int bottom=save?std::min(n-1,*std::max_element(maxRow.begin(),maxRow.end())):n-1;
+                const int rows=bottom-top+1;
                 for (auto& strip:strips) strip.clear();
                 for (auto t:triangles) {
                     const auto a=projected[t.i].pos.y,b=projected[t.j].pos.y,c=projected[t.k].pos.y;
                     const int lo=std::max(0,int(std::min({a,b,c})));
                     const int hi=std::min(n-1,int(std::max({a,b,c})));
-                    for (int j=9*lo/n;j<=9*hi/n && lo<=hi;++j) strips[j].push_back(t);
+                    if (lo<=hi) for (int j=9*(lo-top)/rows;j<=9*(hi-top)/rows;++j) strips[j].push_back(t);
                 }
                 distribute(parallel,[&](int j) {
-                    for (auto t:strips[j]) draw(t,j,(j*n+8)/9,((j+1)*n+8)/9);
+                    for (auto t:strips[j]) draw(t,j,top+(j*rows+8)/9,top+((j+1)*rows+8)/9);
                 });
                 for (int j=0;j<9;++j) if (const auto box=changed[j];box.w) {
                     expand(dirty[j/3],box.x,box.y);
@@ -779,18 +831,20 @@ struct YardSample::Data {
             }
             profile.rasterNS+=SDL_GetTicksNS()-painting;
         };
-        const auto applyStamp=[&](Slice part,Stamp& stamp) {
+        const auto applyStamp=[&](Slice part,Stamp& stamp,bool crane=false) {
             if (stamp.declined) {paint(part,nullptr);return;}
             if (!stamp.ready) {
                 paint(part,&stamp);
                 for (auto& band:stamp.parts) for (const auto& px:band) seen[px.index]=-1;
+                for (auto& band:stamp.parts) band.shrink_to_fit();
+                stamp.shadow.shrink_to_fit();
                 // Cap retained CPU geometry separately from the live textures.
-                if (cachedBytes+stamp.bytes()>(independent?32u:16u)*1024*1024) {
+                if (!crane && cachedBytes+stamp.bytes()>(independent?32u:16u)*1024*1024) {
                     stamp={};stamp.declined=true;
                     paint(part,nullptr);
                     return;
                 }
-                cachedBytes+=stamp.bytes();
+                if (crane) poseBytes+=stamp.bytes(); else cachedBytes+=stamp.bytes();
                 stamp.ready=true;
             }
             const auto applying=SDL_GetTicksNS();
@@ -802,8 +856,8 @@ struct YardSample::Data {
                 auto& z=depth[px.index];
                 if (px.z>=z) continue;
                 z=px.z;
-                const int y=px.index/n,i=px.index+y*n;
-                mark(px.index-y*n,y);
+                const int cell=int(px.index),y=cell/n,i=cell+y*n;
+                mark(cell-y*n,y);
                 const auto& mat=finishes[px.material];
                 f.atlas[i]=mat.paint;
                 f.atlas[i+n]=px.normal;
@@ -812,12 +866,12 @@ struct YardSample::Data {
             }
             profile.stampNS+=SDL_GetTicksNS()-applying;
         };
-        if (parallel && independent && side<=255) {
+        if (parallel && compact && independent && side<=255) {
             auto& stored=cache[&base-layers];
             if (rotors.begin)
                 applyStamp({0,rotors.begin,0,rotors.first},stored.doors[doorKey.at(tick)]);
             if (rotors.begin<rotors.end) applyStamp(rotors,stored.rotors.at(rotor));
-        } else if (parallel && rotors.end && side<=255) {
+        } else if (parallel && compact && rotors.end && side<=255) {
             auto& stored=cache[&base-layers];
             const bool stationary=tick>=holdFirst && tick<=holdLast;
             if (!tick) {
@@ -825,13 +879,25 @@ struct YardSample::Data {
                 applyStamp({0,rotors.begin,0,rotors.first},stored.idle);
             } else {
                 if (stationary) applyStamp(parked,stored.parked);
-                paint({stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first},nullptr);
+                const Slice arm{stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first};
+                if (n<=512) {
+                    // This key is local to one immutable model. Stamp stores
+                    // BOTH face and vertex heights, including at night.
+                    const int key=int(&base-layers)*1024+tick;
+                    auto [it,added]=poses.try_emplace(key);
+                    if (added) {
+                        recent.push_front(key);
+                        it->second.age=recent.begin();
+                    } else recent.splice(recent.begin(),recent,it->second.age);
+                    applyStamp(arm,it->second.stamp,true);
+                } else paint(arm,nullptr);
             }
             applyStamp(rotors,stored.rotors.at(rotor));
         } else paint({0,pos.size(),0,faces.size()},nullptr);
         for (int i=0;i<side*side;++i) if (heights[i])
             f.moving.push_back({Uint16(i%side),Uint16(i/side),heights[i],heights[i]});
-        profile.cacheBytes=cachedBytes;
+        trimPoses();
+        profile.cacheBytes=cachedBytes+poseBytes;
         if (responseMode==Response::coldHeader) {
             for (const auto& [j,group]:base.header) {
                 auto& emission=f.atlas[j+(j/n)*n+2*n*n+n];
@@ -950,12 +1016,12 @@ void restore(F& f,const F& base,const YardSample::Changes& changes) {
     f.emitters=base.emitters;
     f.pair.reset();f.pairBytes=0;f.mate.clear();
 }
-void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes now,bool compact) {
+void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes now) {
     const int n=f.n;
-    vector<SDL_Color> mask;
-    // A rotating fan moves well inside the chassis. Update its old and new
-    // extent together; opaque shell texels cannot change the silhouette.
-    if (compact && n<=512) {
+    static thread_local vector<SDL_Color> mask;
+    // One upload per material plane at play sizes. The previous pose can
+    // belong to another producer. Always restore its vacated pixels too.
+    if (n<=512) {
         SDL_Rect bounds{};
         for (auto changed:{before,now}) for (const auto& box:changed) if (box.w) {
             SDL_Rect joined{};
@@ -964,18 +1030,6 @@ void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes n
         }
         if (!bounds.w) return;
         before={}; now={}; now[0]=bounds;
-    }
-    if (!compact && n<=512) {
-        // At small sizes two transfers cost less than submitting each
-        // quadrant separately. Keep the allocated textures in both cases.
-        if (f.image) need(SDL_UpdateTexture(f.image.get(),nullptr,f.atlas.data(),8*n),"small surface");
-        if (f.silhouette) {
-            mask.resize(n*n);
-            for (int y=0;y<n;++y) for (int x=0;x<n;++x)
-                mask[y*n+x]={255,255,255,f.atlas[2*y*n+x].a};
-            need(SDL_UpdateTexture(f.silhouette.get(),nullptr,mask.data(),4*n),"small silhouette");
-        }
-        return;
     }
     for (std::size_t i=0;i<now.size();++i) {
         SDL_Rect box{};
@@ -997,10 +1051,104 @@ void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes n
     }
 }
 }
+// Share aligned transfer storage across windows and calls. SDL_UpdateTexture
+// remains the reference for software, unsupported formats and in-batch reuse.
+// No commands are issued until every region and both destinations are ready.
+struct YardSample::Transfers {
+#ifdef WI_LIGHT_DXIL
+    SDL_GPUDevice* device=nullptr;
+    SDL_GPUTransferBuffer* staging=nullptr;
+    Uint32 capacity=0;
+    ~Transfers() { if (staging) SDL_ReleaseGPUTransferBuffer(device,staging); }
+    bool send(F& f,const F& base,const Changes& before,const Changes& now) {
+        if (!f.image || !f.silhouette || f.n>1024) return false;
+        auto* r=SDL_GetRendererFromTexture(f.image.get());
+        if (!r || SDL_strcmp(SDL_GetRendererName(r),"gpu") || SDL_getenv("WI_R2_STANDARD_UPLOAD")) return false;
+        auto* gpu=SDL_GetGPURendererDevice(r);
+        if (!gpu || (device && device!=gpu)) return false;
+        device=gpu;
+        const auto native=[](SDL_Texture* texture) {
+            if (texture->format!=SDL_PIXELFORMAT_RGBA32) return static_cast<SDL_GPUTexture*>(nullptr);
+            return static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+                SDL_GetTextureProperties(texture),SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
+        };
+        auto* surface=native(f.image.get());
+        auto* alpha=native(f.silhouette.get());
+        if (!surface || !alpha) return false;
+        struct Region {
+            SDL_GPUTextureRegion dst{};
+            SDL_GPUTextureTransferInfo src{};
+        };
+        std::array<Region,15> copies{};
+        Uint32 size=0;
+        int count=0;
+        const int n=f.n;
+        auto queue=[&](SDL_GPUTexture* texture,SDL_Rect box,int x,int y) {
+            auto& c=copies[count++];
+            c.dst.texture=texture;
+            c.dst.x=box.x+x; c.dst.y=box.y+y;
+            c.dst.w=box.w; c.dst.h=box.h; c.dst.d=1;
+            c.src.offset=(size+511u)&~511u;
+            c.src.pixels_per_row=(box.w+63u)&~63u;
+            c.src.rows_per_layer=box.h;
+            size=c.src.offset+4*c.src.pixels_per_row*box.h;
+        };
+        for (std::size_t i=0;i<now.size();++i) {
+            SDL_Rect box{};
+            if (!SDL_GetRectUnion(&before[i],&now[i],&box) || !box.w || !box.h) continue;
+            for (int x:{0,n}) for (int y:{0,n}) queue(surface,box,x,y);
+            // Only transparent parts of the shell can change coverage.
+            int lo=box.x+box.w,hi=-1,top=box.y+box.h,bottom=-1;
+            for (int y=box.y;y<box.y+box.h;++y) {
+                const auto* row=base.atlas.data()+2*n*y;
+                int x=box.x;
+                while (x<box.x+box.w && row[x].a==255) ++x;
+                if (x>=box.x+box.w) continue;
+                lo=std::min(lo,x);top=std::min(top,y);bottom=y;
+                x=box.x+box.w-1;
+                while (row[x].a==255) --x;
+                hi=std::max(hi,x);
+            }
+            if (hi>=lo) queue(alpha,{lo,top,hi+1-lo,bottom+1-top},0,0);
+        }
+        if (!count) return true;
+        if (capacity<size) {
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size=(size+262143u)&~262143u;
+            auto* next=SDL_CreateGPUTransferBuffer(gpu,&info);
+            if (!next) return false;
+            if (staging) SDL_ReleaseGPUTransferBuffer(gpu,staging);
+            staging=next;capacity=info.size;
+        }
+        auto* buf=static_cast<SDL_Color*>(SDL_MapGPUTransferBuffer(gpu,staging,true));
+        if (!buf) return false;
+        for (int i=0;i<count;++i) {
+            auto& c=copies[i];c.src.transfer_buffer=staging;
+            auto* dst=buf+c.src.offset/4;
+            for (Uint32 y=0;y<c.dst.h;++y,dst+=c.src.pixels_per_row) {
+                const auto* src=f.atlas.data()+(y+c.dst.y)*2*n+c.dst.x;
+                if (c.dst.texture==surface) std::memcpy(dst,src,c.dst.w*sizeof(SDL_Color));
+                else for (Uint32 x=0;x<c.dst.w;++x) dst[x]={255,255,255,src[x].a};
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(gpu,staging);
+        auto* cmd=SDL_AcquireGPUCommandBuffer(gpu);
+        if (!cmd) return false;
+        auto* pass=SDL_BeginGPUCopyPass(cmd);
+        if (!pass) { SDL_CancelGPUCommandBuffer(cmd); return false; }
+        for (int i=0;i<count;++i) SDL_UploadToGPUTexture(pass,&copies[i].src,&copies[i].dst,false);
+        SDL_EndGPUCopyPass(pass);
+        return SDL_SubmitGPUCommandBuffer(cmd);
+    }
+#else
+    bool send(F&,const F&,const Changes&,const Changes&) { return false; }
+#endif
+};
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
     const auto& model=site<0?data:buildings.at(site);
     last={};
-    last.cacheBytes=model->cachedBytes;
+    last.cacheBytes=model->cachedBytes+model->poseBytes;
     if (site>=0) pose=model->doorKey.at(pose);
     const auto name=string(Relight::yardVersion)+"/"+std::to_string(site)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
@@ -1015,6 +1163,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     int capacity=0;
     for (auto i=frames.begin();i!=frames.end();++i) {
         if (i->image->name==name) {
+            i->used=submitted;
             frames.splice(frames.begin(),frames,i);
             return frames.front().image;
         }
@@ -1039,9 +1188,12 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
-        refresh(f,base.base,prior,slot.changes,site>=0);
+        if (!transfers) transfers=std::make_shared<Transfers>();
+        if (slot.used==submitted || !transfers->send(f,base.base,prior,slot.changes))
+            refresh(f,base.base,prior,slot.changes);
         last.updateNS=SDL_GetTicksNS()-upload;
     }
+    slot.used=submitted;
     frames.push_front(std::move(slot));
     std::size_t bytes=0;
     for (auto& entry:frames) bytes+=Materials::cost(entry.image);

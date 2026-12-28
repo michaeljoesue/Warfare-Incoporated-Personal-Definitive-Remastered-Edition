@@ -45,6 +45,19 @@ struct Front {
     std::unique_ptr<basin::ui::View> field;
     basin::ui::Biome biome=basin::ui::Biome::grass;
     Prefs prefs;
+    struct Comparison {
+        basin::ui::RenderOptions options;
+        basin::ui::LightMode shadows=basin::ui::LightMode::shadows;
+    } review,original,reference;
+    bool renderPanel=false,hasReference=false;
+    int renderTab=0,renderRow=0,capture=0;
+    Uint64 lastFrame=0,take=0;
+    std::deque<int> frameTimes;
+    std::string renderNote;
+    void openPanel();
+    void panelEvent(const SDL_Event&);
+    void panelDraw(SDL_Renderer*);
+    void monitor(SDL_Renderer*);
     SDL_Window* window=nullptr;
     Setup setup{Mode::skirmish,0,1,5000,2,1};
     int slot=0;
@@ -114,7 +127,7 @@ struct Front {
         debt+=std::min<Uint64>(elapsed,250000000)*60*speed;
         while (consumeTime(debt)) observe();
     }
-    int rate() const { return page==Page::field?field->rate():0; }
+    int rate() const { return page==Page::field && !renderPanel?field->rate():0; }
     void draw(SDL_Renderer* r);
 };
 #ifdef WI_FRONT_TEST

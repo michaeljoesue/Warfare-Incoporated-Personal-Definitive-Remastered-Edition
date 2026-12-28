@@ -68,6 +68,7 @@ bool Front::save(int i) {
     slot=i; return true;
 }
 void Front::enter() {
+    review.options.resetSession();hasReference=false;capture=0;lastFrame=0;frameTimes.clear();
     field->bindings=prefs.key;
     field->biome=field->match.free() || field->match.setup.legacy?biome:basin::ui::Biome(field->match.setup.map);
     field->fit(screen);
@@ -75,6 +76,8 @@ void Front::enter() {
     stack={{Page::home,0}};
 }
 void Front::leave() {
+    review.options.resetSession();
+    hasReference=false; capture=0; lastFrame=0; frameTimes.clear();
     field.reset();
     page=Page::home; focus=0; stack.clear(); until=0;
 }
@@ -245,6 +248,13 @@ void Front::event(const SDL_Event& e) {
             field->playback->lighting7.scene.reset();
             field->playback->ground={};
         }
+    }
+    if (renderPanel) { panelEvent(e); return; }
+    if (page==Page::field && e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+        (e.key.mod&SDL_KMOD_CTRL) && e.key.key==SDLK_F8 && !field->help && !field->report &&
+        !field->confirm && !field->leave && !field->probe && !field->drag && !field->brush &&
+        !field->grabbing && !field->scrolling && !field->scrubbing && field->seekGoal<0) {
+        openPanel(); return;
     }
     if (page==Page::field) {
         field->bindings=prefs.key;

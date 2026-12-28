@@ -1,6 +1,8 @@
 # Copper Crossing 游戏操作手册
 
-**T07 重启 R1-D**　[文档目录](README.md) · [四栋评审条件](t07-r1d-residuals.md) · [现行规则与验收](sandbox.md)
+**T07 重启 R2**　[文档目录](README.md) · [四栋评审条件](t07-r1d-residuals.md) · [现行规则与验收](sandbox.md)
+
+按 **Ctrl+F8** 暂停并对照地表、楼灯、材质和战场特效。左右换页，上下选择，回车切换，Esc 应用。A 保存当前显示组合，B 交换，R 回到打开时，D 恢复默认。时钟、地表类型和游戏命令不随组合回退。主菜单 **OPTIONS → DISPLAY → T07** 可选本次启动的建筑样件，须有对应的本机运行库。详见[设置与测试](t07-feature-switches.md)。
 
 完整解压 Windows 试玩包，运行 `wi_front.exe`。如果包内有 `assets` 文件夹，请把它和程序放在同一目录。手册截图来自带素材的离线版，公开构建使用内置画面。下文使用默认按键，改键后以游戏内显示为准。
 

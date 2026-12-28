@@ -29,9 +29,20 @@ struct YardSample {
     inline static std::array<std::shared_ptr<Data>,3> buildings{};
     int site=-1; // -1 retains the original yard; each site owns its own pose cache.
     using Changes=std::array<SDL_Rect,3>;
+    // A queued SDL draw still owns its source until presentation. A native
+    // copy may precede the next batch only after that boundary.
+    static inline thread_local Uint64 submitted=0;
+    static bool present(SDL_Renderer* renderer) {
+        if (!SDL_RenderPresent(renderer)) return false;
+        ++submitted;
+        return true;
+    }
+    struct Transfers;
+    std::shared_ptr<Transfers> transfers;
     struct Slot {
         Materials::Frame image;
         Changes changes{};
+        Uint64 used=0;
     };
     std::list<Slot> frames;
     static void mount(const std::filesystem::path&);

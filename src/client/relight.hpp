@@ -1,5 +1,6 @@
 #pragma once
 #include "daylight.hpp"
+#include "render_settings.hpp"
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -47,6 +48,7 @@ struct Relight {
     } yardProbe;
     struct Scene;
     std::shared_ptr<Scene> scene;
+    RenderOptions options;
     LightMode mode=LightMode::dynamic;
     std::deque<TrackMark> marks;
     void advance(const World&);
@@ -70,7 +72,7 @@ struct Relight {
         float warning=0,pilot=0,reader=0,room=0,sill=0,headerA=0,headerB=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
         Uint64 siteNS[3]{},siteRefresh[3]{},siteBytes[3]{};
-        int ambientCrossings=0;
+        int ambientCrossings=0,pools=0,neighbors=0,litUnits=0,plants=0,litPlants=0,blocked=0;
         Uint64 projectNS=0,proxyNS=0,rasterNS=0,stampNS=0,localNS=0,updateNS=0,stampBytes=0;
     };
     Counts counts() const;

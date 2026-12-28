@@ -48,10 +48,10 @@ std::vector<SDL_FRect> terrain(Canvas& c,View& v) {
     const SDL_FRect bounds{base.x,base.y,float(width*tile),float(height*tile)};
     const SDL_FRect visible{from.x,from.y,to.x-from.x,to.y-from.y};
     const bool packed=v.lighting7.terrain(c.r,v,true);
-    bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,packed);
+    bool ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,packed,v.lighting7.options.ground());
     if (packed) {
         wi::ui::require(v.lighting7.terrain(c.r,v,false));
-        if (!ok) ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,false);
+        if (!ok) ok=v.ground.draw(c.r,v.world,bounds,v.biome,visible,false,v.lighting7.options.ground());
     }
     wi::ui::require(ok);
     const int x0=std::max(0,int((from.x-base.x)/tile)),x1=std::min(width-1,int((to.x-base.x)/tile));
@@ -263,7 +263,14 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     float x=center.x-16,y=center.y-16;
     if (off(v,x,y,225)) return false;
     const auto& w=v.world;
-    const Color color=factionColor[v.world.banner[a.side]];
+    Color color=factionColor[v.world.banner[a.side]];
+    if (portable(a.kind)) {
+        auto shade=[&](int i) {
+            const int shift=16-8*i;
+            return Uint32(std::min(255.f,actorLight[i]*float((color>>shift)&255)))<<shift;
+        };
+        color=shade(0)|shade(1)|shade(2);
+    }
     const float widthPx=a.def().w*32.f;
     const float mid=x+widthPx*.5f;
     v.art.beat=v.subTick;
@@ -360,11 +367,17 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=a.recruit<0 && (a.repair || a.n) && w.team[a.side].credits==0;
-    if (!a.ready() || a.repair || !w.powered(a) || broke) {
-        const int icon=!w.powered(a)?0:broke?1:2;
-        if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,mid,y+13,false)) {
+    const bool power=w.powered(a);
+    if (!a.ready() || a.repair || !power || broke) {
+        const int icon=!power?0:broke?1:2;
+        // Lift status badges above the roof when there is screen room.
+        // Anchor them to the inside corner if the roof meets the HUD.
+        const bool detailed=local && v.lighting7.mapped(a.id);
+        const float badgeX=detailed?x+widthPx-16:mid;
+        const float badgeY=detailed && y-34>=v.toMap(ox,oy).y?y-19:y+13;
+        if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,badgeX,badgeY,false)) {
             const char* state=!a.ready()?"SITE":broke?"CR":a.repair?"+":"OFF";
-            button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+            button(c,badgeX-16,badgeY-7,32,14,state,ink,a.repair?blue:gold);
         }
     }
 }
@@ -800,6 +813,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
                 ~Restore(){ view.side=side; view.world.fog=fog; }
             } restore{*playback,playback->side,playback->world.fog};
             playback->lighting7.mode=lighting7.mode;
+            playback->lighting7.options=lighting7.options;
+            playback->lighting7.options.resetSession();
             playback->side=watching();
             if (fullVision) playback->world.fog=0;
             playback->draw(r,alwaysBars);
@@ -812,8 +827,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
     clampView();
-    art.hd.frame();
-    const auto skyNow=sky(world.light.position(world.ticks,subTick));
+    const auto skyNow=atmosphere(world.light.position(world.ticks,subTick),lighting7.options);
     art.darkness=skyNow.darkness;
     art.nightMasks.clear();
     for (int team=0;team<world.sides();++team) art.shortage[team]=world.grid(team).brownout();
@@ -923,7 +937,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const int yards=counts.studyYards;
         if (Relight::specialists) {
             c.box(ox+8,oy+8,290,21,ink);
-            c.label(ox+14,oy+14,"R1-C  Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            c.label(ox+14,oy+14,"R2   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);

@@ -8,6 +8,7 @@
 
 | 想做什么 | 阅读入口 |
 | --- | --- |
+| 复查 T07 新增功能、设置提案和测试入口 | [临时设置评审清单](t07-feature-switches.md) |
 | 开第一局、编队、回放、查按键 | [玩家手册](player-guide.md) · [随包遭遇战速查](skirmish.txt) |
 | 查建造、采矿、断电与堵门 | [随包沙盒速查](sandbox.txt) · [单位参数与验证步骤](sandbox.md) |
 | 核对规则和寻路 | [66 项历史规则对照](rules.md) · [Atlas 车队测试](modern.md) · [OpenD2K 对比边界](opend2k-comparison.md) |

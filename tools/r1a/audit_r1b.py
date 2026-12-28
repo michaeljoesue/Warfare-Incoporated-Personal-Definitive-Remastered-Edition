@@ -34,6 +34,17 @@ def white(img):
     return [int((img[546:661, x:x+126].min(2) >= 248).sum()) for x in (174, 654)]
 
 
+def arc_candidates(frame, idle, after, index):
+    """Keep the absolute threshold. Only a pixel identical in both idle
+    controls at this location and in all three channels can be stationary."""
+    x = (174, 654)[index]
+    region = np.s_[546:661, x:x+126]
+    rgb = frame[region]
+    hot = rgb.min(2) >= 248
+    steady = np.all(rgb == idle[region], 2) & np.all(rgb == after[region], 2)
+    return hot & ~steady, hot & steady
+
+
 def check(folder, expected):
     run = json.loads((folder / "run.json").read_text("utf-8-sig"))
     require(run["exit"] == 0 and run["exe"].lower() == expected, folder)
@@ -72,9 +83,34 @@ def check(folder, expected):
         require(np.all(right == right[0, 0]), "enemy light or geometry inside the shroud")
         heat = {key: white(pixels(path / (key+".png"))) for key in
                 ("work", "no-funds", "outage", "motion-475", "motion-476", "motion-477", "fog-edge")}
-        require(heat["no-funds"][1] == 0 and heat["fog-edge"][1] == 0, "right side remained bright")
-        require(sum(heat["motion-476"] + heat["motion-477"]) == 0, "arc persisted")
-        result[mode] = dict(frames=len(frames), nearWhite=heat, friendlyStd=float(left.std()))
+        require(heat["fog-edge"][1] == 0, "right side remained bright in fog")
+        # Night grade can put the fixed base lamp above the clipping
+        # threshold. Reject even one non-stationary hot pixel. Confirm the
+        # source with isolated circuits where the continuous study has them.
+        idle = pixels(path / "night.png")
+        after = pixels(path / "idle-again.png")
+        stationary = {}
+        for key, indices in (("no-funds", (1,)), ("no-funds-fans", (1,)),
+                             ("motion-476", (0, 1)), ("motion-477", (0, 1))):
+            frame = pixels(path / (key+".png"))
+            stationary[key] = []
+            for index in indices:
+                residual, fixed = arc_candidates(frame, idle, after, index)
+                require(not residual.any(), (key, index, "arc persisted"))
+                stationary[key].append(int(fixed.sum()))
+                if continuous and fixed.any():
+                    x = (174, 654)[index]
+                    region = np.s_[546:661, x:x+126]
+                    group = pixels(root / "checks/lamp-384-2.png")[region]
+                    torch = pixels(root / "checks/lamp-384-16.png")[region]
+                    require(np.array_equal(frame[region][fixed], group[fixed]) and
+                            (torch[fixed].min(1) < 248).all(), "unverified steady source")
+        # A live torch in either box must fail the same detector.
+        live = pixels(path / "motion-475.png")
+        for index in (0, 1):
+            require(arc_candidates(live, idle, after, index)[0].any(), "missing positive control")
+        result[mode] = dict(frames=len(frames), nearWhite=heat, stationary=stationary,
+                            friendlyStd=float(left.std()))
     return result
 
 

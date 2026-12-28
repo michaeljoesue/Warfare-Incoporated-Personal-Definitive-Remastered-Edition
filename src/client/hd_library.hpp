@@ -39,9 +39,9 @@ class HdLibrary {
         float x=0,y=0,scale=1;
         std::string_view image,team;
         std::array<std::shared_ptr<SDL_Texture>,liveries> ready{};
-        float made=0;
+        // A menu icon must not repurpose a zoomed actor's texture.
+        std::array<std::shared_ptr<SDL_Texture>,liveries> icons{};
     };
-    Uint64 limit=0;
     struct Strip {
         std::vector<std::shared_ptr<Picture>> pictures[2];
         std::vector<int> forward,back;
@@ -54,9 +54,6 @@ class HdLibrary {
     SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery,bool icon);
 public:
     int packsRead=0,pictures=0,broken=0;
-    // Start of a picture. After a change of zoom, only so much time goes into
-    // remaking sprites. Until their turn comes the old ones are stretched.
-    void frame() { limit=SDL_GetTicksNS()+6000000; }
     using Resolver=std::function<int(const std::string& document,const std::string& strip)>;
     void load(const std::filesystem::path& dir,const Resolver& code);
     void clear() { *this={}; }

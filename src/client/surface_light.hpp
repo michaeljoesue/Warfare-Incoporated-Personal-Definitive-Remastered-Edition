@@ -28,9 +28,13 @@ struct alignas(16) LightArgs {
     float bounce[4];
     float lod[4]; // lower tier side, high tier weight, display pixel footprint, gate per texel
     float crop[4]; // upper atlas window, in canvas texels
-    float coarse[4]; // corresponding lower window, independently aligned
+    // Zero-initialization preserves every response for existing callers.
+    float coarse[4];
+    float omit[4]; // normals, roughness, specular, material AO
+    float grade[4]; // emission off, sky off, exposure delta, desaturation
+    float water[4]; // relief off, flow off, reserved // corresponding lower window, independently aligned
 };
-static_assert(sizeof(LightArgs)==2512);
+static_assert(sizeof(LightArgs)==2560);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -103,6 +107,7 @@ struct Pipeline {
     SDL_GPUDevice* device=nullptr;
     SDL_GPUShader* shader=nullptr;
     SDL_GPURenderState* pass=nullptr;
+    static std::shared_ptr<Pipeline> acquire(SDL_Renderer*);
     explicit Pipeline(SDL_Renderer*);
     ~Pipeline();
     Pipeline(const Pipeline&)=delete;

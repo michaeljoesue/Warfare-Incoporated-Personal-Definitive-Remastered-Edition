@@ -38,7 +38,7 @@ void frame(Front& f,SDL_Renderer* r,const char* name) {
     f.until=0;
     f.draw(r);
     std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> img(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
-    check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && SDL_RenderPresent(r),"front screenshot");
+    check(img && img->w==1440 && SDL_SavePNG(img.get(),name) && wi::basin::ui::YardSample::present(r),"front screenshot");
 }
 }
 // Exercise the same three landscapes in the asset-free cloud build.
@@ -2097,6 +2097,38 @@ static void displayCheck(const std::filesystem::path& root) {
             check(v.scale()==std::round(v.cam.zoom*32)/32,"old tape grid");
             v.recordedGrid=false;
         }
+        // Historical tapes carry a coarse recording density. In particular,
+        // near an edge their target can differ from a new recording.
+        int distinct=0;
+        for (float density:{1.f,1.25f,1.5f,2.f}) {
+            v.fit({1440,900,density});
+            v.cam={0,0,1.473f};v.center(b::cell(30,30));
+            v.x=531;v.y=422;
+            const int focus=v.locate(v.x,v.y);
+            SDL_Event e{};e.type=SDL_EVENT_MOUSE_WHEEL;e.wheel.y=.7f;
+            check(v.look(e) && v.locate(v.x,v.y)==focus,"scaled wheel anchor");
+            e={};e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;e.button.button=SDL_BUTTON_MIDDLE;
+            e.button.x=v.x;e.button.y=v.y;
+            check(v.look(e) && v.grabbing,"scaled pan grab");
+            e={};e.type=SDL_EVENT_MOUSE_MOTION;e.motion.x=v.x+57;e.motion.y=v.y-49;
+            v.look(e);
+            check(v.locate(v.x,v.y)==focus,"scaled pan anchor");
+            e={};e.type=SDL_EVENT_MOUSE_BUTTON_UP;e.button.button=SDL_BUTTON_MIDDLE;
+            v.look(e);
+            check(!v.grabbing,"scaled pan release");
+            for (int x=28;x<=32;++x) {
+                v.recordedGrid=true;
+                const float z=std::round(32*v.cam.zoom*density)/(32*density);
+                const float u=std::round((b::ui::ox-v.cam.x*z)*density)/density+32*x*z+.1f;
+                const float t=std::round((b::ui::oy-v.cam.y*z)*density)/density+(32*30+16)*z;
+                check(v.locate(u,t)==b::cell(x,30) && v.locate(u-.2f,t)==b::cell(x-1,30),
+                      "old replay click straddles edge");
+                v.recordedGrid=false;
+                distinct+=v.locate(u,t)!=b::cell(x,30) || v.locate(u-.2f,t)!=b::cell(x-1,30);
+            }
+        }
+        check(distinct>0,"old replay edge fixture did not distinguish grids");
+        std::printf("CAMERA input=wheel+pan densities=4 legacy_clicks=40 distinct=%d\n",distinct);
         Relight::specialists=original;
     }
     // Zooming holds on to the ground under the pointer.

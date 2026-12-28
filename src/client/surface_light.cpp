@@ -8,6 +8,9 @@
 #include <locale>
 #include <string_view>
 #include <stdexcept>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 #ifdef WI_LIGHT_DXIL
 #include "wi_light_dxil.h"
 #endif
@@ -58,6 +61,17 @@ static bool checkPass(SDL_Renderer* r,const Pipeline& p) {
     return ok;
 }
 #endif
+std::shared_ptr<Pipeline> Pipeline::acquire(SDL_Renderer* renderer) {
+    // Render state belongs to this renderer, not to one world or replay.
+    // Only weak references survive teardown; the renderer outlives the pass.
+    static thread_local SDL_Renderer* owner=nullptr;
+    static thread_local std::weak_ptr<Pipeline> cached;
+    if (owner==renderer) if (auto active=cached.lock()) return active;
+    auto pass=std::make_shared<Pipeline>(renderer);
+    owner=renderer;
+    cached=pass;
+    return pass;
+}
 Pipeline::Pipeline(SDL_Renderer* r) {
 #ifdef WI_LIGHT_DXIL
     if (std::string_view(SDL_GetRendererName(r))!="gpu") return;
@@ -110,10 +124,18 @@ Uint8 film(float x) {
     return Uint8(255*std::sqrt(unit(std::min(x,.65f)+.35f*d/(d+.35f)))+.5f);
 }
 // Reduced-cost CPU lighting for software output and drivers without DXIL.
-SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float y) {
+// A lamp's projection of a world-space sphere is at most
+// sqrt(1 + lift^2) times its radius. Include the lens' independent radius.
+// Keep original light order; each retained sample uses the full equations.
+struct LightList {
+    int count=0;
+    int ids[34]{};
+};
+SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,int w,int h,float x,float y) {
     if (!p->a) return {};
     const auto ns=p[w],orm=p[2*w*h],em=p[2*w*h+w];
     float nx=ns.r/127.5f-1,ny=ns.g/127.5f-1,nz=ns.b/127.5f-1;
+    if (f.omit[0]) {nx=ny=0;nz=1;}
     const float norm=1/std::sqrt(nx*nx+ny*ny+nz*nz);
     nx*=norm;ny*=norm;nz*=norm;
     const float z=ns.a*f.layout[2]/255;
@@ -121,7 +143,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
     const float metal=orm.b/255.f;
-    const float rough=std::min(1.f,std::sqrt(sq(orm.g/255.f)+
+    const float rough=std::min(1.f,std::sqrt(sq(f.omit[1]?.72f:orm.g/255.f)+
         .045f*f.lod[2]*unit(1.4f-(.61566f*ny+.78801f*nz))));
     const float nv=unit(.61566f*ny+.78801f*nz);
     const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
@@ -134,8 +156,8 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
             (1+.18f*(1-rough)*(nx*f.sun.x+ny*f.sun.y)*f.sun.power);
         const float f0=std::lerp(.04f,base[c],metal);
         const float fresnel=f0+(1-f0)*rim;
-        const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+env*fresnel*(.95f-.45f*rough);
-        rgb[c]=ambient*(.12f+.88f*orm.r/255)*f.sky[c]+f.sky[3];
+        const float ambient=base[c]*(.28f+.18f*unit(nz))*(1-.66f*metal)+(1-f.omit[2])*env*fresnel*(.95f-.45f*rough);
+        rgb[c]=ambient*(f.omit[3]?1.f:.12f+.88f*orm.r/255)*f.sky[c]+f.sky[3];
     }
     auto light=[&](float u,float v,float w,float gain,const float* tint) {
         const float diffuse=nx*u+ny*v+nz*w;
@@ -144,7 +166,7 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
         const float cosine=unit((nx*u+ny*v+nz*w)/std::sqrt(std::max(.0001f,u*u+v*v+w*w)));
         const float specular=sq(1/(1+(1-cosine)*(9+180*sq(1-rough))))*(2.2f-rough);
         for (int c=0;c<3;++c)
-            rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+specular*(.04f*(1-metal)+base[c]*metal));
+            rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+(1-f.omit[2])*specular*(.04f*(1-metal)+base[c]*metal));
     };
     const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
     float direct=f.sun.power;
@@ -159,7 +181,8 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
         direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,cells-1)),v-int(v));
     }
     light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
-    for (int i=0;i<34 && f.radiance[i][3]>0;++i) {
+    for (int k=0;k<lights.count;++k) {
+        const int i=lights.ids[k];
         auto& q=f.lamps[i];
         const float dx=q[0]-x,dy=q[1]-y,dz=q[2]-z,d2=std::max(.001f,dx*dx+dy*dy+dz*dz);
         const float lens=f.micro[i/4][i%4];
@@ -176,9 +199,11 @@ SDL_Color shade(const LightArgs& f,const SDL_Color* p,int w,int h,float x,float 
         const float inv=1/std::sqrt(d2);
         light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
     }
-    const float gain=2.5f*f.gates[em.a];
-    return {film(rgb[0]+gain*sq(em.r/255.f)),film(rgb[1]+gain*sq(em.g/255.f)),
-            film(rgb[2]+gain*sq(em.b/255.f)),p->a};
+    const float gain=2.5f*f.gates[em.a]*(1-f.grade[0]);
+    rgb[0]+=gain*sq(em.r/255.f);rgb[1]+=gain*sq(em.g/255.f);rgb[2]+=gain*sq(em.b/255.f);
+    const float gray=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
+    auto output=[&](float v){ return film(std::lerp(v,gray,f.grade[3])*(1+f.grade[2])); };
+    return {output(rgb[0]),output(rgb[1]),output(rgb[2]),p->a};
 }
 }
 bool SurfaceFrame::read(const fs::path& path) {
@@ -384,24 +409,54 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     void* out=nullptr;
     int pitch=0;
     if (!SDL_LockTexture(software.get(),nullptr,&out,&pitch)) return false;
-    for (int y=0;y<h;++y) {
+    constexpr int block=32;
+    const int nx=(w+block-1)/block,ny=(h+block-1)/block;
+    std::vector<LightList> bins(nx*ny);
+    const float blockSpan=block*span/n;
+    for (int i=0;i<34 && args.radiance[i][3]>0;++i) {
+        const auto& lamp=args.lamps[i];
+        const float cx=lamp[0]-rect.x*span/n,cy=lamp[1]-.61566f*lamp[2]-rect.y*span/n;
+        const float lens=args.micro[i/4][i%4];
+        const float radius=lamp[3]>0?1.2f/std::sqrt(lamp[3]):0;
+        const float reach=.01f+std::max(radius,lens>0?1.f/std::sqrt(lens):0.f);
+        for (int j=0;j<ny;++j) for (int k=0;k<nx;++k) {
+            if (radius>0 && (cx+reach<blockSpan*k || cx-reach>blockSpan*(k+1) ||
+                             cy+reach<blockSpan*j || cy-reach>blockSpan*(j+1))) continue;
+            auto& list=bins[j*nx+k];
+            list.ids[list.count++]=i;
+        }
+    }
+    // Lock/present remain on the render thread. Independent scanlines
+    // evaluate the full material, lights and alpha at the native tier.
+    const auto scan=[&](int y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
         for (int x=0;x<w;++x) {
             const float u=(x+rect.x+.5f)/n,v=(y+rect.y+.5f)/n;
-            auto c=shade(args,atlas.data()+2*y*w+x,w,h,u*span,v*span);
+            const auto& lights=bins[(y/block)*nx+x/block];
+            auto c=shade(args,lights,atlas.data()+2*y*w+x,w,h,u*span,v*span);
             if (lower) {
                 const auto& box=lower->rect;
                 const int i=int(u*lower->n)-box.x,j=int(v*lower->n)-box.y;
                 SDL_Color d{};
                 if (i>=0 && i<box.w && j>=0 && j<box.h)
-                    d=shade(args,lower->atlas.data()+2*box.w*j+i,box.w,box.h,u*span,v*span);
+                    d=shade(args,lights,lower->atlas.data()+2*box.w*j+i,box.w,box.h,u*span,v*span);
                 const float a=d.a*(1-args.lod[1]),b=c.a*args.lod[1];
                 const auto channel=[&](float p,float q){return Uint8((a*p+b*q)/std::max(.001f,a+b)+.5f);};
                 c={channel(d.r,c.r),channel(d.g,c.g),channel(d.b,c.b),Uint8(a+b+.5f)};
             }
             row[x]=c;
         }
-    }
+    };
+#ifdef _MSC_VER
+    if (w*h>=32768) {
+        std::array<int,64> bands{};
+        for (int i=0;i<64;++i) bands[i]=i;
+        std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int b) {
+            for (int y=b*h/64;y<(b+1)*h/64;++y) scan(y);
+        });
+    } else
+#endif
+    for (int y=0;y<h;++y) scan(y);
     SDL_UnlockTexture(software.get());
     return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
 }

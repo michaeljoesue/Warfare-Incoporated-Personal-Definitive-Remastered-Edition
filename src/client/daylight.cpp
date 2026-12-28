@@ -22,6 +22,14 @@ Atmosphere sky(double phase) {
             mix(noon.blue,midnight.blue,0,-24),mix(noon.hazeR,midnight.hazeR,3,5),
             mix(noon.hazeG,midnight.hazeG,-.5f,-1),mix(noon.hazeB,midnight.hazeB,-2,-3),dark};
 }
+Atmosphere atmosphere(double phase,const R2& options) {
+    auto result=sky(phase);
+    if (options.on(R2::Grade)) {
+        const float t=lampLevel(result.darkness);
+        result.red+=13*t;result.green+=10*t;result.blue+=3*t;
+    }
+    return result;
+}
 namespace {
 using wi::ui::require;
 Uint8 byte(float x) { return Uint8(std::clamp(x,0.f,255.f)); }

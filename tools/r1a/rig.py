@@ -58,6 +58,7 @@ def static_caster(data, nodes, writer):
     for spec, node in zip(nodes["nodes"], glb["nodes"], strict=True):
         require(spec["name"] == node["name"] and spec["track"] == node["extras"]["T07_track"],
                 "proxy node")
+        require(spec.get("proxyMesh", node["mesh"]) == node["mesh"], "occlusion mesh")
         if spec["track"] != "base":
             continue
         require(spec["parent"] is None and not any(k in node for k in ("matrix", "rotation", "scale"))

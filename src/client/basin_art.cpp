@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <cstring>
 #include <sstream>
 
 namespace wi::basin::ui {
@@ -35,7 +36,48 @@ std::string bytes(const fs::path& path,std::size_t max) {
     if (!file.read(data.data(),std::streamsize(size))) return {};
     return data;
 }
-bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false) {
+// Legacy sprites are tiny. Submitting thousands of separate colour
+// textures stalls the first visible frame and prevents batching vehicles.
+// Share immutable nearest-filter pages. Keep one guard texel on every edge.
+class Pages {
+    static constexpr int span=1024;
+    SDL_Renderer* renderer;
+    std::shared_ptr<SDL_Texture> page;
+    std::vector<Uint32> pixels;
+    int x=0,y=0,row=0;
+public:
+    explicit Pages(SDL_Renderer* r):renderer(r) {}
+    void finish() {
+        if (!page) return;
+        SDL_Rect area{0,0,span,y+row};
+        wi::ui::require(SDL_UpdateTexture(page.get(),&area,pixels.data(),4*span));
+        page.reset();
+        x=y=row=0;
+    }
+    bool store(SDL_Surface* s,Art::Region& target) {
+        const int w=s->w,h=s->h;
+        if (x+w+2>span) {x=0;y+=row;row=0;}
+        if (y+h+2>span) finish();
+        if (!page) {
+            std::shared_ptr<SDL_Texture> next(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,
+                                                               SDL_TEXTUREACCESS_STATIC,span,span),SDL_DestroyTexture);
+            if (!next || !SDL_SetTextureScaleMode(next.get(),SDL_SCALEMODE_NEAREST) ||
+                !SDL_SetTextureBlendMode(next.get(),SDL_BLENDMODE_BLEND)) return false;
+            page=std::move(next);
+            pixels.assign(span*span,0);
+        }
+        for (int j=-1;j<=h;++j) {
+            const auto* src=static_cast<const Uint8*>(s->pixels)+std::clamp(j,0,h-1)*s->pitch;
+            auto* dst=pixels.data()+(y+1+j)*span+x+1;
+            std::memcpy(dst,src,4*w);
+            dst[-1]=dst[0];dst[w]=dst[w-1];
+        }
+        target={page,{float(x+1),float(y+1),float(w),float(h)}};
+        row=std::max(row,h+2);x+=w+2;
+        return true;
+    }
+};
+bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,Pages& pages,bool keyed=false) {
     const auto raw=bytes(file,262144);
     if (raw.size()<33) return false;
     const bool bmp=keyed && raw.size()>=54 && raw.starts_with("BM") && file.extension()==".bmp";
@@ -64,10 +106,11 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
         const bool castShadow=p[0]==156 && p[1]==212 && p[2]==248;
         if (transparent || castShadow) p[3]=0;
     });
-    auto upload=[&](auto& target) {
-        target.reset(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
-        return target && SDL_SetTextureBlendMode(target.get(),SDL_BLENDMODE_BLEND) &&
-               SDL_SetTextureScaleMode(target.get(),SDL_SCALEMODE_NEAREST);
+    auto upload=[&](Art::Region& target) {
+        if (SDL_strcmp(SDL_GetRendererName(r),"gpu")==0 && pages.store(s.get(),target)) return true;
+        target.texture.reset(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
+        return target && SDL_SetTextureBlendMode(target.texture.get(),SDL_BLENDMODE_BLEND) &&
+               SDL_SetTextureScaleMode(target.texture.get(),SDL_SCALEMODE_NEAREST);
     };
     f.w=w; f.h=h;
     if (!upload(f.image)) return false;
@@ -84,7 +127,7 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
         });
         if (!painted) break;
         auto& target=f.colors[livery];
-        if (!upload(target)) { f.image.reset(); return false; }
+        if (!upload(target)) { f.image={}; return false; }
         for (int n=0;n<5;++n) now[n]=ramps[livery][n];
     }
     return true;
@@ -92,6 +135,7 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,bool keyed=false
 }
 bool Art::completeSequences() const { return documents==int(std::size(sheets)); }
 void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
+    Pages pages(r);
     for (auto [k,stem]:sheets) {
         const auto raw=bytes(dir/(std::string(stem)+".amx"),262144);
         if (raw.empty()) { unreadable(dir,std::string(stem)+".amx"); continue; }
@@ -122,7 +166,7 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
                 for (const auto& part:frame.layers) {
                     auto [it,created]=cache.try_emplace(part.file);
                     auto& image=it->second;
-                    if (created && (cache.size()>200 || !texture(r,dir/stem/part.file,image,true))) {
+                    if (created && (cache.size()>200 || !texture(r,dir/stem/part.file,image,pages,true))) {
                         complete=false; break;
                     }
                     if (!f.image) { f=image; f.x=part.x; f.y=part.y; }
@@ -143,6 +187,7 @@ void Art::sequences(SDL_Renderer* r,const fs::path& dir) {
         ++documents; frames+=total; images+=int(cache.size());
         for (auto& [index,clip]:staging) strips[index]=std::move(clip);
     }
+    pages.finish();
 }
 void Art::load(SDL_Renderer* r) {
     if (tried) return;
@@ -158,6 +203,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
     tried=true;
     try {
         if (!dir.is_absolute() || !fs::is_directory(dir)) { problem("assets"); return; }
+        Pages pages(r);
         const auto classic=dir/"classic",icons=dir/"icons",extra=dir/"sequences";
         audio=dir/"sounds";
         cues=dir/"all.sfx";
@@ -204,7 +250,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                         if (right<=f.x || bottom<=f.y) { problem(stem+".txt"); continue; }
                         f.w=right-f.x; f.h=bottom-f.y;
                         const auto frameName=stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png";
-                        if (texture(r,classic/frameName,f)) ++loaded;
+                        if (texture(r,classic/frameName,f,pages)) ++loaded;
                         else unreadable(classic,frameName);
                     }
                 }
@@ -213,7 +259,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             if (loaded==start) {
                 const std::string name=spec[k].image;
                 Frame image;
-                if (texture(r,icons/(name+".png"),image,true)) {
+                if (texture(r,icons/(name+".png"),image,pages,true)) {
                     strips[code(k,40)].push_back(std::move(image)); ++loaded;
                 } else unreadable(icons,name+".png");
             }
@@ -224,11 +270,12 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
             "scorch_8x8","scorch_16x16","scorch_32x16","scorch_48x48"};
         for (int i=0;i<int(std::size(bits));++i) {
             Frame f;
-            if (texture(r,extra/"bitmaps"/(std::string(bits[i])+".bmp"),f,true)) {
+            if (texture(r,extra/"bitmaps"/(std::string(bits[i])+".bmp"),f,pages,true)) {
                 f.x=-f.w/2; f.y=-f.h/2; f.zoom=artScale;
                 strips[code(symbol,i)].push_back(std::move(f));
             } else unreadable(extra/"bitmaps",std::string(bits[i])+".bmp");
         }
+        pages.finish();
         hd.load(dir/"hd",[&](const std::string& document,const std::string& strip) {
             const auto name=lower(document);
             int k=-1;
@@ -248,20 +295,39 @@ int Art::length(int k,int strip) const {
     if (it!=strips.end()) for (const auto& f:it->second) total+=f.hold;
     return total;
 }
-void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool glow) {
+static void drawRegion(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect* src,const SDL_FRect& where,bool glow) {
     // Added over itself the picture flares up in its own shape.
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
-    if (glow || buildFade<1) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain));
+    // The SDL software renderer clamps texture color multipliers to 1.
+    // Keep the exact clip and alpha silhouette for the remaining light.
+    const bool addLight=!glow && (actorLight[0]>1 || actorLight[1]>1 || actorLight[2]>1)
+                        && SDL_strcmp(SDL_GetRendererName(r),"software")==0;
+    if (glow || addLight || buildFade<1) wi::ui::require(SDL_GetTextureBlendMode(texture,&plain));
     const bool premult=buildFade<1 && plain==SDL_BLENDMODE_BLEND_PREMULTIPLIED;
-    if (premult) wi::ui::require(SDL_SetTextureColorModFloat(texture,buildFade,buildFade,buildFade));
+    const bool tint=premult || actorLight[0]!=1 || actorLight[1]!=1 || actorLight[2]!=1;
+    const float scale=premult?buildFade:1.f;
+    auto base=[&](float c){return scale*(addLight?std::min(1.f,c):c);};
+    if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,base(actorLight[0]),base(actorLight[1]),base(actorLight[2])));
     if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,
         plain==SDL_BLENDMODE_BLEND?SDL_BLENDMODE_ADD:SDL_BLENDMODE_ADD_PREMULTIPLIED));
     if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,buildFade));
-    const bool drawn=SDL_RenderTexture(r,texture,nullptr,&where);
+    bool drawn=SDL_RenderTexture(r,texture,src,&where);
+    if (addLight && drawn) {
+        // The additive pass works on the actor only. Never brighten a
+        // rectangular patch of terrain, its health bar or the minimap.
+        auto extra=[&](int i){return scale*std::clamp(actorLight[i]-1.f,0.f,1.f);};
+        drawn=SDL_SetTextureColorModFloat(texture,extra(0),extra(1),extra(2)) &&
+              SDL_SetTextureBlendMode(texture,plain==SDL_BLENDMODE_BLEND_PREMULTIPLIED?
+                                       SDL_BLENDMODE_ADD_PREMULTIPLIED:SDL_BLENDMODE_ADD) &&
+              SDL_RenderTexture(r,texture,src,&where);
+    }
     if (buildFade<1) wi::ui::require(SDL_SetTextureAlphaModFloat(texture,1));
-    if (premult) wi::ui::require(SDL_SetTextureColorModFloat(texture,1,1,1));
-    if (glow) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
+    if (tint) wi::ui::require(SDL_SetTextureColorModFloat(texture,1,1,1));
+    if (glow || addLight) wi::ui::require(SDL_SetTextureBlendMode(texture,plain));
     wi::ui::require(drawn);
+}
+void glowing(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect& where,bool glow) {
+    drawRegion(r,texture,nullptr,where,glow);
 }
 SDL_FPoint Art::mount(int k,int strip,int frame) const {
     const auto it=strips.find(code(k,strip));
@@ -302,13 +368,14 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
         dst={x-scale*f.w*.5f,y-scale*f.h*.5f,scale*f.w,scale*f.h};
     }
     if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
-    auto dye=[&](const auto& layer) {
-        return (layer.colors[side]?layer.colors[side]:layer.image).get();
+    auto dye=[&](const auto& layer,const SDL_FRect& bounds) {
+        const auto& region=layer.colors[side]?layer.colors[side]:layer.image;
+        drawRegion(r,region.texture.get(),region.src.w?&region.src:nullptr,bounds,glow);
     };
-    glowing(r,dye(f),dst,glow);
+    dye(f,dst);
     if (!icon) for (const auto& layer:f.overlays) {
         const SDL_FRect bounds{x+layer.x*f.zoom,y+layer.y*f.zoom,layer.w*f.zoom,layer.h*f.zoom};
-        glowing(r,dye(layer),bounds,glow);
+        dye(layer,bounds);
     }
     return true;
 }

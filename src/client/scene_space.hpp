@@ -9,6 +9,13 @@ namespace wi::basin::ui::space {
 // A height is measured from the ground. The camera projects only .61566
 // of it onto screen Y. Never feed these data back into World or Atlas.
 constexpr float lift=.61566148f;
+struct Occluder {
+    int owner=0;
+    bool detailed=false;
+    bool blocks(int emitter,int receiver) const {
+        return owner && owner!=emitter && owner!=receiver && !detailed;
+    }
+};
 struct Site {
     int id=0,left=0,top=0,size=0;
     float fade=1,cx=0,cy=0,halfW=0,halfH=0,anchorX=0,anchorY=0;
@@ -46,6 +53,14 @@ struct Site {
                 h=Uint8(1+std::min(254,int(.5f+f.atlas[i+f.rect.w].a*f.maxZ/255)));
             }
         }
+    }
+    // Ground coordinates, in map pixels. A raised walkway has a lower
+    // bound, so a ray below its deck must remain visible.
+    bool intersects(float x,float y,float z) const {
+        const int i=int(std::floor(x-cx+size*.5f)),j=int(std::floor(y-cy+size*.5f));
+        if (i<0 || j<0 || i>=size || j>=size || columns.empty()) return false;
+        const auto& column=columns[j*size+i];
+        return column.high && z+.25f>=column.low && z<=column.high+.25f;
     }
     void perimeter() {
         if (!outline.empty()) {
@@ -150,13 +165,14 @@ struct SunMap {
         return std::lerp(.62f*c.opacity+.095f*near,
                          .25f*c.opacity+.125f*near+.0625f*far,std::min(1.f,z/26.f));
     }
-    float shade(int id,float x,float y,float z) const {
+    float shade(int id,float x,float y,float z,bool self=true,bool others=true) const {
         const int k=index(x,y,z);
         if (k<0) return 0;
         auto& b=data[k];
+        if (b.id==id?!self:!others) return 0;
         return b.z>z+(b.id==id?4.f:1.f) ? b.opacity:0;
     }
-    void receive(const Site& s,LightArgs& args,bool fine=false) const {
+    void receive(const Site& s,LightArgs& args,bool fine=false,bool self=true,bool others=true) const {
         if (data.empty()) return;
         // A float represents all 24-bit integers exactly. Store four adjacent
         // 6-bit coverage samples per lane for the 32x32 receiver. Both modes
@@ -168,7 +184,7 @@ struct SunMap {
                 const int x=s.left+(2*(bx*taps+i)+1)*s.size/128,y=s.top+(2*(by*taps+j)+1)*s.size/128;
                 const int z=s.at(x,y);
                 if (z<0) continue;
-                sum+=shade(s.id,x+.5f,y+.5f,float(z));total+=1;
+                sum+=shade(s.id,x+.5f,y+.5f,float(z),self,others);total+=1;
             }
             if (sum>0) args.team[3]=fine?2.f:1.f;
             if (fine) {
