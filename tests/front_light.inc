@@ -706,10 +706,18 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                   ghost.studyYards==placed.studyYards && ghost.arcs==placed.arcs &&
                   ghost.station[0]==placed.station[0] && ghost.station[1]==placed.station[1] &&
                   ghost.station[2]==placed.station[2],"R3 ghost missing or affected real sites");
-            v.rotation=1;
-            const auto turned=render("placement-turn-"+std::to_string(k));
-            check(lens::YardSample::expanded()?turned.previewKind==k && turned.previewFacing==1:
-                  turned.previewKind<0,"R3 wrong facing ghost");
+            for (int direction:{1,2,3,0}) {
+                v.rotation=direction;
+                const auto tag=direction==1?std::string("placement-turn-"):
+                    "placement-turn"+std::to_string(direction)+"-";
+                const auto turned=render(tag+std::to_string(k));
+                const bool supported=!direction || lens::YardSample::expanded();
+                check(supported?turned.previewKind==k && turned.previewFacing==direction:
+                      turned.previewKind<0,"R3 wrong facing ghost");
+                check(turned.casters==placed.casters && turned.pools==placed.pools &&
+                      turned.studyYards==placed.studyYards && turned.arcs==placed.arcs,
+                      "turned ghost changed scene");
+            }
         }
         v.rotation=0;v.tool=-1;v.x=oldX;v.y=oldY;
         check(render("placement-restored").previewKind<0,"R3 ghost persisted after cancel");

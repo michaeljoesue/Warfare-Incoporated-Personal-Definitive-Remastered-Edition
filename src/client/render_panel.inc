@@ -128,7 +128,8 @@ void Front::panelEvent(const SDL_Event& e) {
         if (window) {
             const auto title=std::string("WI  /  Copper Crossing    R3   ")+
                 (Relight::specialists?Relight::stationVersions:Relight::yardB?Relight::yardVersion:"Base");
-            SDL_SetWindowTitle(window,title.c_str());
+            const auto caption=Relight::specialists?title+basin::ui::YardSample::coverage():title;
+            SDL_SetWindowTitle(window,caption.c_str());
         }
     } else if (id==Shadows) review.shadows=basin::ui::nextLighting(review.shadows);
     else if (id==Quality) o.tier=(o.tier+1)%4;
