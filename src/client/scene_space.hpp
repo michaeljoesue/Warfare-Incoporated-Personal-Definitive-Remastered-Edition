@@ -105,7 +105,17 @@ struct Site {
 // Orthographic sun map. Use max coverage, not additive black splats.
 // A conservative depth bias lets raised machinery shade lower surfaces.
 struct SunMap {
-    struct Block { int id=0; float z=0,opacity=0; };
+    // Ground coverage and receiver depth have different jobs. A single
+    // truss sample must not blacken an entire 2x2 shadow-map cell.
+    struct Block {
+        int id=0;
+        float z=0,opacity=0;
+        Uint8 mask=0;
+        float footprint() const {
+            constexpr float area[]{0,.25f,.25f,.5f,.25f,.5f,.5f,.75f,.25f,.5f,.5f,.75f,.5f,.75f,.75f,1};
+            return opacity*area[mask];
+        }
+    };
     float sx=0,sy=0;
     int left=0,top=0,w=0,h=0;
     std::vector<Block> data;
@@ -120,6 +130,14 @@ struct SunMap {
         data.assign(w*h,{});
     }
     void project(const Site& s) {
+        auto sample=[&](float x,float y,float z) {
+            const float u=x+sx*z-left,v=y+sy*z-top;
+            if (u<0 || v<0 || u>=w*2 || v>=h*2) return;
+            const int px=int(u),py=int(v);
+            auto& dst=data[(py/2)*w+px/2];
+            dst.mask|=Uint8(1u<<((px&1)+2*(py&1)));
+            if (z>dst.z) {dst.id=s.id;dst.z=z;dst.opacity=s.fade;}
+        };
         // Project vertical intervals, including the unseen side of the model.
         // Stop at the real lower bound for raised decks. Keep the animated
         // visible layer below as a supplement for tools outside the proxy.
@@ -132,8 +150,7 @@ struct SunMap {
                 const float dz=float(high-low)/std::max(1,steps);
                 for (int j=0;j<=steps;++j) {
                     const float z=high-dz*j;
-                    int k=index(originX+x,originY+y-lift*z,z);
-                    if (k>=0 && z>data[k].z) data[k]={s.id,z,s.fade};
+                    if (z>0) sample(originX+x,originY+y-lift*z,z);
                 }
             };
             for (int y=0;y<s.size;++y) for (int x=0;x<s.size;++x) {
@@ -146,24 +163,23 @@ struct SunMap {
         for (int y=0;y<s.size;++y) for (int x=0;x<s.size;++x) {
             int z=int(s.height[y*s.size+x])-1;
             if (z<1) continue;
-            const int k=index(s.left+x+.5f,s.top+y+.5f,float(z));
-            if (k>=0 && z>data[k].z) data[k]={s.id,float(z),s.fade};
+            sample(s.left+x+.5f,s.top+y+.5f,float(z));
         }
     }
     float ground(int i,int j) const {
         const int k=j*w+i;
-        if (i<2 || j<2 || i+2>=w || j+2>=h) return data[k].opacity;
+        if (i<2 || j<2 || i+2>=w || j+2>=h) return data[k].footprint();
         const auto& c=data[k];
         float near=0,far=0,z=c.z;
         for (int d:{1,-1,w,-w}) {
             const auto& next=data[k+d];
-            near+=next.opacity;
-            far+=data[k+2*d].opacity;
+            near+=next.footprint();
+            far+=data[k+2*d].footprint();
             z=std::max(z,next.z);
         }
         // Tight edges at grade. A higher caster broadens the penumbra.
-        return std::lerp(.62f*c.opacity+.095f*near,
-                         .25f*c.opacity+.125f*near+.0625f*far,std::min(1.f,z/26.f));
+        return std::lerp(.62f*c.footprint()+.095f*near,
+                         .25f*c.footprint()+.125f*near+.0625f*far,std::min(1.f,z/26.f));
     }
     float shade(int id,float x,float y,float z,bool self=true,bool others=true) const {
         const int k=index(x,y,z);

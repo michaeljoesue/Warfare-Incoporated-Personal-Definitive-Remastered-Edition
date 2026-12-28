@@ -25,6 +25,10 @@ SDL_Renderer* fieldRenderer(SDL_Window* w,bool software) {
         SDL_SetStringProperty(props,SDL_PROP_RENDERER_CREATE_NAME_STRING,"gpu");
         SDL_SetPointerProperty(props,SDL_PROP_RENDERER_CREATE_WINDOW_POINTER,w);
         SDL_SetStringProperty(props,SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING,"direct3d12");
+#ifdef SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN
+        if (SDL_getenv("WI_R3_LOW_POWER"))
+            SDL_SetBooleanProperty(props,SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN,true);
+#endif
         SDL_Renderer* r=SDL_CreateRendererWithProperties(props);
         SDL_DestroyProperties(props);
         if (r) return r;
@@ -77,6 +81,11 @@ Pipeline::Pipeline(SDL_Renderer* r) {
     if (std::string_view(SDL_GetRendererName(r))!="gpu") return;
     device=SDL_GetGPURendererDevice(r);
     if (!device || !(SDL_GetGPUShaderFormats(device)&SDL_GPU_SHADERFORMAT_DXIL)) return;
+#if defined(SDL_PROP_GPU_DEVICE_NAME_STRING) && SDL_VERSION_ATLEAST(3,4,0)
+    if (SDL_getenv("WI_R3_ADAPTER") || SDL_getenv("WI_R3_LOW_POWER"))
+        SDL_Log("R3 adapter=%s",SDL_GetStringProperty(SDL_GetGPUDeviceProperties(device),
+                SDL_PROP_GPU_DEVICE_NAME_STRING,"unreported"));
+#endif
     SDL_GPUShaderCreateInfo info{};
     info.code=wi_light_dxil;
     info.code_size=sizeof(wi_light_dxil);
@@ -207,6 +216,34 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
     return {film(rgb[0]),film(rgb[1]),film(rgb[2]),p->a};
 }
 }
+// Software-only. Reuse the last result in a recycled pose slot only when
+// all four planes and the exact illumination of this run agree. The SDL
+// write-only texture cannot serve as history. Keep history in CPU memory
+// in place of the GPU atlas allocation. Never reuse across LOD blends.
+struct SurfaceFrame::LitRows {
+    LightArgs prior{};
+    std::vector<SDL_Color> source,pixels;
+    std::vector<LightList> lights;
+    static LightArgs invariant(LightArgs a) {
+        // Lamps and emission switches are tested locally below.
+        std::memset(a.gates,0,sizeof(a.gates));
+        std::memset(a.lamps,0,sizeof(a.lamps));
+        std::memset(a.radiance,0,sizeof(a.radiance));
+        std::memset(a.micro,0,sizeof(a.micro));
+        return a;
+    }
+    bool sameBin(const LightArgs& now,const LightList& list,int index) const {
+        const auto& prev=lights[index];
+        if (prev.count!=list.count) return false;
+        for (int k=0;k<list.count;++k) {
+            const int i=list.ids[k],j=prev.ids[k];
+            if (std::memcmp(now.lamps[i],prior.lamps[j],sizeof(now.lamps[i])) ||
+                std::memcmp(now.radiance[i],prior.radiance[j],sizeof(now.radiance[i])) ||
+                now.micro[i/4][i%4]!=prior.micro[j/4][j%4]) return false;
+        }
+        return true;
+    }
+};
 bool SurfaceFrame::read(const fs::path& path) {
     std::error_code ec;
     auto length=fs::file_size(path,ec);
@@ -427,11 +464,45 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
             list.ids[list.count++]=i;
         }
     }
+    const bool reuse=recycledShell && !lower && !image && n<=512 && !SDL_getenv("WI_R3_REFERENCE_CPU");
+    if (reuse && !litRows) litRows=std::make_shared<LitRows>();
+    auto* saved=reuse?litRows.get():nullptr;
+    std::vector<Uint8> clean;
+    Uint32 changed=0;
+    if (saved) {
+        const auto previous=LitRows::invariant(saved->prior),current=LitRows::invariant(args);
+        if (saved->source.size()==atlas.size() && saved->lights.size()==bins.size() &&
+            !std::memcmp(&previous,&current,sizeof(current))) {
+            clean.resize(bins.size());
+            for (int j=0;j<int(clean.size());++j) clean[j]=saved->sameBin(args,bins[j],j);
+            for (int k=0;k<32;++k) if (saved->prior.gates[k]!=args.gates[k]) changed|=1u<<k;
+        }
+        saved->pixels.resize(w*h);
+    }
     // Lock/present remain on the render thread. Independent scanlines
     // evaluate the full material, lights and alpha at the native tier.
     const auto scan=[&](int y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
-        for (int x=0;x<w;++x) {
+        for (int x=0;x<w;) {
+            const int bin=(y/block)*nx+x/block;
+            if (x%block==0 && !clean.empty() && clean[bin]) {
+                const int len=std::min(w-x,block),start=2*y*w+x;
+                bool same=true;
+                for (const int offset:{0,w,2*w*h,2*w*h+w}) {
+                    const int idx=start+offset;
+                    if (std::memcmp(atlas.data()+idx,saved->source.data()+idx,len*sizeof(SDL_Color))) {
+                        same=false;break;
+                    }
+                }
+                if (same && changed) for (int j=0;j<len;++j) {
+                    const auto& em=atlas[start+2*w*h+w+j];
+                    if ((em.r || em.g || em.b) && (changed & (1u<<em.a))) {same=false;break;}
+                }
+                if (same) {
+                    std::copy_n(saved->pixels.data()+y*w+x,len,row+x);
+                    x+=len;continue;
+                }
+            }
             const float u=(x+rect.x+.5f)/n,v=(y+rect.y+.5f)/n;
             const auto& lights=bins[(y/block)*nx+x/block];
             auto c=shade(args,lights,atlas.data()+2*y*w+x,w,h,u*span,v*span);
@@ -446,6 +517,8 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
                 c={channel(d.r,c.r),channel(d.g,c.g),channel(d.b,c.b),Uint8(a+b+.5f)};
             }
             row[x]=c;
+            if (saved) saved->pixels[y*w+x]=c;
+            ++x;
         }
     };
 #ifdef _MSC_VER
@@ -458,6 +531,11 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     } else
 #endif
     for (int y=0;y<h;++y) scan(y);
+    if (saved) {
+        saved->prior=args;
+        saved->source=atlas;
+        saved->lights=std::move(bins);
+    }
     SDL_UnlockTexture(software.get());
     return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
 }

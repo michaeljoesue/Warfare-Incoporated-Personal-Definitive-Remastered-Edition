@@ -1245,6 +1245,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     } else slot.image=std::make_shared<F>(base.base);
     auto& f=*slot.image;
     f.name=name;
+    f.recycledShell=true;
     const auto prior=slot.changes;
     slot.changes={};
     model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);

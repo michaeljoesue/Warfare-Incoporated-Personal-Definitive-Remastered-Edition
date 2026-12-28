@@ -56,6 +56,19 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "correspondence"):
             validated_proxy(*good)
 
+    def test_source_mapping_keeps_artist_indices_and_rejects_crossed_states(self):
+        from reissue import corrected
+        states = ('Normal', 'Damaged', 'Ruin')
+        prior = dict(states={s: dict(path=s, sha256='old', nodes=[dict(sourceMesh=8)]) for s in states})
+        updated = dict(states={s: dict(path=s, sha256=s, nodes=[dict(proxyMesh=1)]) for s in states})
+        out = corrected(prior, updated)
+        self.assertEqual(out['states']['Normal']['nodes'], [dict(sourceMesh=8)])
+        self.assertEqual(out['states']['Damaged']['sha256'], 'Damaged')
+        self.assertEqual(prior['states']['Normal']['sha256'], 'old')
+        updated['states']['Damaged']['path'] = 'Normal'
+        with self.assertRaises(ValueError):
+            corrected(prior, updated)
+
     def test_final_export_mapping_is_independent_of_source_mesh(self):
         import struct
         from proxy_table import reconcile

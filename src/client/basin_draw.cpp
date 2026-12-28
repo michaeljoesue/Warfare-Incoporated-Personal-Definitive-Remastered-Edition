@@ -361,11 +361,13 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         if (a.kind==warehouse) label="STORE";
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
     }
+    const auto strips=factory(a.kind)?factoryStrips(a):
+        FactoryStrips{Relight::specialists && a.exitFrom>=0?-10.f:-3.f,heightPx-5.f};
     if (showHealth || chosen || a.hp<a.def().hp)
-        meter(c,x+3,y-(Relight::specialists && a.exitFrom>=0?10.f:3.f),widthPx-6,a.hp,a.def().hp,color);
+        meter(c,x+3,y+strips.health,widthPx-6,a.hp,a.def().hp,color);
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
     // The yard shows no bar. Its building appears when placed.
-    if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    if (a.n && a.kind!=hq) meter(c,x+2,y+strips.training,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=a.recruit<0 && (a.repair || a.n) && w.team[a.side].credits==0;
     const bool power=w.powered(a);
     if (!a.ready() || a.repair || !power || broke) {

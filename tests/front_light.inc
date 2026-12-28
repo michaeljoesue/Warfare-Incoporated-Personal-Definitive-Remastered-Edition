@@ -190,6 +190,18 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             // cells, including the fourth sample in a packed float.
             lens::space::Site receiver;
             receiver.id=5;receiver.size=64;receiver.height.assign(4096,1);
+            // A repeated tap on the same strand is still a quarter cell.
+            // Filling the other three quadrants must recover the full umbra.
+            lens::space::SunMap strands;
+            lens::space::Site pin;
+            pin.id=12;pin.size=2;pin.cx=pin.cy=1;pin.height.assign(4,0);
+            pin.columns.resize(4);pin.columns[0]={2,2};
+            strands.reset(0,0,8,8,{0,0,1,1});
+            strands.project(pin);strands.project(pin);
+            check(strands.ground(0,0)==.25f && strands.data[0].z==2,"thin shadow overdraw");
+            pin.columns.assign(4,{2,2});
+            strands.project(pin);
+            check(strands.ground(0,0)==1.f,"opaque caster thinned");
             lens::space::SunMap testMap;
             testMap.reset(0,0,32,32,{0,0,1,1});
             for (int i=0;i<1024;++i) if (i%5!=0) testMap.data[i]={6,10,1};
@@ -604,8 +616,10 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         // Keep the real producers, renderers, routing and orders in one world.
         // Initial placements fit the 100% viewport, then march through both
         // sides of the base. No snapshot or file I/O inside timed calls.
-        const int frames=std::clamp(SDL_atoi(request),144,36000);
+        const bool soak=SDL_getenv("WI_R3_LONG")!=nullptr;
+        const int frames=soak?1201:std::clamp(SDL_atoi(request),144,36000);
         for (int zoom:{100,150}) {
+            if (soak && zoom!=100) continue;
             restore();
             v.cam={0,0,zoom/100.f};
             std::vector<int> cars;
@@ -630,7 +644,9 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             std::vector<double> ms,simulation;
             int visiblePeak=0;
             for (int n=0;n<frames;++n) {
-                const double tick=n*12.5/60;
+                // Advance every game tick. Sample one rendering every six
+                // simulated seconds, never report it as a real-time FPS test.
+                const double tick=soak?n*75.:n*12.5/60;
                 const auto start=SDL_GetTicksNS();
                 while (w.ticks<int(tick)) {
                     v.step();
@@ -655,6 +671,14 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                     if (n%600==0) std::printf("DENSE zoom=%d frame=%d visible=%d legs=%d cache=%llu\n",
                         zoom,n,visible,int(w.legs),static_cast<unsigned long long>(counts.stampBytes));
                 }
+                if (soak) {
+                    if (n%60==0) {
+                        check(w.safe(),"unsafe sustained traffic");
+                        std::printf("SOAK ticks=%d legs=%d cache=%llu\n",w.ticks,int(w.legs),
+                            static_cast<unsigned long long>(counts.stampBytes));
+                    }
+                    continue;
+                }
                 if (n<24) continue;
                 ms.push_back((end-before)/1e6);
                 simulation.push_back((end-start)/1e6);
@@ -662,6 +686,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                     zoom,n,(drawn-before)/1e6,(end-drawn)/1e6,counts.poseNS/1e6,counts.castNS/1e6);
             }
             check(w.safe() && w.legs>0 && visiblePeak>0,"R2 joint traffic");
+            if (soak) {
+                check(w.ticks==90000,"short sustained run");
+                std::printf("SOAK complete minutes=120 cars=500 ticks=%d\n",w.ticks);
+                continue;
+            }
             std::sort(ms.begin(),ms.end());std::sort(simulation.begin(),simulation.end());
             const auto p95=(95*ms.size()+99)/100-1,p99=(99*ms.size()+99)/100-1;
             std::printf("JOINT zoom=%d cars=500 visible=%d frames=%d ticks=%d legs=%d p95=%.3f p99=%.3f max=%.3f over33=%d all95=%.3f all99=%.3f allmax=%.3f\n",
@@ -852,6 +881,59 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         check(shown(snapshot("restored-views")),"lost front view");
         std::printf("R3 matrix all four sites x 12 views x 3 tiers OK\n");
     }
+    if (lens::YardSample::expanded() && SDL_getenv("WI_R3_AUDIT")) {
+        const int actors[]{yard,power,bar,works};
+        for (int facing=0;facing<4;++facing) for (int damaged=0;damaged<2;++damaged) {
+            restore();
+            for (int id:actors) {
+                auto& a=*w.get(id);
+                a.facing=facing;
+                if (damaged) a.hp=a.def().hp/3;
+            }
+            const auto suffix=std::to_string(facing)+"-"+std::to_string(damaged)+"-";
+            check(!w.order(yard,b::generator),"directional yard queue");
+            for (int n:{361,367,409,410,427,447,475,476}) {
+                const double at=n*12.5/60.;
+                while (w.ticks<int(at)) w.step();
+                v.subTick=float(at-w.ticks);
+                const bool live=(n>=362 && n<=409) || (n>=428 && n<=475);
+                w.light={3,0};
+                const auto c=snapshot("seam-"+suffix+std::to_string(n));
+                check(c.work==n && c.explicitArcs==int(live) && c.arcs==c.explicitArcs &&
+                      c.rotor==n%60 && c.turbine==n%60,"directional work clocks");
+                if (n==367 || n==447) {
+                    const int credits=w.team[0].credits;
+                    w.team[0].credits=0;
+                    const auto held=snapshot("held-"+suffix+std::to_string(n));
+                    check(!held.arcs && held.rotor==c.rotor,"unfunded arc");
+                    w.team[0].credits=credits;
+                }
+                if (n==447) for (int slot=0;slot<4;++slot) {
+                    w.light={slot,0};
+                    const auto d=snapshot("solar-"+suffix+std::to_string(slot));
+                    for (int bits:d.viewMask) check(bits==(1<<(damaged*4+facing)),"wrong lit view");
+                    check(d.arcs==1 && d.vents==3,"arc or vent dropped");
+                }
+            }
+            for (int id:actors) w.get(id)->hp=w.get(id)->def().hp;
+            const auto back=snapshot("repair-"+suffix+"full");
+            for (int bits:back.viewMask) check(bits==(1<<facing),"stale view on repair");
+        }
+        for (int edge=6;edge<=21;++edge) {
+            restore();
+            w.fog=1;
+            std::fill(w.sight.begin(),w.sight.end(),0);
+            for (int x=0;x<edge;++x) for (int y=0;y<b::height;++y)
+                w.sight[b::cell(x,y)]=w.sightBits(v.side);
+            const auto tag="sight-"+std::to_string(edge);
+            snapshot(tag);
+            f.review.options.toggle(lens::R2::Lights);
+            snapshot(tag+"-off");
+            f.review.options={};
+        }
+        restore();
+        std::printf("R3 seams=64 times=32 fog=16 repaired=8\n");
+    }
     for (int n:{2,18,27,60,76,120}) {
         const double t=n/4.8;
         w.ticks=int(t);v.subTick=float(t-w.ticks);
@@ -933,6 +1015,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         const auto* recruit=w.get(w.at(pads.cells[infantry?1:0]));
         check(recruit && recruit->kind==unit && recruit->exitFrom==w.get(id)->pos &&
               w.team[0].trained==1 && !w.team[0].credits,"paid release");
+        const auto strips=lens::factoryStrips(*w.get(id));
+        const float middle=16.f*w.get(id)->def().h;
+        const bool topExit=b::row(pads.cells[0])<b::row(w.get(id)->pos)+w.get(id)->def().h/2;
+        check((strips.training>middle)==topExit && (strips.health>middle)==topExit &&
+              std::abs(strips.training-strips.health)>=5.f,"meter crosses exit or health");
         roundtrip("release");
         const auto leaving=snapshot(prefix+"release");
         if (configurations>1) check(leaving.viewMask[infantry?2:3]==(1<<config) &&
