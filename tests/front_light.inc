@@ -531,7 +531,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             const auto c0=SDL_GetTicksNS();
             check(image && image->w==1440 && SDL_SavePNG(image.get(),(dir/"night.png").string().c_str()),"first frame");
             const auto d0=SDL_GetTicksNS();
-            check(SDL_RenderPresent(r),"first present");
+            check(wi::basin::ui::YardSample::present(r),"first present");
             const auto stats=lighting.counts();
             std::printf("COLD draw=%.3f readback=%.3f png=%.3f present=%.3f decode=%.3f upload=%.3f pose=%.3f cast=%.3f\n",
                 (b0-a)/1e6,(c0-b0)/1e6,(d0-c0)/1e6,(SDL_GetTicksNS()-d0)/1e6,
@@ -596,7 +596,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                 const auto before=SDL_GetTicksNS();
                 f.draw(r);
                 const auto drawn=SDL_GetTicksNS();
-                check(SDL_RenderPresent(r),"R2 joint present");
+                check(wi::basin::ui::YardSample::present(r),"R2 joint present");
                 const auto end=SDL_GetTicksNS();
                 const auto counts=lighting.counts();
                 check(shown(counts) && !lighting.rejected(),"R2 joint fallback");
@@ -690,7 +690,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                 const auto* start=static_cast<const Uint8*>(image->pixels)+image->pitch*j;
                 pixels.insert(pixels.end(),start,start+image->w*SDL_BYTESPERPIXEL(image->format));
             }
-            check(SDL_RenderPresent(r),"R2 receiver present");
+            check(wi::basin::ui::YardSample::present(r),"R2 receiver present");
             return pixels;
         };
         const auto reference=unitPixels();
@@ -832,7 +832,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                 check(b::decode(bytes,w),"closing seek");
                 f.draw(r);
                 const auto closing=lighting.counts();
-                check(SDL_RenderPresent(r) && (infantry?closing.infantryDoor>=126:closing.vehicleDoor>0),
+                check(wi::basin::ui::YardSample::present(r) && (infantry?closing.infantryDoor>=126:closing.vehicleDoor>0),
                       "wrong lane after closing seek");
             }
         }
@@ -875,7 +875,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             auto start=SDL_GetTicksNS();
             f.draw(r);
             const auto submit=SDL_GetTicksNS();
-            check(SDL_RenderPresent(r),"present sites");
+            check(wi::basin::ui::YardSample::present(r),"present sites");
             auto end=SDL_GetTicksNS();
             const auto c=lighting.counts();
             check(shown(c) && !lighting.rejected(),"station benchmark fallback");
@@ -986,7 +986,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
         };
         w.light={1,0};
         const auto start=SDL_GetTicksNS();
-        f.draw(r);check(SDL_RenderPresent(r),"R1 first present");
+        f.draw(r);check(wi::basin::ui::YardSample::present(r),"R1 first present");
         const double cold=(SDL_GetTicksNS()-start)/1e6;
         check(!gpu || lighting.gpu(),"R1 expected hardware material path");
         std::printf("R1 %s driver=%s first_ms=%.3f\n",label,SDL_GetRendererName(r),cold);
@@ -1105,7 +1105,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                 const auto begin=SDL_GetTicksNS();
                 f.draw(r);
                 const auto drawn=SDL_GetTicksNS();
-                check(SDL_RenderPresent(r),"R1 timing");
+                check(wi::basin::ui::YardSample::present(r),"R1 timing");
                 const auto end=SDL_GetTicksNS();
                 const auto c=lighting.counts();
                 check(c.studyYards==2 && !lighting.rejected(),"R1 benchmark fallback");
@@ -1364,7 +1364,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
                     const auto loadStart=SDL_GetTicksNS();
                     f.draw(r);
                     const auto drawn=SDL_GetTicksNS();
-                    check(SDL_RenderPresent(r),"R1-C load present");
+                    check(wi::basin::ui::YardSample::present(r),"R1-C load present");
                     const auto end=SDL_GetTicksNS();
                     const auto c=lighting.counts();
                     check(c.studyYards==count && !lighting.rejected(),"R1-C stress fallback");
@@ -1438,7 +1438,7 @@ void reviewGround(SDL_Renderer* r,bool gpu) {
         v.cam.zoom=2;v.center(b::cell(9,7));w.light={1,0};
         v.x=1050;v.y=99;
         const auto t=SDL_GetTicksNS();
-        f.draw(r);check(SDL_RenderPresent(r),"terrain start");
+        f.draw(r);check(wi::basin::ui::YardSample::present(r),"terrain start");
         std::printf("GROUND %s gpu=%d yards=%d ms=%.3f\n",label.c_str(),int(v.lighting7.gpu()),
                     v.lighting7.counts().studyYards,(SDL_GetTicksNS()-t)/1e6);
         photo("noon");
@@ -1477,7 +1477,7 @@ void reviewGround(SDL_Renderer* r,bool gpu) {
             for (int i=0;i<110;++i) {
                 w.light={0,4,-300-i*10};
                 const auto start=SDL_GetTicksNS();
-                f.draw(r);check(SDL_RenderPresent(r),"terrain timed frame");
+                f.draw(r);check(wi::basin::ui::YardSample::present(r),"terrain timed frame");
                 if (i>=10) times.push_back((SDL_GetTicksNS()-start)*.000001);
             }
             std::sort(times.begin(),times.end());
@@ -1676,7 +1676,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
                 while (w.ticks<int(tick)) v.step();
                 v.subTick=float(tick-int(tick));
                 const auto start=SDL_GetTicksNS();
-                f.draw(r);check(SDL_RenderPresent(r),"pair present");
+                f.draw(r);check(wi::basin::ui::YardSample::present(r),"pair present");
                 const auto elapsed=(SDL_GetTicksNS()-start)/1e6;
                 check(v.lighting7.surfaces()==2 && !v.lighting7.rejected(),"pair layers");
                 if (sunlit) check((v.lighting7.counts().shade>0)==(pass==4),"moving sun mode");
@@ -1742,7 +1742,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             const auto start=SDL_GetTicksNS();
             f.draw(r);
             const auto drawn=SDL_GetTicksNS();
-            check(SDL_RenderPresent(r),"staggered present");
+            check(wi::basin::ui::YardSample::present(r),"staggered present");
             const auto end=SDL_GetTicksNS();
             if (i>=24) {
                 ms.push_back((end-start)/1e6);
@@ -1781,7 +1781,7 @@ void reviewLight(SDL_Renderer* r,bool gpu) {
             while (w.ticks<int(tick)) v.step();
             v.subTick=float(tick-int(tick));
             const auto start=SDL_GetTicksNS();
-            f.draw(r);check(SDL_RenderPresent(r),"T07 present");
+            f.draw(r);check(wi::basin::ui::YardSample::present(r),"T07 present");
             if (i>=24) ms.push_back((SDL_GetTicksNS()-start)/1e6);
         }
         std::sort(ms.begin(),ms.end());

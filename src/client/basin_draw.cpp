@@ -367,11 +367,17 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=a.recruit<0 && (a.repair || a.n) && w.team[a.side].credits==0;
-    if (!a.ready() || a.repair || !w.powered(a) || broke) {
-        const int icon=!w.powered(a)?0:broke?1:2;
-        if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,mid,y+13,false)) {
+    const bool power=w.powered(a);
+    if (!a.ready() || a.repair || !power || broke) {
+        const int icon=!power?0:broke?1:2;
+        // Lift status badges above the roof when there is screen room.
+        // Anchor them to the inside corner if the roof meets the HUD.
+        const bool detailed=local && v.lighting7.mapped(a.id);
+        const float badgeX=detailed?x+widthPx-16:mid;
+        const float badgeY=detailed && y-34>=v.toMap(ox,oy).y?y-19:y+13;
+        if (!a.ready() || !v.showArt || !v.art.show(c.r,symbol,icon,0,badgeX,badgeY,false)) {
             const char* state=!a.ready()?"SITE":broke?"CR":a.repair?"+":"OFF";
-            button(c,mid-16,y+6,32,14,state,ink,a.repair?blue:gold);
+            button(c,badgeX-16,badgeY-7,32,14,state,ink,a.repair?blue:gold);
         }
     }
 }

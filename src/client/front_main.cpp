@@ -97,7 +97,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         for (int i=0;i<150;++i) {
             v.step(); mixer.observe(front);
             front.draw(r.get());
-            require(SDL_RenderPresent(r.get()));
+            require(basin::ui::YardSample::present(r.get()));
             float pcm[960];
             mixer.mix(front.prefs,pcm,480);
         }
@@ -173,7 +173,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         audio.pump(front.prefs);
         front.fraction=std::min(1.f,float(debt)/1000000000.f);
         front.draw(r.get());
-        require(SDL_RenderPresent(r.get()));
+        require(basin::ui::YardSample::present(r.get()));
         if (!synced) SDL_DelayNS(4000000);
     }
     return 0;

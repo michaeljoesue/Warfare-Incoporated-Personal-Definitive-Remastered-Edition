@@ -353,7 +353,14 @@ struct Slice {
     std::size_t begin=0,end=0,first=0,last=0;
 };
 struct Stamp {
-    struct Pixel { int index; float z; SDL_Color normal; Uint16 material; };
+    // A 1024² tier needs 20 bits. Preserve full precision for Z and
+    // the authored normal while sharing the index word with the finish.
+    struct Pixel {
+        unsigned index:20,material:12;
+        float z;
+        SDL_Color normal;
+    };
+    static_assert(sizeof(Pixel)==12);
     std::array<vector<Pixel>,9> parts;
     struct Shadow { Uint16 cell; Uint8 vertex,face; };
     vector<Shadow> shadow;
@@ -629,6 +636,8 @@ struct YardSample::Data {
         transforms.resize(m.at("mesh").at("objects").elements.size());
         pos=b.read<V>("mesh/position","<f4");norm=b.read<V>("mesh/normal","<f4");
         object=b.read<Uint16>("mesh/object","<u2");material=b.read<Uint16>("mesh/material","<u2");
+        need(material.size()==pos.size() && std::all_of(material.begin(),material.end(),
+             [&](auto k){return k<finishes.size();}),"mesh material index");
         faces=b.read<Tri>("mesh/indices","<u4");
         projected.resize(pos.size());
         if (site) {loadSite(b,m,sockets);splitSite();return;}
@@ -685,10 +694,14 @@ struct YardSample::Data {
         work.apply(transforms,tick);
         fan.apply(transforms,rotor);
         const bool parallel=Relight::yardC && !serial;
+        const bool compact=n<=1024 && finishes.size()<=4096;
         depth=base.depth;
         const int side=int(std::ceil(f.span));
         vector<Uint8> heights(side*side);
         const auto paint=[&](Slice part,Stamp* save) {
+            const bool againstParked=save && !independent && parked.end && part.begin==parked.end &&
+                                      part.end==rotors.begin;
+            const auto& shell=againstParked?depth:base.depth;
             const auto triangles=std::span<const Tri>(faces).subspan(part.first,part.last-part.first);
             const bool solid=solidCasters || save;
             if (solid) feet.resize(pos.size());
@@ -749,12 +762,12 @@ struct YardSample::Data {
                     if (save) {
                         // Build against the immutable shell. A work surface in
                         // front of this fan at one tick may move away later.
-                        if (z>=base.depth[cell]) return;
+                        if (z>=shell[cell]) return;
                         int& location=seen[cell];
                         auto& pixels=save->parts[band];
                         if (location<0) {
                             location=int(pixels.size());
-                            pixels.push_back({cell,z,{},0});
+                            pixels.push_back({unsigned(cell),0,z,{}});
                         } else if (z>=pixels[location].z) return;
                         auto& dst=pixels[location];
                         dst.z=z;dst.material=material[t.i];
@@ -819,8 +832,8 @@ struct YardSample::Data {
                 auto& z=depth[px.index];
                 if (px.z>=z) continue;
                 z=px.z;
-                const int y=px.index/n,i=px.index+y*n;
-                mark(px.index-y*n,y);
+                const int cell=int(px.index),y=cell/n,i=cell+y*n;
+                mark(cell-y*n,y);
                 const auto& mat=finishes[px.material];
                 f.atlas[i]=mat.paint;
                 f.atlas[i+n]=px.normal;
@@ -829,12 +842,12 @@ struct YardSample::Data {
             }
             profile.stampNS+=SDL_GetTicksNS()-applying;
         };
-        if (parallel && independent && side<=255) {
+        if (parallel && compact && independent && side<=255) {
             auto& stored=cache[&base-layers];
             if (rotors.begin)
                 applyStamp({0,rotors.begin,0,rotors.first},stored.doors[doorKey.at(tick)]);
             if (rotors.begin<rotors.end) applyStamp(rotors,stored.rotors.at(rotor));
-        } else if (parallel && rotors.end && side<=255) {
+        } else if (parallel && compact && rotors.end && side<=255) {
             auto& stored=cache[&base-layers];
             const bool stationary=tick>=holdFirst && tick<=holdLast;
             if (!tick) {
@@ -1014,6 +1027,100 @@ void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes n
     }
 }
 }
+// Share aligned transfer storage across windows and calls. SDL_UpdateTexture
+// remains the reference for software, unsupported formats and in-batch reuse.
+// No commands are issued until every region and both destinations are ready.
+struct YardSample::Transfers {
+#ifdef WI_LIGHT_DXIL
+    SDL_GPUDevice* device=nullptr;
+    SDL_GPUTransferBuffer* staging=nullptr;
+    Uint32 capacity=0;
+    ~Transfers() { if (staging) SDL_ReleaseGPUTransferBuffer(device,staging); }
+    bool send(F& f,const F& base,const Changes& before,const Changes& now) {
+        if (!f.image || !f.silhouette || f.n>1024) return false;
+        auto* r=SDL_GetRendererFromTexture(f.image.get());
+        if (!r || SDL_strcmp(SDL_GetRendererName(r),"gpu") || SDL_getenv("WI_R2_STANDARD_UPLOAD")) return false;
+        auto* gpu=SDL_GetGPURendererDevice(r);
+        if (!gpu || (device && device!=gpu)) return false;
+        device=gpu;
+        const auto native=[](SDL_Texture* texture) {
+            if (texture->format!=SDL_PIXELFORMAT_RGBA32) return static_cast<SDL_GPUTexture*>(nullptr);
+            return static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+                SDL_GetTextureProperties(texture),SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
+        };
+        auto* surface=native(f.image.get());
+        auto* alpha=native(f.silhouette.get());
+        if (!surface || !alpha) return false;
+        struct Region {
+            SDL_GPUTextureRegion dst{};
+            SDL_GPUTextureTransferInfo src{};
+        };
+        std::array<Region,15> copies{};
+        Uint32 size=0;
+        int count=0;
+        const int n=f.n;
+        auto queue=[&](SDL_GPUTexture* texture,SDL_Rect box,int x,int y) {
+            auto& c=copies[count++];
+            c.dst.texture=texture;
+            c.dst.x=box.x+x; c.dst.y=box.y+y;
+            c.dst.w=box.w; c.dst.h=box.h; c.dst.d=1;
+            c.src.offset=(size+511u)&~511u;
+            c.src.pixels_per_row=(box.w+63u)&~63u;
+            c.src.rows_per_layer=box.h;
+            size=c.src.offset+4*c.src.pixels_per_row*box.h;
+        };
+        for (std::size_t i=0;i<now.size();++i) {
+            SDL_Rect box{};
+            if (!SDL_GetRectUnion(&before[i],&now[i],&box) || !box.w || !box.h) continue;
+            for (int x:{0,n}) for (int y:{0,n}) queue(surface,box,x,y);
+            // Only transparent parts of the shell can change coverage.
+            int lo=box.x+box.w,hi=-1,top=box.y+box.h,bottom=-1;
+            for (int y=box.y;y<box.y+box.h;++y) {
+                const auto* row=base.atlas.data()+2*n*y;
+                int x=box.x;
+                while (x<box.x+box.w && row[x].a==255) ++x;
+                if (x>=box.x+box.w) continue;
+                lo=std::min(lo,x);top=std::min(top,y);bottom=y;
+                x=box.x+box.w-1;
+                while (row[x].a==255) --x;
+                hi=std::max(hi,x);
+            }
+            if (hi>=lo) queue(alpha,{lo,top,hi+1-lo,bottom+1-top},0,0);
+        }
+        if (!count) return true;
+        if (capacity<size) {
+            SDL_GPUTransferBufferCreateInfo info{};
+            info.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            info.size=(size+262143u)&~262143u;
+            auto* next=SDL_CreateGPUTransferBuffer(gpu,&info);
+            if (!next) return false;
+            if (staging) SDL_ReleaseGPUTransferBuffer(gpu,staging);
+            staging=next;capacity=info.size;
+        }
+        auto* buf=static_cast<SDL_Color*>(SDL_MapGPUTransferBuffer(gpu,staging,true));
+        if (!buf) return false;
+        for (int i=0;i<count;++i) {
+            auto& c=copies[i];c.src.transfer_buffer=staging;
+            auto* dst=buf+c.src.offset/4;
+            for (Uint32 y=0;y<c.dst.h;++y,dst+=c.src.pixels_per_row) {
+                const auto* src=f.atlas.data()+(y+c.dst.y)*2*n+c.dst.x;
+                if (c.dst.texture==surface) std::memcpy(dst,src,c.dst.w*sizeof(SDL_Color));
+                else for (Uint32 x=0;x<c.dst.w;++x) dst[x]={255,255,255,src[x].a};
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(gpu,staging);
+        auto* cmd=SDL_AcquireGPUCommandBuffer(gpu);
+        if (!cmd) return false;
+        auto* pass=SDL_BeginGPUCopyPass(cmd);
+        if (!pass) { SDL_CancelGPUCommandBuffer(cmd); return false; }
+        for (int i=0;i<count;++i) SDL_UploadToGPUTexture(pass,&copies[i].src,&copies[i].dst,false);
+        SDL_EndGPUCopyPass(pass);
+        return SDL_SubmitGPUCommandBuffer(cmd);
+    }
+#else
+    bool send(F&,const F&,const Changes&,const Changes&) { return false; }
+#endif
+};
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
     const auto& model=site<0?data:buildings.at(site);
     last={};
@@ -1032,6 +1139,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     int capacity=0;
     for (auto i=frames.begin();i!=frames.end();++i) {
         if (i->image->name==name) {
+            i->used=submitted;
             frames.splice(frames.begin(),frames,i);
             return frames.front().image;
         }
@@ -1056,9 +1164,12 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
-        refresh(f,base.base,prior,slot.changes);
+        if (!transfers) transfers=std::make_shared<Transfers>();
+        if (slot.used==submitted || !transfers->send(f,base.base,prior,slot.changes))
+            refresh(f,base.base,prior,slot.changes);
         last.updateNS=SDL_GetTicksNS()-upload;
     }
+    slot.used=submitted;
     frames.push_front(std::move(slot));
     std::size_t bytes=0;
     for (auto& entry:frames) bytes+=Materials::cost(entry.image);

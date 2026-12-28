@@ -117,6 +117,9 @@ struct Relight::Scene {
     YardSample sample;
     std::array<YardSample,3> stations;
     std::vector<Beam> lenses;
+    std::vector<SDL_Vertex> tread;
+    struct Drift { float x,y,radius,gain; SDL_Color tint; };
+    std::vector<Drift> drifts;
     Sun sun{};
     float night=0,seconds=0;
     Tex7 halo,soft,shadow,headlight;
@@ -216,7 +219,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
         if (!depthDoor(a)) return draw();
         if (scene->night>0) ++scene->stats.ambientCrossings;
     }
-    const auto p=v.point(a),base=v.base();
+    const auto p=pos,base=origin;
     // Clip only actors near a material. Keep map clipping and draw the actual
     // sprite (including its turret), without changing selection or the radar.
     constexpr int reach=44;
@@ -467,6 +470,27 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
         const float x=float(p.x)+(a.def().w-1)*16,y=float(p.y)+(a.def().h-1)*16;
         const bool mobile=portable(a.kind);
         const float rx=mobile?(a.kind<eagle?3.f:9.f):a.def().w*13.f,ry=mobile?rx*.65f:a.def().h*12.f;
+        if (mobile && !longShadows) {
+            if (!v.lighting7.options.on(R2::Contact)) continue;
+            // Outside 1.36 times the squared radius both contributions
+            // are exactly zero when the sun has set.
+            const int x0=std::max(0,int((x-left-1.2f*rx-1)/resolution));
+            const int x1=std::min(w,int((x-left+1.2f*rx+1)/resolution)+1);
+            const int y0=std::max(0,int((y-top-1.2f*ry-1)/resolution));
+            const int y1=std::min(h,int((y-top+1.2f*ry+1)/resolution)+1);
+            for (int j=y0;j<y1;++j) {
+                const float b=top+j*resolution+1;
+                const float y2=square(std::abs(b-y)/ry);
+                for (int i=x0;i<x1;++i) {
+                    const float u=left+i*resolution+1;
+                    const float d=square(std::abs(u-x)/rx)+y2;
+                    if (d>=1.36f || !v.world.visible(v.side,at(u,b))) continue;
+                    auto& alpha=line(j)[i].a;
+                    alpha=std::max(alpha,Uint8(98.f*sat((1.36f-d)*2.1f)*(1-.65f*night)));
+                }
+            }
+            continue;
+        }
         const float ht=mobile?7.f:std::min(41.f,ry+7);
         const float scale=ht/std::sqrt(sun.z*sun.z+.128f);
         const float dx=-scale*sun.x,dy=-scale*sun.y*.78801f;
@@ -531,6 +555,15 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
         }
     }
     const SDL_Color color=v.biome==Biome::snow?SDL_Color{70,100,131,255}:SDL_Color{42,27,14,255};
+    auto& tread=scene->tread;
+    auto& drifts=scene->drifts;
+    tread.clear();drifts.clear();
+    const bool batch=scene->pipeline->pass!=nullptr;
+    auto flush=[&] {
+        if (!tread.empty()) wi::ui::require(SDL_RenderGeometry(r,nullptr,tread.data(),int(tread.size()),nullptr,0));
+        for (const auto& d:drifts) puff(r,scene->soft,base,d.x,d.y,d.radius,d.tint,d.gain);
+        tread.clear();drifts.clear();
+    };
     for (const auto& m:marks) {
         const float x=m.x+base.x,y=m.y+base.y;
         if (x<lo.x-22 || x>hi.x+22 || y<lo.y-22 || y>hi.y+22 ||
@@ -540,21 +573,35 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
         if (v.world.fog && clearance(v,m.x,m.y,m.crater?16.f:8.f)<(m.crater?16.f:8.f)) continue;
         if (m.crater) {
             if (!options.on(R2::Crater)) continue;
+            flush();
             puff(r,scene->soft,base,m.x,m.y,16,{15,11,8,255},.88f*f,.76f);
         } else {
-            SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
+            if (!batch) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
             if (options.on(R2::Tracks)) for (float d:{-5.f,5.f}) {
                 const float u=x+d*m.dy,t=y-d*m.dx;
-                SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
+                if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
+                else {
+                    // Keep the two wheel paths at native width. Paint
+                    // airborne dust over the tread, retaining crater order.
+                    const SDL_FColor tint{color.r/255.f,color.g/255.f,color.b/255.f,Uint8(84*f)/255.f};
+                    auto vertex=[&](float along,float across) {
+                        return SDL_Vertex{{u+.5f+along*m.dx-across*m.dy,t+.5f+along*m.dy+across*m.dx},tint,{}};
+                    };
+                    const auto a=vertex(-4.5f,-.5f),b=vertex(4.5f,-.5f),c=vertex(4.5f,.5f),d0=vertex(-4.5f,.5f);
+                    tread.insert(tread.end(),{a,b,c,a,c,d0});
+                }
             }
             if (options.on(R2::Dust) && age<10) {
                 const auto dirt=space::dustColor(v.biome);
                 const float u=m.x+age*(.44f+.23f*std::sin(scene->seconds*.27f));
                 const float t=m.y+age*(.15f*std::cos(scene->seconds*.19f)-space::lift);
-                puff(r,scene->soft,base,u,t,clearance(v,u,t,6+age),dirt,(1-age*.1f)*.42f);
+                const float radius=clearance(v,u,t,6+age);
+                if (batch) drifts.push_back({u,t,radius,(1-age*.1f)*.42f,dirt});
+                else puff(r,scene->soft,base,u,t,radius,dirt,(1-age*.1f)*.42f);
             }
         }
     }
+    flush();
 }
 void Relight::spill(SDL_Renderer* r,const View& v) const {
     if (!scene) return;

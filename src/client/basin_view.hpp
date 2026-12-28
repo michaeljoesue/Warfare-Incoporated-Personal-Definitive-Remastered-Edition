@@ -52,14 +52,19 @@ inline std::string structureSound(int k,std::string_view cue) {
 }
 enum Visual { sparks=count+8,missile,burst,blast,dust,targetRing,slug,shell,plume,symbol };
 struct Art {
+    struct Region {
+        std::shared_ptr<SDL_Texture> texture;
+        SDL_FRect src{};
+        explicit operator bool() const { return bool(texture); }
+    };
     struct Layer {
-        std::shared_ptr<SDL_Texture> image;
-        std::array<std::shared_ptr<SDL_Texture>,liveries> colors{};
+        Region image;
+        std::array<Region,liveries> colors{};
         int x=0,y=0,w=0,h=0;
     };
     struct Frame {
-        std::shared_ptr<SDL_Texture> image;
-        std::array<std::shared_ptr<SDL_Texture>,liveries> colors{};
+        Region image;
+        std::array<Region,liveries> colors{};
         int x=0,y=0,w=0,h=0,hold=1;
         float zoom=1;
         SDL_FPoint mount{};
