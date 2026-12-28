@@ -2,6 +2,25 @@
 
 2026-12-28　[开发日志](devlog.md) · [当前分期](t07-restart-roadmap.md) · [#83 历史清单](t07-r1c-residuals.md) · [#84 合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84)
 
+## #88 合并前复验
+
+[候选程序对应提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/cb964d95f9d338329683f6c00e380c88fac83932) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52218595164) · [复查入口](relight-tools.md) · [局内显示开关](t07-feature-switches.md)
+
+本次使用同一份 Windows x64 解压包和四栋 T01 正向完好运行库。下表更新 #87 留下的课题。后面的旧记录用于追踪历史。公开仓库不含本机运行库、原始图像或私人报告。
+
+| 课题 | 本次处置与证据 | 边界 |
+| --- | --- | --- |
+| G17 遮挡表 | 按最终遮挡模型核对并重建游戏侧的三态映射，分别为 135、136、266 个节点。完好态重新转换后与既有运行库逐字节一致。16 项工具检查通过 | 未改母版。三态映射校验和游戏三态实装分开记录 |
+| G18 错开生产 | 保留四厂 150% 和 7 刻差。吊臂和风扇分别沿用原时钟，按原顺序合成深度，复用上传缓冲。三轮 P95 为 9.449、8.998、9.037 毫秒，最高 P99 为 13.581 毫秒，最慢 15.802 毫秒 | 不用同步开工、缩小画面或减少动画帧换取成绩 |
+| G20 初次入镜 | 小精灵与队色合并上传，解码和创建图形设备并行。三轮初始化为 786–819 毫秒，首幅含抓图为 370–384 毫秒。四种楼三档最高 P95 为 6.790 毫秒 | 强制读回包含此前的绘制等待。两段数据不能当成用户从桌面启动游戏的总耗时 |
+| G21 关门与视角 | 兵营双出口和车厂在付款、堵口、放行、穿越和关门时存读。关门重新入镜按模拟事件还原门侧。核对 201 档投影，四种显示比例合计 40 次旧坐标边界命中，其中 15 组点击边界与新精度有差异 | 窗口事件由程序发送。没有实际操作多台显示器的物理鼠标 |
+| G22 暗部 | 夜间步兵、车厂背面和兵营局部提亮。缺资与停电图标避开屋顶中央。按可见楼体柱高判定灯光阻挡。两后端检查人车、地面、邻楼、植被与雾边 | 旧素材缺少列高时回退格子。临时地表和旧单位的最终画面仍待美术评审 |
+| G14、G20 车队与软件 | 四种楼加 500 车，100% 同时看见 500 车，三轮 P95 为 14.737、14.478、14.673 毫秒。150% 最高同时看见 175 车。两档各追加 4,500 帧，计时帧均未超过 33.3 毫秒。持续复查另用每档 36,000 帧并采样显存，原始记录留本机 | 当前连续混合双厂在软件回退 100%、150%、300% 下单轮 P95 为 19.016、25.931、40.803 毫秒。保留原始档位，300% 仍不流畅 |
+
+四向受损、废墟与八色组合按 R3 复查。持续交火、采矿和补兵并行的地图长局归 R4。[新旧上传逐帧核对](../tools/r1a/compare_uploads.py) 纳入 G28，游戏按实际尺寸缓存人车贴图，图标单独存放。561 张同名图片逐像素一致，含 240 帧连续实录。画面取舍仍待玩家评审。
+
+常规硬件 18 个场景各 3 轮，每轮预热 24 帧后取 120 帧。共 6,480 个计时帧，最高 P95 为 9.449 毫秒，最高 P99 为 13.581 毫秒。1440×900 和 4K 普通夜战覆盖 0、100、200、500 车。四种楼与 500 车混合场景单列，不混入常规组。入口和历史版本的对照也单列。
+
 ## #87 四栋定稿 T01 更新
 
 [#87](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/87) 已合并为 [17499dee](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/17499dee220d7f76bcca657e79acb7b90a1cc75a)，与[分支检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52150322588)对应的候选文件树一致。四栋 T01 已复验正向完好态。以下结果来自本机私人运行库，和后面的 #84 历史记录分开读。[功能、设置提案与测试途径](t07-feature-switches.md)

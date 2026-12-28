@@ -1,6 +1,6 @@
 # 开发日志
 
-**T07 重启 R1-D**　[版本总表](roadmap.md) · [分期与放行条件](t07-restart-roadmap.md#stages) · [残课题](t07-r1d-residuals.md)
+**T07 重启 R2**　[版本总表](roadmap.md) · [分期与放行条件](t07-restart-roadmap.md#stages) · [残课题](t07-r1d-residuals.md)
 
 | 早期日志 | 查找内容 |
 | --- | --- |
@@ -8,7 +8,13 @@
 | [遭遇战与回放](devlog-skirmish.md) | 大厅、出兵、地图、交通、操作、读档和回放 |
 | [首轮 T07](devlog-t07.md) | #73–#77、双楼与光效方案 |
 
-## 2026-12-28 · R2 累计游戏交付检查
+## 2026-12-28 · R2 合并前复查
+
+[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 仍为草稿。[本次数据与限制](t07-r1d-residuals.md) 对应 cb964d95 的同一解压包。修正了夜景遮挡编号、缺资图标位置和关门重载选翼。建筑工作件保留独立时钟，按姿态复用几何和纹理上传，地面受光分行计算。小精灵按页上传，密集车队合批绘制轮迹。软件回退按保守投影范围排除触及不到当前区域的灯。
+
+四栋、500 车、四厂错峰仍使用原来的生产与寻路。回归单列存读、旧回放点击、混合车流、三地表亮度和标准上传对照。此前错误与反例见[错误档案](../quality/ERROR-REGISTER.md)，重做时见[复查入口](relight-tools.md)。
+
+## 2026-12-28 · R2 上一轮累计游戏交付检查
 
 草稿 [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 的游戏候选为 [bc2b129f](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/bc2b129f38acd536815c896da1705d3a78a978c9)，沿用四栋 T01 正向完好态。仅后续验证工具和记录单独修订。可从主菜单显示设置或 Ctrl+F8 打开画面对照。三地表连续取样，各 33 个时刻。硬件与软件同场复验，人车开关各有 1226 和 1141 个战场像素变化，恢复与隐藏场景差异均为零。四栋同屏 100%、150%、200% 各三轮，最高 P95 15.513 毫秒、P99 16.324 毫秒。此结论只适用于这一组，不含四座建造厂错峰和 500 车混合长局。
 
