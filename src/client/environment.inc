@@ -41,8 +41,8 @@ bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int
     return true;
 }
 std::array<float,3> Relight::Scene::receiver(const View& v,float x,float y,float z,bool local,int& count) const {
-    const float shadow=projection.data.empty()?0.f:projection.shade(0,x,y,z);
-    const float key=sun.power*(.09f-.43f*shadow);
+    const float occlusion=projection.data.empty()?0.f:projection.shade(0,x,y,z);
+    const float key=sun.power*(.09f-.43f*occlusion);
     std::array<float,3> color{1+key,1+key,1+.86f*key};
     if (local) for (const auto& s:lamps) {
         const auto& b=s.beam;
@@ -135,8 +135,8 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         const bool snow=v.biome==Biome::snow,dry=v.biome==Biome::desert;
         for (unsigned n=0;n<8;++n) for (int j=1;j<31;++j) for (int i=1;i<31;++i) {
             const float x=(i-15.5f)/14.f,y=(j-15.5f)/13.f;
-            const unsigned h=space::mix(n*9473u+i*37+j*793);
-            const float leaf=space::noise(h);
+            const unsigned seed=space::mix(n*9473u+i*37+j*793);
+            const float leaf=space::noise(seed);
             float mass=0;
             for (unsigned k=0;k<8;++k) {
                 const unsigned key=n*7+k*31;
@@ -145,8 +145,8 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
             }
             if (mass<.18f*leaf || x*x+y*y>1-leaf*.17f) continue;
             const float d=sat(.54f+(x*sun.x+y*sun.y)*.55f+mass*.4f);
-            const float t=(.46f+.50f*leaf+.42f*mass)*(.87f+sun.power*(d-.36f));
-            auto byte=[&](float c){return Uint8(std::min(255.f,c*t));};
+            const float brightness=(.46f+.50f*leaf+.42f*mass)*(.87f+sun.power*(d-.36f));
+            auto byte=[&](float c){return Uint8(std::min(255.f,c*brightness));};
             const bool ice=snow && mass+leaf>.70f;
             pixels[j*side*8+i+side*n]={byte(ice?219.f:dry?153.f:101.f),
                 byte(ice?229.f:dry?116.f:113.f),byte(ice?238.f:dry?61.f:47.f),Uint8(100+155*sat(mass*7))};

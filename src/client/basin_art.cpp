@@ -369,8 +369,8 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
     }
     if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
     auto dye=[&](const auto& layer,const SDL_FRect& bounds) {
-        const auto& tile=layer.colors[side]?layer.colors[side]:layer.image;
-        drawRegion(r,tile.texture.get(),tile.src.w?&tile.src:nullptr,bounds,glow);
+        const auto& region=layer.colors[side]?layer.colors[side]:layer.image;
+        drawRegion(r,region.texture.get(),region.src.w?&region.src:nullptr,bounds,glow);
     };
     dye(f,dst);
     if (!icon) for (const auto& layer:f.overlays) {

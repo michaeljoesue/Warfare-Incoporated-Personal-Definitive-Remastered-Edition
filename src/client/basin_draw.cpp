@@ -827,7 +827,6 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
     clampView();
-    art.hd.frame();
     const auto skyNow=atmosphere(world.light.position(world.ticks,subTick),lighting7.options);
     art.darkness=skyNow.darkness;
     art.nightMasks.clear();
