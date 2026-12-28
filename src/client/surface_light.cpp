@@ -168,7 +168,6 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
         for (int c=0;c<3;++c)
             rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+(1-f.omit[2])*specular*(.04f*(1-metal)+base[c]*metal));
     };
-    const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
     float direct=f.sun.power;
     if (f.team[3]>0) {
         const int cells=f.team[3]>1.5f?32:16;
@@ -180,7 +179,10 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
         };
         direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,cells-1)),v-int(v));
     }
-    light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
+    light(f.sun.x,f.sun.y,f.sun.z,direct,f.direct);
+    if (f.moon.power>0) light(f.moon.x,f.moon.y,f.moon.z,f.moon.power,f.lunar);
+    const float luminance=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
+    for (float& c:rgb) c=std::max(0.f,std::lerp(c,luminance,f.grade[3])*(1+f.grade[2]));
     for (int k=0;k<lights.count;++k) {
         const int i=lights.ids[k];
         auto& q=f.lamps[i];
@@ -201,9 +203,7 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
     }
     const float gain=2.5f*f.gates[em.a]*(1-f.grade[0]);
     rgb[0]+=gain*sq(em.r/255.f);rgb[1]+=gain*sq(em.g/255.f);rgb[2]+=gain*sq(em.b/255.f);
-    const float gray=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
-    auto output=[&](float v){ return film(std::lerp(v,gray,f.grade[3])*(1+f.grade[2])); };
-    return {output(rgb[0]),output(rgb[1]),output(rgb[2]),p->a};
+    return {film(rgb[0]),film(rgb[1]),film(rgb[2]),p->a};
 }
 }
 bool SurfaceFrame::read(const fs::path& path) {

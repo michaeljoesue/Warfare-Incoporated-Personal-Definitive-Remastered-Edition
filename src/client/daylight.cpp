@@ -4,32 +4,72 @@
 #include <cmath>
 
 namespace wi::basin::ui {
-Atmosphere sky(double phase) {
-    // Each half-day is one continuous curve. Dawn and dusk cross the
-    // midpoint with the same slope instead of pausing at independent keys.
-    constexpr Atmosphere noon{},midnight{51,70,108,2,4,12,1};
-    const double sinceNoon=std::fmod(phase+3.,4.);
-    const float t=float(std::min(sinceNoon,4.-sinceNoon)*.5);
-    const float dark=t*t*(3-2*t);
-    const float twilight=4*dark*(1-dark);
-    const bool evening=sinceNoon<2;
-    // A subtle rose morning and a warmer copper evening. The tint fades
-    // to zero at both endpoints, leaving daylight and moonlight untouched.
-    auto mix=[=](float day,float night,float morning,float sunset) {
-        return day+(night-day)*dark+twilight*(evening?sunset:morning);
+namespace {
+struct DayKey {
+    std::array<float,3> direction,tint,ambient,haze;
+    float intensity,exposure,desaturation;
+};
+// World +Y faces the camera. Directions stay in world space when a building
+// turns. Tint is linear incident light, ambient/haze use the SDL byte scale.
+constexpr DayKey keys[]{
+    {{-.911f,.064f,.394f},{1.24f,.78f,.49f},{167,158,178},{4,2,4},.69f,.044f,.045f},
+    {{-.629f,.143f,.890f},{1.08f,1,.92f},{255,255,255},{0,0,0},.92f,0,0},
+    {{ .944f,.102f,.346f},{1.34f,.63f,.32f},{195,151,147},{6,1,3},.73f,.036f,-.025f},
+    {{-.696f,.183f,.657f},{.47f,.67f,1},{51,70,108},{2,4,12},0,.12f,.18f}
+};
+Sun ray(float x,float y,float z,float power) {
+    const float k=1/std::sqrt(x*x+y*y+z*z);
+    return {x*k,y*k,z*k,power};
+}
+}
+DayLighting daylightAt(double phase,const RenderOptions& options) {
+    const double cycle=phase-4*std::floor(phase/4);
+    const float offset=float(cycle>=3?cycle-5:cycle-1);
+    const bool evening=offset>0;
+    const float distance=std::abs(offset);
+    const float dark=lampLevel(distance*.5f),night=lampLevel(dark);
+    const auto& day=keys[1];
+    const auto& edge=keys[evening?2:0];
+    const auto& midnight=keys[3];
+    // Retain the accepted lamp clock. A quadratic through the two endpoints
+    // and the twilight sample has a nonzero slope through dawn and sunset.
+    auto blend=[=](float a,float b,float c) {
+        return a+(c-a)*dark+4*dark*(1-dark)*(b-.5f*(a+c));
     };
-    return {mix(noon.red,midnight.red,13,40),mix(noon.green,midnight.green,-3,-12),
-            mix(noon.blue,midnight.blue,0,-24),mix(noon.hazeR,midnight.hazeR,3,5),
-            mix(noon.hazeG,midnight.hazeG,-.5f,-1),mix(noon.hazeB,midnight.hazeB,-2,-3),dark};
-}
-Atmosphere atmosphere(double phase,const R2& options) {
-    auto result=sky(phase);
-    if (options.on(R2::Grade)) {
-        const float t=lampLevel(result.darkness);
-        result.red+=13*t;result.green+=10*t;result.blue+=3*t;
+    auto air=[&](int k) { return blend(day.ambient[k],edge.ambient[k],midnight.ambient[k]); };
+    auto haze=[&](int k) { return blend(day.haze[k],edge.haze[k],midnight.haze[k]); };
+    DayLighting d{};
+    d.air={air(0),air(1),air(2),haze(0),haze(1),haze(2),dark};
+    // Smooth passage across noon, with a common eastward velocity. At the
+    // day boundaries the sun stays on its own side as its energy fades.
+    const float t=std::min(distance,1.f),u=lampLevel(t);
+    const float tangent=offset*(1-t)*(1-t);
+    auto direction=[&](int k) {
+        return std::lerp(day.direction[k],edge.direction[k],u)+
+            .5f*(keys[2].direction[k]-keys[0].direction[k])*tangent;
+    };
+    const bool direct=options.on(RenderOptions::Sunlight);
+    const float horizon=lampLevel(std::clamp((1.4f-distance)*2.5f,0.f,1.f));
+    d.sun=ray(direction(0)*horizon,direction(1)*horizon,std::lerp(1.f,direction(2),horizon),
+              direct?horizon*std::lerp(day.intensity,edge.intensity,u):0.f);
+    const auto& m=midnight.direction;
+    const float rise=lampLevel(std::clamp((distance-1.f)*1.4f,0.f,1.f));
+    d.moon=ray(m[0],m[1],m[2],direct?.086f*rise:0.f);
+    d.lunar=midnight.tint;
+    for (int i=0;i<3;++i) d.direct[i]=std::lerp(day.tint[i],edge.tint[i],u);
+    if (options.on(RenderOptions::Grade)) {
+        d.air.red+=13*night;d.air.green+=10*night;d.air.blue+=3*night;
+        d.exposure=std::lerp(day.exposure,edge.exposure,u)*(1-rise)+midnight.exposure*rise;
+        d.desaturation=std::lerp(day.desaturation,edge.desaturation,u)*(1-rise)+midnight.desaturation*rise;
     }
-    return result;
+    return d;
 }
+Atmosphere sky(double phase) {
+    RenderOptions raw;
+    raw.toggle(RenderOptions::Grade);
+    return daylightAt(phase,raw).air;
+}
+Sun solarDirection(double phase) { return daylightAt(phase,{}).sun; }
 namespace {
 using wi::ui::require;
 Uint8 byte(float x) { return Uint8(std::clamp(x,0.f,255.f)); }

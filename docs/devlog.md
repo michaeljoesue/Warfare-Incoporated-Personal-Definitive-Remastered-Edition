@@ -1,6 +1,6 @@
 # 开发日志
 
-**T07 重启 R2**　[版本总表](roadmap.md) · [分期与放行条件](t07-restart-roadmap.md#stages) · [残课题](t07-r1d-residuals.md)
+**T07 重启 R3 · 昼夜与摆放**　[版本总表](roadmap.md) · [分期与放行条件](t07-restart-roadmap.md#stages) · [残课题](t07-r1d-residuals.md)
 
 | 早期日志 | 查找内容 |
 | --- | --- |
@@ -8,9 +8,17 @@
 | [遭遇战与回放](devlog-skirmish.md) | 大厅、出兵、地图、交通、操作、读档和回放 |
 | [首轮 T07](devlog-t07.md) | #73–#77、双楼与光效方案 |
 
+## 2026-12-28 · R2 合并与 R3 首轮
+
+[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入 [main 的 d53d2fe1](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/d53d2fe1a28845b666b211bc207e91e857de05d8)。合入树与通过云端检查的分支一致。下方 R2 结果仅作基线。
+
+R3 回查[首轮光照问题 L11、O10](t07-lighting-topics.md)。四栋正式检视使用左侧晨光、偏左高位日光和右侧夕照，游戏却锁定了相反的晨昏方位。调整游戏的逐帧光源、环境、曝光和饱和度，夜间以弱月光保留受光面。直接照明与投影共用方向。局部灯具和焊弧在环境调色之后叠加，保留原生产、供电、灯控与回放时钟。
+
+四栋 T01 正向完好态的摆放预览接入同一材质。检查旋转、取消和落地时的轮廓、光源与出口。其余朝向、受损、废墟、三档与八色的完整组合仍待 R3 后续验证。同一解压包重跑三地表、四时段、连续变化、画面对照和累计游戏回归后再评审，私人材料留在本机。
+
 ## 2026-12-28 · R2 合并前复查
 
-[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 仍为草稿。[本次数据与限制](t07-r1d-residuals.md) 对应 cb964d95 的同一解压包。修正了夜景遮挡编号、缺资图标位置和关门重载选翼。建筑工作件保留独立时钟，按姿态复用几何和纹理上传，地面受光分行计算。小精灵按页上传，密集车队合批绘制轮迹。软件回退按保守投影范围排除触及不到当前区域的灯。
+[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 当时为草稿。[本次数据与限制](t07-r1d-residuals.md) 对应 cb964d95 的同一解压包。修正了夜景遮挡编号、缺资图标位置和关门重载选翼。建筑工作件保留独立时钟，按姿态复用几何和纹理上传，地面受光分行计算。小精灵按页上传，密集车队合批绘制轮迹。软件回退按保守投影范围排除触及不到当前区域的灯。
 
 四栋、500 车、四厂错峰仍使用原来的生产与寻路。回归单列存读、旧回放点击、混合车流、三地表亮度和标准上传对照。此前错误与反例见[错误档案](../quality/ERROR-REGISTER.md)，重做时见[复查入口](relight-tools.md)。
 

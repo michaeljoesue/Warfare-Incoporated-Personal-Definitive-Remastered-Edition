@@ -32,9 +32,12 @@ struct alignas(16) LightArgs {
     float coarse[4];
     float omit[4]; // normals, roughness, specular, material AO
     float grade[4]; // emission off, sky off, exposure delta, desaturation
-    float water[4]; // relief off, flow off, reserved // corresponding lower window, independently aligned
+    float water[4]; // relief off, flow off, landscape off, reserved
+    float direct[4];
+    Sun moon;
+    float lunar[4];
 };
-static_assert(sizeof(LightArgs)==2560);
+static_assert(sizeof(LightArgs)==2608);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };

@@ -19,6 +19,9 @@ cbuffer Frame : register(b0,space3) {
     float4 omit;
     float4 grade;
     float4 water;
+    float4 direct;
+    float4 moon;
+    float4 lunar;
 };
 float visibilityAt(uint2 pos) {
     if (team.w>1.5) {
@@ -38,8 +41,13 @@ float sunlight(float2 tc) {
                 lerp(visibilityAt(uint2(a.x,b.y)),visibilityAt(b),t.x),t.y);
 }
 float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
+// Grade only ambient and directional illumination. Status lamps, welds
+// and the movable comparison source keep their own chromaticity.
+float3 gradeField(float3 c) {
+    return max(0.,lerp(c,luma(c).xxx,grade.w)*(1.+grade.z));
+}
 float3 film(float3 c) {
-    c=max(0.,lerp(c,luma(c).xxx,grade.w)*(1.+grade.z));
+    c=max(0.,c);
     // A linear toe preserves midtones. Only compress the highlight shoulder.
     float3 d=max(c-.65,0.);
     return sqrt(saturate(min(c,.65)+.35*d/(d+.35)));
@@ -119,12 +127,13 @@ float4 soil(float2 uv) {
     // Nonmetals. Sky diffuse remains when a facet faces away from the sun.
     // Field lighting applies its time-of-day tint after terrain and tracks.
     float3 hdr=albedo*(1.-grade.y)*(.47+.17*(1.-sun.w))*(.22+.78*ao);
-    float3 key=lerp(float3(1.30,.78,.51),float3(1.,1.,.98),sun.z);
     // Broaden the strongest water glints to avoid a white lattice at noon.
     float3 beam=lightResponse(n,view,sun.xyz,albedo,rough,0.);
-    hdr+=.82*sun.w*key*lerp(beam,beam/(1.+1.35*beam),wet);
+    hdr+=.82*sun.w*direct.rgb*lerp(beam,beam/(1.+1.35*beam),wet);
+    if (moon.w>0.) hdr+=moon.w*lunar.rgb*lightResponse(n,view,moon.xyz,albedo,rough,0.);
     float horizon=1.-saturate(dot(n,view));
     hdr+=(1.-omit.z)*(1.-grade.y)*float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);
+    hdr=gradeField(hdr);
     // A movable neutral test source, gated by player visibility. It affects
     // the terrain only and shares the same BRDF as direct sunlight.
     if (lamps[0].w>0.) {
@@ -203,7 +212,9 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 diffuse=albedo*(.28+.18*saturate(n.z))*(1-.66*orm.b);
     float3 reflection=(1.-omit.z)*env*fresnel*(.95-.45*orm.g);
     float3 hdr=(diffuse+reflection)*(.12+.88*orm.r)*sky.rgb+sky.w;
-    hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
+    hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*direct.rgb;
+    if (moon.w>0.) hdr+=moon.w*lunar.rgb*lightResponse(n,v,moon.xyz,albedo,orm.g,orm.b);
+    hdr=gradeField(hdr);
     [loop] for(int i=0;i<34;++i) {
         if(radiance[i].w<=0) break;
         float3 delta=lamps[i].xyz-p;

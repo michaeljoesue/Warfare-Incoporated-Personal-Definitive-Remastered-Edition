@@ -17,8 +17,20 @@ struct Atmosphere {
     float hazeR=0,hazeG=0,hazeB=0;
     float darkness=0;
 };
+struct Sun {
+    float x,y,z,power;
+};
+// One snapshot per field draw, derived entirely from the simulation clock.
+// The moon provides fill only. It never enters the solar occlusion map.
+struct DayLighting {
+    Atmosphere air;
+    Sun sun,moon;
+    std::array<float,3> direct,lunar;
+    float exposure,desaturation;
+};
+DayLighting daylightAt(double phase,const RenderOptions&);
 Atmosphere sky(double phase);
-Atmosphere atmosphere(double phase,const R2& options);
+Sun solarDirection(double phase);
 inline thread_local std::array<float,3> actorLight{1,1,1};
 // Smooth response to the loss of ambient light. This is shared by
 // T07 materials and the built-in status lamps.

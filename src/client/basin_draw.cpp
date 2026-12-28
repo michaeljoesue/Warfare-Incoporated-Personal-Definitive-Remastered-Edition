@@ -827,7 +827,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
     clampView();
-    const auto skyNow=atmosphere(world.light.position(world.ticks,subTick),lighting7.options);
+    const auto solarFrame=daylightAt(world.light.position(world.ticks,subTick),lighting7.options);
+    const auto& skyNow=solarFrame.air;
     art.darkness=skyNow.darkness;
     art.nightMasks.clear();
     for (int team=0;team<world.sides();++team) art.shortage[team]=world.grid(team).brownout();
@@ -836,7 +837,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    lighting7.begin(r,*this,world.light.position(world.ticks,subTick));
+    lighting7.begin(r,*this,solarFrame);
     const auto shroud=terrain(c,*this);
     lighting7.ground(r,*this);
     scars(c,*this);
@@ -937,7 +938,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const int yards=counts.studyYards;
         if (Relight::specialists) {
             c.box(ox+8,oy+8,290,21,ink);
-            c.label(ox+14,oy+14,"R2   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            c.label(ox+14,oy+14,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);

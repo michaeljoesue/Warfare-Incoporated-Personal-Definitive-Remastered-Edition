@@ -14,13 +14,17 @@ namespace {
 float sat(float x) { return std::clamp(x,0.f,1.f); }
 int at(float x,float y) { return cell(int(std::floor(x/tile)),int(std::floor(y/tile))); }
 float square(float v) { return v*v; }
-void controls(LightArgs& args,const R2& o,float night) {
+void controls(LightArgs& args,const R2& o,const DayLighting& light) {
     args.omit[0]=!o.on(R2::Normals);args.omit[1]=!o.on(R2::Roughness);
     args.omit[2]=!o.on(R2::Specular);args.omit[3]=!o.on(R2::AO);
     args.grade[0]=!o.on(R2::Emission);args.grade[1]=!o.on(R2::Sky);
-    if (o.on(R2::Grade)) {
-        args.grade[2]=.12f*night;
-        args.grade[3]=.10f*night;
+    args.grade[2]=light.exposure;
+    args.grade[3]=light.desaturation;
+    args.sun=light.sun;
+    args.moon=light.moon;
+    for (int i=0;i<3;++i) {
+        args.direct[i]=light.direct[i];
+        args.lunar[i]=light.lunar[i];
     }
     args.water[0]=!o.on(R2::Relief);args.water[1]=!o.on(R2::Water);args.water[2]=!o.on(R2::Landscape);
 }
@@ -106,13 +110,6 @@ void puff(SDL_Renderer* r,const Tex7& tex,SDL_FPoint base,float x,float y,
     SDL_RenderTexture(r,tex.get(),nullptr,&dest);
 }
 }
-Sun solarDirection(double phase) {
-    const double angle=phase*1.5707963267948966;
-    const float z=sat(float(std::sin(angle)));
-    const float x=float(std::cos(angle)),y=-.44f;
-    const float norm=1/std::sqrt(x*x+y*y+z*z);
-    return {x*norm,y*norm,z*norm,.86f*lampLevel(sat(z*1.8f))};
-}
 struct Relight::Scene {
     std::shared_ptr<Pipeline> pipeline;
     Materials bank;
@@ -123,6 +120,7 @@ struct Relight::Scene {
     std::vector<SDL_Vertex> tread;
     struct Drift { float x,y,radius,gain; SDL_Color tint; };
     std::vector<Drift> drifts;
+    DayLighting daylight{};
     Sun sun{};
     float night=0,seconds=0;
     Tex7 halo,soft,shadow,headlight;
@@ -282,8 +280,7 @@ bool Relight::terrain(SDL_Renderer* r,const View& v,bool beginPass) const {
     if (!gpu()) return false;
     if (!beginPass) return SDL_SetGPURenderState(r,nullptr);
     LightArgs args{};
-    args.sun=scene->sun;
-    controls(args,options,scene->night);
+    controls(args,options,scene->daylight);
     args.layout[0]=float(v.biome); args.layout[1]=float(height*tile);
     args.layout[2]=float(Terrain::detailSide); args.layout[3]=2;
     args.team[3]=scene->seconds;args.lod[0]=v.scale()*v.screen.density;
@@ -324,7 +321,7 @@ void Relight::advance(const World& w) {
         record(col(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).w:1),row(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).h:1),0,0,true);
     }
 }
-void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
+void Relight::begin(SDL_Renderer* r,const View& v,const DayLighting& frame) {
     if (!scene) scene=std::make_shared<Scene>(r);
     auto& s=*scene;
     if (s.bank.root.empty() && !v.art.audio.empty()) s.bank.scan(v.art.audio.parent_path());
@@ -334,13 +331,9 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     }
     if (s.study) {s.study->decodeNS=0;s.study->decodes=0;}
     s.lenses.clear();s.lamps.clear();s.mounts.clear();
-    s.sun=solarDirection(phase);
-    // A finite solar disc. Fixed dawn/dusk straddle the horizon, and cast
-    // long shadows that fade continuously into the adjacent night interval.
-    const float elevation=float(std::sin(phase*1.5707963267948966));
-    const float horizon=lampLevel(sat((elevation+.25f)*4));
-    s.sun.power=options.on(R2::Sunlight)?std::max(s.sun.power,.47f*horizon):0;
-    s.night=lampLevel(v.art.darkness);
+    s.daylight=frame;
+    s.sun=frame.sun;
+    s.night=lampLevel(frame.air.darkness);
     s.painted.clear(); s.flashes.clear(); s.fixtures.clear(); s.doors.clear();
     const double now=v.world.ticks+double(v.subTick);
     s.seconds=float(std::fmod(now/12.5,4096.));
@@ -838,9 +831,11 @@ void Relight::sparks(SDL_Renderer* r,const View& v) const {
 bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float y,bool preview,
                      const std::function<void()>& crossing) const {
     if (!scene) return false;
-    const bool modern=yardB && !preview && a.kind==hq && a.facing<=0 && a.alive() && 2*a.hp>=a.def().hp;
+    // The placement ghost uses the same material and footprint as a placed
+    // site, but cannot own a light, cast, door, particle or production state.
+    const bool modern=yardB && (!preview || specialists) && a.kind==hq && a.facing<=0 && a.alive() && 2*a.hp>=a.def().hp;
     const int siteIndex=a.kind==generator?0:a.kind==hrc?1:a.kind==vts?2:-1;
-    const bool special=specialists && siteIndex>=0 && !preview && a.alive() && 2*a.hp>=a.def().hp &&
+    const bool special=specialists && siteIndex>=0 && a.alive() && 2*a.hp>=a.def().hp &&
                        (a.facing==0 || (a.kind==generator && a.facing<0));
     if (!modern && !special && !scene->bank.mounted[a.kind]) return false;
     const auto& w=v.world;
@@ -850,9 +845,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const GeneratorClock clock(age);
     const int sample=options.on(R2::Rotors)?int(std::fmod(age,25.)*4.8+2e-6)%120:0;
     LightArgs args{};
-    args.sun=scene->sun;
-    controls(args,options,scene->night);
-    const auto skyNow=atmosphere(w.light.position(w.ticks,v.subTick),options);
+    controls(args,options,scene->daylight);
+    const auto& skyNow=scene->daylight.air;
     args.sky[0]=square(skyNow.red/255);args.sky[1]=square(skyNow.green/255);args.sky[2]=square(skyNow.blue/255);
     // Diffuse skylight and reflected earth remain when direct sun reaches
     // zero. Use the same twilight curve as the ground and local lamps.
@@ -937,7 +931,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     bool activeHeader=false;
     if (special) {
         args.lod[3]=1;
-        auto& metrics=scene->stats;
+        Counts ghostMetrics;
+        auto& metrics=preview?ghostMetrics:scene->stats;
         rotor=a.kind==hrc?0:sample%60;
         if (a.kind==generator) {
             metrics.turbine=rotor;
@@ -1307,7 +1302,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         const float response=dorm?-.40f:header?-.29f:sill?-.24f:
                              code==2?.58f:code==3?.66f:code==4?.28f:0.f;
         const bool authored=code==2 || code==3 || code==4;
-        if ((study || special) && (code==2 || code==4) && b.radius>0) {
+        if (!preview && (study || special) && (code==2 || code==4) && b.radius>0) {
             // Recheck the actual outer radius, including the last texel.
             auto lens=b;
             lens.radius=clearance(v,b.x,b.y,code==2?13.f:18.f);
@@ -1329,7 +1324,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             if (options.on(R2::Local)) add(local,response);
         } else if (options.on(R2::Local) && (!hybrid || !authored)) add(b,study && code==4?(modern?.58f:.84f):response);
         // Entrance light belongs to the material, not to the surrounding lawn.
-        if (socket.ground && socket.group!=3 &&
+        if (!preview && socket.ground && socket.group!=3 &&
             (special || socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {
             b.radius*=.72f;b.gain=std::min(1.f,gain)*buildFade;
             scene->fixtures.push_back(b);
@@ -1405,7 +1400,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         scene->doors.push_back({a.pos,a.facing,a.side,a.born,frame->thresholds,special});
     if (crossing) crossing();
     for (const auto& layer:front) if (!paint(layer)) ++scene->bank.errors;
-    if (preview) { scene->fixtures.resize(first); return true; }
+    if (preview) {
+        scene->fixtures.resize(first);
+        if (drew && (special || modern)) scene->stats.previewKind=a.kind;
+        return drew;
+    }
     if (!ruin) scene->painted.insert(a.id);
     if (special) ++scene->stats.station[siteIndex];
     if (study) {

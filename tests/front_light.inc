@@ -22,8 +22,42 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
               !wall.intersects(20.5f,50.5f,13) && !wall.intersects(19.5f,50.5f,8) &&
               !wall.intersects(17.5f,50.5f,8),"R2 column and overhead gap");
     }
-    check(lens::solarDirection(.5).x>0 && lens::solarDirection(1.5).x<0 &&
-          lens::solarDirection(3).power==0,"solar direction");
+    {
+        const auto dawn=lens::daylightAt(0,{}),noon=lens::daylightAt(1,{});
+        const auto dusk=lens::daylightAt(2,{}),night=lens::daylightAt(3,{});
+        check(dawn.sun.x<-.8f && noon.sun.x<-.45f && dusk.sun.x>.8f &&
+              dawn.sun.z<.45f && noon.sun.z>.75f && dusk.sun.z<.4f &&
+              dawn.sun.power>0 && dusk.sun.power>0 && night.sun.power==0 &&
+              night.moon.power>0 && night.moon.x<0 && noon.moon.power==0,"R3 field light bearings");
+        check(dawn.air.blue>dawn.air.red && dusk.air.blue<dusk.air.red &&
+              dawn.direct[2]>dusk.direct[2] && dusk.desaturation<noon.desaturation &&
+              noon.desaturation<dawn.desaturation && dawn.desaturation<night.desaturation,
+              "R3 twilight hue and saturation");
+        lens::RenderOptions off;
+        off.toggle(lens::RenderOptions::Grade);
+        auto raw=lens::daylightAt(3,off);
+        check(!raw.desaturation && !raw.exposure && raw.air.darkness==night.air.darkness &&
+              raw.moon.power==night.moon.power && raw.air.red<night.air.red,"R3 grade isolation");
+        off.toggle(lens::RenderOptions::Sunlight);
+        check(!lens::daylightAt(3,off).moon.power && !lens::daylightAt(1,off).sun.power,
+              "R3 key light isolation");
+        for (int k=0;k<4096;++k) {
+            const double phase=k/1024.;
+            const auto a=lens::daylightAt(phase,{}),b0=lens::daylightAt(phase+1./1024,{});
+            const auto replay=lens::daylightAt(phase-4,{});
+            const auto& s=a.sun;
+            check(std::abs(s.x*s.x+s.y*s.y+s.z*s.z-1)<1e-5f &&
+                  s.x==replay.sun.x && a.air.red==replay.air.red &&
+                  a.desaturation==replay.desaturation && a.moon.power==replay.moon.power,
+                  "R3 cycle or seek mismatch");
+            check(std::abs(s.x-b0.sun.x)<.013f && std::abs(s.z-b0.sun.z)<.013f &&
+                  std::abs(s.power-b0.sun.power)<.004f && std::abs(a.moon.power-b0.moon.power)<.001f &&
+                  std::abs(a.desaturation-b0.desaturation)<.001f &&
+                  std::abs(a.air.red-b0.air.red)<.4f && s.z>0,"R3 time step discontinuity");
+            if (phase>=2.4 && phase<=3.6) check(!s.power,"R3 solar shadow after sunset");
+        }
+        std::printf("R3 daylight samples=4096 twilight=distinct wrap=ok isolation=ok\n");
+    }
     {
         fs::create_directories(root);
         std::ofstream old(root/"front.ini");
@@ -169,7 +203,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
                     if (j%32<15) ++left;
                     if (j%32>15) ++right;
                 }
-                check(phase<1?left>right:right>left,"project hidden column across noon");
+                check(phase<1?right>left:left>right,"project hidden column away from the moving sun");
             }
         }
         fs::remove(bank/"frames.idx");fs::remove(bank/"frames.wi7c");fs::remove(bank);
@@ -650,6 +684,22 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             render(tag+"prior");f.review.options={};
         }
         restore();v.biome=lens::Biome::grass;
+        const auto idle=render("placement-clear");
+        const auto oldX=v.x,oldY=v.y;
+        v.x=720;v.y=350;
+        for (int k:{b::hq,b::generator,b::hrc,b::vts}) {
+            v.tool=k;v.rotation=0;
+            const auto ghost=render("placement-"+std::to_string(k));
+            check(ghost.previewKind==k && ghost.casters==idle.casters && ghost.pools==idle.pools &&
+                  ghost.studyYards==idle.studyYards && ghost.arcs==idle.arcs &&
+                  ghost.station[0]==idle.station[0] && ghost.station[1]==idle.station[1] &&
+                  ghost.station[2]==idle.station[2],"R3 ghost missing or affected real sites");
+            v.rotation=1;
+            check(render("placement-turn-"+std::to_string(k)).previewKind<0,"R3 wrong facing ghost");
+        }
+        v.rotation=0;v.tool=-1;v.x=oldX;v.y=oldY;
+        check(render("placement-restored").previewKind<0,"R3 ghost persisted after cancel");
+        std::printf("R3 placement four sites=ok rotation=guarded cancel=ok\n");
         key(f,SDLK_F8,SDL_KMOD_CTRL);
         for (int i=0;i<6;++i) {
             render("panel-"+std::to_string(i));key(f,SDLK_RIGHT);
