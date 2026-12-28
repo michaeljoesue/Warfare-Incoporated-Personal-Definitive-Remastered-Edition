@@ -107,6 +107,7 @@ struct Pipeline {
     SDL_GPUDevice* device=nullptr;
     SDL_GPUShader* shader=nullptr;
     SDL_GPURenderState* pass=nullptr;
+    static std::shared_ptr<Pipeline> acquire(SDL_Renderer*);
     explicit Pipeline(SDL_Renderer*);
     ~Pipeline();
     Pipeline(const Pipeline&)=delete;

@@ -12,15 +12,14 @@ bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int
         if (last==pos) continue;
         last=pos;
         if (!v.world.visible(v.side,pos) || v.world.surface(pos)=='#') return false;
-        const int id=blockers[pos];
-        if (!id || std::abs(id)==target) continue;
-        if (id<0 && -id!=source.owner) continue; // tested below at mesh resolution
-        if (std::abs(id)==source.owner) {
+        const auto wall=blockers[pos];
+        if (wall.blocks(source.owner,target)) return false;
+        if (wall.owner==source.owner) {
             // Wall-mounted luminaires face outwards. Do not light the far
             // side of the same building even when its entire roof is hidden.
-            const auto& s=sites[indices.at(id)];
+            const auto& s=sites[indices.at(source.owner)];
             if ((b.x-s.cx)*dx+(b.y-s.cy)*dy<-4*std::max(1.f,std::hypot(b.x-s.cx,b.y-s.cy))) return false;
-        } else return false;
+        }
     }
     const float y0=b.y+space::lift*b.z;
     const float dyGround=y+space::lift*z-y0;
@@ -161,7 +160,7 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         const float red=color[0]*pigment,green=color[1]*pigment,blue=color[2]*pigment;
         SDL_SetTextureColorModFloat(foliage.get(),red,green,blue);
         SDL_RenderTexture(r,foliage.get(),&src,&dest);
-        if (!pipeline.pass && std::max({red,green,blue})>1 && SDL_strcmp(SDL_GetRendererName(r),"software")==0) {
+        if (!pipeline->pass && std::max({red,green,blue})>1 && SDL_strcmp(SDL_GetRendererName(r),"software")==0) {
             SDL_SetTextureColorModFloat(foliage.get(),sat(red-1),sat(green-1),sat(blue-1));
             SDL_SetTextureBlendMode(foliage.get(),SDL_BLENDMODE_ADD);
             SDL_RenderTexture(r,foliage.get(),&src,&dest);

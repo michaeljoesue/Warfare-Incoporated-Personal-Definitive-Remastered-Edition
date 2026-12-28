@@ -56,6 +56,35 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "correspondence"):
             validated_proxy(*good)
 
+    def test_final_export_mapping_is_independent_of_source_mesh(self):
+        import struct
+        from proxy_table import reconcile
+        node = dict(name="blade", mesh=0, extras={"T07_track": "fans"})
+        target = dict(node=0, path="rotation")
+        sample = dict(input=0, output=1)
+        clip = dict(name="turn", channels=[dict(target=target, sampler=0)], samplers=[sample])
+        times = dict(count=61, min=[0], max=[1])
+        glb = dict(nodes=[node], meshes=[{}], scene=0, scenes=[dict(nodes=[0])],
+                   animations=[clip], accessors=[times, dict(count=61)])
+        data = json.dumps(glb).encode()
+        raw = struct.pack("<4sIII4s", b"glTF", 2, 20+len(data), len(data), b"JSON")+data
+        spec = dict(self.mapping["nodes"][0], name="blade", track="fans", pivotLocal=[0]*3)
+        timing = dict(clip="turn", clock="age", fps=60, sourceTicks=list(range(61)), targets=[0])
+        rec = dict(self.mapping, nodes=[spec], clips=[timing])
+        built = reconcile(rec, raw, sha(raw))
+        self.assertEqual(built["nodes"][0]["proxyMesh"], 0)
+        self.assertEqual(built["nodes"][0]["sourceMesh"], 5)
+        self.assertEqual(built["sha256"], sha(raw))
+        self.assertNotIn("proxyMesh", spec)
+        with self.assertRaises(ValueError):
+            reconcile(rec, raw, self.stamp)
+        for part, key, value in ((spec, "parent", 0), (spec, "track", "work"),
+                                 (spec, "name", "other"), (spec, "pivotLocal", [1, 0, 0]),
+                                 (spec, "index", 1), (timing, "targets", []),
+                                 (timing, "clock", "work"), (timing, "sourceTicks", [0, 1])):
+            with self.subTest(key=key), patch.dict(part, {key: value}), self.assertRaises(ValueError):
+                reconcile(rec, raw, sha(raw))
+
     def test_wrong_bank_and_ambiguous_pins_fail(self):
         self.save(yardBundles={self.tag: self.stamp})
         self.assertEqual(yard_release(self.stamp), self.tag)

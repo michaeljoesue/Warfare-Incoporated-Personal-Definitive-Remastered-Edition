@@ -111,7 +111,7 @@ Sun solarDirection(double phase) {
     return {x*norm,y*norm,z*norm,.86f*lampLevel(sat(z*1.8f))};
 }
 struct Relight::Scene {
-    Pipeline pipeline;
+    std::shared_ptr<Pipeline> pipeline;
     Materials bank;
     std::unique_ptr<Materials> study;
     YardSample sample;
@@ -130,7 +130,7 @@ struct Relight::Scene {
         std::vector<std::size_t> nearby{};
     };
     std::vector<Light> lamps;
-    std::array<int,width*height> blockers{};
+    std::array<space::Occluder,width*height> blockers{};
     Tex7 pools,foliage;
     int plantPhase=-1;
     std::vector<SDL_Color> lightmap;
@@ -156,7 +156,7 @@ struct Relight::Scene {
     std::vector<Source> cooling;
     int lastTick=-1;
     void particles(SDL_Renderer*,const View&);
-    explicit Scene(SDL_Renderer* r):pipeline(r),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)),
+    explicit Scene(SDL_Renderer* r):pipeline(Pipeline::acquire(r)),halo(falloff(r,SDL_BLENDMODE_ADD)),soft(falloff(r,SDL_BLENDMODE_BLEND)),
         headlight(falloff(r,SDL_BLENDMODE_ADD,true)) {}
     void cast(SDL_Renderer*,const View&);
 };
@@ -268,7 +268,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
     return local;
 }
 
-bool Relight::gpu() const { return scene && scene->pipeline.pass; }
+bool Relight::gpu() const { return scene && scene->pipeline->pass; }
 int Relight::surfaces() const { return scene?int(scene->painted.size()):0; }
 int Relight::rejected() const { return scene?scene->bank.errors+(scene->study?scene->study->errors:0):0; }
 bool Relight::painted(int id) const { return scene && scene->painted.contains(id); }
@@ -293,7 +293,7 @@ bool Relight::terrain(SDL_Renderer* r,const View& v,bool beginPass) const {
             }
         }
     }
-    return scene->pipeline.bind(r,args);
+    return scene->pipeline->bind(r,args);
 }
 void Relight::advance(const World& w) {
     while (!marks.empty() && (w.ticks-marks.front().tick>lifetime || w.ticks<marks.back().tick)) marks.pop_front();
@@ -376,7 +376,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     // Never scan the actor list for each lighting sample. Only visible
     // structures may block a pool, so concealed objects cannot betray fog.
     if (!s.lamps.empty()) {
-        s.blockers.fill(0);
+        s.blockers.fill({});
         // Collect the actual visible meshes once per emitter. Include the
         // parts outside the building footprint. Never query unseen sites.
         for (auto& light:s.lamps) for (std::size_t i=0;i<s.sites.size();++i) {
@@ -393,7 +393,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
                 const int p=offset(a.pos,x,y);
                 if (valid(p)) {
                     const auto entry=s.indices.find(a.id);
-                    s.blockers[p]=(entry!=s.indices.end() && !s.sites[entry->second].columns.empty())?-a.id:a.id;
+                    s.blockers[p]={a.id,entry!=s.indices.end() && !s.sites[entry->second].columns.empty()};
                 }
             }
         }
@@ -520,7 +520,7 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
                 a.oldDir+turn*(a.motion.elapsed+v.subTick)/4.:a.dir;
             const float radius=clearance(v,float(p.x),float(p.y),65);
             if (radius<8) continue;
-            if (!scene->pipeline.pass) {
+            if (!scene->pipeline->pass) {
                 constexpr int n=BeamStamp::headings;
                 const int index=(int(std::round(face*n/8))+n)%n;
                 scene->beams[index].draw(r,index,x,y,radius,scene->night*.83f);
@@ -1325,7 +1325,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         setWindow(args.crop,layer->rect);
         setWindow(args.coarse,lower?lower->rect:SDL_Rect{});
         args.lod[0]=lower?float(lower->n):0.f;
-        const bool bound=scene->pipeline.bind(r,args);
+        const bool bound=scene->pipeline->bind(r,args);
         bool ok=false;
         try {
             if (bound && !layer->image) {

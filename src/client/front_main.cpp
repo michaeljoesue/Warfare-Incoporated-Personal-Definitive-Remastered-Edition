@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <future>
 #include <string_view>
 namespace wi::ui {
 int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool lightTest,bool yardTest,bool groundTest) {
@@ -13,10 +14,24 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         SDL_CreateWindow("WI  /  Copper Crossing    T07",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
+    const auto started=SDL_GetTicksNS();
+    std::future<void> assets;
     if (basin::ui::Relight::yardB) {
         const auto* base=SDL_GetBasePath();
         require(base!=nullptr);
-        basin::ui::YardSample::mount(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)))/"assets"/"r1b"/"yard.r1a");
+        const auto path=std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(base)))/"assets"/"r1b"/"yard.r1a";
+        // Hash, inflate and project CPU geometry while the main thread creates
+        // the window pipeline. Do not publish a playable world until both end.
+        assets=std::async(std::launch::async,[path]{basin::ui::YardSample::mount(path);});
+    }
+    std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
+        basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);
+    require(bool(r));
+    const auto ready=SDL_GetTicksNS();
+    const auto pipeline=basin::ui::Pipeline::acquire(r.get());
+    const auto compiled=SDL_GetTicksNS();
+    if (assets.valid()) {
+        assets.get();
         const auto title=std::string("WI  /  Copper Crossing    ")+
             (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
             basin::ui::Relight::yardVersion+"   0 degrees / normal";
@@ -24,9 +39,8 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
             basin::ui::Relight::stationVersions+"   0 degrees / normal";
         SDL_SetWindowTitle(window.get(),basin::ui::Relight::specialists?stations.c_str():title.c_str());
     }
-    std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> r(
-        basin::ui::fieldRenderer(window.get(),test && !accelerated),SDL_DestroyRenderer);
-    require(bool(r));
+    if (test) std::printf("STARTUP renderer=%.3f pipeline=%.3f assets_wait=%.3f total=%.3f\n",
+        (ready-started)/1e6,(compiled-ready)/1e6,(SDL_GetTicksNS()-compiled)/1e6,(SDL_GetTicksNS()-started)/1e6);
     require(SDL_SetRenderLogicalPresentation(r.get(),1440,900,SDL_LOGICAL_PRESENTATION_STRETCH));
     require(SDL_SetRenderDrawBlendMode(r.get(),SDL_BLENDMODE_BLEND));
 #ifdef WI_FRONT_TEST

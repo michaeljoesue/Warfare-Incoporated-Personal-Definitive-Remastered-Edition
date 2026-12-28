@@ -12,6 +12,9 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     namespace fs=std::filesystem;
     using Mode7=lens::LightMode;
     {
+        const lens::space::Occluder source{7,true},other{9,false};
+        check(source.owner==7 && !source.blocks(7,0) && !source.blocks(8,0) &&
+              other.blocks(7,0) && !other.blocks(7,9),"R2 emitter identity and separate geometry");
         lens::space::Site wall;
         wall.size=4;wall.cx=20;wall.cy=50;wall.columns.resize(16);
         wall.columns[10]={5,11};

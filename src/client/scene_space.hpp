@@ -9,6 +9,13 @@ namespace wi::basin::ui::space {
 // A height is measured from the ground. The camera projects only .61566
 // of it onto screen Y. Never feed these data back into World or Atlas.
 constexpr float lift=.61566148f;
+struct Occluder {
+    int owner=0;
+    bool detailed=false;
+    bool blocks(int emitter,int receiver) const {
+        return owner && owner!=emitter && owner!=receiver && !detailed;
+    }
+};
 struct Site {
     int id=0,left=0,top=0,size=0;
     float fade=1,cx=0,cy=0,halfW=0,halfH=0,anchorX=0,anchorY=0;

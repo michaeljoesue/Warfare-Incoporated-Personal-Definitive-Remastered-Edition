@@ -78,8 +78,17 @@ def build(root, lock, output):
                     color="scene-linear Rec709; straight surfaces; local layers additive, apply once",
                     depth="greater is farther", referenceOnly=["off", "glossy"],
                     rig=pack_rig(view, timeline, table, site, contacts, renderer, basis))
+    node_map = doc(role("channels"))
+    if index["asset"] == "ConstructionYard-T01":
+        from proxy_table import resolve
+        from rig import validated_proxy
+        # Preserve the original strict release pins before deriving any new binding.
+        validated_proxy(role("blocker.Normal").read_bytes(), node_map["states"]["Normal"],
+                        role("channels").read_bytes(), index["asset"])
+        node_map = resolve(index, source)
+        (output / "game-node-map.json").write_text(json.dumps(node_map, sort_keys=True), encoding="utf8")
     with Writer(output) as writer:
-        manifest["mesh"] = pack_motion(role, source, writer, timeline, model, doc(role("channels")))
+        manifest["mesh"] = pack_motion(role, source, writer, timeline, model, node_map)
         print("Validated inventory, projection, moving geometry and lights", flush=True)
         row = view["layers"]["Normal"]
         shell = decode(source(row["shell"]), size)

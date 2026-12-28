@@ -61,6 +61,17 @@ static bool checkPass(SDL_Renderer* r,const Pipeline& p) {
     return ok;
 }
 #endif
+std::shared_ptr<Pipeline> Pipeline::acquire(SDL_Renderer* renderer) {
+    // Render state belongs to this renderer, not to one world or replay.
+    // Only weak references survive teardown; the renderer outlives the pass.
+    static thread_local SDL_Renderer* owner=nullptr;
+    static thread_local std::weak_ptr<Pipeline> cached;
+    if (owner==renderer) if (auto active=cached.lock()) return active;
+    auto pass=std::make_shared<Pipeline>(renderer);
+    owner=renderer;
+    cached=pass;
+    return pass;
+}
 Pipeline::Pipeline(SDL_Renderer* r) {
 #ifdef WI_LIGHT_DXIL
     if (std::string_view(SDL_GetRendererName(r))!="gpu") return;
