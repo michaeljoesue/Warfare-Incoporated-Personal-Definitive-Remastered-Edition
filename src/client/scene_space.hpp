@@ -47,6 +47,14 @@ struct Site {
             }
         }
     }
+    // Ground coordinates, in map pixels. A raised walkway has a lower
+    // bound, so a ray below its deck must remain visible.
+    bool intersects(float x,float y,float z) const {
+        const int i=int(std::floor(x-cx+size*.5f)),j=int(std::floor(y-cy+size*.5f));
+        if (i<0 || j<0 || i>=size || j>=size || columns.empty()) return false;
+        const auto& column=columns[j*size+i];
+        return column.high && z+.25f>=column.low && z<=column.high+.25f;
+    }
     void perimeter() {
         if (!outline.empty()) {
             auto a=outline.back();

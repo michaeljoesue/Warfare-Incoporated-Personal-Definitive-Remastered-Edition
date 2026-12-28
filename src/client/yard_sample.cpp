@@ -406,6 +406,21 @@ struct YardSample::Data {
     // work loop. If packing changes, the whole-mesh path remains valid.
     Slice parked,rotors;
     std::array<Stamps,3> cache;
+    // A crane follows paid work, whereas fans follow elapsed time. Retain
+    // geometry only, never team colour, power, arc response or the final image.
+    struct CachedPose { Stamp stamp; std::list<int>::iterator age; };
+    std::map<int,CachedPose> poses;
+    std::list<int> recent;
+    std::size_t poseBytes=0;
+    static constexpr std::size_t poseBudget=16u*1024*1024;
+    void trimPoses() {
+        while (poseBytes+cachedBytes>poseBudget && !recent.empty()) {
+            auto oldest=poses.find(recent.back());
+            poseBytes-=oldest->second.stamp.bytes();
+            poses.erase(oldest);
+            recent.pop_back();
+        }
+    }
     vector<int> seen;
     std::size_t cachedBytes=0;
     int holdFirst=0,holdLast=-1;
@@ -779,18 +794,20 @@ struct YardSample::Data {
             }
             profile.rasterNS+=SDL_GetTicksNS()-painting;
         };
-        const auto applyStamp=[&](Slice part,Stamp& stamp) {
+        const auto applyStamp=[&](Slice part,Stamp& stamp,bool crane=false) {
             if (stamp.declined) {paint(part,nullptr);return;}
             if (!stamp.ready) {
                 paint(part,&stamp);
                 for (auto& band:stamp.parts) for (const auto& px:band) seen[px.index]=-1;
+                for (auto& band:stamp.parts) band.shrink_to_fit();
+                stamp.shadow.shrink_to_fit();
                 // Cap retained CPU geometry separately from the live textures.
-                if (cachedBytes+stamp.bytes()>(independent?32u:16u)*1024*1024) {
+                if (!crane && cachedBytes+stamp.bytes()>(independent?32u:16u)*1024*1024) {
                     stamp={};stamp.declined=true;
                     paint(part,nullptr);
                     return;
                 }
-                cachedBytes+=stamp.bytes();
+                if (crane) poseBytes+=stamp.bytes(); else cachedBytes+=stamp.bytes();
                 stamp.ready=true;
             }
             const auto applying=SDL_GetTicksNS();
@@ -825,13 +842,25 @@ struct YardSample::Data {
                 applyStamp({0,rotors.begin,0,rotors.first},stored.idle);
             } else {
                 if (stationary) applyStamp(parked,stored.parked);
-                paint({stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first},nullptr);
+                const Slice arm{stationary?parked.end:0,rotors.begin,stationary?parked.last:0,rotors.first};
+                if (n<=512) {
+                    // This key is local to one immutable model. Stamp stores
+                    // BOTH face and vertex heights, including at night.
+                    const int key=int(&base-layers)*1024+tick;
+                    auto [it,added]=poses.try_emplace(key);
+                    if (added) {
+                        recent.push_front(key);
+                        it->second.age=recent.begin();
+                    } else recent.splice(recent.begin(),recent,it->second.age);
+                    applyStamp(arm,it->second.stamp,true);
+                } else paint(arm,nullptr);
             }
             applyStamp(rotors,stored.rotors.at(rotor));
         } else paint({0,pos.size(),0,faces.size()},nullptr);
         for (int i=0;i<side*side;++i) if (heights[i])
             f.moving.push_back({Uint16(i%side),Uint16(i/side),heights[i],heights[i]});
-        profile.cacheBytes=cachedBytes;
+        trimPoses();
+        profile.cacheBytes=cachedBytes+poseBytes;
         if (responseMode==Response::coldHeader) {
             for (const auto& [j,group]:base.header) {
                 auto& emission=f.atlas[j+(j/n)*n+2*n*n+n];
@@ -950,12 +979,12 @@ void restore(F& f,const F& base,const YardSample::Changes& changes) {
     f.emitters=base.emitters;
     f.pair.reset();f.pairBytes=0;f.mate.clear();
 }
-void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes now,bool compact) {
+void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes now) {
     const int n=f.n;
-    vector<SDL_Color> mask;
-    // A rotating fan moves well inside the chassis. Update its old and new
-    // extent together; opaque shell texels cannot change the silhouette.
-    if (compact && n<=512) {
+    static thread_local vector<SDL_Color> mask;
+    // One upload per material plane at play sizes. The previous pose can
+    // belong to another producer. Always restore its vacated pixels too.
+    if (n<=512) {
         SDL_Rect bounds{};
         for (auto changed:{before,now}) for (const auto& box:changed) if (box.w) {
             SDL_Rect joined{};
@@ -964,18 +993,6 @@ void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes n
         }
         if (!bounds.w) return;
         before={}; now={}; now[0]=bounds;
-    }
-    if (!compact && n<=512) {
-        // At small sizes two transfers cost less than submitting each
-        // quadrant separately. Keep the allocated textures in both cases.
-        if (f.image) need(SDL_UpdateTexture(f.image.get(),nullptr,f.atlas.data(),8*n),"small surface");
-        if (f.silhouette) {
-            mask.resize(n*n);
-            for (int y=0;y<n;++y) for (int x=0;x<n;++x)
-                mask[y*n+x]={255,255,255,f.atlas[2*y*n+x].a};
-            need(SDL_UpdateTexture(f.silhouette.get(),nullptr,mask.data(),4*n),"small silhouette");
-        }
-        return;
     }
     for (std::size_t i=0;i<now.size();++i) {
         SDL_Rect box{};
@@ -1000,7 +1017,7 @@ void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes n
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
     const auto& model=site<0?data:buildings.at(site);
     last={};
-    last.cacheBytes=model->cachedBytes;
+    last.cacheBytes=model->cachedBytes+model->poseBytes;
     if (site>=0) pose=model->doorKey.at(pose);
     const auto name=string(Relight::yardVersion)+"/"+std::to_string(site)+(solidCasters?"/S/":"/V/")+std::to_string(int(response))+"/"+
         std::to_string(tier)+"/"+std::to_string(pose)+"/"+std::to_string(rotor);
@@ -1039,7 +1056,7 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
-        refresh(f,base.base,prior,slot.changes,site>=0);
+        refresh(f,base.base,prior,slot.changes);
         last.updateNS=SDL_GetTicksNS()-upload;
     }
     frames.push_front(std::move(slot));

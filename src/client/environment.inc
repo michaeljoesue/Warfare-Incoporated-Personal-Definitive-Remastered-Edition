@@ -1,6 +1,6 @@
 // Shared world-space sampling for unlit sprites, ground pools and vegetation.
 // Socket XY and visible heights are in the same projected space as Site::at.
-bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int target) const {
+bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int target,float z) const {
     const auto& b=source.beam;
     const float dx=x-b.x,dy=y-b.y;
     const int n=1+int(std::max(std::abs(dx),std::abs(dy))/5);
@@ -13,13 +13,31 @@ bool Relight::Scene::clear(const View& v,const Light& source,float x,float y,int
         last=pos;
         if (!v.world.visible(v.side,pos) || v.world.surface(pos)=='#') return false;
         const int id=blockers[pos];
-        if (!id || id==target) continue;
-        if (id==source.owner) {
+        if (!id || std::abs(id)==target) continue;
+        if (id<0 && -id!=source.owner) continue; // tested below at mesh resolution
+        if (std::abs(id)==source.owner) {
             // Wall-mounted luminaires face outwards. Do not light the far
             // side of the same building even when its entire roof is hidden.
             const auto& s=sites[indices.at(id)];
             if ((b.x-s.cx)*dx+(b.y-s.cy)*dy<-4*std::max(1.f,std::hypot(b.x-s.cx,b.y-s.cy))) return false;
         } else return false;
+    }
+    const float y0=b.y+space::lift*b.z;
+    const float dyGround=y+space::lift*z-y0;
+    for (auto index:source.nearby) {
+        const auto& wall=sites[index];
+        if (wall.id==target) continue;
+        const float half=wall.size*.5f;
+        if (std::min(x,b.x)>wall.cx+half || std::max(x,b.x)<wall.cx-half ||
+            std::min(y0,y0+dyGround)>wall.cy+half || std::max(y0,y0+dyGround)<wall.cy-half) continue;
+        // Traverse the footprint of a ray through a column map, including
+        // its start and end. Retain the empty space below raised equipment.
+        const int steps=1+int(std::max(std::abs(dx),std::abs(dyGround))*1.5f);
+        const float inv=1.f/steps;
+        for (int i=0;i<=steps;++i) {
+            const float u=i*inv;
+            if (wall.intersects(b.x+dx*u,y0+dyGround*u,b.z+(z-b.z)*u)) return false;
+        }
     }
     return true;
 }
@@ -30,7 +48,7 @@ std::array<float,3> Relight::Scene::receiver(const View& v,float x,float y,float
     if (local) for (const auto& s:lamps) {
         const auto& b=s.beam;
         const float d=(square(x-b.x)+square(y-b.y)+.18f*square(b.z-z))/square(b.radius);
-        if (d>=1 || !clear(v,s,x,y)) continue;
+        if (d>=1 || !clear(v,s,x,y,0,z)) continue;
         const float f=1.82f*b.gain*square(1-d)/(1+1.5f*d);
         ++count;
         color[0]+=f*b.r;color[1]+=f*b.g;color[2]+=f*b.b;
@@ -140,8 +158,15 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         const SDL_FRect src{float((seed%8)*side),0,side,side};
         const SDL_FRect dest{x+base.x-size,y+base.y-1.33f*size,2*size,1.68f*size};
         const float pigment=.82f+.31f*space::noise(seed+79);
-        SDL_SetTextureColorModFloat(foliage.get(),color[0]*pigment,color[1]*pigment,color[2]*pigment);
+        const float red=color[0]*pigment,green=color[1]*pigment,blue=color[2]*pigment;
+        SDL_SetTextureColorModFloat(foliage.get(),red,green,blue);
         SDL_RenderTexture(r,foliage.get(),&src,&dest);
+        if (!pipeline.pass && std::max({red,green,blue})>1 && SDL_strcmp(SDL_GetRendererName(r),"software")==0) {
+            SDL_SetTextureColorModFloat(foliage.get(),sat(red-1),sat(green-1),sat(blue-1));
+            SDL_SetTextureBlendMode(foliage.get(),SDL_BLENDMODE_ADD);
+            SDL_RenderTexture(r,foliage.get(),&src,&dest);
+            SDL_SetTextureBlendMode(foliage.get(),SDL_BLENDMODE_BLEND);
+        }
     }
 }
 void Relight::Scene::guides(SDL_Renderer* r,const View& v) const {

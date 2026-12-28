@@ -8,6 +8,9 @@
 #include <locale>
 #include <string_view>
 #include <stdexcept>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 #ifdef WI_LIGHT_DXIL
 #include "wi_light_dxil.h"
 #endif
@@ -387,7 +390,9 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     void* out=nullptr;
     int pitch=0;
     if (!SDL_LockTexture(software.get(),nullptr,&out,&pitch)) return false;
-    for (int y=0;y<h;++y) {
+    // Lock/present remain on the render thread. Independent scanlines
+    // evaluate the full material, lights and alpha at the native tier.
+    const auto scan=[&](int y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
         for (int x=0;x<w;++x) {
             const float u=(x+rect.x+.5f)/n,v=(y+rect.y+.5f)/n;
@@ -404,7 +409,17 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
             }
             row[x]=c;
         }
-    }
+    };
+#ifdef _MSC_VER
+    if (w*h>=32768) {
+        std::array<int,64> bands{};
+        for (int i=0;i<64;++i) bands[i]=i;
+        std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int b) {
+            for (int y=b*h/64;y<(b+1)*h/64;++y) scan(y);
+        });
+    } else
+#endif
+    for (int y=0;y<h;++y) scan(y);
     SDL_UnlockTexture(software.get());
     return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
 }

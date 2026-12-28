@@ -11,6 +11,14 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     namespace lens=wi::basin::ui;
     namespace fs=std::filesystem;
     using Mode7=lens::LightMode;
+    {
+        lens::space::Site wall;
+        wall.size=4;wall.cx=20;wall.cy=50;wall.columns.resize(16);
+        wall.columns[10]={5,11};
+        check(wall.intersects(20.5f,50.5f,8) && !wall.intersects(20.5f,50.5f,3) &&
+              !wall.intersects(20.5f,50.5f,13) && !wall.intersects(19.5f,50.5f,8) &&
+              !wall.intersects(17.5f,50.5f,8),"R2 column and overhead gap");
+    }
     check(lens::solarDirection(.5).x>0 && lens::solarDirection(1.5).x<0 &&
           lens::solarDirection(3).power==0,"solar direction");
     {
@@ -512,7 +520,21 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         const auto before=std::make_unique<b::World>(w);
         const auto tape=v.tape.size();
         v.until=0;
-        frame(f,r,(dir/(key+".png")).string().c_str());
+        if (key=="night") {
+            const auto a=SDL_GetTicksNS();
+            f.draw(r);
+            const auto b0=SDL_GetTicksNS();
+            std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+            const auto c0=SDL_GetTicksNS();
+            check(image && image->w==1440 && SDL_SavePNG(image.get(),(dir/"night.png").string().c_str()),"first frame");
+            const auto d0=SDL_GetTicksNS();
+            check(SDL_RenderPresent(r),"first present");
+            const auto stats=lighting.counts();
+            std::printf("COLD draw=%.3f readback=%.3f png=%.3f present=%.3f decode=%.3f upload=%.3f pose=%.3f cast=%.3f
+",
+                (b0-a)/1e6,(c0-b0)/1e6,(d0-c0)/1e6,(SDL_GetTicksNS()-d0)/1e6,
+                stats.decodeNS/1e6,stats.uploadNS/1e6,stats.poseNS/1e6,stats.castNS/1e6);
+        } else frame(f,r,(dir/(key+".png")).string().c_str());
         const auto c=lighting.counts();
         std::printf("SITE %s y=%d g=%d b=%d w=%d rotor=%d warning=%.4f pilot=%.4f door=%d reader=%.4f room=%.3f gate=%d fan=%d sill=%.3f coldA=%.3f coldB=%.3f exhaust=%d clips=%d rejected=%d\n",
             key.c_str(),c.studyYards,c.station[0],c.station[1],c.station[2],c.turbine,c.warning,c.pilot,c.infantryDoor,
@@ -532,6 +554,80 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     const auto idle=snapshot("night");
     std::printf("FIRST sites_draw_and_capture=%.3f\n",(SDL_GetTicksNS()-cold)/1e6);
     check(shown(idle) && idle.warning>.99f && idle.reader>0 && !idle.room && !idle.sill,"night sample missing");
+    if (const auto* request=SDL_getenv("WI_R2_TRAFFIC")) {
+        // Keep the real producers, renderers, routing and orders in one world.
+        // Initial placements fit the 100% viewport, then march through both
+        // sides of the base. No snapshot or file I/O inside timed calls.
+        const int frames=std::clamp(SDL_atoi(request),144,36000);
+        for (int zoom:{100,150}) {
+            restore();
+            v.cam={0,0,zoom/100.f};
+            std::vector<int> cars;
+            for (int j=0;j<21 && cars.size()<500;++j) for (int i=0;i<31 && cars.size()<500;++i) {
+                if ((i+3*j)%7==0 || (i>=9 && i<=20 && j>=3 && j<=14)) continue;
+                if (int id=w.spawn(0,b::eagle+int(cars.size()%5),b::cell(i,j))) cars.push_back(id);
+            }
+            // Fill the remaining open cells while keeping all exit pads clear.
+            for (int j=0;j<21 && cars.size()<500;++j) for (int i=0;i<31 && cars.size()<500;++i) {
+                if (i>=9 && i<=20 && j>=3 && j<=14) continue;
+                if (int id=w.spawn(0,b::eagle+int(cars.size()%5),b::cell(i,j))) cars.push_back(id);
+            }
+            check(cars.size()==500 && !w.order(yard,b::generator) && !w.order(bar,b::guard) &&
+                  !w.order(works,b::eagle),"R2 joint production");
+            const auto send=[&](bool east) {
+                for (int id:cars) {
+                    const auto* car=w.get(id);
+                    check(car && !w.direct(id,b::cell(east?31:0,b::row(car->pos))),"R2 joint order");
+                }
+            };
+            send(true);
+            std::vector<double> ms,simulation;
+            int visiblePeak=0;
+            for (int n=0;n<frames;++n) {
+                const double tick=n*12.5/60;
+                const auto start=SDL_GetTicksNS();
+                while (w.ticks<int(tick)) {
+                    v.step();
+                    if (w.ticks%125==0) send((w.ticks/125)%2==0);
+                }
+                v.subTick=float(tick-w.ticks);
+                const auto before=SDL_GetTicksNS();
+                f.draw(r);
+                const auto drawn=SDL_GetTicksNS();
+                check(SDL_RenderPresent(r),"R2 joint present");
+                const auto end=SDL_GetTicksNS();
+                const auto counts=lighting.counts();
+                check(shown(counts) && !lighting.rejected(),"R2 joint fallback");
+                if (n%60==0) {
+                    int visible=0;
+                    const auto lo=v.toMap(lens::ox,lens::oy),hi=v.toMap(lens::ox+v.mapW(),lens::oy+v.mapH());
+                    for (int id:cars) {
+                        const auto p=v.point(*w.get(id));
+                        if (p.x>=lo.x && p.y>=lo.y && p.x<hi.x && p.y<hi.y) ++visible;
+                    }
+                    visiblePeak=std::max(visiblePeak,visible);
+                    if (n%600==0) std::printf("DENSE zoom=%d frame=%d visible=%d legs=%d cache=%llu
+",
+                        zoom,n,visible,int(w.legs),static_cast<unsigned long long>(counts.stampBytes));
+                }
+                if (n<24) continue;
+                ms.push_back((end-before)/1e6);
+                simulation.push_back((end-start)/1e6);
+                if (ms.back()>16.67) std::printf("HITCH zoom=%d frame=%d draw=%.3f present=%.3f pose=%.3f cast=%.3f
+",
+                    zoom,n,(drawn-before)/1e6,(end-drawn)/1e6,counts.poseNS/1e6,counts.castNS/1e6);
+            }
+            check(w.safe() && w.legs>0 && visiblePeak>0,"R2 joint traffic");
+            std::sort(ms.begin(),ms.end());std::sort(simulation.begin(),simulation.end());
+            const auto p95=(95*ms.size()+99)/100-1,p99=(99*ms.size()+99)/100-1;
+            std::printf("JOINT zoom=%d cars=500 visible=%d frames=%d ticks=%d legs=%d p95=%.3f p99=%.3f max=%.3f over33=%d all95=%.3f all99=%.3f allmax=%.3f
+",
+                zoom,visiblePeak,int(ms.size()),w.ticks,int(w.legs),ms[p95],ms[p99],ms.back(),
+                int(std::count_if(ms.begin(),ms.end(),[](double t){return t>33.3;})),simulation[p95],simulation[p99],simulation.back());
+            frame(f,r,(dir/("joint-"+std::to_string(zoom)+".png")).string().c_str());
+        }
+        return;
+    }
     if (SDL_getenv("WI_R2_REVIEW")) {
         using O=lens::R2;
         std::filesystem::create_directory(dir/"R2");
@@ -684,6 +780,20 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         for (int k=0;k<b::duration(unit);++k) w.step();
         check(w.get(id)->recruit==unit && !w.team[0].credits,"paid order");
         const auto pads=b::apron(kind,w.get(id)->pos,0);
+        auto roundtrip=[&](const char* phase) {
+            auto loaded=std::make_unique<b::World>();
+            const auto bytes=b::encode(w);
+            check(b::decode(bytes,*loaded) && b::encode(*loaded)==bytes,"door load mismatch");
+            auto resumed=std::make_unique<b::World>(w);
+            for (int tick=0;tick<=w.get(id)->cycleTicks();++tick) {
+                check(b::encode(*resumed)==b::encode(*loaded),"door playback drift");
+                resumed->step();loaded->step();
+            }
+            std::printf("DOOR kind=%d stage=%s dispatch=%d trained=%d cash=%d restore=ok
+",
+                int(kind),phase,w.get(id)->dispatch,w.team[0].trained,w.team[0].credits);
+        };
+        roundtrip("paid");
         auto block=[&](int pos) {
             const int wall=w.spawn(0,b::guard,pos);
             check(wall!=0,"block pad");w.get(wall)->action=b::guarding;
@@ -694,6 +804,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         for (int n=0;n<=w.get(id)->openAt();++n) w.step();
         check(w.get(id)->exitBlocked() && !w.team[0].trained,"paid gate hold");
         camera(infantry?11:17,11,3);
+        roundtrip("blocked");
         const auto stuck=snapshot(prefix+"blocked");
         for (int k=0;k<4;++k) w.step();
         const auto waiting=snapshot(prefix+"still");
@@ -709,12 +820,23 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         const auto* recruit=w.get(w.at(pads.cells[infantry?1:0]));
         check(recruit && recruit->kind==unit && recruit->exitFrom==w.get(id)->pos &&
               w.team[0].trained==1 && !w.team[0].credits,"paid release");
+        roundtrip("release");
         const auto leaving=snapshot(prefix+"release");
         if (infantry) check(leaving.infantryDoor>=126,"wrong wing");
         check(leaving.ambientCrossings==1,"departure was not shaded independently");
         for (int k=0;k<w.get(id)->cycleTicks();++k) {
             w.step();
             if (k==2 || k==6 || k==9) snapshot(prefix+"cross-"+std::to_string(k));
+            if (k==3) roundtrip("crossing");
+            if (k==w.get(id)->cycleTicks()-w.get(id)->openAt()-3) {
+                roundtrip("closing");
+                const auto bytes=b::encode(w);
+                check(b::decode(bytes,w),"closing seek");
+                f.draw(r);
+                const auto closing=lighting.counts();
+                check(SDL_RenderPresent(r) && (infantry?closing.infantryDoor>=126:closing.vehicleDoor>0),
+                      "wrong lane after closing seek");
+            }
         }
         check(w.team[0].trained==1 && !w.get(id)->dispatch && w.get(id)->n==1,"queued hold");
         snapshot(prefix+"closed");

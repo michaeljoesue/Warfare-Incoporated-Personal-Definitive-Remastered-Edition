@@ -1,6 +1,9 @@
 #include "terrain.hpp"
 #include <algorithm>
 #include <cmath>
+#ifdef _MSC_VER
+#include <execution>
+#endif
 
 namespace wi::basin::ui {
 namespace {
@@ -389,6 +392,20 @@ struct Terrain::Layer {
     unsigned active=0;
     bool masked=false;
     static constexpr int span=width*edge,rows=height*edge;
+    // No SDL calls or shared accumulators in the tile/normal kernels.
+    template<class Fn> static void parallel(int count,Fn fn) {
+#ifdef _MSC_VER
+        if (count>=64) {
+            std::array<int,64> bands{};
+            for (int i=0;i<64;++i) bands[i]=i;
+            std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int b) {
+                for (int i=count*b/64;i<count*(b+1)/64;++i) fn(i);
+            });
+            return;
+        }
+#endif
+        for (int i=0;i<count;++i) fn(i);
+    }
     bool write(const SDL_Rect& rect,const Color* pixels) {
         void* data=nullptr;
         int pitch=0;
@@ -468,14 +485,15 @@ struct Terrain::Layer {
             const int from=std::max(0,top-1),to=std::min(height-1,end+1);
             const int lines=(to-from+1)*edge;
             scratch.resize(stride*lines);
-            for (int y=from;y<=to;++y) for (int x=left;x<=right;++x) {
+            parallel((to-from+1)*(right-left+1),[&](int index) {
+                const int x=left+index%(right-left+1),y=from+index/(right-left+1);
                 auto* start=scratch.data()+((y-from)*stride+x-left)*edge;
                 mini[cell(x,y)]=paintTile(start,stride,world,cell(x,y),biome,grain,config);
-            }
+            });
             SDL_Rect rect{region.x,top*edge,region.w,(end-top+1)*edge};
             const int count=rect.w*rect.h;
             upload.resize(count*(packed?2:1));
-            for (int j=0;j<rect.h;++j) {
+            parallel(rect.h,[&](int j) {
                 const int y=(top-from)*edge+j;
                 for (int i=0;i<rect.w;++i) {
                     const int x=(x0-left)*edge+i,pos=y*stride+x;
@@ -488,7 +506,7 @@ struct Terrain::Layer {
                     upload[k]=colorAt(t,info,packed);
                     if (packed) upload[k+count]=info;
                 }
-            }
+            });
             if (!write(rect,upload.data())) {
                 texture.reset();return false;
             }

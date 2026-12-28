@@ -116,7 +116,6 @@ struct Relight::Scene {
     std::unique_ptr<Materials> study;
     YardSample sample;
     std::array<YardSample,3> stations;
-    std::map<int,int> releaseSide;
     std::vector<Beam> lenses;
     Sun sun{};
     float night=0,seconds=0;
@@ -126,7 +125,10 @@ struct Relight::Scene {
     std::unordered_set<int> painted;
     std::vector<Flash> flashes;
     std::vector<Beam> fixtures;
-    struct Light { Beam beam; int owner; };
+    struct Light {
+        Beam beam; int owner;
+        std::vector<std::size_t> nearby{};
+    };
     std::vector<Light> lamps;
     std::array<int,width*height> blockers{};
     Tex7 pools,foliage;
@@ -135,7 +137,7 @@ struct Relight::Scene {
     std::vector<SDL_FPoint> mounts;
     void environment(SDL_Renderer*,const View&);
     void guides(SDL_Renderer*,const View&) const;
-    bool clear(const View&,const Light&,float x,float y,int target=0) const;
+    bool clear(const View&,const Light&,float x,float y,int target=0,float z=0) const;
     std::array<float,3> receiver(const View&,float x,float y,float z,bool local,int& count) const;
     struct Door { int pos,facing,side,born; std::vector<SDL_FPoint> points; bool depth; };
     std::vector<Door> doors;
@@ -194,13 +196,22 @@ Relight::Counts Relight::counts() const {
     return data;
 }
 bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::function<bool()>& draw) const {
-    if (!scene || scene->sites.empty() || !portable(a.kind)) return draw();
+    if (!scene || !portable(a.kind)) return draw();
     struct RestoreLight {
         std::array<float,3> previous=actorLight;
         ~RestoreLight() { actorLight=previous; }
     } lightScope;
     const auto pos=v.point(a),origin=v.base();
-    actorLight=scene->receiver(v,pos.x-origin.x,pos.y-origin.y,7,options.on(R2::Units),scene->stats.litUnits);
+    if (!scene->sites.empty())
+        actorLight=scene->receiver(v,pos.x-origin.x,pos.y-origin.y,7,options.on(R2::Units),scene->stats.litUnits);
+    // Compensate dark team paint before the common atmospheric pass.
+    // Limit the fill on already lit sprites; do not brighten their backdrop.
+    if (options.on(R2::NightFill) && scene->night>0) {
+        const float factor=scene->night*(a.kind<eagle?.55f:.24f);
+        for (int i=0;i<3;++i)
+            actorLight[i]+=factor*(i==2?.67f:1.f)*sat(1.8f-actorLight[i]);
+    }
+    if (scene->sites.empty()) return draw();
     if (a.exitFrom>=0) {
         if (!depthDoor(a)) return draw();
         if (scene->night>0) ++scene->stats.ambientCrossings;
@@ -349,7 +360,7 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     }
     s.sites.clear();s.indices.clear();s.stats={};s.projection.data.clear();
     s.bank.decodeNS=0;s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
-    if (v.world.ticks<s.lastTick) {s.cooling.clear();s.releaseSide.clear();}
+    if (v.world.ticks<s.lastTick) {s.cooling.clear();}
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
     const auto lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
@@ -366,11 +377,24 @@ void Relight::begin(SDL_Renderer* r,const View& v,double phase) {
     // structures may block a pool, so concealed objects cannot betray fog.
     if (!s.lamps.empty()) {
         s.blockers.fill(0);
+        // Collect the actual visible meshes once per emitter. Include the
+        // parts outside the building footprint. Never query unseen sites.
+        for (auto& light:s.lamps) for (std::size_t i=0;i<s.sites.size();++i) {
+            const auto& wall=s.sites[i];
+            if (wall.id==light.owner || wall.columns.empty()) continue;
+            const auto& b=light.beam;
+            const float reach=b.radius+.5f*wall.size+2;
+            if (std::abs(b.x-wall.cx)<=reach && std::abs(b.y+b.z*space::lift-wall.cy)<=reach+12)
+                light.nearby.push_back(i);
+        }
         for (const auto& a:v.world.all) {
             if (!a.alive() || portable(a.kind) || !v.world.seen(v.side,a)) continue;
             for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x) {
                 const int p=offset(a.pos,x,y);
-                if (valid(p)) s.blockers[p]=a.id;
+                if (valid(p)) {
+                    const auto entry=s.indices.find(a.id);
+                    s.blockers[p]=(entry!=s.indices.end() && !s.sites[entry->second].columns.empty())?-a.id:a.id;
+                }
             }
         }
     }
@@ -874,20 +898,27 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             const bool release=bc.frame>=bc.last;
             const auto exits=apron(hrc,a.pos,a.facing);
             int lane=0;
-            if (!release) scene->releaseSide.erase(a.id);
-            else {
-                auto& last=scene->releaseSide[a.id];
-                if (a.recruit>=0) {
-                    last=std::max(0,w.dispatchLane(a));
-                } else {
-                    // A paid unit keeps its lane while crossing and the
-                    // shutter must finish closing even after it steps away.
-                    for (int i=0;i<2;++i) {
-                        const auto* u=w.get(w.at(exits.cells[i]));
-                        if (u && u->exitFrom==a.pos && u->exitFacing==a.facing && u->side==a.side) last=i;
+            if (release) {
+                if (a.recruit>=0) lane=std::max(0,w.dispatchLane(a));
+                else {
+                    // Reconstruct from simulation records on every draw.
+                    // A camera cut, seek or fresh load has no render history.
+                    const int born=w.ticks-(a.dispatch-a.openAt()-1);
+                    int best=4;
+                    for (const auto& effect:w.effects)
+                        if (effect.damage==built && effect.side==a.side && effect.start==born &&
+                            effect.kind<eagle && exits.contains(effect.origin)) {
+                            lane=int(effect.origin==exits.cells[1]);best=0;break;
+                        }
+                    if (best) for (const auto& u:w.all) {
+                        if (!u.alive() || u.kind>=eagle || u.born!=born || u.side!=a.side ||
+                            (u.exitFrom>=0 && u.exitFrom!=a.pos)) continue;
+                        for (int i=0;i<2;++i) {
+                            const int d=std::abs(col(u.pos)-col(exits.cells[i]))+std::abs(row(u.pos)-row(exits.cells[i]));
+                            if (d<best) {best=d;lane=i;}
+                        }
                     }
                 }
-                lane=last;
                 mechanism=lane*126+((bc.frame-bc.last)%bc.dispatchFrames)*2+bc.half;
             }
             const int stage=bc.frame<0?0:2*bc.frame+bc.half;
@@ -1173,7 +1204,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // turns away. Avoid losing the barracks and workshop in deep shade.
     if (special && options.on(R2::Sky)) {
         const float openSky=a.kind==hrc?1.38f:a.kind==vts?1.16f:1.05f;
-        for (int c=0;c<3;++c) args.sky[c]*=openSky;
+        const float fill=options.on(R2::NightFill)?night*(a.kind==hrc?.29f:a.kind==vts?.38f:0.f):0.f;
+        for (int c=0;c<3;++c) args.sky[c]*=openSky+fill*(c==2?.74f:1.f);
     }
     const float pixel=frame->span/frame->n;
     const SDL_FRect dest{cx-frame->ax*pixel,cy-frame->ay*pixel,frame->span,frame->span};
