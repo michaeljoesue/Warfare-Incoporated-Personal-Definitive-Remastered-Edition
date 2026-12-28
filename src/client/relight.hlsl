@@ -126,10 +126,12 @@ float4 soil(float2 uv) {
     float3 albedo=base*base;
     // Nonmetals. Sky diffuse remains when a facet faces away from the sun.
     // Field lighting applies its time-of-day tint after terrain and tracks.
-    float3 hdr=albedo*(1.-grade.y)*(.47+.17*(1.-sun.w))*(.22+.78*ao);
+    float3 hdr=albedo*(1.-grade.y)*direct.w*(.22+.78*ao);
     // Broaden the strongest water glints to avoid a white lattice at noon.
     float3 beam=lightResponse(n,view,sun.xyz,albedo,rough,0.);
-    hdr+=.82*sun.w*direct.rgb*lerp(beam,beam/(1.+1.35*beam),wet);
+    // Retain the warm directional accent. The separate field pass supplies
+    // the broad tint on terrain, unlike already shaded building cutouts.
+    hdr+=.82*sun.w*lerp(float3(1.,1.,1.),direct.rgb,.52)*lerp(beam,beam/(1.+1.35*beam),wet);
     if (moon.w>0.) hdr+=moon.w*lunar.rgb*lightResponse(n,view,moon.xyz,albedo,rough,0.);
     float horizon=1.-saturate(dot(n,view));
     hdr+=(1.-omit.z)*(1.-grade.y)*float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);

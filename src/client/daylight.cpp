@@ -12,9 +12,9 @@ struct DayKey {
 // World +Y faces the camera. Directions stay in world space when a building
 // turns. Tint is linear incident light, ambient/haze use the SDL byte scale.
 constexpr DayKey keys[]{
-    {{-.911f,.064f,.394f},{1.24f,.78f,.49f},{167,158,178},{4,2,4},.69f,.044f,.045f},
+    {{-.911f,.064f,.394f},{1.24f,.78f,.49f},{164,159,172},{4,2,4},.69f,.044f,.045f},
     {{-.629f,.143f,.890f},{1.08f,1,.92f},{255,255,255},{0,0,0},.92f,0,0},
-    {{ .944f,.102f,.346f},{1.34f,.63f,.32f},{195,151,147},{6,1,3},.73f,.036f,-.025f},
+    {{ .944f,.102f,.346f},{1.34f,.63f,.32f},{180,156,153},{6,1,3},.73f,.036f,-.012f},
     {{-.696f,.183f,.657f},{.47f,.67f,1},{51,70,108},{2,4,12},0,.12f,.18f}
 };
 Sun ray(float x,float y,float z,float power) {
@@ -40,23 +40,37 @@ DayLighting daylightAt(double phase,const RenderOptions& options) {
     auto haze=[&](int k) { return blend(day.haze[k],edge.haze[k],midnight.haze[k]); };
     DayLighting d{};
     d.air={air(0),air(1),air(2),haze(0),haze(1),haze(2),dark};
-    // Smooth passage across noon, with a common eastward velocity. At the
-    // day boundaries the sun stays on its own side as its energy fades.
+    // Interpolate the angle along the sky, not the chord between vectors.
+    // The low sun keeps descending while it fades. Reset the direction only
+    // when the disc is entirely dark, before the next morning.
     const float t=std::min(distance,1.f),u=lampLevel(t);
-    const float tangent=offset*(1-t)*(1-t);
-    auto direction=[&](int k) {
-        return std::lerp(day.direction[k],edge.direction[k],u)+
-            .5f*(keys[2].direction[k]-keys[0].direction[k])*tangent;
+    const auto bearing=[](const DayKey& key) {return std::atan2(key.direction[0],key.direction[2]);};
+    const float sign=evening?1.f:-1.f;
+    const float edgeRate=evening?1.15f:.68f;
+    const float twilight=std::clamp((distance-1)*2.5f,0.f,1.f);
+    const float horizon=1-lampLevel(twilight);
+    const float hidden=lampLevel(std::clamp((distance-1.4f)/.6f,0.f,1.f));
+    const float angle=(std::lerp(bearing(day),bearing(edge),u)+
+        sign*t*(1-t)*(.84f*(1-t)-edgeRate*t)+
+        sign*.4f*edgeRate*twilight*(1-.5f*twilight))*(1-hidden);
+    const auto lateral=[](const DayKey& key) {
+        const auto& v=key.direction;
+        return v[1]/std::sqrt(v[0]*v[0]+v[2]*v[2]);
     };
+    const float y=std::lerp(lateral(day),lateral(edge),u)*(1-hidden);
+    const float strength=horizon*std::lerp(day.intensity,edge.intensity,u);
     const bool direct=options.on(RenderOptions::Sunlight);
-    const float horizon=lampLevel(std::clamp((1.4f-distance)*2.5f,0.f,1.f));
-    d.sun=ray(direction(0)*horizon,direction(1)*horizon,std::lerp(1.f,direction(2),horizon),
-              direct?horizon*std::lerp(day.intensity,edge.intensity,u):0.f);
+    d.sun=ray(std::sin(angle),y,std::cos(angle),direct?strength:0.f);
+    // The final field pass already applies sky colour to both backends.
+    // Replace lost horizontal irradiance under grazing light, without
+    // compensating the player for switching off the directional light.
+    const float overhead=std::clamp(d.sun.z*strength/.75f,0.f,1.f);
+    d.terrainSky=.83f-.36f*overhead+.055f*u*horizon;
     const auto& m=midnight.direction;
     const float rise=lampLevel(std::clamp((distance-1.f)*1.4f,0.f,1.f));
     d.moon=ray(m[0],m[1],m[2],direct?.086f*rise:0.f);
     d.lunar=midnight.tint;
-    for (int i=0;i<3;++i) d.direct[i]=std::lerp(day.tint[i],edge.tint[i],u);
+    for (int i=0;i<3;++i) d.direct[i]=std::lerp(day.tint[i],edge.tint[i],u*(1-hidden));
     if (options.on(RenderOptions::Grade)) {
         d.air.red+=13*night;d.air.green+=10*night;d.air.blue+=3*night;
         d.exposure=std::lerp(day.exposure,edge.exposure,u)*(1-rise)+midnight.exposure*rise;

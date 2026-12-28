@@ -33,7 +33,7 @@ struct alignas(16) LightArgs {
     float omit[4]; // normals, roughness, specular, material AO
     float grade[4]; // emission off, sky off, exposure delta, desaturation
     float water[4]; // relief off, flow off, landscape off, reserved
-    float direct[4];
+    float direct[4]; // directional tint, horizontal diffuse sky
     Sun moon;
     float lunar[4];
 };

@@ -36,10 +36,11 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         lens::RenderOptions off;
         off.toggle(lens::RenderOptions::Grade);
         auto raw=lens::daylightAt(3,off);
-        check(!raw.desaturation && !raw.exposure && raw.air.darkness==night.air.darkness &&
+        check(raw.terrainSky==night.terrainSky && !raw.desaturation && !raw.exposure && raw.air.darkness==night.air.darkness &&
               raw.moon.power==night.moon.power && raw.air.red<night.air.red,"R3 grade isolation");
         off.toggle(lens::RenderOptions::Sunlight);
-        check(!lens::daylightAt(3,off).moon.power && !lens::daylightAt(1,off).sun.power,
+        check(!lens::daylightAt(3,off).moon.power && !lens::daylightAt(1,off).sun.power &&
+              lens::daylightAt(1,off).terrainSky==noon.terrainSky,
               "R3 key light isolation");
         for (int k=0;k<4096;++k) {
             const double phase=k/1024.;
@@ -54,6 +55,11 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
                   std::abs(s.power-b0.sun.power)<.004f && std::abs(a.moon.power-b0.moon.power)<.001f &&
                   std::abs(a.desaturation-b0.desaturation)<.001f &&
                   std::abs(a.air.red-b0.air.red)<.4f && s.z>0,"R3 time step discontinuity");
+            if (phase<=2.39 || phase>=3.6)
+                check(s.x<=b0.sun.x+.00001f,"R3 solar bearing reversed");
+            if (phase>=2 && phase<2.39) check(b0.sun.z<=s.z+.00001f,"R3 sunset rose again");
+            if (phase>=3.6) check(b0.sun.z>=s.z-.00001f,"R3 dawn dipped");
+            check(std::abs(a.terrainSky-b0.terrainSky)<.003f,"R3 terrain fill discontinuity");
             if (phase>=2.4 && phase<=3.6) check(!s.power,"R3 solar shadow after sunset");
         }
         std::printf("R3 daylight samples=4096 twilight=distinct wrap=ok isolation=ok\n");
@@ -677,6 +683,8 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             for (int d=0;d<4;++d) {
                 w.light={d,0};render(tag+std::to_string(d));
             }
+            f.review.options.toggle(O::Sunlight);render(tag+"moon-off");f.review.options={};
+            f.review.options.toggle(O::Grade);render(tag+"grade-off");f.review.options={};
             f.review.options.toggle(O::GroundLight);
             check(!render(tag+"dry").pools,"R2 pool isolation");
             f.review.options.toggle(O::GroundLight);
@@ -684,16 +692,16 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             render(tag+"prior");f.review.options={};
         }
         restore();v.biome=lens::Biome::grass;
-        const auto idle=render("placement-clear");
+        const auto placed=render("placement-clear");
         const auto oldX=v.x,oldY=v.y;
         v.x=720;v.y=350;
         for (int k:{b::hq,b::generator,b::hrc,b::vts}) {
             v.tool=k;v.rotation=0;
             const auto ghost=render("placement-"+std::to_string(k));
-            check(ghost.previewKind==k && ghost.casters==idle.casters && ghost.pools==idle.pools &&
-                  ghost.studyYards==idle.studyYards && ghost.arcs==idle.arcs &&
-                  ghost.station[0]==idle.station[0] && ghost.station[1]==idle.station[1] &&
-                  ghost.station[2]==idle.station[2],"R3 ghost missing or affected real sites");
+            check(ghost.previewKind==k && ghost.casters==placed.casters && ghost.pools==placed.pools &&
+                  ghost.studyYards==placed.studyYards && ghost.arcs==placed.arcs &&
+                  ghost.station[0]==placed.station[0] && ghost.station[1]==placed.station[1] &&
+                  ghost.station[2]==placed.station[2],"R3 ghost missing or affected real sites");
             v.rotation=1;
             check(render("placement-turn-"+std::to_string(k)).previewKind<0,"R3 wrong facing ghost");
         }

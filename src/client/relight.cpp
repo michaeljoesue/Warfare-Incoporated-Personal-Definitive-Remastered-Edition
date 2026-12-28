@@ -22,6 +22,7 @@ void controls(LightArgs& args,const R2& o,const DayLighting& light) {
     args.grade[3]=light.desaturation;
     args.sun=light.sun;
     args.moon=light.moon;
+    args.direct[3]=light.terrainSky;
     for (int i=0;i<3;++i) {
         args.direct[i]=light.direct[i];
         args.lunar[i]=light.lunar[i];

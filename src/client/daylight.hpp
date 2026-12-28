@@ -26,7 +26,7 @@ struct DayLighting {
     Atmosphere air;
     Sun sun,moon;
     std::array<float,3> direct,lunar;
-    float exposure,desaturation;
+    float exposure,desaturation,terrainSky;
 };
 DayLighting daylightAt(double phase,const RenderOptions&);
 Atmosphere sky(double phase);
