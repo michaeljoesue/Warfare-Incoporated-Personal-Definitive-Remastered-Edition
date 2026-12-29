@@ -1172,6 +1172,8 @@ void refresh(F& f,const YardSample::Changes& before,const YardSample::Changes& n
     else visitChanges(before.coverage,now.coverage,cutout);
 }
 
+} // namespace
+
 // Share aligned transfer storage across windows and calls. SDL_UpdateTexture
 // remains the reference for software, unsupported formats and in-batch reuse.
 // No commands are issued until every region and both destinations are ready.
