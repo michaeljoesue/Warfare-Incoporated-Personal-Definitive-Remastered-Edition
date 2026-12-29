@@ -1,5 +1,7 @@
 # Warfare Incoporated Personal Definitive Remastered Edition 中期开发总结
 
+> 本报告止于 T06.8。后续[生产与回放](devlog-skirmish.md)和[四栋接入](devlog.md)分别追踪，不沿用此处的未完成计数。
+
 **立项至 T06.8 · 2026 年 12 月 14 日至 22 日 · Windows 单人版**
 
 > 本报告以 #58 为准，第七节附 #59 的修复结果。末尾的 T07、T08 是当时的提案。后续变更见[早期日志](devlog-early.md)，现行范围见[进度总表](roadmap.md)。

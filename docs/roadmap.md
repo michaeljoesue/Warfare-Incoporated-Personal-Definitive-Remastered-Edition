@@ -1,8 +1,8 @@
 # 项目开发总表
 
-2026-12-28　·　**T07 重启 R1-D**　·　[返回目录](README.md)　·　[版本日志](devlog.md)
+2026-12-29　·　**T07 主线已含 R3 四栋联调**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
 
-**四栋建筑已完成同场技术评审，画面待玩家确认。** [评审与残课题](t07-r1d-residuals.md)列出复测条件。[重启分期](t07-restart-roadmap.md#stages)列出 R2 以后的交付条件。
+[路线与验收](t07-restart-roadmap.md#stages)说明各阶段任务。[实测与残题](t07-r1d-residuals.md)区分已合并、分支可测和待评审。[素材交接](t07-next-rendering-and-art.md)按母版、转换和游戏实际覆盖分别记录。
 
 ## 立项至今
 
@@ -18,12 +18,10 @@
 | T06–T06.5 | 菜单、存读、Replay，采矿、科技、战斗与建造接入同一沙盒 | [原计划](archive/phase-a/T06.md) · [T06.5 交付](archive/phase-a/T06.5-interim.md)。T06.4A 跳过，故事与自定义任务仍仅有菜单入口 |
 | T06.6–T06.8 | .map、三地表、昼夜、三建筑、出兵及整合修复 | [中期总结](midterm-T06.8.md)。地形仍由程序生成，旧兵种和内置回退沿用原逻辑 |
 | T06.8 后至 #72 | 三张 64×64 遭遇战图、电脑对手、颜色与组队、完整回放、交通和交互修复 | [手册](player-guide.md) · [对局回归](../tests/match_test.cpp)。旧战役没有因此恢复 |
-| T07–T07.2 · #73 | 可配置灯具、机械层、四向旋转、前景与出入口、让位和堵口等待 | [合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/73) · [入口规则](sandbox.md)。旧无朝向车厂保留兼容尺寸 |
-| T07.3–T07.14 · #74 | 地坪居中、太阳长影、局部遮挡、灯组、粒子和 WI7C 运行库 | [合成与实物边界](t07-3-6-acceptance.md) · [T01 初评](t07-t01-in-game-review.md) · [T07.14 基线](t07-14-in-game-review.md) |
-| T07.15–T07.18 · #75 | 贴地细节、机械分层投影、三档覆盖率过渡、焊点与烟流、紧凑上传 | [双楼实测](t07-18-in-game-review.md)。四厂错峰两轮 P95 为 15.39、14.00 ms，仍有长帧 |
-| T07 重启 R0–R1-B · #83 | 四栋基准、临时地表、建造厂转换和混合光照 | [基准与回退](t07-r0-refresh.md) · [T71 单栋记录](t07-r1c-acceptance.md)。沿用旧试验命令 |
-| T07 重启 R1-C、R1-D · #84 | 三栋专项、四栋实机画质、录像、性能和包体评审 | [复测与残课题](t07-r1d-residuals.md)。限 0° 完好样件，私有资源未发布 |
-| T07 重启工具 · #85 | 输入核查、四栋转换、独立读回及回归工具已入库 | [工具与校准](relight-tools.md)。实测配置和样件留在本机，游戏版本范围不变 |
+| T07 首轮 · #73–82 | 四向规则、机械分层、灯光、出入口、太阳投影与双楼实测 | [首轮成果与撤回的提案](devlog-t07.md)。保留累计玩法，重查视觉退步 |
+| R0–R1 · #83–87 | 回退包、临时地表、混合光照、四栋专项和定稿 T01 复验 | [阶段证据](README.md) · [转换工具](relight-tools.md)。四栋新材质限 0° 完好态 |
+| R2 · [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) | 统一地表、建筑与人车局部受光，六页设置、错峰施工和上传优化 | 已合入 main。[实机操作](t07-feature-switches.md)需区分普通画面和带四栋素材的入口 |
+| R3 · [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) | 四栋 T04 四向三态、摆放预览、备用焊接、地基与软件着色复用、暂停重绘尾迹修正 | 已合并，实机继续评审。持续交战、跨状态实机表现与资源消耗[仍在跟踪](t07-r1d-residuals.md#open) |
 
 <a id="pc"></a>
 
@@ -43,8 +41,8 @@
 | A05.08 | 指令预览与反馈 | 选址预览、订单可用性、混选和修理有回归 | 动态光标每个状态、拒绝原因和预览一致性 |
 | A05.09 | 编队和按键 | [现行快捷键](player-guide.md#keys)、数字编队和设置持久化 | 全键冲突、槽位复用及所有选择偏好的组合 |
 | A05.10 | 现代移动和群体避让 | [Atlas](../src/atlas.cpp) 与[对局路径](../src/basin_route.cpp)已集成，固定与随机队列均通过 | 山口、基地死角和反复改令的长局互锁风险仍跟踪 |
-| A05.11 | 同屏压力 | 1,000 单位模拟 80 刻，另测 100–500 辆车的渲染与四厂错峰 | 千单位模拟不代表千单位渲染。持续改令、长时间新素材入镜及多机待测 |
-| A05.12 | 旧版实机与选项评审 | 有 [OpenD2K 同场对照](modern.md)和 T07.14–18 同机位测量 | 仍需旧游戏与当前游戏同机实测，区分纯视觉选项和影响玩法的选项 |
+| A05.11 | 同屏压力 | 1,000 单位模拟 80 刻，另测[四栋与 500 车、四厂错峰](t07-r1d-residuals.md#views) | 千单位模拟不代表千单位渲染。持续改令、长时间新素材入镜及多机待测 |
+| A05.12 | 旧版实机与选项评审 | 已做 [OpenD2K 车队对照](modern.md)、双楼历史测量和[四栋逐项对照](t07-feature-switches.md) | 仍需旧游戏与当前游戏同机实测，区分纯视觉选项和影响玩法的选项 |
 
 ## 仍需跟进
 

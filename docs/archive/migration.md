@@ -1,6 +1,6 @@
 # 双版本开发与验收
 
-> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/migration.md)　·　[档案索引](./README.md)　·　[现行总表](../roadmap.md)
+> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/migration.md)　·　[档案索引](./README.md)　·　[现行总表](../roadmap.md)　·　[当前同版验收与交稿顺序](../t07-restart-roadmap.md)
 
 旧版修复继续留在旧仓库。新工程只接收经过验证的行为要求和独立实现。新模块未经测试前不替换旧版功能。两版使用不同的构建目录、资源目录和存档空间。
 

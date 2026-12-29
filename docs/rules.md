@@ -1,5 +1,7 @@
 # 66 项历史规则对照 · T06.8 基线
 
+> 生产相关条目的后续变化见[已付款未出门与退款](barracks-dispatch.md)和[四向出口](t07-0-2-acceptance.md)。下表保留当时的 66 项口径。
+
 2026-12-23 的比较覆盖 HostileTakeover、OpenD2K Modern、C&C Remastered 和 OpenRA。以下均按表中指定版本解读。最后一列保留当时的设计建议，已删除的单位与建筑不会因此恢复。
 
 **查现行玩法**　以[沙盒规则和参数](sandbox.md)及[玩家手册](player-guide.md)为准。后续支持四向摆放与出口预留，已付款单位可等待清障。四向车厂占 4×4，旧无朝向 VTS 保留 3×2。参见[开发进度](roadmap.md)。

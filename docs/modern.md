@@ -1,5 +1,7 @@
 # Atlas 车队与 OpenD2K Modern 的同场对照
 
+> 车队到达、等待按模拟刻计算。渲染负荷另见[500 车入镜与帧时](t07-r3-review.md)，两组测试使用不同指标。
+
 [开发进度](roadmap.md) · [规则对照](rules.md) · [整体比较范围](opend2k-comparison.md)
 
 **#85 主线复测**　[30b431e8 的云端记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52144509524/job/161240856042)中，Atlas 全员到达固定 84/84 组和随机 60/60 组。固定组的 19 组差距全部来自对冲。这里统计的是车队移动，不能推断整局帧率或实战一定不会堵车。

@@ -1,6 +1,6 @@
 # 历代试玩与回归索引
 
-> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/legacy-trials.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)
+> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/legacy-trials.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)　·　[当前试玩入口与版本辨认](../../../README.md)
 
 [回到首页](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/README.md) · [中期报告](T06.5-interim.md) · [阶段总表](README.md)
 

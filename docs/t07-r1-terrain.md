@@ -1,6 +1,6 @@
 # T07-R1 临时地表材质与实测方法
 
-> #83 的临时地表测试。下文启动脚本随当时的评审包提供。普通游戏的地表切换见[按键表](player-guide.md#keys)。
+> #83 的临时地表测试。下文启动脚本随当时的评审包提供。普通游戏的地表切换见[按键表](player-guide.md#keys)。　·　后续草、雪、沙的受光比较和无效场景反例见[R2 环境复查](t07-r2-review.md)。
 
 2026-12-26 · [建造厂小样](t07-r1-study.md) · [重启路线图](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83)
 

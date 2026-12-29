@@ -2,7 +2,7 @@
 
 Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，以 HostileTakeover 的玩法为基础。公开程序可用内置画面运行。私人素材版从程序旁读取本机资源。
 
-**T07 重启 R1-D**　[文档目录](docs/README.md) · [开发进度](docs/roadmap.md) · [开发日志](docs/devlog.md) · [四栋建筑评审与待办](docs/t07-r1d-residuals.md)
+**T07 主线已含 R3 四栋联调**　[文档目录](docs/README.md) · [开发进度](docs/roadmap.md) · [开发日志](docs/devlog.md) · [四栋建筑评审与待办](docs/t07-r1d-residuals.md) · [分版测试记录](docs/ACME-T07-AUDIT.md)
 
 ## 开始游戏
 
@@ -23,7 +23,9 @@ Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，�
 
 ## 普通游戏与评审版本
 
-四栋新画面只在配齐本机样件的 `--r1c-sites` 入口显示，限 0° 完好态。其他朝向、受损、废墟和摆放预览仍用原画面。普通启动不启用这组样件。详见[复现和限制](docs/t07-r1d-residuals.md)。
+[R2 基线](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已有统一受光与六页画面设置。公开程序使用内置画面。配齐本机运行库后可从 **OPTIONS → DISPLAY → T07** 选择 FOUR，进入四栋建筑模式。仅有初期四份样件的旧包使用 0° 完好态，其他方向、受损和废墟回退。
+
+[R3](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 加入新昼夜与四向预览。有完整视图库时，FOUR 可使用四栋四向、完好、受损和废墟的三档材质。带四栋启动标记的本机评审包可直接运行。局内按 **Ctrl+F8** 对照。详见[实测步骤](docs/t07-feature-switches.md)和[素材清单](docs/t07-next-rendering-and-art.md)。
 
 ## 开发和打包
 

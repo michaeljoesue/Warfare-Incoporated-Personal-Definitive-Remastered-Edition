@@ -1,6 +1,6 @@
 # R1-B 第二轮 · 缺资熄弧、灯组与建造厂投影
 
-> 建造厂 T69 第二轮，沿用首轮输入和命令。三栋专项的证据另见[四栋评审](t07-r1d-residuals.md)。
+> 建造厂 T69 第二轮，沿用首轮输入和命令。当时仅检查影子有变化。后续发现晨昏方向颠倒，按 [G29](../quality/ERROR-REGISTER.md) 和 [R3 反向投影实测](t07-r1d-residuals.md#checks)判定方位。
 
 2026-12-27　[首轮数据](t07-r1c-hybrid.md) · [残课题](t07-r1c-residuals.md) · [重启路线](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52112503220)
 
@@ -116,4 +116,4 @@ python -B tools/r1a/audit_r1c2.py $game "$out/verified/GPU-1" "$out/verified/GPU
 ./tools/Review-R0.ps1 -GameDirectory $game -OutputDirectory "$out/normal" -Cases Library,Smoke,Field,LightsGPU,TerrainGPU
 ```
 
-**下一轮**　先优化 300% 的合成和过滤，增加白天及四厂错峰的独立性能基准，再检查连续穿越雾边、吊臂接触及风扇低角度遮挡。同步准备 T70 独立读回和换版对照。未确认全方向、受损、三地表、八队色、整局与竞品目标。
+**当时的下一步**　先优化 300% 的合成和过滤，增加白天及四厂错峰的独立性能基准，再检查连续穿越雾边、吊臂接触及风扇低角度遮挡。同步准备 T70 独立读回和换版对照。未确认全方向、受损、三地表、八队色、整局与竞品目标。

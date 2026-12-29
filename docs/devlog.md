@@ -1,161 +1,51 @@
 # 开发日志
 
-**T07 重启 R3 · 昼夜与摆放**　[版本总表](roadmap.md) · [分期与放行条件](t07-restart-roadmap.md#stages) · [残课题](t07-r1d-residuals.md)
+**截至 2026-12-29，main 已包含 R3 四栋 T04 的引擎支持。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [完成项与残题](t07-r1d-residuals.md) · [素材清单](t07-next-rendering-and-art.md)
 
-| 早期日志 | 查找内容 |
+这里按决定发生的顺序说明为何转向、实际交付了什么。旧测试数字留在对应版本。现行功能和待办只在[实测表](t07-r1d-residuals.md)维护。
+
+**目前离目标还差什么**　四栋已接入四向和三态。正式环境与单位材质、真实装配与连续破坏仍未完成。完整对战的动态画质待评。
+
+## 2026-12-24 至 25 · 从参考录像到双楼试验
+
+起点是玩家看过 [EU Faction](https://www.youtube.com/watch?v=4I4YMB_Oyyw) 后提出的三个问题。三维母版导出的二维精灵如何获得实时光影，精灵要增加哪些数据，游戏规则是否需要改动。由此确定固定视角 2.5D 路线，保留现有模拟、Atlas 寻路、生产和回放。母版提供材质、几何、动作与角色信息，游戏按状态计算光照、遮挡和特效。
+
+[首轮里程碑](devlog-t07.md)覆盖 [#73](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/73) 至 [#82](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/82)。[#73](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/73) 加入动态受光、可配置灯具、四向选址和出入口。[#74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 将投影、粒子、地坪和双楼实物接入战场，撤掉 Classic 固定光照。[#75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 继续做机械投影、材质缩放和烟焊，[#77](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/77) 修正实测焊点检查。
+
+**重启的原因**　在双楼评审中，玩家发现原有灯光节奏、占地利用、夜间可读性、投影、边缘和焊接观感退步。接口存在、单项自检通过和玩家在游戏中实际看到的结果曾被混为一谈。旧素材标准随后撤回。选择保留引擎基础，重新建立动态基准与累计验收。
+
+## 2026-12-26 至 27 · R0 与 R1-A/B
+
+| 过程 | 交付和决定 |
 | --- | --- |
-| [早期开发与沙盒整合](devlog-early.md) | 立项、地形、昼夜、单位与经济、T06.8 修复 |
-| [遭遇战与回放](devlog-skirmish.md) | 大厅、出兵、地图、交通、操作、读档和回放 |
-| [首轮 T07](devlog-t07.md) | #73–#77、双楼与光效方案 |
+| R0 初次盘点 | [还原旧效果](t07-r0-baseline.md)，分清回滚母版、原游戏资源和历史运行包。列出 21 项需要保留或解释去向的效果 |
+| R1 预研 | [T55 建造厂小样](t07-r1-study.md)比较两条路线。先[升级临时地表](t07-r1-terrain.md)，提供能看出材质与遮挡差异的场景 |
+| R0 补齐 | 新母版替代试制输入。[重建四栋基准](t07-r0-refresh.md)，记录检视引用、清单、三份可启动回退和性能样本 |
+| R1-A | [离线转换和独立读回](t07-r1a-converter.md)。校准锚点、姿态和三档缩小，保留错版拒绝和微小焊芯反例 |
+| R1-B | [T69 同局对比](t07-r1b-sandbox.md)后选用混合光照。分别修复[焊点移动跳变](t07-r1c-hybrid.md)、[缺资残光和投影](t07-r1c-lighting.md)，再用 [T71 实机复查](t07-r1c-acceptance.md) |
 
-## 2026-12-29 · R3 四栋 T04 与建造厂负荷复查
+[#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 合入 `b2d1f88`。当时的 `R1-C` 命令和文件名指建造厂混合试验，后按玩家确定的分期归入 **R1-B**。正式 R1-C 要做另三栋，R1-D 要验证画质、动态录像、性能和包体。曾把建造厂性能收尾当成 R1-D，已纠正，见 [D14–D15](../quality/DECISIONS.md)。
 
-草稿 #89 接入同批四栋的四向、完好、受损和废墟视图。建造厂施工时焊弧有备用电源，停电关闭常规入口灯，缺资停工立即熄弧。两段焊接都增加了四向、两种在役状态下的断电和同时缺资检查。复验脚本从装载记录和数据校验值识别实际版本。
+## 2026-12-27 至 28 · 四栋同场及定稿复验
 
-软件绘制按建筑分别保存最近的着色结果，核对材质、受光、灯具与局部遮蔽后复用。地基只复用未变的土层，太阳、运动投影和可见性仍逐帧更新。机械部件复用更新范围，保留深度判定。仅限渲染与复验，不改生产、经济、寻路和回放规则。实机表现须在同一解压包核查，公开构建不附私人素材。
-
-## 2026-12-28 · R2 合并与 R3 首轮
-
-[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入 [main 的 d53d2fe1](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/d53d2fe1a28845b666b211bc207e91e857de05d8)。合入树与通过云端检查的分支一致。下方 R2 结果仅作基线。
-
-R3 回查[首轮光照问题 L11、O10](t07-lighting-topics.md)。四栋正式检视使用左侧晨光、偏左高位日光和右侧夕照，游戏却锁定了相反的晨昏方位。调整游戏的逐帧光源、环境、曝光和饱和度，夜间以弱月光保留受光面。直接照明与投影共用方向。局部灯具和焊弧在环境调色之后叠加，保留原生产、供电、灯控与回放时钟。
-
-首轮实机对照发现，斜射时硬件地表同时受到暖色直射和整场染色，雪面偏红。低角度缺少水平照度补偿，晨昏地表明暗和软件路径分离。改用与太阳高度关联的天空散射补光，降低地面重复染色，并把太阳轨迹改为沿天空按角度插值，避免日落消隐期间投影反向缩短。补光不随测试开关反向增强。建造厂实机检查原先也把晨昏投影方向写反。保留上午与下午的中间取样，增加黎明和黄昏低角度实测，两个施工姿态各比精细投影、粗投影和接地三张图。
-
-四栋 T01 正向完好态的摆放预览接入同一材质。检查旋转、取消和落地时的轮廓、光源与出口。其余朝向、受损、废墟、三档与八色的完整组合仍待 R3 后续验证。同一解压包重跑三地表、四时段、连续变化、画面对照和累计游戏回归后再评审，私人材料留在本机。
-
-## 2026-12-28 · R2 合并前复查
-
-[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 当时为草稿。[本次数据与限制](t07-r1d-residuals.md) 对应 cb964d95 的同一解压包。修正了夜景遮挡编号、缺资图标位置和关门重载选翼。建筑工作件保留独立时钟，按姿态复用几何和纹理上传，地面受光分行计算。小精灵按页上传，密集车队合批绘制轮迹。软件回退按保守投影范围排除触及不到当前区域的灯。
-
-四栋、500 车、四厂错峰仍使用原来的生产与寻路。回归单列存读、旧回放点击、混合车流、三地表亮度和标准上传对照。此前错误与反例见[错误档案](../quality/ERROR-REGISTER.md)，重做时见[复查入口](relight-tools.md)。
-
-## 2026-12-28 · R2 上一轮累计游戏交付检查
-
-草稿 [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 的游戏候选为 [bc2b129f](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/bc2b129f38acd536815c896da1705d3a78a978c9)，沿用四栋 T01 正向完好态。仅后续验证工具和记录单独修订。可从主菜单显示设置或 Ctrl+F8 打开画面对照。三地表连续取样，各 33 个时刻。硬件与软件同场复验，人车开关各有 1226 和 1141 个战场像素变化，恢复与隐藏场景差异均为零。四栋同屏 100%、150%、200% 各三轮，最高 P95 15.513 毫秒、P99 16.324 毫秒。此结论只适用于这一组，不含四座建造厂错峰和 500 车混合长局。
-
-有一处旧焊弧检查会误报静态底座灯。保留 248 阈值，补入两个空闲参考、固定灯与焊灯隔离、活动焊弧正例。保留原有对停工、断电、双厂和雾边的检查。私人原图、录像、实测报告和运行库留在本机。
-
-## 2026-12-28 · R2 受光实机反例
-
-实机发现，给移动单位传建筑朝向会导致摆放失败。将邻楼摆在兵营预留区也会失败。另有警示灯取样时恰好处于熄灭阶段的情况。固定合法位置和亮峰，检查实际入镜数与受光对象。软件渲染中颜色增益超过 1 时可能被截断，出现有受光记录、最终画面无差异。改为在原精灵透明轮廓内补足增益，并增加人车所在区域关灯有差异、恢复后完全一致的反例。该检查不代替实战性能和四栋联动。
-
-## 2026-12-28 · R2 统一受光和画面对照
-
-在正式游戏增加 Ctrl+F8 和主菜单显示选项，接入程序化三地表、昼夜曝光、地面光池、邻楼反射与人车、草簇受光。光源按实际灯位和供电状态采样。只保存普通显示偏好，保留 Atlas、付费放行、存档及回放命令。快捷键与限制见[设置和测试](t07-feature-switches.md)。
-
-检查以同一构建、同一批运行库的累计游戏为单位。三地表晨昏、四栋同场、断电与缺资、遮挡与出门、迷雾、性能和前期规则均须复测。局部光的遮挡仍是格子近似，植被为程序化低矮草簇，混合灯芯与预烘表面响应不能完全拆分。未将真实建设或其他方向和受损样件计入完成。
-
-## 2026-12-28 · #87 合并与 R2 前置评审
-
-[#87](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/87) 已合入 main。四栋定稿 T01 正向完好态的三轮帧时、映射例外和回归边界已补入[四栋残课题](t07-r1d-residuals.md)。对照四栋检视页的正午荒地、黄昏雪地与夜间沙地，整理了[新增功能、设置提案和测试入口](t07-feature-switches.md)。本次清单供取舍，尚未改动渲染或设置。
-
-## 2026-12-28 · 四栋定稿 T01 的 R0 和 R1 复验
-
-本次 T01 是四栋独立定稿，与旧版 T07.18 双楼同名。按综合页、清单与程序实际读取的版本区分。四栋评审入口沿用 `--r1c-sites`，建造厂单独用 `--r1c-hybrid`。新组仅覆盖 0° 完好态，保留 #84 四栋对照。普通游戏、模拟与存档规则不变。
-
-- R0 逐份核查清单并读回预览及材质。建造厂节点表仍与完好、受损遮挡文件不一致。仅对本次核验的完好态在转换时重新绑定，受损态不能使用该例外。
-- R1-A 两次转换的四份运行库逐字节一致。新增混版、乱序、未校准和错表拒绝测试。游戏按建造厂的完整包校验选择一组，全部验证后才启用。
-- [工具说明](relight-tools.md)列出复查入口。R1-B、R1-C 与 R1-D 的实机画面、动作、性能与包体另按本机证据验收。上轮数字仅作对照。
-
-## 2026-12-28 · 文档整理
-
-按阶段拆分日志，统一 R1 实验编号与正式分期的对应关系。玩家操作、评审样件和历史协议分别维护。随包 TXT 自下次打包生效。游戏代码、存档和旧包均未改动。核对了 19 条单位和建筑参数、三张遭遇战图，以及四向出兵和存档格式。车队复测见[主线对照](modern.md)。
-
-[整理前的完整日志](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/30b431e86b1ac002dbd03cc610b893bc9b81d8e5/docs/devlog.md)
-
-## 2026-12-28 · [#85](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/85) 转换工具与回归规范
-
-[工具使用与恢复](relight-tools.md) · [项目规则](../AGENTS.md) · [主线检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52144509524)
-
-- 公布 R0 输入检查、建造厂与三栋转换、独立读回、光影片段检查和实机复测工具。保留旧试验编号与报告复现步骤。
-- 将样件摘要、旧遮挡映射例外、出入口坐标和风扇实测区域拆到本机校准表。缺失或错版时拒绝依赖它们的操作。新检出可单独做合成测试。
-- 本机用现有四份运行库复查了数据读回，重新计算的建造厂负载统计与原报告一致。本次未重新导出母版，未改游戏、存档格式或上次试玩包。私人材料和原始证据留在本机。
-- 合并提交 `30b431e8` 的 Windows、规则和车队检查通过。新检出的公开工具通过 16 项合成测试。该版 Windows 包内的两份说明与源码一致。
-
-## 2026-12-28 · [#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84) 三栋专项与四栋评审
-
-[候选与合并版本、实测数据和复验条件](t07-r1d-residuals.md)
-
-- **R1-C**　发电厂转子、兵营双门、车厂门板和风扇共用建造厂的材质、遮挡和游戏时钟。核对工厂排队、缺资、低供电、堵口、付清后放行和方向回退。
-- **R1-D**　门和风扇分别复用姿态，深度和投影逐帧更新。四栋入口使用细分地图坐标，输入记录保留实际精度，旧命令按原有精度还原。近门单位接受夜色，工作灯加强局部受光，车厂门灯去掉重复亮斑。
-- 尝试两帧在途后仍见百车停顿，恢复原呈现队列。硬件空遮罩场景直接合成两层常量环境光。常规组达到分位目标，四座建造厂错峰仍超预算。画面待玩家确认。
-
-### 复测开关
-
-| 开关 | 用途 |
+| 合并 | 范围与变化 |
 | --- | --- |
-| `WI_VERIFY_SITES=1` | 三档活动件与串行合成逐帧比较，记录各楼绘制、上传与呈现 |
-| `WI_SITES_FILM=1` | 另采四栋画面，录像轮与计时轮分开 |
-| `WI_MASK_PASS=1` | 对照旧环境光路径 |
-| `WI_CONVOY_TRACE=1` | 双段连续百车诊断，普通夜战另查第 114–118 帧 |
-| `WI_YARD_FILM=1` | 配合 `--r1c-gpu` 采集双厂两段画面，复查静止件、独立风扇、太阳投影与第 455–457 刻 |
+| [#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84) · `249932a` | R1-C 接入发电厂、兵营和战车工厂各自的机械、供电、灯具及门口状态。R1-D 将四栋放在同一场景，比较画面、连续运动、帧时与包体。首批仅 0° 完好态 |
+| [#85](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/85) · `30b431e` | 纳入[通用工具、读回与复验说明](relight-tools.md)。私有输入、校准值和实测附件独立保管 |
+| [#86](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/86) · `a792e92` | 整理文档和两份随包说明，明确旧实验命令与正式分期各自的含义 |
+| [#87](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/87) · `17499de` | 四栋以新 T01 独立发布。R0 重新锁定，R1-A 两次转换核对，R1-B/C/D 回到同一游戏复查。首次评审用的四个制作号不再代表当前输入 |
 
-## 2026-12-27 · [#83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) 基准与建造厂实验
+## 2026-12-28 · R2 合并与 R3 四栋接入
 
-#83 已合并。以下建造厂实验归入 R1-B。工具名中的 `r1c` 沿用当时的编号。[历史反例与测量](t07-r1c-residuals.md)按当时版本解读。
+**R2**　[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入 [main 的 d53d2fe1](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/d53d2fe1a28845b666b211bc207e91e857de05d8)。统一临时地表、建筑与环境受光，加入六页画面对照。根据真实接收对象、关门重载和连续录像暴露的问题，修复遮挡身份、暗部、生产重载、四厂错峰、上传与车队绘制。游戏端按三态重建建造厂遮挡映射，保留源文件引用问题。[合入前的分版证据](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-r1d-residuals.md)
 
-混合光照样板限定在正向完好建造厂。无 Blender 的双厂复测中，100%、150%、300% 三档各三轮的 P95 与 P99 达标。四厂错峰、300% 孤立慢帧、后台高负荷和冷入镜仍有压力。继续复核第二段焊缝遮挡、镜头与雾边、母版遮挡表过期。此次补齐各阶段公开文档，私人资源、原始截图与实测附件留在本机。
+**R3 首轮**　[#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 开发初期。初版对照发现游戏晨光、夕照与四栋检视方位相反。旧检查也默认了错误方向。统一时钟、光向、曝光与分时饱和度，局部发光单独叠加。修正雪面重复暖染、斜射照度不足和日落回升，给正向完好态摆放预览接上四栋材质。新增两个施工姿态的晨昏实测。
 
-## 2026-12-27 · R1-B 第三轮 · 建造厂复核
-
-混合光照入口按整包校验值区分两版建造厂，仍限完好态和正向。动态表面分区计算，保留原三角面顺序，雾边缩小时同步减弱镜头光晕。增加串行与复用后的逐像素对照、两段焊接受光、视野边界、三种地表、八种队色和连续缩放检查。游戏模拟、存档与回放格式不变。
-
-[T71 建造厂验收与实测](t07-r1c-acceptance.md) · [残课题](t07-r1c-residuals.md)　394279de，正向 Normal 建造厂。三档共 45 个串行对照一致，缺资熄弧与雾边隔离通过。主程序仍用云端构建，私人素材仅装入本地独立包。无 Blender 的三轮复测中，双厂三档 P95 为 7.68、9.85、15.99 毫秒。后台高负载超时、四厂错峰、300% 单帧峰值、冷入镜和遮挡表更新继续跟踪。
-
-## 2026-12-27 · R1-B 第二轮 · 回路边缘与建造厂投影
-
-在混合光照评审入口，硬件逐纹素应用灯光回路并在线性空间过滤。建造厂的日照接收面由 16×16 细化到 32×32，活动件补充面投影。保留原模式，增加三档缺资与不写焊光、逐回路和早晚光向的同场景对照。累计玩法与母版不变。
-
-[第二轮实测](t07-r1c-lighting.md) · [残课题](t07-r1c-residuals.md)　G16 在 T69 三档无写入对照中归零。300% 帧耗仍超标。同期综合页更新为 T70、T68、T65、T34。已核查新版输入，未替换本轮运行素材。
-
-## 2026-12-27 · R1-B 首轮 · 混合光照
-
-建造厂评审以混合光照为主。新增 `--r1c-hybrid`，独立评审包可用程序旁的 `r1c-hybrid.flag` 指定无参数入口。焊接受光按实测位置在像素之间分配，第一段在两个测点间过渡，第二段单独取样。保留 R1-B 两条对照和普通游戏入口。加入小数位移、跨像素及停焊边界检查。云端不含私人素材。
-
-[#83 建造厂历史问题](t07-r1c-residuals.md) · [建造厂混合光照实测](t07-r1c-hybrid.md)　玩家已选混合光照。范围限 T69 正向完好建造厂，未冻结母版和通用导出规则。百车夜战的呈现等待、错峰多厂与双厂高倍合成分开追踪。
-
-## 2026-12-27 · T07 重启 R1-B 建造厂沙盒对照
-
-新增独立的 `--r1b-realtime` 和 `--r1b-hybrid` 入口，仅在正向完好的建造厂上读取锁定的 T69 主包。工作机构跟随游戏工序，三台风扇和排气独立运行，焊接取实测轨道。缺包或错版停止评审。窗口显示版本，战场标明模式和当帧绘制数。保留普通游戏、旧对照、存档和回放。云端只检验无素材路径，含素材的实机测试另做记录。
-
-[R1-B 本机实测与边界](t07-r1b-sandbox.md)　首轮发现 300% 下重复更新整个材质图，第二版按活动范围更新并减轻焊点亮斑。第三版缩小斜向三角形的扫描范围，并修正局部雾边的测试视野。实测记录与公开说明分开保存。最终程序 `fdc9abc5`，混合光照 100% 与 150% 的三轮帧耗达标，300% 未达标。实时 150% 有一轮慢帧。原场景、建筑、地表和 T55 共 836 张图与各自基准一致。
-
-## 2026-12-27 · T07 重启 R1-A 建造厂自动转换
-
-[转换与读回报告](t07-r1a-converter.md)　以 R0 第二次基准锁定的 T69 正向完好建造厂生成三档主包和单独的参考包。静态材质、活动件、施工和风扇时钟分开保存。关灯基底只作校准。核对 96 个实测焊接时刻，每刻只保留一个发射源。两次转换的包内容逐字节相同。
-
-正午与夜间三姿态、三档共 18 组，最近邻反例丢失 10 组焊芯，面积平均保留全部 18 组。焊芯通道总量最大相对误差 0.0258%。8 项合成测试、8 项实包反例及原版运行库加载复核通过。未切换正式游戏素材。后续 R1-B 验证实际读取、显示、状态切换与性能。
-
-## 2026-12-27 · T07-R0 四建筑基准更新
-
-[第二次基准、回退清单与性能表](t07-r0-refresh.md)　锁定 T69、T67、T64、T33。核验 2,678 份文件，解码 768 张预览与 148 份线性 EXR。两厂四时段风扇检查保留井内运动，指定外板无扫影。三份解压游戏均已验证默认启动、素材和菜单。对照页配对 677 组，另有 63 张地表专项图。游戏核心、正式素材、存档和回放格式保持原样。
-
-三轮硬件复测记录了地表首次出图约 2.6 秒、四厂错峰首轮 P99 25.99 ms，以及 1440×900 百车夜战第 116 帧稳定复现的呈现等待。下一步由 R1 用建造厂 0° 完好态验证新输入，保留旧路径作对照。本轮没有导入四栋或合并分支。
-
-## 2026-12-26 · T07-R1 临时地表材质
-
-草地、雪地与沙漠共用原有地图和视野。用地形起伏生成法线和局部遮蔽，按地表区分粗糙度与水面覆盖。硬件渲染共用建筑的太阳方向和材质光照函数，软件渲染保留基础纹理和环境色。F10 切换地表。自由模式下 Shift+F10 开关跟随鼠标的地表检查灯，Ctrl+F10 依次查看底色、法线、粗糙度、环境遮蔽、正常光照。检查通道建议固定正午查看。增加同场景地形测试与地图编辑回归。保留原地图、经济、存档和回放协议。
-
-[地表实机复查](t07-r1-terrain.md)　复查 222 张地形截图。修正重复水面反光和双排道路之间的露底，首次生成地形有停顿。保留建筑光照试验和原来的地图规则。
-
-## 2026-12-26 · T07-R1 建造厂光照小样
-
-增加独立启动的建造厂完好态 0° 实时与混合光照对照。两路共用素材、相机、供电、生产进度和游戏时钟。混合路径用灯组的局部受光数据替代同一盏灯对本楼的点光计算。独立光晕受可见范围限制，入口冷灯只作用于建筑。新增合成回归和可选的本机实机对照。默认启动保持原渲染路径，未更改存档、回放、经济、寻路或建筑占地。小样资料留在本机，视觉方案尚未定稿。
-
-[本机评审记录](t07-r1-study.md)　#83 云端三项检查通过。补边校准后，三轮硬件和一轮软件共复核 744 张实机画面。双厂 18 组硬件测试中 6 组达到两项帧时门槛。混合模式 300% 三轮均合格。低倍率、首次出图、常亮灯台面受光和单档体积继续优化。该轮未冻结交稿标准。
-
-## 2026-12-26 · T07-R0 基准已建立
-
-[实机基准、资产盘点和交稿范围](t07-r0-baseline.md)已记录。分别运行 a697134 历史包和 4ed2b4f 主线 T01 包，封存四栋待用母版。538 组同场景对照显示夜间发电机转子和建造厂屋顶明显变暗。三轮硬件测试均在 1440×900 百车第 116 帧出现提交停顿，四厂错峰 P95 为 21.79–26.74 ms。保留 21 项效果清单并标注缺证项。旧母版路径按历史依赖处理，无需恢复。未安装新素材，未变更玩法或光照架构，R1 样件尚未启动。
-
-## 2026-12-26 · T07 重启方案评审稿
-
-新增[重启路线图与交稿审查规范](t07-restart-roadmap.md)。建议先对照 T06 已验收效果，复核回滚后的四栋母版，用建造厂单向样件验证混合光照，再按完整战场评审。初稿的 R0–R6、性能门槛与视觉权重当时均为提案。本次只归档方案，现行游戏规则和素材接口保持不变。
+[本轮验证版本 fcbf63df](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/fcbf63dfeb7e6dd7451b7782ead0e0179245b533) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52231685708) · [同版实测与限制](t07-r1d-residuals.md#checks)。
 
 ## R3 · 四向与损伤状态联调
 
-扩展定稿四栋的转换、读回和场景选择。可选完整视图目录按建筑、方向、状态绑定，整组核对后再启用。保留四份正向样件和旧档回退。校正夜间雪地、金属反射及软件自动档。加入预览、受损、废墟与方向反例。实测范围待同一程序完成复验，未宣布画质验收。
+扩展定稿四栋的转换、读回和场景选择。可选完整视图目录按建筑、方向、状态绑定，整组核对后再启用。保留四份正向样件和旧档回退。校正夜间雪地、金属反射及软件自动档。加入预览、受损、废墟与方向反例。程序的复验范围与玩家画面验收分别记录。
 
 ### R3 · 方向与出入口复验
 
@@ -168,3 +58,29 @@ R3 回查[首轮光照问题 L11、O10](t07-lighting-topics.md)。四栋正式�
 ### R3 · 出入口、地表投影与软件渲染复查
 
 训练进度与血量按门向布置。投影按地面子格记录覆盖，避免将细杆的一个采样放大到整个阴影格。软件地表与材质复用均保留直接绘制对照。补充独立遮挡映射重发工具、两段焊缝、多方向工况、移动雾边和长时模拟检查。模拟时长与实际连续渲染时间单独报告。
+
+**本轮复验**　[c373f9b8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c373f9b8b289a6e95d1fa9725a45554b8215af98) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52247367841)。结果按[同版实测](t07-r1d-residuals.md#views)记录。只使用四份 T01。原始遮挡表保留，[独立修订副本](t07-next-rendering-and-art.md)通过严格核验。本节数据限定在上述程序。后续 [T04 接入提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/976af999252949690a4df588c22790ef9c2ab52c) 的单独复验见下文。
+
+## 本次文档整理
+
+按游戏开发和母版制作两条记录交叉核对，保留各版实测边界。原写实评估中的环境目标、灯效编号和建设方案分别归入[路线图](t07-restart-roadmap.md)、[问题对照](t07-lighting-topics.md)和[发电厂小样](t07-generator-and-environment.md)。母版检视与游戏实际加载分别登记。已交付的程序和素材保持原样。
+
+## 更早的开发记录
+
+[立项至 T06.8](devlog-early.md) · [遭遇战、回放和车队](devlog-skirmish.md) · [早期计划索引](archive/README.md) · [首轮 T07](devlog-t07.md) · [本次整理前的逐轮日志](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/devlog.md)
+
+## 2026-12-29 · R3 四栋 T04 与建造厂负荷复查
+
+PR #89 接入同批四栋的四向、完好、受损和废墟视图。建造厂施工时焊弧有备用电源，停电关闭常规入口灯，缺资停工立即熄弧。两段焊接都增加了四向、两种在役状态下的断电和同时缺资检查。复验脚本从装载记录和数据校验值识别实际版本。
+
+软件绘制按建筑分别保存最近的着色结果，核对材质、受光、灯具与局部遮蔽后复用。地基只复用未变的土层，太阳、运动投影和可见性仍逐帧更新。机械部件复用更新范围，保留深度判定。仅限渲染与复验，不改生产、经济、寻路和回放规则。实机表现须在同一解压包核查，公开构建不附私人素材。
+
+**同版复查**　[429265fe](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/429265fe19ab8b4b80700759a08a361b19e0200f) 修正暂停编辑导致的旧损伤挂点残留。原来在同一模拟刻先受损后复原，会将已撤销的烟气和火花带到后续画面。独立场景与完整矩阵从 5 张年龄帧不同变为共同 97 张相同。正向检查另证实真实跨刻的短尾迹不会被暂停抹掉。四栋 T04 的出入口、方向、色彩、焊弧与余下负荷问题见[实测表](t07-r1d-residuals.md#views)。
+
+**2026-12-29 合并**　[#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 已合入 [main 的 c486cf17](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c486cf1777bac4d150af218c1c95b5bf3486e39f)。合并树与通过[三项云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52501612716)的 429265fe 一致。原写实路线的重复页面已归入[现行路线](t07-restart-roadmap.md)和[建设方案](t07-generator-and-environment.md)。正式地表、连续建设损毁仍待后续。四厂、混合车流、软件放大与视觉评审继续跟踪。私人运行素材不随仓库发布。
+
+## 2026-12-29 · 全库 Markdown 回查
+
+[#90](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/90) 补入[兵营交付](barracks-dispatch.md)、[T07 初次接口和出口](t07-0-2-acceptance.md)、[三栋专项](t07-r1c-specialists.md)、[同场及定稿复查](t07-r1d-review.md)、[环境与车队](t07-r2-review.md)和[T04 帧时](t07-r3-review.md)。修正存档版本、转换示例和本机交接停在 #84 的问题。旧路线图保留查阅入口。
+
+本轮只更新文字。复查依据为 G03、G18–19、G33–35 和主线 #89。保留旧版数据、当前未通过的样本及玩家待评项。原始附件与公开结论的去向见[文档核对表](markdown-inventory.md)。

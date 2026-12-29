@@ -1,6 +1,6 @@
 # T07-R1 建造厂灯光路线评审
 
-> 历史 T55 小样。新一轮输入见 [R0 第二次基准](t07-r0-refresh.md)。以下结果不覆盖 T69。
+> 历史 T55 小样。新一轮输入见 [R0 第二次基准](t07-r0-refresh.md)。以下结果不覆盖 T69。　·　[后续同场评审](t07-r1d-review.md)把录像、画质、性能和包体分开记录。
 
 2026-12-26 · [R0 基准](t07-r0-baseline.md) · [重启路线图](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51933762324)
 
