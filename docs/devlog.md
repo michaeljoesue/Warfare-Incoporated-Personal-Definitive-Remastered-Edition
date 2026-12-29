@@ -1,8 +1,8 @@
 # 开发日志
 
-**截至 2026-12-29，main 已包含 R3 四栋 T04 的引擎支持。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [完成项与残题](t07-r1d-residuals.md) · [素材清单](t07-next-rendering-and-art.md)
+**截至 2026-12-29，R3 已完成四栋接入和第二轮实机复查。性能与画面仍分项跟踪。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [完成项与残题](t07-r1d-residuals.md) · [素材清单](t07-next-rendering-and-art.md)
 
-这里按决定发生的顺序说明为何转向、实际交付了什么。旧测试数字留在对应版本。现行功能和待办只在[实测表](t07-r1d-residuals.md)维护。
+从[最近一次合并](#r3-91)查本版变化，从[残题表](t07-r1d-residuals.md#open)查下一步。旧测量按程序版本保留。
 
 **目前离目标还差什么**　四栋已接入四向和三态。正式环境与单位材质、真实装配与连续破坏仍未完成。完整对战的动态画质待评。
 
@@ -83,12 +83,16 @@ PR #89 接入同批四栋的四向、完好、受损和废墟视图。建造厂�
 
 [#90](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/90) 补入[兵营交付](barracks-dispatch.md)、[T07 初次接口和出口](t07-0-2-acceptance.md)、[三栋专项](t07-r1c-specialists.md)、[同场及定稿复查](t07-r1d-review.md)、[环境与车队](t07-r2-review.md)和[T04 帧时](t07-r3-review.md)。修正存档版本、转换示例和本机交接停在 #84 的问题。旧路线图保留查阅入口。
 
-本轮只更新文字。复查依据为 G03、G18–19、G33–35 和主线 #89。保留旧版数据、当前未通过的样本及玩家待评项。原始附件与公开结论的去向见[文档核对表](markdown-inventory.md)。
+仅文档变更，合并点为 [01c29ff9](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/01c29ff94506cfed9ba3dd80a2a1ce9166e116d1)。复查依据为 G03、G18–19、G33–35 和主线 #89。保留旧版数据、当前未通过的样本及玩家待评项。原始附件与公开结论的去向见[文档核对表](markdown-inventory.md)。
 
-## 2026-12-29 · R3 渲染负荷复查分支
+<a id="r3-91"></a>
 
-基线为 #90 的主线。实机基准继续使用 #89 四栋 T04 同一批运行库。施工、出兵、车流、存读与回放沿用累计游戏规则。建造厂断电有资金时继续焊接，缺资即熄弧。
+## 2026-12-29 · R3 四栋渲染、出车与持续负荷
 
-- 工作部件、灯具发光和夜间轮廓分开更新，并清理上一姿态占过的像素。同帧至多合并六份已准备好的姿态，交给显卡一次提交。软件回退分行维护材质副本。用整张重传检查旧色块和残光。
-- 地面灯保留已测过的光路遮挡。地形通行面、雾区、墙体轮廓、方向或光源变化时重新判断。颜色、亮度、受光材质仍逐帧计算。人车遮挡只查与建筑重叠的高度图范围，保留逐像素直查对照。
-- 在同一个四栋场景中连续移镜、过两处切档和两个施焊区间。对照记录另看地面受光与雾边。双厂、错峰四厂、500 车和长局分别计时。车辆刚出门时，血条会短暂遮住 READY。提示现在随实际过门高度避让，靠近画面上沿时移到车下。仍待本轮实测和玩家验收。
+[#91](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/91) 从 #90 主线继续，按玩家指示合入 main。实机程序 [db5e38a1](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/db5e38a161b70dc7d576967ea030ab5ab615573c) 使用 #89 同批四栋 T04，后续提交只整理文档。[四栋批次](ACME-T07-AUDIT.md) · [程序云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52520677097) · [逐项实测](t07-r3-review.md#pr91)
+
+- 活动部件、发光面和轮廓分开更新。同帧合并已准备好的材质上传，软件渲染按变化区域维护副本。雾区和建筑遮挡变化时重查地面光路。人车深度只查与建筑相交的区域。
+- 逐帧检查发现车辆刚出门时血条盖住 READY。提示改按车辆实际过门高度避让。放行方框仍标记出口，生产、扣款、Atlas 寻路、存档和回放规则没有改变。
+- 四栋交互、整图重绘、异常输入、普通游戏与持续模拟已复查。建造厂有资金时断电保留一束焊弧，缺资立即熄弧。合并不代表整局画质或所有负载已验收。
+
+**下一步**　优先复现 100% 车流、四厂错峰与软件放大的慢帧。低负载复测与首轮数据同时保留。动作、光影、设备与实战的待办和关闭条件统一见[残课题](t07-r1d-residuals.md#open)。本机原始报告按程序提交和四栋批次索引，公开仓库只收录复验结论。

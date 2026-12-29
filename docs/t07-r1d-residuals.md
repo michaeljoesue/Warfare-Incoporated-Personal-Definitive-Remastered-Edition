@@ -2,7 +2,7 @@
 
 [路线和要求](t07-restart-roadmap.md) · [开发日志](devlog.md) · [素材缺口](t07-next-rendering-and-art.md) · [实机操作](t07-feature-switches.md) · [灯光编号对照](t07-lighting-topics.md)
 
-**R3 的 FOUR 完整包已接入四栋 T04 的四个方向、完好、受损和废墟。** R3 首批修复已随 #89 合入主线。四栋母版定稿、局部技术通过、整局视觉验收与发布是四个不同结论。当前没有足够依据认定已达到参考录像的整体效果或超过 OpenD2K Modern。
+**R3 的 FOUR 完整包已接入四栋 T04 的四个方向、完好、受损和废墟。** 主线已包含 #89 的四栋接入和 #91 的渲染与出车修正。四栋母版定稿、局部技术通过、整局视觉验收与发布是四个不同结论。当前没有足够依据认定已达到参考录像的整体效果或超过 OpenD2K Modern。
 
 ## 先认版本
 
@@ -14,7 +14,8 @@
 | #89 · [c373f9b8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c373f9b8b289a6e95d1fa9725a45554b8215af98) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52247367841) | 四栋 T01 · 历史复查、出入口和投影修复、软件渲染复用 | 仅限该提交的解压包。后续四栋版本须独立核查 |
 | #89 · [976af999](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/976af999252949690a4df588c22790ef9c2ab52c) | 四栋 T04 接入基线，已包含备用施焊与生产灯过渡规则 | 只用同批 T04 复测，不混入旧版数字 |
 | #89 · [43cd5545](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/43cd554581b529a4f0afd6fc49b427883461db22) · [云端](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52498277729) | 软件分实例着色、地基复用、机械部件更新范围与复验脚本修正 | 五张年龄帧暴露暂停下旧烟气残留，留作反例 |
-| [#89 合并](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c486cf1777bac4d150af218c1c95b5bf3486e39f) · [429265fe](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/429265fe19ab8b4b80700759a08a361b19e0200f) · [云端](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52501612716) | 同刻重绘覆盖旧发射源，保留真实跨刻尾迹 | 已合入主线，按下方同版实测判断 |
+| [#89 合并](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c486cf1777bac4d150af218c1c95b5bf3486e39f) · [429265fe](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/429265fe19ab8b4b80700759a08a361b19e0200f) · [云端](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52501612716) | 同刻重绘覆盖旧发射源，保留真实跨刻尾迹 | 该版结果见[历史测量](t07-r3-review.md#pr89) |
+| [#91](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/91) · [db5e38a1](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/db5e38a161b70dc7d576967ea030ab5ab615573c) · [程序云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52520677097) | 同批四栋 T04。按区更新材质、复用光路、优化遮挡、修正车辆出门提示 | [实测与性能](t07-r3-review.md#pr91)限该解压版，整局画质和高负载仍开放 |
 | 四份 T01 定稿（历史） | 以四份 T01 检视为准。四份原始正向样件加 44 份视图，每组均有三档 | 旧 T07.18 的双楼 T01 与本批无关。仓库根目录的普通素材副本不一定包含 FOUR 库 |
 
 <a id="implemented"></a>
@@ -39,7 +40,15 @@
 
 本轮按 [D17](../quality/DECISIONS.md) 固定四栋 T04。四份正向完好态和 44 个附加视图共 321,128,716 字节。旧版数字保留在下方独立小节。
 
-**429265fe 解压版**　836.47 MiB，1,852 个文件逐一校验，其中 1,835 项素材与 T04 接入版一致。实际标题为 R3、四个 T04 及 4 directions / 3 states。设置中的入口为 FOUR。单厂、原版、默认和四栋分别启停。下表只对应此包。逐场 P95 和超时帧对照见[R3 完整测量表](t07-r3-review.md)。
+### #91 · db5e38a1
+
+- [同版实测](t07-r3-review.md#pr91)覆盖四栋四向三态、队色、焊弧、烟气、门口、存读及直接重绘。建造、采矿、训练与回放另跑普通游戏入口。车辆出门时 READY 避让移动血条。
+- 移镜、变焦和并行出兵出车共 420 帧，保留同帧完整重绘。四栋同场和四厂错峰分开测。多轮帧时、冷启动、两小时游戏时间的抽帧记录见[负荷对照](t07-r3-review.md#load91)。
+- [未关闭事项](#open)包括后台负载、软件回退、设备、持续实战和视觉评审。下面各节按当时版本保留。
+
+### #89 · 历史对照
+
+**429265fe 解压版**　836.47 MiB，1,852 个文件逐一校验，其中 1,835 项素材与 T04 接入版一致。实际标题为 R3、四个 T04 及 4 directions / 3 states。设置中的入口为 FOUR。单厂、原版、默认和四栋分别启停。下表只对应此包。逐场 P95 和超时帧对照见[#89 测量表](t07-r3-review.md#pr89)。
 
 | 范围 | 结果和边界 |
 | --- | --- |
@@ -172,9 +181,12 @@
 
 | 去向 | 尚未关闭 | 什么证据可以关闭 |
 | --- | --- | --- |
-| R3 · 四栋动作 | G03、G06、G21、G26、E02–05。代表帧和存读已覆盖，门槛深度、旗帜、检修门、破损透光及动态换档的连续观感仍需评审 | 根据实机对照，重点检查移动镜头时的前后遮挡，以及手动选择和非脚本堵口时的文字与选框 |
-| R3 · 光影 | G22、G29、C02–08。细杆遮蔽、焊接开关、移动雾边已专项复查。夜雪、金属高光、焊点全程接触和转子井外缘缺完整视觉评审 | [L01–L14](t07-lighting-topics.md)逐灯对照。检查移镜、换档和轮廓。没有独立实测层的朝向仍按材质实时计算 |
-| R3 / R4 · 适配与负荷 | G14、G18、G20–21、P01–07。后台争用时的软件放大、四厂错峰和 500 车仍可能超过 33.3 毫秒。冷入镜、第二块显卡和真实高 DPI 操作仍有验证缺口 | [本轮证据](#views)。复查启动、切图、交火和长局，分开报告整机与游戏进程。统计 33.3 毫秒以上帧的原因和干扰条件 |
+| R3 · 四栋动作 | G03、G06、G21、G26、E02–05。已有移镜、切档与出门连续样本。旗帜、检修门、损伤透光、跨门深度和多车重叠仍待人工确认 | 四向完好与受损各从实战堵口到解除，手选单车和编队，边缩放边读档、跳转回放。核对门内外遮挡、血条、文字、选框及只放行一次 |
+| R3 · 光影 | G22、G29、C02–08。焊弧供电与雾边复位已查。夜雪色调、屋面高光、转子井外缘、细杆遮光与焊点全程接触仍待评审 | 按[灯光清单](t07-lighting-topics.md)同机位检查三地表四时段，连续移镜、往返换档并对照开关。区分实测受光层和实时材质推算，保留漏光、截断或脱锚帧 |
+| R3 · 高负载帧时 | G18、G20–21、G27、P01–07。100% 车流和四厂错峰在部分轮次超过预算。[两组负载](t07-r3-review.md#load91)差距明显，尚未定位全部原因 | 同机同包同素材，分空闲和后台繁忙交替跑基线与候选。按帧拆分模拟、绘制、材质更新、显卡等待和呈现。每轮列 P95、P99、最慢帧与超过 33.3 ms 的次数和原因。常规目标见[游戏标准](../quality/GAME-STANDARDS.md) |
+| R3 · 软件回退 | G34。300% 在较低负载下仍有超时帧 | 固定双厂与三档倍率，分别计时逐像素着色、全屏绘制及呈现。对照完整重算，检查队色、透明边、夜间轮廓和停工复工，再按同一预算复测 |
+| R3 / R4 · 设备与首次入镜 | G14、G20。已有进程启动和首帧计时。低功耗请求仍选中同一显卡。缺第二块显卡、实际高 DPI 操作和显存峰值 | 记录实际设备和缩放比例，分开测冷启动、首次看见建筑、切图、往返变焦、解码、上传和显存。用真实滚轮摆放、选择和取消 |
+| R3 / R4 · 持续实战 | 90,000 刻覆盖连续模拟与抽帧，缺持续呈现、采矿、补兵、交战和混合存读。旧档与跨版录像只覆盖部分样本 | 正常菜单从单基地起步，持续交火时存读并跳转回放。记录实际时长、帧时、内存、堵口与放行，验证旧版兼容范围及拒绝提示 |
 | R4 · 环境 | E06。临时地貌、矿区、植被、兵车和其余建筑缺完整正式材质 | 地表小样与代表单位同场，按三地表、近远景、烟尘与灯区连续穿行核查，再扩战场规模 |
 | R5 · 建设和破坏 | E07。工作循环、静态损伤图和零散粒子尚不能表达完整装配、火势与摧毁过程 | [先做发电厂小样](t07-generator-and-environment.md)，核对取消、重建、修理、摧毁、残骸、重载与跳转 |
 | R6 · 整体 | E08。玩家画面意见与同机对比仍缺。旧评估曾记下五个单独场景的行进损失，须同条件重测。Glacier Pass 和 Delta Reach 的长局拥堵要保留实战样本 | 全部入口与同版包验收，分别评审[整局与竞品](t07-restart-roadmap.md)和[车队](modern.md) |
@@ -183,6 +195,7 @@
 
 - G17、E01。原稿作为反例保留。重发时使用[严格核对的 T01 修订副本](t07-next-rendering-and-art.md)。
 - G32。训练条与血条移至出口对侧，保留零余额、续单、转向和旧档测试。
+- [G36 出车提示](../quality/ERROR-REGISTER.md)。READY 与车辆血条避让已修，回归保留原始帧号 141 及覆盖该帧的连续 34 帧、上边界及四向放行。
 
 - G07、G15–16、G24、C01、C09、E09。显式焊点优先，避免重复发射、亮点误判和缺资残光，连续接触与缩档表现另验。
 - G18、G20、G27–28。错峰施工、初次上传和连续缩放已有修正。首帧、平均数、最慢帧与工作集分别记录。旧的“错峰未修”只描述当时版本。

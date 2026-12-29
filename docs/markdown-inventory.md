@@ -2,6 +2,8 @@
 
 2026-12-29 · [文档总目录](README.md) · [更新流程](maintenance.md) · [上次排查](documentation-audit-pr75.md)
 
+**#91 更新**　沿用 #90 整理后的 71 份 Markdown。四栋 T04 的公开结论归入[R3 复验](t07-r3-review.md#pr91)，关闭条件归入[残题表](t07-r1d-residuals.md#open)，车厂 READY 反例记为 [G36](../quality/ERROR-REGISTER.md)。实机报告、逐帧页、截图、校验明细、试玩包与工作记录按程序提交留在本机。下方数量以 #90 盘点时为准。
+
 ## 为什么主线会缺文字
 
 最初的 #90 只比对待提交的 23 个路径。被忽略的报告不会出现在普通变更列表，现有[文档检查](../tools/check_docs.py)默认读取根 README 和 docs 下的 Markdown、TXT。它不能识别哪些附件包含独有结论，也不判断当前版本应该用 T01 还是 T04。另有若干阶段沿用同一实验名称，单看标题会把建造厂单栋测量当成三栋专项。

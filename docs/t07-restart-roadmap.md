@@ -4,7 +4,7 @@
 
 **目标是在正常游玩时让整片战场看起来处于同一个环境。** 玩家最初用 [Generals 2 的 EU Faction 录像](https://www.youtube.com/watch?v=4I4YMB_Oyyw) 提出实时光影需求。观察对象包括基地全景、建筑开工、矿车和部队穿行、交火与破坏。后续 [Project Aurora 对战参考](https://www.youtube.com/watch?v=sXbtytgqhoI) 补充了施工和战场密度。录像只用于确定要观察的效果。昼夜、供电、训练和施工按本作规则执行。
 
-**当前处于 R3 四向三态评审。** R3 四栋联调已合并，当前复验四栋 T04 的完整方向与状态组合，T01 保留为历史对照。复查跨状态光照、动作与资源开销。技术测试、玩家画面评审、主线合并分别记录。超越 OpenD2K Modern 是目标，尚无同场画质结论。
+**当前处于 R3 同场评审。** 四栋 T04 已完成四向三态、三档八色的固定样本复验。下一步检查不同负载的慢帧、持续交战、动作和光影。T01 保留为历史对照。技术测试、玩家画面评审、主线合并分别记录。超越 OpenD2K Modern 是目标，尚无同场画质结论。
 
 ## 不随交稿版本改变的要求
 
@@ -31,14 +31,14 @@
 | R1-C | 发电厂、兵营、战车工厂分别接入，再与建造厂同场 | [#84](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84) 完成三栋专项，[#87](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/87) 用定稿复验。必须检查各自工况，不能只交建造厂 |
 | R1-D | 同一包检查四栋画质、动态录像、性能与体积 | 四项技术评审已有记录。保留玩家画面判断和后续性能回归，见[验证边界](t07-r1d-residuals.md) |
 | R2 | 建筑与环境统一受光，升级临时地表，加入局内开关，复查邻楼、雾边、人车与大负载 | [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入。受光回归可复查。时段光向和饱和度继续由 R3 修正 |
-| **R3** | 四栋进入同一局，四向 × 三态 × 三档 × 八色。验证摆放、损毁切换、生产操作、出入口和回退 | [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 已合并。T04 四栋四向三态已接入，实机覆盖和未完成项见[本轮结果](t07-r1d-residuals.md#views) |
+| **R3** | 四栋进入同一局，四向 × 三态 × 三档 × 八色。验证摆放、损毁切换、生产操作、出入口和回退 | [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89)、[#91](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/91) 已合并。[技术复验](t07-r3-review.md#pr91)有连续画面与同包负载对照。[整局评审和持续性能](t07-r1d-residuals.md#open)继续跟踪 |
 | R4 | 扩展真实地表、植被、矿区、旧单位和战斗受光。检查读取、上传、显存和画质分档 | 现有临时地表、轮迹、弹坑和人车受光可作起点。仍缺正式素材和持续交火、采矿、补兵并行的实战长测 |
 | R5 | [发电厂真实装配](t07-generator-and-environment.md)、损伤、修复、摧毁和遗迹演变 | 原 T07.19 的后续提案。先确认施工时序和第一组姿态。三张状态图不代表有完整过程 |
 | R6 提案 | 原 T07.20 的整局复核与竞品评审 | 三张遭遇战地图、沙盒、新旧素材混用、旧档与回放、整局性能和同机视觉对照。未通过项单列 |
 
 ## R3 实施与回归顺序
 
-1. **先核实源与运行库。** 建造厂完好、受损遮挡引用各有一处旧摘要。保留游戏侧三态重建和废墟的正确对照。按[素材核查表](t07-next-rendering-and-art.md)验证导出，确认换向未误选 0°。
+1. **先核实源与运行库。** 早期 T01 建造厂完好、受损遮挡引用各有一处旧摘要，修订副本已复验。保留游戏侧三态重建和废墟的正确对照。按[素材核查表](t07-next-rendering-and-art.md)验证导出，确认换向未误选 0°。
 2. **先双楼，再两厂。** 先在建造厂和发电厂打通方向、三态、贴图和激活条件，再接兵营左右翼、战车工厂通道和门内外遮挡。每栋核对四个方向、八色、三档及往返变焦。正向既有画面继续参与每轮回归。
 3. **验实际入口。** 正常菜单进入一局，从单基地建立供电、建造、开矿、训练。轮换缺资、断电、堵门、解除、取消、损伤、修复和摧毁。预览、放置、退出重进、存读与回放都要命中相同方向和状态。对照缺素材的普通版。
 4. **整包放行。** 记录加载命中与回退。四栋共有 1,152 个方向、状态、档位和队色组合。本轮实机按四栋同屏的 288 张截图覆盖上述组合，并核对建筑区域像素。每个组合只对应所测的时段和动作，不能据此推断每个场景都已验收。另测昼夜、动画与玩法边界。
