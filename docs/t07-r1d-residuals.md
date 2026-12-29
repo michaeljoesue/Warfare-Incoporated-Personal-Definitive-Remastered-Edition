@@ -11,7 +11,7 @@
 | [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) · main `d53d2fe1` | R2 统一环境受光、临时三地表、六页画面对照、四栋生产与性能修复已合并 | 不包含 #89 的太阳轨迹、调色及新材质预览。公开程序不附私人运行库 |
 | [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) · [fcbf63df](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/fcbf63dfeb7e6dd7451b7782ead0e0179245b533) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52231685708) | 基于上述主线的 R3 首轮。本机将该 Windows 程序与四份定稿运行库装入同一个隔离包复验 | 该轮为合并前对照。没有用 #84、#87、#88 或早期候选的成绩替代本轮结果 |
 | #89 · [9b576c1e](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/9b576c1ed0ec57dae24a004e6a6f3bbbbe1f6aa9) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52242782712) | 四向三态首次完整包，保留作出门、细影和软件耗时的修复前对照 | 不含独立复检用的 T02，不以启动标题代替实际选材质证据 |
-| #89 · [c373f9b8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c373f9b8b289a6e95d1fa9725a45554b8215af98) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52247367841) | 四栋 T01 · 本轮复查、出入口和投影修复、软件渲染复用 | 仅限该提交的解压包。后续四栋版本须独立核查 |
+| #89 · [c373f9b8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c373f9b8b289a6e95d1fa9725a45554b8215af98) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52247367841) | 四栋 T01 · 历史复查、出入口和投影修复、软件渲染复用 | 仅限该提交的解压包。后续四栋版本须独立核查 |
 | #89 · [976af999](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/976af999252949690a4df588c22790ef9c2ab52c) | 四栋 T04 接入基线，已包含备用施焊与生产灯过渡规则 | 只用同批 T04 复测，不混入旧版数字 |
 | #89 · [43cd5545](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/43cd554581b529a4f0afd6fc49b427883461db22) · [云端](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52498277729) | 软件分实例着色、地基复用、机械部件更新范围与复验脚本修正 | 五张年龄帧暴露暂停下旧烟气残留，留作反例 |
 | [#89 合并](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c486cf1777bac4d150af218c1c95b5bf3486e39f) · [429265fe](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/429265fe19ab8b4b80700759a08a361b19e0200f) · [云端](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52501612716) | 同刻重绘覆盖旧发射源，保留真实跨刻尾迹 | 已合入主线，按下方同版实测判断 |
@@ -39,7 +39,7 @@
 
 本轮按 [D17](../quality/DECISIONS.md) 固定四栋 T04。四份正向完好态和 44 个附加视图共 321,128,716 字节。旧版数字保留在下方独立小节。
 
-**429265fe 解压版**　836.47 MiB，1,852 个文件逐一校验，其中 1,835 项素材与 T04 接入版一致。实际标题为 R3、四个 T04 及 4 directions / 3 states。设置中的入口为 FOUR。单厂、原版、默认和四栋分别启停。下表只对应此包。
+**429265fe 解压版**　836.47 MiB，1,852 个文件逐一校验，其中 1,835 项素材与 T04 接入版一致。实际标题为 R3、四个 T04 及 4 directions / 3 states。设置中的入口为 FOUR。单厂、原版、默认和四栋分别启停。下表只对应此包。逐场 P95 和超时帧对照见[R3 完整测量表](t07-r3-review.md)。
 
 | 范围 | 结果和边界 |
 | --- | --- |

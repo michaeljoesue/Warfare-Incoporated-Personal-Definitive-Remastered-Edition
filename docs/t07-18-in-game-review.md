@@ -1,5 +1,7 @@
 # T07.15–T07.18 · T01 双楼实机验收报告
 
+> 后续焊弧按实际挂点、资金和供电分别检查，见[四栋 T04 两个焊段的对照](t07-r3-review.md)。
+
 2026-12-25　·　Windows x64　·　[PR #75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 已合并　·　验收程序 `c7f9f322`　·　主线 `6b2ebe5`
 
 **历史基线 · #75。** 使用 T01，未导入 T02。两个提交的文件树相同。[合并后的三组检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51720643258)均通过。双楼实测使用本机离线包，公开下载的程序不含私人素材。 本页数值限 T01。后续四栋使用[另一组样件和测试条件](t07-r1d-residuals.md)。

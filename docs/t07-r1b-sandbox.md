@@ -1,6 +1,6 @@
 # T07 重启 · R1-B 建造厂实机对照
 
-> #83 已合并。此处保留 T69 两种对照入口，后续采用[混合光照](t07-r1c-hybrid.md)。
+> #83 已合并。此处保留 T69 两种对照入口，后续采用[混合光照](t07-r1c-hybrid.md)。　·　同一场景换四份样件后的包体与帧时见[四栋评审](t07-r1d-review.md)。
 
 2026-12-27 · [重启路线](t07-restart-roadmap.md) · [R1-A 转换](t07-r1a-converter.md) · [R0 输入锁](t07-r0-refresh.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端构建](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52104555629)
 

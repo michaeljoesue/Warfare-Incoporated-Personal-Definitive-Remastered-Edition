@@ -1,6 +1,6 @@
 # T07.3–7.6 引擎验收记录
 
-> 引擎测试 · #74。此时使用合成数据，原版双楼首次接入的结果见[T01 初评](t07-t01-in-game-review.md)。
+> 引擎测试 · #74。此时使用合成数据，原版双楼首次接入的结果见[T01 初评](t07-t01-in-game-review.md)。　·　[此前的接口与四向游戏验证](t07-0-2-acceptance.md)说明哪些输入只用合成样件测过。
 
 2026-12-25 · [PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) · [c3110cd5](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c3110cd5f4aaf5652a8b2488f489ee5542a1759a) · [云端验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51644364001)
 

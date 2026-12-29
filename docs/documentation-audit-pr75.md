@@ -1,5 +1,7 @@
 # 从立项到 T07.18 的文档排查
 
+> 本页保留当时的盘点口径。[#90 全库复查](markdown-inventory.md)扩大到项目规则、忽略目录和本地分支，并补入后续四栋记录。
+
 核查日期为 2026-12-25。基准为 [#75](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/75) 合并后的 [main 6b2ebe5](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/6b2ebe5c33bf8365b4e63aee33dd2be1b5620456)。**以下数字是整理前的快照**。原始排查发生在 #75 合并后、公开文档整理前。下文的本机差异和行号均指当时的文件。处理结果见文末。
 
 > 此页保留 #75 时的排查结果。表内行号指向原提交。现在按[维护流程](maintenance.md)核对[主线目录](README.md)与[历史档案](archive/README.md)。

@@ -78,3 +78,9 @@ PR #89 接入同批四栋的四向、完好、受损和废墟视图。建造厂�
 **同版复查**　[429265fe](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/429265fe19ab8b4b80700759a08a361b19e0200f) 修正暂停编辑导致的旧损伤挂点残留。原来在同一模拟刻先受损后复原，会将已撤销的烟气和火花带到后续画面。独立场景与完整矩阵从 5 张年龄帧不同变为共同 97 张相同。正向检查另证实真实跨刻的短尾迹不会被暂停抹掉。四栋 T04 的出入口、方向、色彩、焊弧与余下负荷问题见[实测表](t07-r1d-residuals.md#views)。
 
 **2026-12-29 合并**　[#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 已合入 [main 的 c486cf17](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c486cf1777bac4d150af218c1c95b5bf3486e39f)。合并树与通过[三项云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52501612716)的 429265fe 一致。原写实路线的重复页面已归入[现行路线](t07-restart-roadmap.md)和[建设方案](t07-generator-and-environment.md)。正式地表、连续建设损毁仍待后续。四厂、混合车流、软件放大与视觉评审继续跟踪。私人运行素材不随仓库发布。
+
+## 2026-12-29 · 全库 Markdown 回查
+
+[#90](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/90) 补入[兵营交付](barracks-dispatch.md)、[T07 初次接口和出口](t07-0-2-acceptance.md)、[三栋专项](t07-r1c-specialists.md)、[同场及定稿复查](t07-r1d-review.md)、[环境与车队](t07-r2-review.md)和[T04 帧时](t07-r3-review.md)。修正存档版本、转换示例和本机交接停在 #84 的问题。旧路线图保留查阅入口。
+
+本轮只更新文字。复查依据为 G03、G18–19、G33–35 和主线 #89。保留旧版数据、当前未通过的样本及玩家待评项。原始附件与公开结论的去向见[文档核对表](markdown-inventory.md)。

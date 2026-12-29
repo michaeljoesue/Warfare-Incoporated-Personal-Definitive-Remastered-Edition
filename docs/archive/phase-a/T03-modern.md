@@ -1,6 +1,6 @@
 # T03.34 评审报告 · 通用地面寻路与同屏负载
 
-> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/T03-modern.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)
+> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/T03-modern.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)　·　[实战堵车和同场比较的区别](../../opend2k-comparison.md)
 
 **2026-12-17，作者确认 T03.34 通过阶段验收，T03 已收尾。** [开发日志](T03-devlog.md)记录 8 项遗留课题和复验条件。
 

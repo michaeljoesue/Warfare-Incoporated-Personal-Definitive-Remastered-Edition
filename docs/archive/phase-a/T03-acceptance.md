@@ -1,6 +1,6 @@
 # T03 移动与指令验收
 
-> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/T03-acceptance.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)
+> **历史档案 · 2026-12-18**　[原始版本](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/475507a4e41d9093a253e2a4e57834bd5a03d3da/docs/phase-a/T03-acceptance.md)　·　[档案索引](../README.md)　·　[现行总表](../../roadmap.md)　·　[后续山口与基地死角回归](../../devlog-skirmish.md)
 
 **T03 已于 2026-12-17 以 T03.34 验收收尾。** 见[最终标准与测量结果](T03-modern.md)及[开发日志](T03-devlog.md)。下文保留 T03.30 回归步骤。
 

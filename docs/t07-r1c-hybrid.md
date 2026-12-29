@@ -1,6 +1,6 @@
 # T07 重启 · R1-B 混合光照首轮实测
 
-> 建造厂 T69 首轮，旧命令保留 R1-C 名称。新分期见[路线图](t07-restart-roadmap.md#stages)。
+> 建造厂 T69 首轮，旧命令保留 R1-C 名称。新分期见[路线图](t07-restart-roadmap.md#stages)。　·　[R3 跨工况复验](t07-r3-review.md)进一步分开断电、缺资和同刻重画。
 
 2026-12-27　[残课题总表](t07-r1c-residuals.md) · [R1-B 对照](t07-r1b-sandbox.md) · [路线图](t07-restart-roadmap.md) · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [云端验证](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52110003233)
 

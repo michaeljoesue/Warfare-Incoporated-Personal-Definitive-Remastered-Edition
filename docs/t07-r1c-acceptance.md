@@ -1,6 +1,6 @@
 # T07 重启 R1-B 建造厂混合光照验收
 
-> 建造厂 T71 第三轮，沿用 #83 的 R1-C 试验编号。四栋和多厂后续复测见[#84 实机记录](t07-r1d-residuals.md)。
+> 建造厂 T71 第三轮，沿用 #83 的 R1-C 试验编号。四栋和多厂后续复测见[#84 实机记录](t07-r1d-residuals.md)。　·　[另三栋的独立专项](t07-r1c-specialists.md)覆盖转子、双门出兵和车厂放行。
 
 2026-12-27 · Windows x64 · [PR #83](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/83) · [394279de 云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52118348380)
 

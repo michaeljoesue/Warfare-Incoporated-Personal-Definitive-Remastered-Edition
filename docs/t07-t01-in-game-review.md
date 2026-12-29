@@ -1,6 +1,6 @@
 # T07 实机评审 · Generator 与 Construction Yard
 
-> 双楼初评 · #74 合并前。这里记录最初暴露的问题，后续复测见[T07.14](t07-14-in-game-review.md)和[T07.18](t07-18-in-game-review.md)。
+> 双楼初评 · #74 合并前。这里记录最初暴露的问题，后续复测见[T07.14](t07-14-in-game-review.md)和[T07.18](t07-18-in-game-review.md)。　·　四栋同名 T01 另见[定稿复查](t07-r1d-review.md)，当前版本见[素材核查](t07-next-rendering-and-art.md)。
 
 2026-12-25　·　[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74)　·　[c5169c79](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c5169c7941c2e2438e46e05f28c4a6a0baacf77e)　·　[云端测试](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/51701232978)
 

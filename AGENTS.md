@@ -13,3 +13,5 @@
 
 
 本地工具见[开发工具说明](docs/relight-tools.md)。仅提交通用代码、合成反例和公开结论。保留本机校准、原始证据、素材、存档与录像。游戏仅在云端编译。
+
+[文档去向与公开边界](docs/markdown-inventory.md) · [四栋分版记录](docs/ACME-T07-AUDIT.md)
