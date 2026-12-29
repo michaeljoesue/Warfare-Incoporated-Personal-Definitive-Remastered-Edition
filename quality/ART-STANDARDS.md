@@ -1,6 +1,6 @@
 # 建筑素材制作与视觉验收标准
 
-先读 [确认决定](DECISIONS.md) 和当前综合检视页 ACME-4-Review.html。按页内明确引用版本核对各栋 T07.html、Master/Placement.json、Master/Relight/Index.json、灯光和动作时钟。校准时分别读取主体与受光层尺寸，禁止按旧目录或通用画布猜测。旧版工作流只作历史证据，未经用户同意不得以其他制作流程替代本地流。
+先读 [确认决定](DECISIONS.md) 和当前综合检视页 ACME-4-Review.html。按页内明确引用版本核对每栋的 `T07.html` 说明、`Review.html`、`Compare.html` 和 `Material.html` 检视，检查 `Master/Placement.json`、`Master/Relight/Index.json`、灯光和动作时钟。按[交接清单](../docs/t07-next-rendering-and-art.md)分开记录导出与游戏命中。校准时分别读取主体与受光层尺寸，禁止按旧目录或通用画布猜测。旧版工作流只作历史证据，未经用户同意不得以其他制作流程替代本地流。
 
 ## 从源头到输出
 

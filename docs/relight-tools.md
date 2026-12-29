@@ -1,6 +1,6 @@
 # 四栋建筑的转换和回归工具
 
-[开发目录](README.md) · [R1-D 复验条件](t07-r1d-residuals.md) · [工作顺序](../quality/PROJECT-RULES.md) · [回归清单](../quality/REGRESSION-CHECKLIST.md) · [错误档案](../quality/ERROR-REGISTER.md)
+[开发目录](README.md) · [四栋复验条件](t07-r1d-residuals.md) · [工作顺序](../quality/PROJECT-RULES.md) · [回归清单](../quality/REGRESSION-CHECKLIST.md) · [错误档案](../quality/ERROR-REGISTER.md)
 
 本仓库提供版本检查、转换、独立读回、合成测试和实机评审脚本。新检出可以直接用合成输入核对算法。制作真实样件还需要相应版本的本机母版和测量数据。只玩公开游戏无需安装这些工具。
 
@@ -23,16 +23,16 @@ python -B tools/r1a/test_calibration.py
 |---|---|
 | 核对四栋来源和清单 | [audit_masters.py](../quality/audit_masters.py) 只检查 EXR 头。用 [lock_r0.py](../quality/lock_r0.py) 建立 R0 锁时还需实际解码。 |
 | 转换建造厂 | [convert.py](../tools/r1a/convert.py) 支持 T69、T71 和定稿 T01 的正向完好样件。用 [verify.py](../tools/r1a/verify.py) 独立读回，使用 [test_bundle.py](../tools/r1a/test_bundle.py) 检查缺层、损坏及错版。 |
-| 转换发电厂、兵营和车厂 | [sites.py](../tools/r1a/sites.py) 读取与 R1-D 匹配的四栋版本和门位。输出三份独立样件及清单，保留实际运行库。 |
+| 转换发电厂、兵营和车厂 | [sites.py](../tools/r1a/sites.py) 读取与当前输入锁匹配的四栋版本和门位。输出三份独立样件及清单，保留实际运行库。 |
 | 重现原检查 | [R0](../tools/Review-R0.ps1)、[建造厂](../tools/r1a/Review-R1B.ps1)、[四栋](../tools/r1a/Review-Sites.ps1) 需要 PowerShell 7.2 以上、云端生成的 Windows 程序和对应本机运行库。风扇图像复查另需 Node、Playwright、Edge 和校准区域。 |
 
 在实际执行解码的 Python 环境中安装 `OpenEXR==3.3.5` 或使用已有兼容的 3.3 版本。已有独立依赖目录时，可在当前进程的 `PYTHONPATH` 中显式指定。素材根目录由调用者传入。按当前综合检视页锁定版本，不遍历备份目录。先把锁文件写到独立的本机目录，所有输出放在母版目录之外。
 
-以下示例对应 #84。复查定稿时，两条版本命令都改用 `T01 T01 T01 T01`，先核对综合检视页，再单独保存新的输入锁与校准表。旧 T07.18 的双楼 T01 不适用。变量 `ACME_STRUCTURES` 指向指定素材根目录，`R0_LOCK` 指向已校验的 R0 JSON 文件，`RELIGHT_OUT` 指向独立且已存在的本机工作目录。输出子目录必须是新的。
+以下示例对应 #87 起的四栋定稿。先核对综合检视页，单独保存该批次的输入锁与校准表。只有复查 #84 的历史包才按当时的 `T71 T69 T65 T34` 顺序指定版本。旧 T07.18 的双楼 T01 不适用。变量 `ACME_STRUCTURES` 指向指定素材根目录，`R0_LOCK` 指向已校验的 R0 JSON 文件，`RELIGHT_OUT` 指向独立且已存在的本机工作目录。输出子目录必须是新的。
 
 ```powershell
-python -B quality/audit_masters.py "$env:ACME_STRUCTURES" T71 T69 T65 T34 --sha
-python -B quality/lock_r0.py "$env:ACME_STRUCTURES" T71 T69 T65 T34 --compare "$env:R0_LOCK"
+python -B quality/audit_masters.py "$env:ACME_STRUCTURES" T01 T01 T01 T01 --sha
+python -B quality/lock_r0.py "$env:ACME_STRUCTURES" T01 T01 T01 T01 --compare "$env:R0_LOCK"
 python -B tools/r1a/convert.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/yard"
 python -B tools/r1a/verify.py "$env:RELIGHT_OUT/yard" --lock "$env:R0_LOCK"
 python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/sites"
@@ -42,7 +42,7 @@ python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT
 
 ## 本机校准表
 
-默认读取仓库下的 `quality/relight.local.json`。环境变量 `WI_RELIGHT_PROFILE` 可指定另一份受信任的 JSON 文件。两者均按数据读取。更换电脑时从自己的备份恢复该文件，或依据对应版本重新测量。不要用待验文件的即时摘要替代事先核准的基准。缺少配置时，依赖该项的工具会报错，普通读回和合成测试仍可运行。
+先核对校准表的来源、生产号、输入摘要和锚点。默认位置可能还留着旧实验数据。工具默认读取仓库下的 `quality/relight.local.json`。环境变量 `WI_RELIGHT_PROFILE` 可指定另一份受信任的 JSON 文件。两者均按数据读取。更换电脑时从自己的备份恢复该文件，或依据对应版本重新测量。不要用待验文件的即时摘要替代事先核准的基准。缺少配置时，依赖该项的工具会报错，普通读回和合成测试仍可运行。
 
 | 字段 | 含义 |
 |---|---|
@@ -53,12 +53,38 @@ python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT
 | `openings` | 以完整版本名为键。每项含清单摘要 `inventory` 及三维点列表 `thresholds`。兵营另含 `dorm`，按近、远两翼给出 Y 向上的两组点。车厂按源世界坐标给出一个门槛点。版本、摘要、数量和坐标都必须匹配。 |
 | `fanRegions` | 按楼型配置 `pivot`、`span`、`centers`、`radial` 和 `wall`。以原始锚点及世界跨度检查构图，以 1024 检视图测量转子中心、内外半径和墙面矩形。只重用已确认相同构图。 |
 
-### R2 合并前的复查入口
+## R2 与 R3的复查入口
 
-- 建造厂定稿 T01 转换先检查输入清单，再由 [proxy_table.py](../tools/r1a/proxy_table.py) 核对 Normal、Damaged、Ruin。源网格编号和遮挡网格编号分开记录，检查父子关系、轨道、动画目标和变换。新映射写入转换目录的 `game-node-map.json`，母版保持原样。映射有效不表示游戏已接入受损态或废墟。
+- 建造厂定稿 T01 转换先检查输入清单，再由 [proxy_table.py](../tools/r1a/proxy_table.py) 核对 Normal、Damaged、Ruin。源网格编号和遮挡网格编号分开记录，检查父子关系、轨道、动画目标和变换。新映射写入转换目录的 `game-node-map.json`，母版保持原样。游戏路径核对与[源文件严格检查](t07-next-rendering-and-art.md)必须分别记录。源引用不一致时不得把三态映射重建记成母版已修或三态已经入场。
 - 使用同一整包运行 `wi_front.exe --r1c-sites-gpu`。先清空 `WI_R2_TRAFFIC`，检查两厂各五个出门存读点、三档四栋帧时和第一张图的绘制、读回、编码。再分别设置为 240 和 4500，通过同一入口复测四栋与 500 车。每档前 24 帧只预热。记录实际可见数量、移动次数、绘制与包含模拟的耗时。测完清除环境变量。
 - Windows GPU 默认按已呈现的帧复用材质上传缓冲。同一提交、同一场景，将 `WI_R2_STANDARD_UPLOAD` 设为 1 重跑四栋及 `--r1c-gpu`，比较同名 PNG 解码像素。清除变量恢复默认。软件、无法获取对应纹理或仍在同批绘制的资源走 SDL 更新路径。计时不含抓图和保存。
-- 使用 [compare_uploads.py](../tools/r1a/compare_uploads.py) 对照两轮 Film 和两轮建造厂 GPU 输出。四个参数依次为常规 Film、标准上传 Film、常规建造厂、标准上传建造厂的单轮目录。四份记录须来自同一可执行文件，包含完整变焦与工作臂序列。
+- 使用 [compare_uploads.py](../tools/r1a/compare_uploads.py) 对照两轮 Film 和两轮建造厂 GPU 输出。四个参数依次为常规 Film、标准上传 Film、常规建造厂、标准上传建造厂的单轮目录。四份记录须来自同一可执行文件，包含完整变焦与工作臂序列。R2 合并前的参考值为 285 + 276 张，R3 首轮为 285 + 288 张，多出的 12 张覆盖施工时段。张数只用来排查漏项，同名像素仍要逐一比较。
+
+## R3 追加视图
+
+本轮沿用四份 T01，对照页为 `ACME-4-Review-T01.html`，摘要须与原始锁一致。当前综合页指向其他复检版时，不要直接用它覆盖旧锁。原四份主包保持不变。
+
+```powershell
+python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/views" --review ACME-4-Review-T01.html
+```
+
+复查对应的清单摘要与加载器登记，复制运行库和 `catalog.txt` 至独立包的 `assets/r1b/views`，重建游戏素材清单。转换器额外输出的映射留在交接目录。完整视图库使用四栋正向样件外的 44 份真实视角。缺组兼容与部分文件损坏必须分开测。附加视角的建造厂按各自实测灯位和动态表面计算局部光，不复用 0° 的单灯贴片。
+
+运行四栋实测脚本时，`WI_R3_MATRIX=1` 启用三态四向和三档，附加 `WI_R3_PALETTE=1` 展开八色。`WI_R3_DOORS=1` 复查两厂四向完好与受损状态的堵口、放行、跨门与关门。测试结束清除变量。
+
+### T01 引用修订与复查
+
+[重发工具](../tools/r1a/reissue.py)依次接收建造厂 T01 原目录、已核准的原清单摘要和未占用的新目录。只向外部新目录写入经核验的文件。复查母版源摘要、三态导出映射和 12 组游戏运行数据时分开记录，保留未修改原件作为反例。新副本有自己的清单，不能覆盖原始校准表。
+
+下表是测试启动变量，在本次程序的相应检查入口使用，结束后移除。不要将这些变量写入系统全局设置。
+
+| 变量 | 入口与目的 |
+| --- | --- |
+| `WI_R3_AUDIT=1` | 四栋实机检查。四向完好和受损的两段焊弧、停资、时段、修理和移动雾界 |
+| `WI_R3_REFERENCE_CPU=1` | 软件路径关闭地表及材质复用。用相同运行包与正常软件路径做帧内容和计时对照 |
+| `WI_R3_ADAPTER=1`、`WI_R3_LOW_POWER=1` | 前者记录硬件实际设备，后者额外请求低功耗。必须用设备名称确认是否切换成功 |
+| `WI_R2_TRAFFIC=4500` | 四栋生产和 500 车，100% 和 150% 各 4,500 帧，每档去除 24 帧预热后计时 |
+| 再加 `WI_R3_LONG=1` | 改为 100% 推进 90,000 个模拟刻，每 75 刻抽一帧。只验持续状态、缓存和内存，帧时用上一行单独测量 |
 
 ## 实机复查
 
