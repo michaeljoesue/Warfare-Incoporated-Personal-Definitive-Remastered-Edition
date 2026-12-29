@@ -364,12 +364,13 @@ struct Stamp {
     // A 1024² tier needs 20 bits. Preserve full precision for Z and
     // the authored normal while sharing the index word with the finish.
     struct Pixel {
-        unsigned index:20,material:12;
+        unsigned x:10,y:10,material:12;
         float z;
         SDL_Color normal;
     };
     static_assert(sizeof(Pixel)==12);
     std::array<vector<Pixel>,9> parts;
+    YardSample::Changes bounds{};
     struct Shadow { Uint16 cell; Uint8 vertex,face; };
     vector<Shadow> shadow;
     bool ready=false,declined=false;
@@ -827,7 +828,7 @@ struct YardSample::Data {
                         auto& pixels=save->parts[band];
                         if (location<0) {
                             location=int(pixels.size());
-                            pixels.push_back({unsigned(cell),0,z,{}});
+                            pixels.push_back({unsigned(x),unsigned(y),0,z,{}});
                         } else if (z>=pixels[location].z) return;
                         auto& dst=pixels[location];
                         dst.z=z;dst.material=material[t.i];
@@ -877,7 +878,13 @@ struct YardSample::Data {
             if (stamp.declined) {paint(part,nullptr);return;}
             if (!stamp.ready) {
                 paint(part,&stamp);
-                for (auto& band:stamp.parts) for (const auto& px:band) seen[px.index]=-1;
+                // Accumulate once, before any per-instance depth rejection.
+                // The union may include occluded pixels. Restoring them from
+                // the immutable shell is safe and covers later disocclusion.
+                for (const auto& band:stamp.parts) for (const auto& px:band) {
+                    seen[px.y*n+px.x]=-1;
+                    expand(stamp.bounds[3*px.y/n],px.x,px.y);
+                }
                 for (auto& band:stamp.parts) band.shrink_to_fit();
                 stamp.shadow.shrink_to_fit();
                 // Cap retained CPU geometry separately from the live textures.
@@ -894,12 +901,16 @@ struct YardSample::Data {
                 auto& h=heights[column.cell];
                 h=std::max(h,solidCasters?column.face:column.vertex);
             }
+            for (std::size_t j=0;j<dirty.size();++j) if (const auto& b=stamp.bounds[j];b.w) {
+                expand(dirty[j],b.x,b.y);
+                expand(dirty[j],b.x+b.w-1,b.y+b.h-1);
+            }
             for (const auto& band:stamp.parts) for (const auto& px:band) {
-                auto& z=depth[px.index];
+                const int row=px.y*n;
+                auto& z=depth[row+px.x];
                 if (px.z>=z) continue;
                 z=px.z;
-                const int cell=int(px.index),y=cell/n,i=cell+y*n;
-                mark(cell-y*n,y);
+                const int i=2*row+px.x;
                 const auto& mat=finishes[px.material];
                 f.atlas[i]=mat.paint;
                 f.atlas[i+n]=px.normal;

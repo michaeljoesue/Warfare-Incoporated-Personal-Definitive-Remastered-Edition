@@ -223,10 +223,9 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
     return {film(rgb[0]),film(rgb[1]),film(rgb[2]),p->a};
 }
 }
-// Software-only. Reuse the last result in a recycled pose slot only when
-// all four planes and the exact illumination of this run agree. The SDL
-// write-only texture cannot serve as history. Keep history in CPU memory
-// in place of the GPU atlas allocation. Never reuse across LOD blends.
+// History belongs to the receiver, not to the recycled pose texture. Two
+// different teams may share that texture even within one frame. The SDL
+// streaming texture itself is write-only. Do not reuse across LOD blends.
 struct SurfaceFrame::LitRows {
     LightArgs prior{};
     std::vector<SDL_Color> source,pixels;
@@ -237,7 +236,19 @@ struct SurfaceFrame::LitRows {
         std::memset(a.lamps,0,sizeof(a.lamps));
         std::memset(a.radiance,0,sizeof(a.radiance));
         std::memset(a.micro,0,sizeof(a.micro));
+        std::memset(a.shade,0,sizeof(a.shade));
         return a;
+    }
+    // shade() bilinearly samples the receiver in normalized canvas space.
+    // Compare its entire tap rectangle, including a conservative border for
+    // projection rounding. A changing hook need not invalidate the roof.
+    bool sameShadow(const LightArgs& now,int x,int y,int side,int n) const {
+        const int cells=now.team[3]>1.5f?32:16;
+        const int left=std::max(0,x*cells/n-1),top=std::max(0,y*cells/n-1);
+        const int end=std::min(cells,(x+side)*cells/n+2),bottom=std::min(cells,(y+side)*cells/n+2);
+        for (int j=top;j<bottom;++j) for (int i=left;i<end;++i)
+            if (now.attenuation(i,j)!=prior.attenuation(i,j)) return false;
+        return true;
     }
     bool sameBin(const LightArgs& now,const LightList& list,int index) const {
         const auto& prev=lights[index];
@@ -423,7 +434,8 @@ bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
     }
     return silhouette && (!gpu || image);
 }
-bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity,const SurfaceFrame* lower) {
+bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity,const SurfaceFrame* lower,
+                        std::shared_ptr<LitRows>* history) {
     if (!prepare(r,gpu)) return false;
     const int w=rect.w,h=rect.h;
     const SDL_FRect region=window(dst);
@@ -471,9 +483,8 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
             list.ids[list.count++]=i;
         }
     }
-    const bool reuse=recycledShell && !lower && !image && n<=512 && !SDL_getenv("WI_R3_REFERENCE_CPU");
-    if (reuse && !litRows) litRows=std::make_shared<LitRows>();
-    auto* saved=reuse?litRows.get():nullptr;
+    if (history && !*history) *history=std::make_shared<LitRows>();
+    auto* saved=history?history->get():nullptr;
     std::vector<Uint8> clean;
     Uint32 changed=0;
     if (saved) {
@@ -481,7 +492,12 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
         if (saved->source.size()==atlas.size() && saved->lights.size()==bins.size() &&
             !std::memcmp(&previous,&current,sizeof(current))) {
             clean.resize(bins.size());
-            for (int j=0;j<int(clean.size());++j) clean[j]=saved->sameBin(args,bins[j],j);
+            const bool shadows=args.team[3]>0 &&
+                std::memcmp(saved->prior.shade,args.shade,sizeof(args.shade))!=0;
+            for (int j=0;j<int(clean.size());++j) {
+                clean[j]=saved->sameBin(args,bins[j],j) &&
+                    (!shadows || saved->sameShadow(args,rect.x+(j%nx)*block,rect.y+(j/nx)*block,block,n));
+            }
             for (int k=0;k<32;++k) if (saved->prior.gates[k]!=args.gates[k]) changed|=1u<<k;
         }
         saved->pixels.resize(w*h);

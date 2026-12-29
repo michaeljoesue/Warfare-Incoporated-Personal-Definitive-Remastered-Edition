@@ -148,12 +148,55 @@ struct Relight::Scene {
     std::vector<Door> doors;
     std::vector<space::Site> sites;
     std::map<int,std::size_t> indices;
+    // Only the soil field is static. Keep exactly the inputs of imprint(),
+    // never its lighting, visibility, sun projection or moving intervals.
+    struct Footing {
+        float x,y,halfW,halfH,fade;
+        bool solid;
+        std::vector<SDL_FPoint> edge;
+        bool matches(const space::Site& s) const {
+            return x==s.anchorX && y==s.anchorY && halfW==s.halfW && halfH==s.halfH &&
+                fade==s.fade && solid==!s.columns.empty() && edge.size()==s.edge.size() &&
+                std::equal(edge.begin(),edge.end(),s.edge.begin(),
+                    [](SDL_FPoint a,SDL_FPoint b){return a.x==b.x && a.y==b.y;});
+        }
+    };
+    std::vector<Footing> footprints;
+    std::array<int,4> soilRegion{};
     std::vector<space::Edge> edges;
+    void soil(int x,int y,int w,int h) {
+        const std::array<int,4> region{x,y,w,h};
+        if (region==soilRegion && footprints.size()==sites.size() &&
+            !SDL_getenv("WI_R3_REFERENCE_CAST") &&
+            std::equal(footprints.begin(),footprints.end(),sites.begin(),
+                [](const Footing& f,const space::Site& s){return f.matches(s);})) return;
+        edges.assign(w*h,{});
+        footprints.clear();
+        for (const auto& s:sites) {
+            space::imprint(s,edges,x,y,w,h);
+            footprints.push_back({s.anchorX,s.anchorY,s.halfW,s.halfH,s.fade,!s.columns.empty(),s.edge});
+        }
+        soilRegion=region;
+    }
     space::SunMap projection;
     Counts stats{};
     bool surveying=false;
     struct Layers { std::vector<Materials::Frame> body,front; };
     std::map<int,Layers> pending;
+    // Six native 512-square histories at most (~31 MiB). The immutable
+    // material and lighting comparisons still run on every hit, including
+    // after load/seek, even if a different actor inherits the same id.
+    struct ReceiverHistory { int id; std::shared_ptr<SurfaceFrame::LitRows> rows; };
+    std::list<ReceiverHistory> software;
+    std::shared_ptr<SurfaceFrame::LitRows>* history(int id) {
+        auto it=std::find_if(software.begin(),software.end(),[&](const auto& entry){return entry.id==id;});
+        if (it!=software.end()) software.splice(software.begin(),software,it);
+        else {
+            software.push_front({id,{}});
+            if (software.size()>6) software.pop_back();
+        }
+        return &software.front().rows;
+    }
     std::size_t held=0;
     std::unordered_set<const SurfaceFrame*> pinned;
     struct Source { SurfaceFrame::Emitter fx; int owner,born; unsigned seed; int stop=0; };
@@ -426,11 +469,10 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
     const int l=int(left),t0=int(top);
     const bool longShadows=v.lighting7.mode==LightMode::shadows && sun.power>0;
     if (!sites.empty()) {
-        edges.assign(w*h,{});
-        if (longShadows) projection.reset(l,t0,w,h,sun);
-        for (const auto& s:sites) {
-            space::imprint(s,edges,l,t0,w,h);
-            if (longShadows) projection.project(s);
+        soil(l,t0,w,h);
+        if (longShadows) {
+            projection.reset(l,t0,w,h,sun);
+            for (const auto& s:sites) projection.project(s);
         }
         const auto tint=space::dustColor(v.biome);
         for (int j=0;j<h;++j) for (int i=0;i<w;++i) {
@@ -1437,7 +1479,10 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 scene->stats.uploadNS+=SDL_GetTicksNS()-started;
             }
             const auto before=layer->pairBytes;
-            ok=layer->draw(r,dest,args,bound,opacity,lower.get());
+            const bool keep=!bound && !preview && !ruin && !lower && layer->recycledShell &&
+                !layer->image && layer->n<=512 && layer->rect.w==layer->n && layer->rect.h==layer->n &&
+                !SDL_getenv("WI_R3_REFERENCE_CPU");
+            ok=layer->draw(r,dest,args,bound,opacity,lower.get(),keep?scene->history(a.id):nullptr);
             if (lower && !modern && !special) bank.accountPair(layer,before);
         }
         catch (const std::runtime_error&) { ++scene->bank.errors; }

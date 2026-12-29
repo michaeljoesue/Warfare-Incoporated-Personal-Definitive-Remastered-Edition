@@ -907,6 +907,18 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                     const auto held=snapshot("held-"+suffix+std::to_string(n));
                     check(!held.arcs && held.rotor==c.rotor,"unfunded arc");
                     w.team[0].credits=credits;
+                    // The welder has backup power. Loss of funding must still
+                    // quench the arc, even when the primary grid is also down.
+                    const auto funded=std::make_unique<b::World>(w);
+                    demand();
+                    const auto cut=snapshot("weld-cut-"+suffix+std::to_string(n));
+                    check(cut.arcs==1 && cut.explicitArcs==1 && !cut.entrance &&
+                          cut.work==n && cut.rotor==c.rotor,"backup welder");
+                    w.team[0].credits=0;
+                    const auto both=snapshot("weld-held-cut-"+suffix+std::to_string(n));
+                    check(!both.arcs && !both.explicitArcs && both.rotor==c.rotor,
+                          "unfunded backup welder");
+                    w=*funded;
                 }
                 if (n==447) for (int slot=0;slot<4;++slot) {
                     w.light={slot,0};
@@ -933,6 +945,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         }
         restore();
         std::printf("R3 seams=64 times=32 fog=16 repaired=8\n");
+        std::printf("R3 welder backup=16 unfunded_backup=16 OK\n");
     }
     for (int n:{2,18,27,60,76,120}) {
         const double t=n/4.8;

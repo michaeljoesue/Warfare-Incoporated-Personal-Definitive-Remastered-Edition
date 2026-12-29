@@ -66,7 +66,6 @@ struct SurfaceFrame {
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software,pair;
     struct LitRows;
-    std::shared_ptr<LitRows> litRows;
     bool recycledShell=false;
     std::string mate;
     std::size_t pairBytes=0;
@@ -79,7 +78,8 @@ struct SurfaceFrame {
     bool read(const std::filesystem::path&);
     bool parse(std::istream&,std::uintmax_t,bool bank);
     bool prepare(SDL_Renderer*,bool gpu);
-    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity,const SurfaceFrame* lower=nullptr);
+    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity,const SurfaceFrame* lower=nullptr,
+              std::shared_ptr<LitRows>* history=nullptr);
 };
 struct Materials {
     using Frame=std::shared_ptr<SurfaceFrame>;

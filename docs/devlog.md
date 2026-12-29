@@ -8,6 +8,12 @@
 | [遭遇战与回放](devlog-skirmish.md) | 大厅、出兵、地图、交通、操作、读档和回放 |
 | [首轮 T07](devlog-t07.md) | #73–#77、双楼与光效方案 |
 
+## 2026-12-29 · R3 四栋 T04 与建造厂负荷复查
+
+草稿 #89 接入同批四栋的四向、完好、受损和废墟视图。建造厂施工时焊弧有备用电源，停电关闭常规入口灯，缺资停工立即熄弧。两段焊接都增加了四向、两种在役状态下的断电和同时缺资检查。复验脚本从装载记录和数据校验值识别实际版本。
+
+软件绘制按建筑分别保存最近的着色结果，核对材质、受光、灯具与局部遮蔽后复用。地基只复用未变的土层，太阳、运动投影和可见性仍逐帧更新。机械部件复用更新范围，保留深度判定。仅限渲染与复验，不改生产、经济、寻路和回放规则。实机表现须在同一解压包核查，公开构建不附私人素材。
+
 ## 2026-12-28 · R2 合并与 R3 首轮
 
 [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入 [main 的 d53d2fe1](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/d53d2fe1a28845b666b211bc207e91e857de05d8)。合入树与通过云端检查的分支一致。下方 R2 结果仅作基线。
