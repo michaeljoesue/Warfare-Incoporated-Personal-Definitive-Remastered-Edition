@@ -22,17 +22,17 @@ python -B tools/r1a/test_calibration.py
 | 需要做的事 | 工具与额外输入 |
 |---|---|
 | 核对四栋来源和清单 | [audit_masters.py](../quality/audit_masters.py) 只检查 EXR 头。用 [lock_r0.py](../quality/lock_r0.py) 建立 R0 锁时还需实际解码。 |
-| 转换建造厂 | [convert.py](../tools/r1a/convert.py) 支持 T69、T71、T01 和 T04 的正向完好样件。用 [verify.py](../tools/r1a/verify.py) 独立读回，使用 [test_bundle.py](../tools/r1a/test_bundle.py) 检查缺层、损坏及错版。 |
+| 转换建造厂 | [convert.py](../tools/r1a/convert.py) 支持 T69、T71、T01、T04 和 T06 的正向完好样件。用 [verify.py](../tools/r1a/verify.py) 独立读回，使用 [test_bundle.py](../tools/r1a/test_bundle.py) 检查缺层、损坏及错版。 |
 | 转换发电厂、兵营和车厂 | [sites.py](../tools/r1a/sites.py) 读取与当前输入锁匹配的四栋版本和门位。输出三份独立样件及清单，保留实际运行库。 |
 | 重现原检查 | [R0](../tools/Review-R0.ps1)、[建造厂](../tools/r1a/Review-R1B.ps1)、[四栋](../tools/r1a/Review-Sites.ps1) 需要 PowerShell 7.2 以上、云端生成的 Windows 程序和对应本机运行库。风扇图像复查另需 Node、Playwright、Edge 和校准区域。 |
 
 在实际执行解码的 Python 环境中安装 `OpenEXR==3.3.5` 或使用已有兼容的 3.3 版本。已有独立依赖目录时，可在当前进程的 `PYTHONPATH` 中显式指定。素材根目录由调用者传入。按当前综合检视页锁定版本，不遍历备份目录。先把锁文件写到独立的本机目录，所有输出放在母版目录之外。
 
-以下示例对应 #89 的四栋 T04。复查 #87 时改用四个 T01 和对应的输入锁。先核对综合检视页，单独保存该批次的输入锁与校准表。只有复查 #84 的历史包才按当时的 `T71 T69 T65 T34` 顺序指定版本。旧 T07.18 的双楼 T01 不适用。变量 `ACME_STRUCTURES` 指向指定素材根目录，`R0_LOCK` 指向已校验的 R0 JSON 文件，`RELIGHT_OUT` 指向独立且已存在的本机工作目录。输出子目录必须是新的。
+以下示例对应四栋 T06。复查 #89 或 #91 时改用四个 T04。复查 #87 时改用四个 T01 和对应的输入锁。先核对综合检视页，单独保存该批次的输入锁与校准表。只有复查 #84 的历史包才按当时的 `T71 T69 T65 T34` 顺序指定版本。旧 T07.18 的双楼 T01 不适用。变量 `ACME_STRUCTURES` 指向指定素材根目录，`R0_LOCK` 指向已校验的 R0 JSON 文件，`RELIGHT_OUT` 指向独立且已存在的本机工作目录。输出子目录必须是新的。
 
 ```powershell
-python -B quality/audit_masters.py "$env:ACME_STRUCTURES" T04 T04 T04 T04 --sha
-python -B quality/lock_r0.py "$env:ACME_STRUCTURES" T04 T04 T04 T04 --compare "$env:R0_LOCK"
+python -B quality/audit_masters.py "$env:ACME_STRUCTURES" T06 T06 T06 T06 --sha
+python -B quality/lock_r0.py "$env:ACME_STRUCTURES" T06 T06 T06 T06 --compare "$env:R0_LOCK"
 python -B tools/r1a/convert.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/yard"
 python -B tools/r1a/verify.py "$env:RELIGHT_OUT/yard" --lock "$env:R0_LOCK"
 python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/sites"
@@ -62,10 +62,12 @@ python -B tools/r1a/sites.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT
 
 ## R3 追加视图
 
+四栋 T06 读取 `ACME-T06-Review.html` 与配套的 `structure-docs/data/preview-T06.json`。先逐项检查综合页摘要、建筑顺序、独立清单、地形太阳方向，再锁定摆放数据。兵营与车厂门槛按各自坐标系复核并绑定本批清单，保留原校准表。晨昏使用 Site 的建造厂反射，正午与夜间用 Cycles。T06 的原始遮挡绑定必须直接匹配。游戏整包要求四栋同版并包含完整视图目录。
+
 四栋 T04 使用锁定时的 `ACME-4-Review.html`。复查 T01 时才指定 `ACME-4-Review-T01.html` 和旧锁。页面缺失、摘要变化或版本混用时先核对原批次，保留旧锁。
 
 ```powershell
-python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/views" --review ACME-4-Review.html
+python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELIGHT_OUT/views" --review ACME-T06-Review.html
 ```
 
 复查对应的清单摘要与加载器登记，复制运行库和 `catalog.txt` 至独立包的 `assets/r1b/views`，重建游戏素材清单。转换器额外输出的映射留在交接目录。完整视图库使用四栋正向样件外的 44 份真实视角。缺组兼容与部分文件损坏必须分开测。附加视角的建造厂按各自实测灯位和动态表面计算局部光，不复用 0° 的单灯贴片。

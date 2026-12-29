@@ -27,7 +27,7 @@ def digest(value):
 def yard_release(value):
     versions = section("yardBundles")
     matches = [name for name, expected in versions.items() if digest(expected) == value]
-    require(len(matches) == 1 and matches[0] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04"),
+    require(len(matches) == 1 and matches[0] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06"),
             "wrong specimen")
     return matches[0]
 

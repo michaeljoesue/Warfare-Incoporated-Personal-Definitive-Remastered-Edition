@@ -1,5 +1,6 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
+#include "relight.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -23,13 +24,22 @@ Sun ray(float x,float y,float z,float power) {
 }
 }
 DayLighting daylightAt(double phase,const RenderOptions& options,bool snow) {
+    return daylightAt(phase,options,snow,Relight::sunPath);
+}
+DayLighting daylightAt(double phase,const RenderOptions& options,bool snow,SunPath path) {
     const double cycle=phase-4*std::floor(phase/4);
     const float offset=float(cycle>=3?cycle-5:cycle-1);
     const bool evening=offset>0;
     const float distance=std::abs(offset);
     const float dark=lampLevel(distance*.5f),night=lampLevel(dark);
     const auto& day=keys[1];
-    const auto& edge=keys[evening?2:0];
+    auto edge=keys[evening?2:0];
+    // The north-up field uses the terrain directions, not the isolated
+    // turntable light. Source +Y is north, renderer +Y is south.
+    if (path==SunPath::northUp) {
+        edge.direction=evening?std::array<float,3>{-.925f,.085f,.372f}
+                              :std::array<float,3>{ .919f,.065f,.389f};
+    }
     const auto& midnight=keys[3];
     // Retain the accepted lamp clock. A quadratic through the two endpoints
     // and the twilight sample has a nonzero slope through dawn and sunset.
@@ -45,8 +55,8 @@ DayLighting daylightAt(double phase,const RenderOptions& options,bool snow) {
     // when the disc is entirely dark, before the next morning.
     const float t=std::min(distance,1.f),u=lampLevel(t);
     const auto bearing=[](const DayKey& key) {return std::atan2(key.direction[0],key.direction[2]);};
-    const float sign=evening?1.f:-1.f;
-    const float edgeRate=evening?1.15f:.68f;
+    const float sign=bearing(edge)>bearing(day)?1.f:-1.f;
+    const float edgeRate=sign>0?1.15f:.68f;
     const float twilight=std::clamp((distance-1)*2.5f,0.f,1.f);
     const float horizon=1-lampLevel(twilight);
     const float hidden=lampLevel(std::clamp((distance-1.4f)/.6f,0.f,1.f));

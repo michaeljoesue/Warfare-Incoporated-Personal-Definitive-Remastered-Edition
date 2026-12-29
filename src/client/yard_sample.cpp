@@ -51,17 +51,29 @@ constexpr Specimen integratedSites[]{
     {"Barracks-T04",2167673,"3c4e8d04921f00781306816e444892be7951084bd9851966af33b6b91c353f94"},
     {"WarFactory-T04",5308401,"e685c23b6c6bcb77bf1eb978ef01e71ca2dc3d935b9f2ae3a1122daad6d37a90"}
 };
+constexpr Specimen fieldSites[]{
+    {"Generator-T06",1555051,"4aba03855ad1b35246e066beb1320a53c16943ec31275d211c9afc566088744f"},
+    {"Barracks-T06",2167672,"47e5e210fdac1445d643208bf9372820953856c3a96f8ea197c1b056d7245aa4"},
+    {"WarFactory-T06",5308399,"43bca46f10ce087b2c7b2842debd74b043a2c303e7d3eb5e6f2230b24272bcc0"}
+};
 struct Study {
     Specimen yard;
     const char* version;
     const Specimen* stations;
     const char* versions;
+    std::string_view catalog{};
+    SunPath sunPath=SunPath::original;
+    bool integrated() const {return !catalog.empty() && stations!=approvedSites;}
 };
 constexpr Study studies[]{
-    {{"ConstructionYard-T04",43637854,"652aa1ad463a2d97d4653a09cdfd6739e029050b3ce89e105e269803811946de"},"T04",integratedSites,"T04 T04 T04 T04"},
+    {{"ConstructionYard-T06",43642423,"bf94788c35252da60ea2c607b582e9f979ec6247232001e183d1a23ace34c12b"},"T06",fieldSites,"T06 T06 T06 T06",
+        "bddfa68669bf8c4a41cb143fca6dc54e8a354ab47d34a6311b9712d3f974871c",SunPath::northUp},
+    {{"ConstructionYard-T04",43637854,"652aa1ad463a2d97d4653a09cdfd6739e029050b3ce89e105e269803811946de"},"T04",integratedSites,"T04 T04 T04 T04",
+        "2c8007754213c176a14e6f15dc88c6a0f29f762346c0917446ef3943d37e75b2"},
     {{"ConstructionYard-T69",41084167,"70a0fa4172b89f0f4772ec2e39b5077104b84dedef00475f0afeda9b973bc2d9"},"T69",nullptr,""},
     {{"ConstructionYard-T71",43352417,"0063d5dbf084f7e031ac07e009fa7c1bc2b1ab0274f315f768532be97a2a0335"},"T71",sites,"T71 T69 T65 T34"},
-    {{"ConstructionYard-T01",43516767,"34dbffd32ec7c67c0ccc6b26bc11cc84f8a11ef79876bab5731723ae52d685bd"},"T01",approvedSites,"T01 T01 T01 T01"}
+    {{"ConstructionYard-T01",43516767,"34dbffd32ec7c67c0ccc6b26bc11cc84f8a11ef79876bab5731723ae52d685bd"},"T01",approvedSites,"T01 T01 T01 T01",
+        "bb7c70ddfc61b3c1b72219fd4240fd0c4635702f34fe01d8ed3d94c10c9b7ac6"}
 };
 
 string archiveDigest(string& bytes) {
@@ -1040,14 +1052,14 @@ using Views=std::array<std::shared_ptr<YardSample::Data>,48>;
 Views views;
 Views loadViews(const std::filesystem::path& dir,const Study& study) {
     Views result{};
-    const bool current=study.stations==integratedSites;
+    const bool current=study.integrated();
     if (!current && !std::filesystem::exists(dir)) return result;
-    need(current || study.stations==approvedSites,"unapproved direction set");
+    need(!study.catalog.empty(),"unapproved direction set");
     std::ifstream stream(dir/"catalog.txt",std::ios::binary|std::ios::ate);
     need(stream && stream.tellg()>0 && stream.tellg()<8192,"missing or invalid direction catalog");
     string text(std::size_t(stream.tellg()),' ');
     need(bool(stream.seekg(0).read(text.data(),std::streamsize(text.size()))) &&
-         archiveDigest(text)==(current?"2c8007754213c176a14e6f15dc88c6a0f29f762346c0917446ef3943d37e75b2":"bb7c70ddfc61b3c1b72219fd4240fd0c4635702f34fe01d8ed3d94c10c9b7ac6"),"wrong direction catalog");
+         archiveDigest(text)==study.catalog,"wrong direction catalog");
     std::istringstream list(text);
     struct Entry {string key,sha;std::size_t size{};};
     std::array<Entry,48> entries{};
@@ -1099,6 +1111,8 @@ void YardSample::mount(const std::filesystem::path& path) {
     if (expanded()) std::printf("R3 four directions, three states: 48 views ready\n");
     data=std::move(nextYard);
     buildings=std::move(nextSites);
+    Relight::integratedCircuits=study.integrated();
+    Relight::sunPath=study.sunPath;
     Relight::yardVersion=study.version;
     Relight::stationVersions=study.versions;
     std::printf("%s loaded ConstructionYard-%s 0 Normal levels=256,512,1024 arcs=%zu load_ms=%.3f\n",

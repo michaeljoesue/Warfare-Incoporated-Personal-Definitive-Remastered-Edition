@@ -119,15 +119,35 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 openings("test", self.stamp, 2)
 
+    def test_detached_finish(self):
+        import numpy as np
+        from integration import fallen_access
+        names = ['Access / '+key for key in ('Seal', 'Enamel', 'Upper', 'Lower')]
+        names += ['Fallen '+name for name in names[1:]]
+        palette = [dict(name=name, id=i, rgb=[1,0,0], paint=0,
+                        roughness=.6 if i>=4 else .2, metallic=.3 if i>=4 else .5)
+                   for i,name in enumerate(names)]
+        model = dict(objects=[dict(id=9,name='Heavy | Dislodged enamel',materials=[0,4,5,6])],
+                     materials=palette)
+        shell = dict(ObjectID=np.array([9,9,9,9,7,9]), MaterialID=np.array([1,2,3,0,2,3]),
+                     Coverage=np.array([1,1,1,1,1,0]), Metalness=np.full(6,.5),
+                     Roughness=np.array([.2,.21,.19,.2,.2,.2]))
+        fallen_access(shell,model)
+        np.testing.assert_allclose(shell['Metalness'],[.3,.3,.3,.5,.5,.5],atol=1e-6)
+        np.testing.assert_allclose(shell['Roughness'],[.6,.61,.59,.2,.2,.2],atol=1e-6)
+        shell['MaterialID'][0] = 8
+        with self.assertRaisesRegex(ValueError,'unexpected fallen door shell'):
+            fallen_access(shell,model)
+
     def test_complete_studies_only(self):
         labels = ["ConstructionYard", "Generator", "Barracks", "WarFactory"]
         def group(versions):
             return [dict(building=n+"-"+v) for n,v in zip(labels,versions)]
         legacy = ("T71", "T69", "T65", "T34")
         current = ("T01",)*4
-        for editions in (current,legacy,("T04",)*4):
+        for editions in (current,legacy,("T04",)*4,("T06",)*4):
             self.assertEqual(site_editions(group(editions)), editions)
-        for versions in (current[:2], ("T04",)+current[1:], ("T01",)+legacy[1:], ("T02",)*4):
+        for versions in (current[:2], ("T04",)+current[1:], ("T01",)+legacy[1:], ("T06",)*3+("T04",), ("T02",)*4):
             with self.assertRaisesRegex(ValueError,"mixed"):
                 site_editions(group(versions))
         with self.assertRaises(ValueError):
