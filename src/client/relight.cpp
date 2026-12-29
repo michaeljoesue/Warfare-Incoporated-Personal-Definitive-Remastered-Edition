@@ -116,6 +116,8 @@ struct Relight::Scene {
     Materials bank;
     std::unique_ptr<Materials> study;
     YardSample sample;
+    YardSample::Uploads uploads;
+    YardSample::Uploads* collect=nullptr;
     std::array<YardSample,3> stations;
     std::vector<Beam> lenses;
     std::vector<SDL_Vertex> tread;
@@ -135,6 +137,45 @@ struct Relight::Scene {
         std::vector<std::size_t> nearby{};
     };
     std::vector<Light> lamps;
+    // Only the visibility of a ray is reusable. Recompute colour, strength,
+    // ground normals, gain, grade and the light's extent on every frame.
+    struct OcclusionSite {
+        int id,size;
+        float x,y;
+        std::vector<SurfaceFrame::Caster> columns;
+        bool matches(const space::Site& s) const {
+            return id==s.id && size==s.size && x==s.cx && y==s.cy &&
+                columns.size()==s.columns.size() && std::equal(columns.begin(),columns.end(),s.columns.begin(),
+                    [](auto a,auto b){return a.low==b.low && a.high==b.high;});
+        }
+    };
+    std::vector<OcclusionSite> walls;
+    std::array<space::Occluder,tiles> previousBlockers{};
+    std::array<bool,tiles> openGround{};
+    struct Rays {
+        int owner=0,x0=0,y0=0;
+        float x=0,y=0,z=0;
+        std::vector<std::size_t> nearby;
+        // Odd world pixels at a 2 px pitch. Each parallel stripe owns
+        // distinct rows. 0 unknown, 1 closed, 2 open.
+        static constexpr int side=64;
+        std::array<Uint8,side*side> cell{};
+        void bind(const Light& light) {
+            const auto& b=light.beam;
+            if (owner==light.owner && x==b.x && y==b.y && z==b.z && nearby==light.nearby) return;
+            owner=light.owner;x=b.x;y=b.y;z=b.z;nearby=light.nearby;
+            x0=2*int(std::floor(x*.5f))-side+1;
+            y0=2*int(std::floor((y+z*.36f)*.5f))-side+1;
+            cell.fill(0);
+        }
+        Uint8* at(int px,int py) {
+            const unsigned u=unsigned(px-x0),v=unsigned(py-y0);
+            if (u>=2*side || v>=2*side || ((u|v)&1)) return nullptr;
+            return &cell[v/2*side+u/2];
+        }
+    };
+    std::vector<Rays> rays;
+    void prepareRays(const View&);
     std::array<space::Occluder,width*height> blockers{};
     Tex7 pools,foliage;
     int plantPhase=-1;
@@ -180,7 +221,7 @@ struct Relight::Scene {
     }
     space::SunMap projection;
     Counts stats{};
-    bool surveying=false;
+    bool surveying=false,directDepth=false;
     struct Layers { std::vector<Materials::Frame> body,front; };
     std::map<int,Layers> pending;
     // Six native 512-square histories at most (~31 MiB). The immutable
@@ -273,25 +314,50 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
     const bool clipped=SDL_RenderClipEnabled(r);
     if (clipped && (!SDL_GetRenderClipRect(r,&old) || !SDL_GetRectIntersection(&bounds,&old,&box))) return draw();
     const int wx=int(std::round(box.x-base.x)),wy=int(std::round(box.y-base.y));
-    std::vector<const space::Site*> close;
-    for (const auto& s:scene->sites)
-        if (s.fade>.5f && wx<s.left+s.size && wx+box.w>s.left &&
-            wy<s.top+s.size && wy+box.h>s.top) close.push_back(&s);
-    if (close.empty()) return draw();
+    // A thin overlap needs only the intersecting rows of the height map.
+    // Combine walls before drawing. Keep the old per-pixel depth test as
+    // an independent oracle for doors, partial map clips and moving units.
     const float foot=p.y-base.y+(a.kind<eagle?5.f:8.f);
-    auto hidden=[&](int x,int y){
-        const float z=std::clamp((foot-y-.5f)/space::lift,0.f,a.kind<eagle?17.f:19.f);
-        for (auto* s:close) if (s->at(x,y)>z+1) return true;
-        return false;
+    const auto limit=[&](int y){
+        return std::clamp((foot-y-.5f)/space::lift,0.f,a.kind<eagle?17.f:19.f)+1;
     };
+    constexpr int stride=2*reach+1;
+    std::array<Uint8,stride*stride> hidden{};
+    bool masked=false;
+    if (scene->directDepth) {
+        for (int y=0;y<box.h;++y) for (int x=0;x<box.w;++x)
+            for (const auto& s:scene->sites) if (s.fade>.5f && s.at(wx+x,wy+y)>limit(wy+y)) {
+                hidden[y*stride+x]=1;
+                masked=true;
+                break;
+            }
+    } else for (const auto& s:scene->sites) {
+        if (s.fade<=.5f) continue;
+        const int x0=std::max(wx,s.left),x1=std::min(wx+box.w,s.left+s.size);
+        if (x0>=x1) continue;
+        const int end=std::min(wy+box.h,s.top+s.size);
+        for (int y=std::max(wy,s.top);y<end;++y) {
+            const auto* in=s.height.data()+(y-s.top)*s.size+(x0-s.left);
+            auto* out=hidden.data()+(y-wy)*stride+(x0-wx);
+            // Stored heights are offset by one. Compare integer heights
+            // against the floor of the same nonnegative row threshold.
+            const int threshold=int(limit(y))+1;
+            int any=0;
+            for (int x=0;x<x1-x0;++x) {
+                const int occluded=in[x]>threshold;
+                out[x]|=Uint8(occluded);
+                any|=occluded;
+            }
+            masked|=any!=0;
+        }
+    }
+    if (!masked) return draw();
     // Adjacent scan lines with the same visible run share a single SDL clip.
     std::vector<SDL_Rect> runs;
-    bool masked=false;
     for (int y=0;y<box.h;++y) {
         int start=0;
         for (int x=0;x<=box.w;++x) {
-            if (x<box.w && !hidden(wx+x,wy+y)) continue;
-            if (x<box.w) masked=true;
+            if (x<box.w && !hidden[y*stride+x]) continue;
             if (x>start) {
                 const SDL_Rect row{box.x+start,box.y+y,x-start,1};
                 if (!runs.empty() && runs.back().x==row.x && runs.back().w==row.w &&
@@ -301,7 +367,6 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
             start=x+1;
         }
     }
-    if (!masked) return draw();
     ++scene->stats.clipped;
     struct Restore {
         SDL_Renderer* r;
@@ -413,7 +478,11 @@ void Relight::begin(SDL_Renderer* r,const View& v,const DayLighting& frame) {
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
     const auto lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
+    s.directDepth=SDL_getenv("WI_R3_REFERENCE_CAST")!=nullptr;
     s.surveying=true;
+    s.uploads.clear();
+    s.collect=gpu() && !SDL_getenv("WI_R2_STANDARD_UPLOAD") && !SDL_getenv("WI_R3_SINGLE_UPLOAD")?
+              &s.uploads:nullptr;
     if (v.showArt) for (const auto& a:v.world.all) {
         if (!a.alive() || portable(a.kind) || (!s.bank.mounted[a.kind] && !(yardB && a.kind==hq) && !(specialists && rotatable(a.kind))) ||
             !v.world.seen(v.side,a)) continue;
@@ -422,6 +491,14 @@ void Relight::begin(SDL_Renderer* r,const View& v,const DayLighting& frame) {
         object(r,v,a,p.x-16,p.y-16);
     }
     s.surveying=false;
+    s.collect=nullptr;
+    if (!s.uploads.empty()) {
+        const auto start=SDL_GetTicksNS();
+        s.stats.grouped=s.sample.flush(s.uploads);
+        s.stats.groupNS=SDL_GetTicksNS()-start;
+        s.stats.poseNS+=s.stats.groupNS;
+        s.stats.updateNS+=s.stats.groupNS;
+    }
     // Never scan the actor list for each lighting sample. Only visible
     // structures may block a pool, so concealed objects cannot betray fog.
     if (!s.lamps.empty()) {
@@ -1114,7 +1191,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             banked.site=siteIndex;banked.view=view;
             using Response=YardSample::Response;
             const bool solid=options.on(R2::Moving) && mode==LightMode::shadows && args.sun.power>0;
-            auto image=banked.frame(quality,mechanism,rotor,activeHeader?Response::coldHeader:Response::realtime,solid);
+            auto image=banked.frame(quality,mechanism,rotor,activeHeader?Response::coldHeader:Response::realtime,
+                                    solid,false,scene->collect);
             const auto elapsed=SDL_GetTicksNS()-start;
             auto& stats=scene->stats;
             stats.poseNS+=elapsed;
@@ -1138,7 +1216,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             }
             const bool solid=options.on(R2::Moving) && yardC && !yardProbe.oldShadow && mode==LightMode::shadows && args.sun.power>0;
             scene->sample.view=view;
-            auto rendered=scene->sample.frame(quality,workPose,sample%60,response,solid);
+            auto rendered=scene->sample.frame(quality,workPose,sample%60,response,solid,false,scene->collect);
             scene->stats.poseNS+=SDL_GetTicksNS()-begin;
             const auto& timing=scene->sample.last;
             scene->stats.projectNS+=timing.projectNS;

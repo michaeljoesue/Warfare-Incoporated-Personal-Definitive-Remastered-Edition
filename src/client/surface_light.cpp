@@ -501,6 +501,7 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
             for (int k=0;k<32;++k) if (saved->prior.gates[k]!=args.gates[k]) changed|=1u<<k;
         }
         saved->pixels.resize(w*h);
+        saved->source.resize(atlas.size());
     }
     // Lock/present remain on the render thread. Independent scanlines
     // evaluate the full material, lights and alpha at the native tier.
@@ -508,13 +509,17 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
         for (int x=0;x<w;) {
             const int bin=(y/block)*nx+x/block;
-            if (x%block==0 && !clean.empty() && clean[bin]) {
+            if (saved && x%block==0) {
+                // Each worker owns disjoint rows across all four planes.
+                // Refresh changed spans even under a dirty light so the next
+                // frame never sees a stale source or needs a full atlas copy.
                 const int len=std::min(w-x,block),start=2*y*w+x;
-                bool same=true;
+                bool same=!clean.empty() && clean[bin];
                 for (const int offset:{0,w,2*w*h,2*w*h+w}) {
                     const int idx=start+offset;
-                    if (std::memcmp(atlas.data()+idx,saved->source.data()+idx,len*sizeof(SDL_Color))) {
-                        same=false;break;
+                    if (clean.empty() || std::memcmp(atlas.data()+idx,saved->source.data()+idx,len*sizeof(SDL_Color))) {
+                        std::copy_n(atlas.data()+idx,len,saved->source.data()+idx);
+                        same=false;
                     }
                 }
                 if (same && changed) for (int j=0;j<len;++j) {
@@ -556,7 +561,6 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     for (int y=0;y<h;++y) scan(y);
     if (saved) {
         saved->prior=args;
-        saved->source=atlas;
         saved->lights=std::move(bins);
     }
     SDL_UnlockTexture(software.get());

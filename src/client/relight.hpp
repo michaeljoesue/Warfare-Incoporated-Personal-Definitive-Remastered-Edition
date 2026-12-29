@@ -61,7 +61,7 @@ struct Relight {
     struct Counts {
         int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0,casters=0,prefetched=0,intervals=0,bounces=0,blends=0;
         // Subcounts identify accepted SITE emitters and directed socket fallbacks.
-        int arcs=0,explicitArcs=0,steered=0;
+        int arcs=0,explicitArcs=0,steered=0,reusedRays=0;
         int viewMask[4]{},tierMask[4]{},previewFacing=-1;
         int studyYards=0,studyHalos=0,vents=0,rotor=-1,work=-1,previewKind=-1;
         float beacon=0,entrance=0;
@@ -70,6 +70,8 @@ struct Relight {
         float roof=0,jamb=0,feet=0;
         int liveSparks=0,damageTails=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
+        int grouped=0;
+        Uint64 groupNS=0;
         Uint64 siteNS[3]{},siteRefresh[3]{},siteBytes[3]{};
         int ambientCrossings=0,pools=0,neighbors=0,litUnits=0,plants=0,litPlants=0,blocked=0;
         Uint64 projectNS=0,proxyNS=0,rasterNS=0,stampNS=0,localNS=0,updateNS=0,stampBytes=0;

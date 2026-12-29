@@ -55,6 +55,31 @@ std::array<float,3> Relight::Scene::receiver(const View& v,float x,float y,float
     for (auto& c:color) c=std::min(c,2.25f);
     return color;
 }
+void Relight::Scene::prepareRays(const View& v) {
+    // Match every input read by clear(). A map edit, newly revealed blocker,
+    // rotated/damaged wall or change of viewpoint must not leak an old ray.
+    // Oversized bases take the ordinary path rather than grow an unbounded cache.
+    if (SDL_getenv("WI_R3_REFERENCE_CAST") || sites.size()>48 || lamps.size()>256) {
+        rays.clear();walls.clear();
+        return;
+    }
+    bool same=walls.size()==sites.size() && std::equal(walls.begin(),walls.end(),sites.begin(),
+        [](const OcclusionSite& a,const space::Site& b){return a.matches(b);});
+    for (int p=0;p<tiles;++p) {
+        const bool open=v.world.visible(v.side,p) && v.world.surface(p)!='#';
+        if (open!=openGround[p] || blockers[p].owner!=previousBlockers[p].owner ||
+            blockers[p].detailed!=previousBlockers[p].detailed) same=false;
+        openGround[p]=open;
+    }
+    if (!same) {
+        previousBlockers=blockers;
+        walls.clear();
+        for (const auto& s:sites) walls.push_back({s.id,s.size,s.cx,s.cy,s.columns});
+        rays.clear();
+    }
+    rays.resize(lamps.size());
+    for (std::size_t i=0;i<lamps.size();++i) rays[i].bind(lamps[i]);
+}
 void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
     if (v.soilChannel) return;
     const auto& o=v.lighting7.options;
@@ -72,12 +97,15 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         lightmap.assign(w*h,{0,0,0,255});
         // Interleave scan lines to balance a cluster of small lamps.
         // A worker owns every contribution to its rows in submission order.
-        struct Totals { int blocked=0,hits=0; };
+        prepareRays(v);
+        struct Totals { int blocked=0,hits=0,reused=0; };
         std::array<Totals,8> totals{};
         constexpr std::array<int,8> stripes{0,1,2,3,4,5,6,7};
         const auto paint=[&](int stripe) {
-            int hits=0,blocked=0;
-            for (const auto& s:lamps) {
+            int hits=0,blocked=0,reused=0;
+            for (std::size_t k=0;k<lamps.size();++k) {
+                const auto& s=lamps[k];
+                auto* cache=rays.empty()?nullptr:&rays[k];
                 const auto& b=s.beam;
                 const float cy=b.y+b.z*.36f,inv=1/square(b.radius);
                 const auto& owner=sites[indices.at(s.owner)];
@@ -88,7 +116,14 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
                     const int x=l+i*2+1,y=t+j*2+1;
                     const float dx=b.x-x,dy=cy-y,d=(dx*dx+1.36f*dy*dy)*inv;
                     if (d>=1) continue;
-                    if (!clear(v,s,float(x),float(y))) {++blocked;continue;}
+                    auto* entry=cache?cache->at(x,y):nullptr;
+                    Uint8 visible=entry?*entry:0;
+                    if (visible) ++reused;
+                    else {
+                        visible=clear(v,s,float(x),float(y))?2:1;
+                        if (entry) *entry=visible;
+                    }
+                    if (visible==1) {++blocked;continue;}
                     const auto info=v.ground.receiver(v.biome,x,y);
                     const float nx=(int(info>>16&255)-128)*.008f,ny=(int(info>>8&255)-128)*.008f;
                     const float ao=o.on(R2::AO)?float(info>>24)/255:1.f;
@@ -105,7 +140,7 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
                     c.b=sum(c.b,(90+52*night)*b.b);++hits;
                 }
             }
-            totals[stripe]={blocked,hits};
+            totals[stripe]={blocked,hits,reused};
         };
 #ifdef _MSC_VER
         std::for_each(std::execution::par,stripes.begin(),stripes.end(),paint);
@@ -113,7 +148,7 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         for (int stripe:stripes) paint(stripe);
 #endif
         for (const auto& row:totals) {
-            stats.blocked+=row.blocked;stats.pools+=row.hits;
+            stats.blocked+=row.blocked;stats.pools+=row.hits;stats.reusedRays+=row.reused;
         }
         const SDL_FRect dest{base.x+l,base.y+t,float(w*2),float(h*2)};
         if (pools && SDL_UpdateTexture(pools.get(),nullptr,lightmap.data(),w*sizeof(SDL_Color)))

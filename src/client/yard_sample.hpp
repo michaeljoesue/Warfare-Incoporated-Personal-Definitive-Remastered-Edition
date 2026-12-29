@@ -33,7 +33,12 @@ struct YardSample {
     }
     int view=0; // facing + 4 * health state, zero is the original study
     int site=-1; // -1 retains the original yard; each site owns its own pose cache.
-    using Changes=std::array<SDL_Rect,3>;
+    // Bounds are in one plane's coordinates. A light patch can only change
+    // emission. Mechanical coverage can also affect the night cutout.
+    struct Changes {
+        std::array<SDL_Rect,9> metal{};
+        std::array<SDL_Rect,3> emission{},coverage{};
+    };
     // A queued SDL draw still owns its source until presentation. A native
     // copy may precede the next batch only after that boundary.
     static inline thread_local Uint64 submitted=0;
@@ -42,6 +47,12 @@ struct YardSample {
         ++submitted;
         return true;
     }
+    // A survey can hold several independent poses until the first draw.
+    // Keep their material storage alive even when the pose LRU rotates.
+    struct Update { Materials::Frame frame; Changes before,now; };
+    using Uploads=std::vector<Update>;
+    static constexpr std::size_t maxUpdates=6;
+    int flush(Uploads& pending);
     struct Transfers;
     std::shared_ptr<Transfers> transfers;
     struct Slot {
@@ -54,6 +65,6 @@ struct YardSample {
     static void mount(const std::filesystem::path&);
     void controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs&) const;
     enum class Response { realtime, nearest, continuous, noWeld, coldHeader };
-    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false);
+    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false,Uploads* pending=nullptr);
 };
 }

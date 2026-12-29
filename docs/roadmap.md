@@ -1,6 +1,6 @@
 # 项目开发总表
 
-2026-12-29　·　**T07 主线已含 R3 四栋联调**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
+2026-12-29　·　**T07 · R3 四栋已接入，高负载与视觉评审继续**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
 
 [路线与验收](t07-restart-roadmap.md#stages)说明各阶段任务。[实测与残题](t07-r1d-residuals.md)区分已合并、分支可测和待评审。[素材交接](t07-next-rendering-and-art.md)按母版、转换和游戏实际覆盖分别记录。
 
@@ -21,7 +21,7 @@
 | T07 首轮 · #73–82 | 四向规则、机械分层、灯光、出入口、太阳投影与双楼实测 | [首轮成果与撤回的提案](devlog-t07.md)。保留累计玩法，重查视觉退步 |
 | R0–R1 · #83–87 | 回退包、临时地表、混合光照、四栋专项和定稿 T01 复验 | [阶段证据](README.md) · [转换工具](relight-tools.md)。四栋新材质限 0° 完好态 |
 | R2 · [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) | 统一地表、建筑与人车局部受光，六页设置、错峰施工和上传优化 | 已合入 main。[实机操作](t07-feature-switches.md)需区分普通画面和带四栋素材的入口 |
-| R3 · [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) | 四栋 T04 四向三态、摆放预览、备用焊接、地基与软件着色复用、暂停重绘尾迹修正 | 已合并，实机继续评审。持续交战、跨状态实机表现与资源消耗[仍在跟踪](t07-r1d-residuals.md#open) |
+| R3 · [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89)、[#91](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/91) | 四栋 T04 四向三态、摆放预览、备用焊接、尾迹、材质与光路复用、出车提示避让 | 已合并。参见[同包复验](t07-r3-review.md#pr91)及[性能、动作和设备待办](t07-r1d-residuals.md#open) |
 
 <a id="pc"></a>
 

@@ -2,7 +2,7 @@
 
 [路线和要求](t07-restart-roadmap.md) · [当前游戏覆盖](t07-r1d-residuals.md) · [转换和复测](relight-tools.md) · [美术标准](../quality/ART-STANDARDS.md)
 
-**#89 的输入为四栋 T04。** 冻结输入时，综合检视和发行清单指向同一批四份母版，建造厂 781 项、发电厂 663 项、兵营 649 项、战车工厂 922 项。运行库有 4 个正向完好态和 44 个附加视图，每份三档。程序变更与美术输入分别校验，参见[四栋实测](t07-r1d-residuals.md#views)。
+**#89 的输入为四栋 T04，#91 沿用该批运行库。** [本次实测](t07-r3-review.md#pr91)没有重新转换或确认另一批母版。 冻结输入时，综合检视和发行清单指向同一批四份母版，建造厂 781 项、发电厂 663 项、兵营 649 项、战车工厂 922 项。运行库有 4 个正向完好态和 44 个附加视图，每份三档。程序变更与美术输入分别校验，参见[四栋实测](t07-r1d-residuals.md#views)。
 
 - 建造厂分开核对连接件队色反射、焊弧、受损火花和风扇。施焊段断电仍可焊接，缺资停机熄弧。发电厂损毁灯只保留幸存灯具。
 - 兵营分开核对门卡、玻璃、宿舍、背窗和两处开口。战车工厂分开核对门楣、出车嵌灯、暖脚灯和生产排烟。生产灯渐变中存档需支持 BASIN-15。
@@ -12,7 +12,7 @@
 
 **四栋定稿 T01 已有支撑 R3 的主体材料。** 四向三态已做游戏侧转换。建造厂两处过期引用已在独立的 T01 修订副本更正并完成实机数据比对，原稿保留。不要重画四栋，不要求美术另做旧版 WI7C 包。真实装配与连续破坏另缺过程素材。正式地形、植被和单位材质另行交接，不阻塞用临时地表验证 R3。
 
-上轮指定沿用四份 T01，读取留存的 `ACME-4-Review-T01.html`。综合页后续更新的素材不参与本次交付。这份清单依据四栋定稿检视实际引用、制作记录、清单和层头、运行包索引及 [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 的实机入口编写。覆盖检查限定在当次四份定稿。换一批素材须重新核对。母版工程的接口说明仍引用 #84 的游戏评审组合。复查程序接入请看 #87 以后的记录。原 T07.15–20 的[五份规范提案存档](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-next-rendering-and-art.md)不再作为交稿协议。
+T01 历史复验指定沿用四份 T01，读取留存的 `ACME-4-Review-T01.html`。综合页后续更新的素材不参与本次交付。这份清单依据四栋定稿检视实际引用、制作记录、清单和层头、运行包索引及 [#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 的实机入口编写。覆盖检查限定在当次四份定稿。换一批素材须重新核对。母版工程的接口说明仍引用 #84 的游戏评审组合。复查程序接入请看 #87 以后的记录。原 T07.15–20 的[五份规范提案存档](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-next-rendering-and-art.md)不再作为交稿协议。
 
 ## 一、T01 历史对照中四份母版与游戏端分别有什么
 
