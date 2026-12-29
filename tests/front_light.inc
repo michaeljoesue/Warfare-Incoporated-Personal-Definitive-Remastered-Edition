@@ -1140,10 +1140,24 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         if (configurations>1) check(leaving.viewMask[infantry?2:3]==(1<<config) &&
                                   recruit->exitFacing==config%4,"release orientation");
         if (infantry) check(leaving.infantryDoor>=126,"wrong wing");
+        const int departing=recruit->id;
+        const auto checkSignal=[&] {
+            if (infantry) return;
+            const auto* actor=w.get(departing);
+            check(actor!=nullptr,"lost departing vehicle");
+            const float y=v.point(*actor).y;
+            const float top=v.toMap(lens::ox,lens::oy).y;
+            const auto text=lens::readyTextY(v.py(actor->pos)+16,y,float(w.ticks-actor->born),top);
+            check(text>=top && (text+8<=y-29+.001f || text>=y+19),"vehicle label crossed moving bar");
+        };
+        checkSignal();
         check(leaving.ambientCrossings==1,"departure was not shaded independently");
         for (int k=0;k<w.get(id)->cycleTicks();++k) {
             w.step();
-            if (k==2 || k==6 || k==9) snapshot(prefix+"cross-"+std::to_string(k));
+            if (k==2 || k==6 || k==9) {
+                snapshot(prefix+"cross-"+std::to_string(k));
+                checkSignal();
+            }
             if (k==3) roundtrip("crossing");
             if (k==w.get(id)->cycleTicks()-w.get(id)->openAt()-3) {
                 roundtrip("closing");

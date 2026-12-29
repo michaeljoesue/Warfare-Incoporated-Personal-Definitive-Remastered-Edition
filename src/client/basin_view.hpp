@@ -33,6 +33,17 @@ inline FactoryStrips factoryStrips(const Actor& a) {
     const bool rear=a.facing>=2;
     return rear?FactoryStrips{bottom-2.f,bottom-8.f}:FactoryStrips{-3.f,3.f};
 }
+// The READY ring stays on the release cell. Its text must clear both
+// the ring and the vehicle's interpolated health strip during dispatch.
+inline constexpr float crossingHealth=-10.f;
+inline float readyTextY(float pad,float vehicle,float age,float top) {
+    const float above=pad-31.f-age;
+    const float clear=vehicle-16.f+crossingHealth-8.f-3.f;
+    const float y=above<clear?above:clear;
+    if (y>=top) return y;
+    const float below=pad+21.f+age*.7f;
+    return below>vehicle+21.f?below:vehicle+21.f;
+}
 constexpr int panel=1072,miniX=1081,miniY=448,miniScale=2;
 inline constexpr const char* fieldTabs[]{"BUILD","TRAIN","SPAWN","TOOLS"};
 constexpr int fieldTabCount=int(std::size(fieldTabs)),fieldTabWidth=344/fieldTabCount;

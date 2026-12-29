@@ -2629,6 +2629,16 @@ void smoke(SDL_Renderer* r) {
               WeldShift::blend(1,2,3,0,5,-2)==1 && WeldShift::blend(1,2,1,2,2,3)==0,"weld blend");
     }
     structureSoundTest();
+    // A newly dispatched vehicle can be several pixels behind its pad.
+    // The old floating label overlapped the five-pixel bar at this pose.
+    for (float age:{0.f,1.5f,4.f,8.f,11.f}) for (float offset:{-14.f,-5.f,0.f,8.f,14.f}) {
+        const float center=200.f+offset;
+        const float bar=center-26.f;
+        for (float top:{80.f,190.f}) {
+            const auto y=wi::basin::ui::readyTextY(200.f,center,age,top);
+            check(y>=top && (y+8<=bar-3 || y>=center+19),"READY overlaps dispatch health or HUD");
+        }
+    }
     terrainTest(r);
     healthBarCheck(r,root);
     fourPlayerCheck(r,root,false);
