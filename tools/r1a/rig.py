@@ -71,8 +71,17 @@ def static_caster(data, nodes, writer):
             xyz.append(p[:, [0, 2, 1]] * np.float32([1, -1, 1]))
             tris.append(i+base)
             base += len(p)
-    writer.put("caster/position", np.concatenate(xyz))
-    writer.put("caster/indices", np.concatenate(tris))
+    points, indices = np.concatenate(xyz), np.concatenate(tris)
+    if len(points) > 10**6:
+        # Damaged proxies duplicate positions across material seams. Only
+        # weld identical binary coordinates, preserving every face and winding.
+        bits = np.ascontiguousarray(points).view("V12").ravel()
+        _, keep, remap = np.unique(bits, return_index=True, return_inverse=True)
+        points = points[keep]
+        indices = remap.reshape(-1)[indices].astype("<u4")
+        require(len(points) <= 10**6, "caster vertex budget")
+    writer.put("caster/position", points)
+    writer.put("caster/indices", indices)
     return len(xyz)
 
 
@@ -93,7 +102,7 @@ def finishes(source, writer):
     return names
 
 
-def pack_motion(role, source, writer, clock, model, node_map):
+def pack_motion(role, source, writer, clock, model, node_map, state="Normal"):
     objects = model["objects"]
     require([o["id"] for o in objects] == list(range(len(objects))), "object mapping")
     materials = model["materials"]
@@ -122,7 +131,7 @@ def pack_motion(role, source, writer, clock, model, node_map):
         writer.put(part+"/objects", ids[mask])
         writer.put(part+"/matrices", matrices[:count, mask])
     require(np.count_nonzero(routes[ids] == 1) == 3, "fan count")
-    mapped = node_map["states"]["Normal"]
+    mapped = node_map["states"][state]
     require(role("blocker.Normal") == source(mapped["path"]), "occlusion path")
     raw = role("blocker.Normal").read_bytes()
     resolved = validated_proxy(raw, mapped, role("channels").read_bytes(), clock["version"])
@@ -140,11 +149,11 @@ def relative(view, xyz):
     return [*((xy - view["anchor"])*size).tolist(), xyz[2]*view["source"]*size/view["siteSpan"]]
 
 
-def pack_rig(view, timeline, lamps, site, contacts, renderer, basis):
+def pack_rig(view, timeline, lamps, site, contacts, renderer, basis, state="Normal"):
     require(view["siteSpan"] == site["span"] and view["siteOrigin"] == site["origin"], "site mismatch")
     require(timeline["weld"]["intervals"] == [[362, 409], [428, 475]], "weld window")
     ticks = [k for lo, hi in timeline["weld"]["intervals"] for k in range(lo, hi+1)]
-    arcs = view["arc"]["Normal"]
+    arcs = view["arc"][state]
     require([o["tick"] for o in arcs] == ticks == contacts["liveTicks"] and
             len(contacts["samples"]) == len(ticks), "arc schedule")
     require(len(lamps["rig"]) == 720, "rig length")
@@ -171,7 +180,7 @@ def pack_rig(view, timeline, lamps, site, contacts, renderer, basis):
         return d
 
     static = [socket(i) for i in lamps["static"]]
-    vents = [socket(i) for i in site["fx"]["normal"]]
+    vents = [socket(i) for i in site["fx"][state.lower()] if i["type"] == "vent"]
     require(len(vents) == 3 and all(x["powerIndependent"] for x in vents), "vents")
     rig, live = [], {}
     for k in range(720):
@@ -186,10 +195,10 @@ def pack_rig(view, timeline, lamps, site, contacts, renderer, basis):
             live[str(k)] = weld[0]
     for tick, arc, tip in zip(ticks, arcs, contacts["samples"], strict=True):
         row = live[str(tick)]
-        fx = site["ejection"]["Normal"][str(tick)]
+        fx = site["ejection"][state][str(tick)]
         require(tip["start"] == tip["through"] == tip["source"] == tick and
                 np.allclose(row["relative"], arc["relative"], rtol=0, atol=2e-6) and
-                np.allclose(relative(view, tip["site"]["0"]), arc["relative"], rtol=0, atol=2e-6)
+                np.allclose(relative(view, tip["site"][str(view["degrees"])]), arc["relative"], rtol=0, atol=2e-6)
                 and fx["direction"] == arc["direction"], ("socket disagreement", tick))
         # One event drives the emitter and the lens. Do not keep a second lamp in rig.
         row.update(relative=arc["relative"], direction=arc["direction"], particleGain=fx["gain"],

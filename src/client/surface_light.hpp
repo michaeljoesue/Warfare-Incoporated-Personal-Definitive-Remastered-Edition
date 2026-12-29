@@ -32,9 +32,12 @@ struct alignas(16) LightArgs {
     float coarse[4];
     float omit[4]; // normals, roughness, specular, material AO
     float grade[4]; // emission off, sky off, exposure delta, desaturation
-    float water[4]; // relief off, flow off, reserved // corresponding lower window, independently aligned
+    float water[4]; // relief off, flow off, landscape off, reserved
+    float direct[4]; // directional tint, horizontal diffuse sky
+    Sun moon;
+    float lunar[4];
 };
-static_assert(sizeof(LightArgs)==2560);
+static_assert(sizeof(LightArgs)==2608);
 using Tex7=std::shared_ptr<SDL_Texture>;
 struct SurfaceFrame {
     struct Socket { float x,y,z,radius,r,g,b,gain; int group; bool ground=false; };
@@ -62,6 +65,8 @@ struct SurfaceFrame {
     }
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software,pair;
+    struct LitRows;
+    bool recycledShell=false;
     std::string mate;
     std::size_t pairBytes=0;
     struct Caster { Uint8 low,high; };
@@ -73,7 +78,8 @@ struct SurfaceFrame {
     bool read(const std::filesystem::path&);
     bool parse(std::istream&,std::uintmax_t,bool bank);
     bool prepare(SDL_Renderer*,bool gpu);
-    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity,const SurfaceFrame* lower=nullptr);
+    bool draw(SDL_Renderer*,const SDL_FRect&,const LightArgs&,bool gpu,float opacity,const SurfaceFrame* lower=nullptr,
+              std::shared_ptr<LitRows>* history=nullptr);
 };
 struct Materials {
     using Frame=std::shared_ptr<SurfaceFrame>;

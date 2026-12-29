@@ -155,6 +155,29 @@ struct Actor {
     int dispatch=0,recruit=-1,exitFrom=-1;
     int facing=-1,exitFacing=-1; // Placement and walk-out headings are independent.
     int cancelTick=-1;
+    // Saved transition, independent of work, door and fan clocks. Level is Q12.
+    int lightTick=-1, lightFrom=0, fadingLane=0;
+    static double eased(double frame,double length) {
+        const double t=std::clamp(frame/length,0.,1.);
+        return t*t*(3.-2.*t);
+    }
+    double roomLevel(int now,double fraction=0.) const {
+        if (dispatch) {
+            if (n || exitBlocked()) return 1.;
+            const double frame=(dispatch-1+fraction)*4.8;
+            return kind==hrc?1.-eased(frame-102,23):1.-eased(frame-176,27);
+        }
+        if (lightTick<0) return n?1.:0.;
+        const double start=lightFrom/4096.;
+        const double t=eased((now-lightTick+fraction)*4.8,n?24.:18.);
+        return start+((n?1.:0.)-start)*t;
+    }
+    void changeRoom(int now,int lane=0) {
+        if (!factory(kind) || facing<0 || dispatch) return;
+        lightFrom=int(roomLevel(now)*4096.+.5);
+        lightTick=now;
+        fadingLane=std::max(lane,0);
+    }
     int openAt() const { return kind==vts?16:doorOpen; }
     int cycleTicks() const { return kind==vts?43:doorCycle; }
     int crossing() const { return kind>=eagle?13:walkOut; }
@@ -349,6 +372,9 @@ struct World {
     void regrow();
     const Actor* acquire(const Actor& a,int from,int range,bool towers) const;
     // Read-only view of the same clearance decision used by release().
+    int productionLane(const Actor& a) const {
+        return a.kind==hrc && a.n && a.facing>=0?openLane(a,a.queue[0],currentRules):0;
+    }
     int dispatchLane(const Actor& a) const {
         return factory(a.kind) && a.recruit>=0?openLane(a,a.recruit,currentRules):-1;
     }

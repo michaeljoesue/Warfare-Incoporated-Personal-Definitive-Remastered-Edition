@@ -19,6 +19,9 @@ cbuffer Frame : register(b0,space3) {
     float4 omit;
     float4 grade;
     float4 water;
+    float4 direct;
+    float4 moon;
+    float4 lunar;
 };
 float visibilityAt(uint2 pos) {
     if (team.w>1.5) {
@@ -38,8 +41,13 @@ float sunlight(float2 tc) {
                 lerp(visibilityAt(uint2(a.x,b.y)),visibilityAt(b),t.x),t.y);
 }
 float luma(float3 a) { return dot(a,float3(.2126,.7152,.0722)); }
+// Grade only ambient and directional illumination. Status lamps, welds
+// and the movable comparison source keep their own chromaticity.
+float3 gradeField(float3 c) {
+    return max(0.,lerp(c,luma(c).xxx,grade.w)*(1.+grade.z));
+}
 float3 film(float3 c) {
-    c=max(0.,lerp(c,luma(c).xxx,grade.w)*(1.+grade.z));
+    c=max(0.,c);
     // A linear toe preserves midtones. Only compress the highlight shoulder.
     float3 d=max(c-.65,0.);
     return sqrt(saturate(min(c,.65)+.35*d/(d+.35)));
@@ -118,13 +126,16 @@ float4 soil(float2 uv) {
     float3 albedo=base*base;
     // Nonmetals. Sky diffuse remains when a facet faces away from the sun.
     // Field lighting applies its time-of-day tint after terrain and tracks.
-    float3 hdr=albedo*(1.-grade.y)*(.47+.17*(1.-sun.w))*(.22+.78*ao);
-    float3 key=lerp(float3(1.30,.78,.51),float3(1.,1.,.98),sun.z);
+    float3 hdr=albedo*(1.-grade.y)*direct.w*(.22+.78*ao);
     // Broaden the strongest water glints to avoid a white lattice at noon.
     float3 beam=lightResponse(n,view,sun.xyz,albedo,rough,0.);
-    hdr+=.82*sun.w*key*lerp(beam,beam/(1.+1.35*beam),wet);
+    // Retain the warm directional accent. The separate field pass supplies
+    // the broad tint on terrain, unlike already shaded building cutouts.
+    hdr+=.82*sun.w*lerp(float3(1.,1.,1.),direct.rgb,.52)*lerp(beam,beam/(1.+1.35*beam),wet);
+    if (moon.w>0.) hdr+=moon.w*lunar.rgb*lightResponse(n,view,moon.xyz,albedo,rough,0.);
     float horizon=1.-saturate(dot(n,view));
     hdr+=(1.-omit.z)*(1.-grade.y)*float3(.22,.39,.55)*(.013+.25*wet)*(.1+1.8*horizon*horizon)*(1.-rough);
+    hdr=gradeField(hdr);
     // A movable neutral test source, gated by player visibility. It affects
     // the terrain only and shares the same BRDF as direct sunlight.
     if (lamps[0].w>0.) {
@@ -137,12 +148,16 @@ float4 soil(float2 uv) {
 }
 // A disabled circuit contributes zero even when a neighbouring texel is
 // live. Decode and gate each tap before interpolating linear radiance.
-float3 emissionAt(int2 pos) {
+float4 emissionAt(int2 pos) {
     float4 e=atlas.Load(int3(pos,0));
     uint group=min(31u,(uint)round(e.a*255));
-    return e.rgb*e.rgb*gates[group/4][group%4];
+    if (group==31u && gates[7].w<0) {
+        float day=saturate(sun.w);
+        return float4(0,0,0,lerp(e.b,lerp(e.r,e.g,day),saturate(day*4.)));
+    }
+    return float4(e.rgb*e.rgb*gates[group/4][group%4],0.);
 }
-void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float3 glow) {
+void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out float4 props,out float4 glow) {
     float2 pos=clamp(q,.5,side-.5);
     float2 texel=.5/float2(max(crop.z,coarse.z),crop.w+coarse.w);
     float2 a=pos+float2(0,top);
@@ -159,7 +174,7 @@ void layerAt(float2 q,float2 side,float top,out float4 base,out float4 nh,out fl
     }
     float3 e=atlas.SampleLevel(linearClamp,(a+side)*texel,0).rgb;
     uint g=min(31u,(uint)round(atlas.Load(int3(int2(a+side),0)).a*255));
-    glow=e*e*gates[g/4][g%4];
+    glow=(g==31u && gates[7].w<0)?emissionAt(int2(a+side)):float4(e*e*gates[g/4][g%4],0.);
 }
 // SDL's shipped DXIL is cross-compiled. Its vertex outputs are TEXCOORD0
 // (float4 colour) and TEXCOORD1 (float2 UV), regardless of HLSL source names.
@@ -169,11 +184,11 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float2 local=uv*2*float2(max(crop.z,coarse.z),crop.w+coarse.w);
     float2 tc=(local+crop.xy)*.5/layout.x;
     float4 paint,normalH,orm;
-    float3 emit;
+    float4 emit;
     layerAt(local,crop.zw,0,paint,normalH,orm,emit);
     if(lod.x>0) {
         float4 baseB,nhB,propsB;
-        float3 glowB;
+        float4 glowB;
         float2 lower=tc*2*lod.x-coarse.xy;
         layerAt(lower,coarse.zw,2*crop.w,baseB,nhB,propsB,glowB);
         if (any(lower<0) || any(lower>=coarse.zw)) baseB.a=0;
@@ -196,6 +211,9 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     // the roughness cone; metals tint the reflection, not the diffuse sky.
     float nv=saturate(dot(n,v));
     orm.g=saturate(sqrt(orm.g*orm.g+.045*lod.z*saturate(1.4-dot(n,v))));
+    // Give polished metal a finite daylight reflection lobe. Roll
+    // off isolated highlights on near-mirror roofs without flattening paint.
+    orm.g=sqrt(orm.g*orm.g+.036*orm.b*pow(1.-orm.g,2.)*sun.w);
     float horizon=saturate(.5+(2*nv*n.z-v.z)/(.42+1.65*orm.g));
     float3 env=lerp(bounce.rgb,float3(.74,.86,1.),horizon)*(1+.18*(1-orm.g)*dot(n.xy,sun.xy)*sun.w);
     float3 f0=lerp(.04,albedo,orm.b);
@@ -203,7 +221,10 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
     float3 diffuse=albedo*(.28+.18*saturate(n.z))*(1-.66*orm.b);
     float3 reflection=(1.-omit.z)*env*fresnel*(.95-.45*orm.g);
     float3 hdr=(diffuse+reflection)*(.12+.88*orm.r)*sky.rgb+sky.w;
-    hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*lerp(float3(1.32,.76,.42),float3(1.04,1.,.94),sun.z);
+    hdr+=sun.w*sunlight(tc)*lightResponse(n,v,sun.xyz,albedo,orm.g,orm.b)*direct.rgb;
+    if (moon.w>0.) hdr+=moon.w*lunar.rgb*lightResponse(n,v,moon.xyz,albedo,orm.g,orm.b);
+    hdr=lerp(hdr,luma(hdr)*(.24+1.48*team.rgb),emit.a);
+    hdr=gradeField(hdr);
     [loop] for(int i=0;i<34;++i) {
         if(radiance[i].w<=0) break;
         float3 delta=lamps[i].xyz-p;
@@ -222,6 +243,6 @@ float4 main(float4 vertex : TEXCOORD0,float2 uv : TEXCOORD1) : SV_Target {
         if(gain>0 && radiance[i].w>0 && dot(n,delta)>0)
             hdr+=lightResponse(n,v,delta*rsqrt(distance2),albedo,orm.g,orm.b)*radiance[i].rgb*(radiance[i].w*gain*gain);
     }
-    hdr+=emit*2.5*(1.-grade.x);
+    hdr+=emit.rgb*2.5*(1.-grade.x);
     return float4(film(hdr),paint.a)*vertex;
 }

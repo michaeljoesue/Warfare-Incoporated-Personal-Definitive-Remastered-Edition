@@ -22,8 +22,52 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
               !wall.intersects(20.5f,50.5f,13) && !wall.intersects(19.5f,50.5f,8) &&
               !wall.intersects(17.5f,50.5f,8),"R2 column and overhead gap");
     }
-    check(lens::solarDirection(.5).x>0 && lens::solarDirection(1.5).x<0 &&
-          lens::solarDirection(3).power==0,"solar direction");
+    {
+        const auto dawn=lens::daylightAt(0,{}),noon=lens::daylightAt(1,{});
+        const auto dusk=lens::daylightAt(2,{}),night=lens::daylightAt(3,{});
+        check(dawn.sun.x<-.8f && noon.sun.x<-.45f && dusk.sun.x>.8f &&
+              dawn.sun.z<.45f && noon.sun.z>.75f && dusk.sun.z<.4f &&
+              dawn.sun.power>0 && dusk.sun.power>0 && night.sun.power==0 &&
+              night.moon.power>0 && night.moon.x<0 && noon.moon.power==0,"R3 field light bearings");
+        check(dawn.air.blue>dawn.air.red && dusk.air.blue<dusk.air.red &&
+              dawn.direct[2]>dusk.direct[2] && dusk.desaturation<noon.desaturation &&
+              noon.desaturation<dawn.desaturation && dawn.desaturation<night.desaturation,
+              "R3 twilight hue and saturation");
+        lens::RenderOptions off;
+        off.toggle(lens::RenderOptions::Grade);
+        const auto snow=lens::daylightAt(3,{},true);
+        check(snow.air.blue-snow.air.red < .5f*(night.air.blue-night.air.red) &&
+              snow.air.blue>snow.air.red && snow.moon.power==night.moon.power &&
+              lens::daylightAt(2,{},true).air.blue==dusk.air.blue,"R3 snow tint");
+        auto raw=lens::daylightAt(3,off);
+        check(raw.terrainSky==night.terrainSky && !raw.desaturation && !raw.exposure && raw.air.darkness==night.air.darkness &&
+              raw.moon.power==night.moon.power && raw.air.red<night.air.red,"R3 grade isolation");
+        off.toggle(lens::RenderOptions::Sunlight);
+        check(!lens::daylightAt(3,off).moon.power && !lens::daylightAt(1,off).sun.power &&
+              lens::daylightAt(1,off).terrainSky==noon.terrainSky,
+              "R3 key light isolation");
+        for (int k=0;k<4096;++k) {
+            const double phase=k/1024.;
+            const auto a=lens::daylightAt(phase,{}),b0=lens::daylightAt(phase+1./1024,{});
+            const auto replay=lens::daylightAt(phase-4,{});
+            const auto& s=a.sun;
+            check(std::abs(s.x*s.x+s.y*s.y+s.z*s.z-1)<1e-5f &&
+                  s.x==replay.sun.x && a.air.red==replay.air.red &&
+                  a.desaturation==replay.desaturation && a.moon.power==replay.moon.power,
+                  "R3 cycle or seek mismatch");
+            check(std::abs(s.x-b0.sun.x)<.013f && std::abs(s.z-b0.sun.z)<.013f &&
+                  std::abs(s.power-b0.sun.power)<.004f && std::abs(a.moon.power-b0.moon.power)<.001f &&
+                  std::abs(a.desaturation-b0.desaturation)<.001f &&
+                  std::abs(a.air.red-b0.air.red)<.4f && s.z>0,"R3 time step discontinuity");
+            if (phase<=2.39 || phase>=3.6)
+                check(s.x<=b0.sun.x+.00001f,"R3 solar bearing reversed");
+            if (phase>=2 && phase<2.39) check(b0.sun.z<=s.z+.00001f,"R3 sunset rose again");
+            if (phase>=3.6) check(b0.sun.z>=s.z-.00001f,"R3 dawn dipped");
+            check(std::abs(a.terrainSky-b0.terrainSky)<.003f,"R3 terrain fill discontinuity");
+            if (phase>=2.4 && phase<=3.6) check(!s.power,"R3 solar shadow after sunset");
+        }
+        std::printf("R3 daylight samples=4096 twilight=distinct wrap=ok isolation=ok\n");
+    }
     {
         fs::create_directories(root);
         std::ofstream old(root/"front.ini");
@@ -146,6 +190,18 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             // cells, including the fourth sample in a packed float.
             lens::space::Site receiver;
             receiver.id=5;receiver.size=64;receiver.height.assign(4096,1);
+            // A repeated tap on the same strand is still a quarter cell.
+            // Filling the other three quadrants must recover the full umbra.
+            lens::space::SunMap strands;
+            lens::space::Site pin;
+            pin.id=12;pin.size=2;pin.cx=pin.cy=1;pin.height.assign(4,0);
+            pin.columns.resize(4);pin.columns[0]={2,2};
+            strands.reset(0,0,8,8,{0,0,1,1});
+            strands.project(pin);strands.project(pin);
+            check(strands.ground(0,0)==.25f && strands.data[0].z==2,"thin shadow overdraw");
+            pin.columns.assign(4,{2,2});
+            strands.project(pin);
+            check(strands.ground(0,0)==1.f,"opaque caster thinned");
             lens::space::SunMap testMap;
             testMap.reset(0,0,32,32,{0,0,1,1});
             for (int i=0;i<1024;++i) if (i%5!=0) testMap.data[i]={6,10,1};
@@ -169,7 +225,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
                     if (j%32<15) ++left;
                     if (j%32>15) ++right;
                 }
-                check(phase<1?left>right:right>left,"project hidden column across noon");
+                check(phase<1?right>left:left>right,"project hidden column away from the moving sun");
             }
         }
         fs::remove(bank/"frames.idx");fs::remove(bank/"frames.wi7c");fs::remove(bank);
@@ -560,8 +616,10 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         // Keep the real producers, renderers, routing and orders in one world.
         // Initial placements fit the 100% viewport, then march through both
         // sides of the base. No snapshot or file I/O inside timed calls.
-        const int frames=std::clamp(SDL_atoi(request),144,36000);
+        const bool soak=SDL_getenv("WI_R3_LONG")!=nullptr;
+        const int frames=soak?1201:std::clamp(SDL_atoi(request),144,36000);
         for (int zoom:{100,150}) {
+            if (soak && zoom!=100) continue;
             restore();
             v.cam={0,0,zoom/100.f};
             std::vector<int> cars;
@@ -586,7 +644,9 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             std::vector<double> ms,simulation;
             int visiblePeak=0;
             for (int n=0;n<frames;++n) {
-                const double tick=n*12.5/60;
+                // Advance every game tick. Sample one rendering every six
+                // simulated seconds, never report it as a real-time FPS test.
+                const double tick=soak?n*75.:n*12.5/60;
                 const auto start=SDL_GetTicksNS();
                 while (w.ticks<int(tick)) {
                     v.step();
@@ -611,6 +671,14 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                     if (n%600==0) std::printf("DENSE zoom=%d frame=%d visible=%d legs=%d cache=%llu\n",
                         zoom,n,visible,int(w.legs),static_cast<unsigned long long>(counts.stampBytes));
                 }
+                if (soak) {
+                    if (n%60==0) {
+                        check(w.safe(),"unsafe sustained traffic");
+                        std::printf("SOAK ticks=%d legs=%d cache=%llu\n",w.ticks,int(w.legs),
+                            static_cast<unsigned long long>(counts.stampBytes));
+                    }
+                    continue;
+                }
                 if (n<24) continue;
                 ms.push_back((end-before)/1e6);
                 simulation.push_back((end-start)/1e6);
@@ -618,6 +686,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                     zoom,n,(drawn-before)/1e6,(end-drawn)/1e6,counts.poseNS/1e6,counts.castNS/1e6);
             }
             check(w.safe() && w.legs>0 && visiblePeak>0,"R2 joint traffic");
+            if (soak) {
+                check(w.ticks==90000,"short sustained run");
+                std::printf("SOAK complete minutes=120 cars=500 ticks=%d\n",w.ticks);
+                continue;
+            }
             std::sort(ms.begin(),ms.end());std::sort(simulation.begin(),simulation.end());
             const auto p95=(95*ms.size()+99)/100-1,p99=(99*ms.size()+99)/100-1;
             std::printf("JOINT zoom=%d cars=500 visible=%d frames=%d ticks=%d legs=%d p95=%.3f p99=%.3f max=%.3f over33=%d all95=%.3f all99=%.3f allmax=%.3f\n",
@@ -643,6 +716,8 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             for (int d=0;d<4;++d) {
                 w.light={d,0};render(tag+std::to_string(d));
             }
+            f.review.options.toggle(O::Sunlight);render(tag+"moon-off");f.review.options={};
+            f.review.options.toggle(O::Grade);render(tag+"grade-off");f.review.options={};
             f.review.options.toggle(O::GroundLight);
             check(!render(tag+"dry").pools,"R2 pool isolation");
             f.review.options.toggle(O::GroundLight);
@@ -650,6 +725,32 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             render(tag+"prior");f.review.options={};
         }
         restore();v.biome=lens::Biome::grass;
+        const auto placed=render("placement-clear");
+        const auto oldX=v.x,oldY=v.y;
+        v.x=720;v.y=350;
+        for (int k:{b::hq,b::generator,b::hrc,b::vts}) {
+            v.tool=k;v.rotation=0;
+            const auto ghost=render("placement-"+std::to_string(k));
+            check(ghost.previewKind==k && ghost.casters==placed.casters && ghost.pools==placed.pools &&
+                  ghost.studyYards==placed.studyYards && ghost.arcs==placed.arcs &&
+                  ghost.station[0]==placed.station[0] && ghost.station[1]==placed.station[1] &&
+                  ghost.station[2]==placed.station[2],"R3 ghost missing or affected real sites");
+            for (int direction:{1,2,3,0}) {
+                v.rotation=direction;
+                const auto tag=direction==1?std::string("placement-turn-"):
+                    "placement-turn"+std::to_string(direction)+"-";
+                const auto turned=render(tag+std::to_string(k));
+                const bool supported=!direction || lens::YardSample::expanded();
+                check(supported?turned.previewKind==k && turned.previewFacing==direction:
+                      turned.previewKind<0,"R3 wrong facing ghost");
+                check(turned.casters==placed.casters && turned.pools==placed.pools &&
+                      turned.studyYards==placed.studyYards && turned.arcs==placed.arcs,
+                      "turned ghost changed scene");
+            }
+        }
+        v.rotation=0;v.tool=-1;v.x=oldX;v.y=oldY;
+        check(render("placement-restored").previewKind<0,"R3 ghost persisted after cancel");
+        std::printf("R3 placement four sites=ok rotation=guarded cancel=ok\n");
         key(f,SDLK_F8,SDL_KMOD_CTRL);
         for (int i=0;i<6;++i) {
             render("panel-"+std::to_string(i));key(f,SDLK_RIGHT);
@@ -736,20 +837,142 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         restore();
         auto* a=w.get(site==0?power:site==1?bar:works);
         a->facing=1;
-        check(!snapshot("rotated-"+std::to_string(site)).station[site],"wrong direction reused");
+        const auto side=snapshot("rotated-"+std::to_string(site));
+        check(side.viewMask[site+1]==(lens::YardSample::expanded()?2:0),"wrong direction reused");
         a->facing=0;a->hp=a->def().hp/3;
-        check(!snapshot("damaged-"+std::to_string(site)).station[site],"intact reused for damage");
+        const auto hit=snapshot("damaged-"+std::to_string(site));
+        check(hit.viewMask[site+1]==(lens::YardSample::expanded()?16:0),"intact reused for damage");
     }
     restore();
+    if (lens::YardSample::expanded() && SDL_getenv("WI_R3_MATRIX")) {
+        const int actors[]{yard,power,bar,works};
+        // Use the actual map damage command. An invalid turn or an old
+        // snapshot remaining on screen must fail even if it looks plausible.
+        for (int a=0;a<4;++a) for (int s=0;s<3;++s) {
+            restore();
+            for (auto id:actors) {
+                auto* actor=w.get(id);
+                actor->facing=a;
+                if (s==1) actor->hp=actor->def().hp/3;
+                if (s==2) {
+                    const int pos=actor->pos;
+                    actor->hp=1;v.tab=3;v.choose(lens::damage);v.apply(pos);v.clearTool();v.tab=0;
+                    check(!w.at(pos) && w.effects.back().facing==a,"wreck rotation");
+                }
+            }
+            // Do not let the original blast hide all four wrecks in the proof.
+            if (s==2) for (int j=0;j<36;++j) w.step();
+            for (int tier=1;tier<=3;++tier) {
+                f.review.options.tier=tier;
+                w.light={tier==2?3:1,0};
+                const auto tag="matrix-"+std::to_string(a)+"-"+std::to_string(s)+"-"+std::to_string(tier);
+                const int colors=SDL_getenv("WI_R3_PALETTE")?8:1;
+                for (int color=0;color<colors;++color) {
+                    if (colors>1) w.banner[0]=b::paintBase+color;
+                    const auto c=snapshot(tag+"-"+std::to_string(color));
+                    for (int mask:c.viewMask) check(mask==(1<<(4*s+a)),"wrong building view");
+                    for (int mask:c.tierMask) check(mask==(1<<(tier-1)),"wrong building tier");
+                    if (s==2) check(!c.arcs && !c.exhaust && !c.pools,"powered debris");
+                }
+            }
+        }
+        f.review.options={};
+        restore();
+        check(shown(snapshot("restored-views")),"lost front view");
+        std::printf("R3 matrix all four sites x 12 views x 3 tiers OK\n");
+    }
+    if (lens::YardSample::expanded() && SDL_getenv("WI_R3_AUDIT")) {
+        const int actors[]{yard,power,bar,works};
+        for (int facing=0;facing<4;++facing) for (int damaged=0;damaged<2;++damaged) {
+            restore();
+            for (int id:actors) {
+                auto& a=*w.get(id);
+                a.facing=facing;
+                if (damaged) a.hp=a.def().hp/3;
+            }
+            const auto suffix=std::to_string(facing)+"-"+std::to_string(damaged)+"-";
+            check(!w.order(yard,b::generator),"directional yard queue");
+            for (int n:{361,367,409,410,427,447,475,476}) {
+                const double at=n*12.5/60.;
+                while (w.ticks<int(at)) w.step();
+                v.subTick=float(at-w.ticks);
+                const bool live=(n>=362 && n<=409) || (n>=428 && n<=475);
+                w.light={3,0};
+                const auto c=snapshot("seam-"+suffix+std::to_string(n));
+                check(c.work==n && c.explicitArcs==int(live) && c.arcs==c.explicitArcs &&
+                      c.rotor==n%60 && c.turbine==n%60,"directional work clocks");
+                if (n==367 || n==447) {
+                    const int credits=w.team[0].credits;
+                    w.team[0].credits=0;
+                    const auto held=snapshot("held-"+suffix+std::to_string(n));
+                    check(!held.arcs && held.rotor==c.rotor,"unfunded arc");
+                    w.team[0].credits=credits;
+                    // The welder has backup power. Loss of funding must still
+                    // quench the arc, even when the primary grid is also down.
+                    const auto funded=std::make_unique<b::World>(w);
+                    demand();
+                    const auto cut=snapshot("weld-cut-"+suffix+std::to_string(n));
+                    check(cut.arcs==1 && cut.explicitArcs==1 && !cut.entrance &&
+                          cut.work==n && cut.rotor==c.rotor,"backup welder");
+                    w.team[0].credits=0;
+                    const auto both=snapshot("weld-held-cut-"+suffix+std::to_string(n));
+                    check(!both.arcs && !both.explicitArcs && both.rotor==c.rotor,
+                          "unfunded backup welder");
+                    w=*funded;
+                }
+                if (n==447) for (int slot=0;slot<4;++slot) {
+                    w.light={slot,0};
+                    const auto d=snapshot("solar-"+suffix+std::to_string(slot));
+                    for (int bits:d.viewMask) check(bits==(1<<(damaged*4+facing)),"wrong lit view");
+                    check(d.arcs==1 && d.vents==3,"arc or vent dropped");
+                }
+            }
+            for (int id:actors) w.get(id)->hp=w.get(id)->def().hp;
+            const auto back=snapshot("repair-"+suffix+"full");
+            for (int bits:back.viewMask) check(bits==(1<<facing),"stale view on repair");
+        }
+        for (int edge=6;edge<=21;++edge) {
+            restore();
+            w.fog=1;
+            std::fill(w.sight.begin(),w.sight.end(),0);
+            for (int x=0;x<edge;++x) for (int y=0;y<b::height;++y)
+                w.sight[b::cell(x,y)]=w.sightBits(v.side);
+            const auto tag="sight-"+std::to_string(edge);
+            snapshot(tag);
+            f.review.options.toggle(lens::R2::Lights);
+            snapshot(tag+"-off");
+            f.review.options={};
+        }
+        restore();
+        std::printf("R3 seams=64 times=32 fog=16 repaired=8\n");
+        std::printf("R3 welder backup=16 unfunded_backup=16 OK\n");
+    }
     for (int n:{2,18,27,60,76,120}) {
         const double t=n/4.8;
         w.ticks=int(t);v.subTick=float(t-w.ticks);
         auto c=snapshot("age-"+std::to_string(n));
         check(c.turbine==n%60 && c.factoryFan==n%60,"independent rotors");
+        check(!c.damageTails,"damage from discarded paused state");
         if (n==2) check(c.pilot==1,"pilot pulse");
         if (n==60) check(c.warning==0,"half beacon period");
         if (n==76) check(std::abs(c.pilot-.16f)<.001f,"pilot period");
         if (n==120) check(c.warning>.99f,"beacon period");
+    }
+    // Positive control: unlike a discarded pause edit, damage seen on
+    // the preceding simulated tick must retain a short-lived trail.
+    if (std::string_view(lens::Relight::yardVersion)=="T04") {
+        restore();
+        auto& generator=*w.get(power);
+        generator.hp=generator.def().hp/3;
+        const auto hurt=snapshot("trail-damage");
+        check(hurt.liveSparks>0,"damage trail source");
+        generator.hp=generator.def().hp;
+        ++w.ticks;
+        check(snapshot("trail-repair").damageTails>0,"real damage tail lost");
+        check(snapshot("trail-paused").damageTails>0,"paused real tail lost");
+        w.ticks+=27;
+        check(!snapshot("trail-cleared").damageTails,"expired damage trail");
+        std::printf("R3 damage trails same_tick=clean next_tick=kept pause=kept expired=clean\n");
     }
     restore();demand();
     const auto dark=snapshot("outage");
@@ -769,16 +992,53 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     check(w.cancel(bar) && w.cancel(works),"cancel orders");
     const auto cancelled=snapshot("cancel");
     check(!cancelled.room && std::abs(cancelled.reader-.09f)<.001f,"cancel reader");
-    for (int kind:{b::hrc,b::vts}) {
+    if (std::string_view(lens::Relight::yardVersion)=="T04") {
+        for (int angle=0;angle<4;++angle) for (int damage=0;damage<2;++damage) {
+            restore();
+            for (const int id:{yard,power,bar,works}) {
+                auto& actor=*w.get(id);
+                actor.facing=angle;
+                if (damage) actor.hp=actor.def().hp/3;
+            }
+            const auto label="handoff-"+std::to_string(angle)+"-"+std::to_string(damage);
+            auto steady=snapshot(label+"-idle");
+            check(!steady.room && !steady.roof && !steady.sill && steady.feet && steady.jamb>0,"standby circuits");
+            if (damage) check(steady.liveSparks==8,"damaged sparks not bound to all four sites");
+            check(!w.order(bar,b::guard) && !w.order(works,b::eagle),"handoff order");
+            auto start=snapshot(label+"-start");
+            check(!start.room && !start.roof && !start.sill,"first order flash");
+            w.step();w.step();
+            auto mid=snapshot(label+"-rise");
+            check(mid.room>0 && mid.roof>0 && mid.roof<.6f && !mid.sill,"smooth rise");
+            check(w.cancel(bar) && w.cancel(works),"partial order cancel");
+            w.step();
+            auto fall=snapshot(label+"-fall");
+            check(fall.room>0 && fall.room<mid.room && fall.roof>0 && fall.roof<mid.roof,"cancel from live light");
+            for (int i=0;i<3;++i) w.step();
+            auto end=snapshot(label+"-end");
+            check(!end.room && !end.roof && !end.sill && end.feet,"end of cancellation");
+            demand();
+            auto outage=snapshot(label+"-cut");
+            check(!outage.liveSparks && !outage.feet && outage.jamb>0 && !outage.sill && outage.exhaust>0,
+                  "independent emergency supplies");
+        }
+        restore();
+        std::printf("T04 production, cancel, damage and emergency circuits OK\n");
+    }
+    const int configurations=lens::YardSample::expanded() && SDL_getenv("WI_R3_DOORS")?8:1;
+    for (int config=0;config<configurations;++config) for (int kind:{b::hrc,b::vts}) {
         const bool infantry=kind==b::hrc;
         const int id=infantry?bar:works,unit=infantry?b::guard:b::eagle;
-        const std::string prefix=infantry?"infantry-":"vehicle-";
+        const auto prefix=std::string(infantry?"infantry-":"vehicle-")+
+                          (config?std::to_string(config)+"-":"");
         restore();
+        w.get(id)->facing=config%4;
+        if (config>=4) w.get(id)->hp=w.get(id)->def().hp/3;
         check(!w.order(id,unit) && !w.order(id,unit),"dispatch queue");
         w.team[0].credits=b::cost(unit);
         for (int k=0;k<b::duration(unit);++k) w.step();
         check(w.get(id)->recruit==unit && !w.team[0].credits,"paid order");
-        const auto pads=b::apron(kind,w.get(id)->pos,0);
+        const auto pads=b::apron(kind,w.get(id)->pos,config%4);
         auto roundtrip=[&](const char* phase) {
             auto loaded=std::make_unique<b::World>();
             const auto bytes=b::encode(w);
@@ -818,8 +1078,15 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         const auto* recruit=w.get(w.at(pads.cells[infantry?1:0]));
         check(recruit && recruit->kind==unit && recruit->exitFrom==w.get(id)->pos &&
               w.team[0].trained==1 && !w.team[0].credits,"paid release");
+        const auto strips=lens::factoryStrips(*w.get(id));
+        const float middle=16.f*w.get(id)->def().h;
+        const bool topExit=b::row(pads.cells[0])<b::row(w.get(id)->pos)+w.get(id)->def().h/2;
+        check((strips.training>middle)==topExit && (strips.health>middle)==topExit &&
+              std::abs(strips.training-strips.health)>=5.f,"meter crosses exit or health");
         roundtrip("release");
         const auto leaving=snapshot(prefix+"release");
+        if (configurations>1) check(leaving.viewMask[infantry?2:3]==(1<<config) &&
+                                  recruit->exitFacing==config%4,"release orientation");
         if (infantry) check(leaving.infantryDoor>=126,"wrong wing");
         check(leaving.ambientCrossings==1,"departure was not shaded independently");
         for (int k=0;k<w.get(id)->cycleTicks();++k) {
@@ -1188,7 +1455,9 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             }
             for (int n:{362,447}) {
                 poseAt(n);
-                for (int slot:{1,2,3,6}) {
+                // Fixed dawn/dusk exercise the outer ground strips. Keep
+                // the intermediate slots for moving geometry and receivers.
+                for (int slot:{0,1,2,3,4,6}) {
                     const auto prefix="sun-"+std::to_string(n)+"-"+std::to_string(slot)+"-";
                     w.light={0,4,w.ticks-375*slot};
                     f.prefs.lighting=lens::LightMode::shadows;

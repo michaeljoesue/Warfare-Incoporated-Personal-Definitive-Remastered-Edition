@@ -23,6 +23,16 @@ namespace wi::basin::ui {
 // takes whatever the frame leaves, the panel keeps to the right edge.
 constexpr int tile=32,designW=1440,designH=900;
 constexpr float ox=24,oy=92;
+// The progress strip belongs on the edge opposite the exit, including
+// while the next order is at zero and the paid unit still crosses the sill.
+struct FactoryStrips { float health,training; };
+inline FactoryStrips factoryStrips(const Actor& a) {
+    const float bottom=a.def().h*float(tile);
+    if (a.facing<0) return {-3.f,a.kind==hrc?3.f:bottom-5.f};
+    // Both infantry pads occupy the same half of the rotated footprint.
+    const bool rear=a.facing>=2;
+    return rear?FactoryStrips{bottom-2.f,bottom-8.f}:FactoryStrips{-3.f,3.f};
+}
 constexpr int panel=1072,miniX=1081,miniY=448,miniScale=2;
 inline constexpr const char* fieldTabs[]{"BUILD","TRAIN","SPAWN","TOOLS"};
 constexpr int fieldTabCount=int(std::size(fieldTabs)),fieldTabWidth=344/fieldTabCount;

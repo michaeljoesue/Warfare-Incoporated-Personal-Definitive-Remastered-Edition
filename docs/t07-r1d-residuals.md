@@ -2,6 +2,10 @@
 
 2026-12-28　[开发日志](devlog.md) · [当前分期](t07-restart-roadmap.md) · [#83 历史清单](t07-r1c-residuals.md) · [#84 合并记录](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/84)
 
+## R3 接续
+
+[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入 main。下面保留合并前的复测结果及更早的阶段记录。R3 先复核四栋正向完好画面的光向、晨昏色彩、夜间层次和摆放预览，再扩至其余朝向、状态、倍率、队色和出口。局内切换见[画面对照](t07-feature-switches.md)。
+
 ## #88 合并前复验
 
 [候选程序对应提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/cb964d95f9d338329683f6c00e380c88fac83932) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52218595164) · [复查入口](relight-tools.md) · [局内显示开关](t07-feature-switches.md)

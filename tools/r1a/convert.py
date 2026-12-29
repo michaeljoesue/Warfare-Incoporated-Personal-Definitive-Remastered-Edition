@@ -25,7 +25,7 @@ def sources(root, lock):
     versions = [b["building"].rsplit("-", 1)[-1] for b in registry["buildings"]]
     item = select(read(page), versions)[0]
     locked = registry["buildings"][0]
-    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01"), "unknown yard study")
+    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04"), "unknown yard study")
     folder = root/item["path"]
     require(folder.resolve() == folder, "redirected source")
     inv = file_under(folder, "Master/SHA256SUMS.txt")
@@ -79,7 +79,7 @@ def build(root, lock, output):
                     depth="greater is farther", referenceOnly=["off", "glossy"],
                     rig=pack_rig(view, timeline, table, site, contacts, renderer, basis))
     node_map = doc(role("channels"))
-    if index["asset"] == "ConstructionYard-T01":
+    if index["asset"] in ("ConstructionYard-T01", "ConstructionYard-T04"):
         from proxy_table import resolve
         from rig import validated_proxy
         # Preserve the original strict release pins before deriving any new binding.
@@ -106,6 +106,8 @@ def build(root, lock, output):
             del ray
         manifest["controls"] = pack_lighting(writer, role("localLightTests").parents[1],
                                                doc(role("localLightTests")), decode, size)
+        from integration import returns
+        returns(writer,index,role)
         writer.finish(manifest)
         print("Stored solar terms, separate fixture contributions and controls", flush=True)
     require(digest(root/"ACME-4-Review.html") == review_hash, "review changed during conversion")

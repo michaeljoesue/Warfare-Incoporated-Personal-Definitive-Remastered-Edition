@@ -27,6 +27,11 @@ struct YardSample {
     struct Data;
     inline static std::shared_ptr<Data> data;
     inline static std::array<std::shared_ptr<Data>,3> buildings{};
+    static bool expanded();
+    static const char* coverage() {
+        return expanded()?"   4 directions / 3 states":"   0 degrees / normal";
+    }
+    int view=0; // facing + 4 * health state, zero is the original study
     int site=-1; // -1 retains the original yard; each site owns its own pose cache.
     using Changes=std::array<SDL_Rect,3>;
     // A queued SDL draw still owns its source until presentation. A native
@@ -43,6 +48,7 @@ struct YardSample {
         Materials::Frame image;
         Changes changes{};
         Uint64 used=0;
+        int view=0;
     };
     std::list<Slot> frames;
     static void mount(const std::filesystem::path&);

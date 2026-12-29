@@ -14,7 +14,7 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,bool oriented,F visit) {
+template<class W,class F> void fields(W& w,bool oriented,bool transition,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.delivered,b.spent);
     for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured);
@@ -54,6 +54,7 @@ template<class W,class F> void fields(W& w,bool oriented,F visit) {
         if (a.kind==hq) visit(a.yard.delay,a.yard.pose,a.yard.ready);
         else visit(a.dispatch,a.recruit,a.exitFrom);
         if (oriented) visit(a.facing,a.exitFacing,a.cancelTick);
+        if (transition) visit(a.lightTick,a.lightFrom,a.fadingLane);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
         visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
@@ -118,6 +119,11 @@ bool sane(const World& w) {
         if (a.kind<0 || a.kind>=count || a.facing< -1 || a.facing>3 ||
             (a.facing>=0 && !rotatable(a.kind) && !(a.kind==dominion && a.action==settling)) ||
             a.exitFacing< -1 || a.exitFacing>3 || (a.exitFacing>=0 && a.exitFrom<0) ||
+            a.lightFrom<0 || a.lightFrom>4096 || a.lightTick< -1 ||
+            (a.lightTick==-1 && a.lightFrom) ||
+            (a.fadingLane && (a.fadingLane!=1 || a.lightTick<0 || a.kind!=hrc || a.n)) ||
+            (a.lightTick>=0 && (!factory(a.kind) || a.facing<0 || a.dispatch ||
+                a.lightTick>w.ticks || w.ticks-a.lightTick>=(a.n?5:4))) ||
             a.cancelTick< -1 || (a.cancelTick>=0 && (a.kind!=vts || a.facing<0 ||
                 a.cancelTick>w.ticks || w.ticks-a.cancelTick>=4))) return false;
         if (a.dispatch<0 || a.dispatch>a.cycleTicks() || a.recruit< -1 ||
@@ -220,25 +226,30 @@ std::string encode(const World& w) {
     const bool oriented=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a) {
         return a.id && (a.facing>=0 || a.exitFacing>=0);
     }) || std::any_of(w.effects.begin(),w.effects.end(),[](const Effect& e){return e.facing>=0;});
-    fields(w,oriented,[&](auto... x){ ((out<<x<<' '),...); });
+    // Older byte streams are unchanged outside a short live transition.
+    const bool transition=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a) {
+        return a.id && a.lightTick>=0;
+    });
+    fields(w,oriented,transition,[&](auto... x){ ((out<<x<<' '),...); });
     out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return (oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))+"\n"+data;
+    return (transition?"BASIN-15 ":oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
-    const bool oriented=bytes.starts_with("BASIN-14 ");
-    if (bytes.substr(0,pos)!=(oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))) return false;
+    const bool transition=bytes.starts_with("BASIN-15 ");
+    const bool oriented=transition || bytes.starts_with("BASIN-14 ");
+    if (bytes.substr(0,pos)!=(transition?"BASIN-15 ":oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     int sides=0;
     if (!(in>>sides) || (sides<2 || sides>maxSides)) return false;
     w.team.resize(std::size_t(sides));
-    fields(w,oriented,[&](auto&... x){ ((in>>x),...); });
+    fields(w,oriented,transition,[&](auto&... x){ ((in>>x),...); });
     bool hasLand=false;
     if (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) || !w.light.validAt(w.ticks)) return false;
     if (hasLand) {
@@ -256,7 +267,7 @@ bool incompatibleSave(const std::filesystem::path& file) {
     char header[17]{};
     if (!in.getline(header,sizeof(header),' ')) return false;
     const std::string version(header);
-    return (version.starts_with("BASIN-") && version!="BASIN-13" && version!="BASIN-14") ||
+    return (version.starts_with("BASIN-") && version!="BASIN-13" && version!="BASIN-14" && version!="BASIN-15") ||
            (version.starts_with("MATCH-") && version!="MATCH-4" && version!="MATCH-5");
 }
 bool read(const std::filesystem::path& file,World& w) {

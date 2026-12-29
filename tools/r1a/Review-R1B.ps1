@@ -68,7 +68,18 @@ function Invoke-YardReview([string]$dir,[string]$file,[string]$arg,[string]$expe
     $result|Where-Object {$_ -match 'loaded|PERF|driver=|tail '}
     $count=if ($arg.StartsWith('--r1c-')) {3} else {6}
     if (@($result|Where-Object {$_ -match '^R1 PERF '}).Count -ne $count) {throw 'Missing benchmark'}
-    if ($arg.StartsWith($prefix) -and !($result -match 'T(01|69|71) hybrid motion-477 .*explicit=0')) {throw 'Missing yard evidence'}
+    if ($arg.StartsWith($prefix)) {
+        $loaded=[regex]::Match(($result -join " "),'loaded ConstructionYard-(T(?:01|04|69|71)) 0 Normal ')
+        $version=$loaded.Groups[1].Value
+        if (!$loaded.Success -or !($result -match "^$version hybrid motion-477 .*explicit=0 ")) {throw 'Missing yard evidence'}
+        if ($R1C) {
+            foreach ($sample in @{'no-funds'=1;resumed=2;outage=2}.GetEnumerator()) {
+                if (!($result -match "^R1 hybrid $($sample.Key) .*yards=2 arcs=$($sample.Value) ")) {
+                    throw "Unexpected weld count during $($sample.Key)"
+                }
+            }
+        }
+    }
 }
 try {
     foreach ($case in $Cases) {

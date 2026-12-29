@@ -25,6 +25,10 @@ SDL_Renderer* fieldRenderer(SDL_Window* w,bool software) {
         SDL_SetStringProperty(props,SDL_PROP_RENDERER_CREATE_NAME_STRING,"gpu");
         SDL_SetPointerProperty(props,SDL_PROP_RENDERER_CREATE_WINDOW_POINTER,w);
         SDL_SetStringProperty(props,SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING,"direct3d12");
+#ifdef SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN
+        if (SDL_getenv("WI_R3_LOW_POWER"))
+            SDL_SetBooleanProperty(props,SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN,true);
+#endif
         SDL_Renderer* r=SDL_CreateRendererWithProperties(props);
         SDL_DestroyProperties(props);
         if (r) return r;
@@ -77,6 +81,11 @@ Pipeline::Pipeline(SDL_Renderer* r) {
     if (std::string_view(SDL_GetRendererName(r))!="gpu") return;
     device=SDL_GetGPURendererDevice(r);
     if (!device || !(SDL_GetGPUShaderFormats(device)&SDL_GPU_SHADERFORMAT_DXIL)) return;
+#if defined(SDL_PROP_GPU_DEVICE_NAME_STRING) && SDL_VERSION_ATLEAST(3,4,0)
+    if (SDL_getenv("WI_R3_ADAPTER") || SDL_getenv("WI_R3_LOW_POWER"))
+        SDL_Log("R3 adapter=%s",SDL_GetStringProperty(SDL_GetGPUDeviceProperties(device),
+                SDL_PROP_GPU_DEVICE_NAME_STRING,"unreported"));
+#endif
     SDL_GPUShaderCreateInfo info{};
     info.code=wi_light_dxil;
     info.code_size=sizeof(wi_light_dxil);
@@ -143,8 +152,9 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
     float base[]{p->r/255.f,p->g/255.f,p->b/255.f};
     const float luma=.2126f*base[0]+.7152f*base[1]+.0722f*base[2];
     const float metal=orm.b/255.f;
-    const float rough=std::min(1.f,std::sqrt(sq(f.omit[1]?.72f:orm.g/255.f)+
+    float rough=std::min(1.f,std::sqrt(sq(f.omit[1]?.72f:orm.g/255.f)+
         .045f*f.lod[2]*unit(1.4f-(.61566f*ny+.78801f*nz))));
+    rough=std::sqrt(sq(rough)+.036f*metal*sq(1-rough)*f.sun.power);
     const float nv=unit(.61566f*ny+.78801f*nz);
     const float horizon=unit(.5f+(2*nv*nz-.78801f)/(.42f+1.65f*rough));
     const float reflected[]{.74f,.86f,1};
@@ -168,7 +178,6 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
         for (int c=0;c<3;++c)
             rgb[c]+=gain*diffuse*tint[c]*(base[c]*(1-metal)+(1-f.omit[2])*specular*(.04f*(1-metal)+base[c]*metal));
     };
-    const float tint[]{1.32f-.28f*f.sun.z,.76f+.24f*f.sun.z,.42f+.52f*f.sun.z};
     float direct=f.sun.power;
     if (f.team[3]>0) {
         const int cells=f.team[3]>1.5f?32:16;
@@ -180,7 +189,17 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
         };
         direct*=1-std::lerp(rowAt(int(v)),rowAt(std::min(int(v)+1,cells-1)),v-int(v));
     }
-    light(f.sun.x,f.sun.y,f.sun.z,direct,tint);
+    light(f.sun.x,f.sun.y,f.sun.z,direct,f.direct);
+    if (f.moon.power>0) light(f.moon.x,f.moon.y,f.moon.z,f.moon.power,f.lunar);
+    // The first-bounce mask is a reflectance fraction, not a self-lit surface.
+    if (em.a==31 && f.gates[31]<0) {
+        const float day=unit(f.sun.power);
+        const float weight=std::lerp(em.b/255.f,std::lerp(em.r/255.f,em.g/255.f,day),unit(day*4));
+        const float gray=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
+        for (int c=0;c<3;++c) rgb[c]=std::lerp(rgb[c],gray*(.24f+1.48f*f.team[c]),weight);
+    }
+    const float luminance=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
+    for (float& c:rgb) c=std::max(0.f,std::lerp(c,luminance,f.grade[3])*(1+f.grade[2]));
     for (int k=0;k<lights.count;++k) {
         const int i=lights.ids[k];
         auto& q=f.lamps[i];
@@ -199,13 +218,50 @@ SDL_Color shade(const LightArgs& f,const LightList& lights,const SDL_Color* p,in
         const float inv=1/std::sqrt(d2);
         light(dx*inv,dy*inv,dz*inv,sq(1-d2*q[3])*f.radiance[i][3],f.radiance[i]);
     }
-    const float gain=2.5f*f.gates[em.a]*(1-f.grade[0]);
+    const float gain=em.a==31 && f.gates[31]<0?0.f:2.5f*f.gates[em.a]*(1-f.grade[0]);
     rgb[0]+=gain*sq(em.r/255.f);rgb[1]+=gain*sq(em.g/255.f);rgb[2]+=gain*sq(em.b/255.f);
-    const float gray=.2126f*rgb[0]+.7152f*rgb[1]+.0722f*rgb[2];
-    auto output=[&](float v){ return film(std::lerp(v,gray,f.grade[3])*(1+f.grade[2])); };
-    return {output(rgb[0]),output(rgb[1]),output(rgb[2]),p->a};
+    return {film(rgb[0]),film(rgb[1]),film(rgb[2]),p->a};
 }
 }
+// History belongs to the receiver, not to the recycled pose texture. Two
+// different teams may share that texture even within one frame. The SDL
+// streaming texture itself is write-only. Do not reuse across LOD blends.
+struct SurfaceFrame::LitRows {
+    LightArgs prior{};
+    std::vector<SDL_Color> source,pixels;
+    std::vector<LightList> lights;
+    static LightArgs invariant(LightArgs a) {
+        // Lamps and emission switches are tested locally below.
+        std::memset(a.gates,0,sizeof(a.gates));
+        std::memset(a.lamps,0,sizeof(a.lamps));
+        std::memset(a.radiance,0,sizeof(a.radiance));
+        std::memset(a.micro,0,sizeof(a.micro));
+        std::memset(a.shade,0,sizeof(a.shade));
+        return a;
+    }
+    // shade() bilinearly samples the receiver in normalized canvas space.
+    // Compare its entire tap rectangle, including a conservative border for
+    // projection rounding. A changing hook need not invalidate the roof.
+    bool sameShadow(const LightArgs& now,int x,int y,int side,int n) const {
+        const int cells=now.team[3]>1.5f?32:16;
+        const int left=std::max(0,x*cells/n-1),top=std::max(0,y*cells/n-1);
+        const int end=std::min(cells,(x+side)*cells/n+2),bottom=std::min(cells,(y+side)*cells/n+2);
+        for (int j=top;j<bottom;++j) for (int i=left;i<end;++i)
+            if (now.attenuation(i,j)!=prior.attenuation(i,j)) return false;
+        return true;
+    }
+    bool sameBin(const LightArgs& now,const LightList& list,int index) const {
+        const auto& prev=lights[index];
+        if (prev.count!=list.count) return false;
+        for (int k=0;k<list.count;++k) {
+            const int i=list.ids[k],j=prev.ids[k];
+            if (std::memcmp(now.lamps[i],prior.lamps[j],sizeof(now.lamps[i])) ||
+                std::memcmp(now.radiance[i],prior.radiance[j],sizeof(now.radiance[i])) ||
+                now.micro[i/4][i%4]!=prior.micro[j/4][j%4]) return false;
+        }
+        return true;
+    }
+};
 bool SurfaceFrame::read(const fs::path& path) {
     std::error_code ec;
     auto length=fs::file_size(path,ec);
@@ -378,7 +434,8 @@ bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
     }
     return silhouette && (!gpu || image);
 }
-bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity,const SurfaceFrame* lower) {
+bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& args,bool gpu,float opacity,const SurfaceFrame* lower,
+                        std::shared_ptr<LitRows>* history) {
     if (!prepare(r,gpu)) return false;
     const int w=rect.w,h=rect.h;
     const SDL_FRect region=window(dst);
@@ -426,11 +483,49 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
             list.ids[list.count++]=i;
         }
     }
+    if (history && !*history) *history=std::make_shared<LitRows>();
+    auto* saved=history?history->get():nullptr;
+    std::vector<Uint8> clean;
+    Uint32 changed=0;
+    if (saved) {
+        const auto previous=LitRows::invariant(saved->prior),current=LitRows::invariant(args);
+        if (saved->source.size()==atlas.size() && saved->lights.size()==bins.size() &&
+            !std::memcmp(&previous,&current,sizeof(current))) {
+            clean.resize(bins.size());
+            const bool shadows=args.team[3]>0 &&
+                std::memcmp(saved->prior.shade,args.shade,sizeof(args.shade))!=0;
+            for (int j=0;j<int(clean.size());++j) {
+                clean[j]=saved->sameBin(args,bins[j],j) &&
+                    (!shadows || saved->sameShadow(args,rect.x+(j%nx)*block,rect.y+(j/nx)*block,block,n));
+            }
+            for (int k=0;k<32;++k) if (saved->prior.gates[k]!=args.gates[k]) changed|=1u<<k;
+        }
+        saved->pixels.resize(w*h);
+    }
     // Lock/present remain on the render thread. Independent scanlines
     // evaluate the full material, lights and alpha at the native tier.
     const auto scan=[&](int y) {
         auto* row=reinterpret_cast<SDL_Color*>(static_cast<Uint8*>(out)+y*pitch);
-        for (int x=0;x<w;++x) {
+        for (int x=0;x<w;) {
+            const int bin=(y/block)*nx+x/block;
+            if (x%block==0 && !clean.empty() && clean[bin]) {
+                const int len=std::min(w-x,block),start=2*y*w+x;
+                bool same=true;
+                for (const int offset:{0,w,2*w*h,2*w*h+w}) {
+                    const int idx=start+offset;
+                    if (std::memcmp(atlas.data()+idx,saved->source.data()+idx,len*sizeof(SDL_Color))) {
+                        same=false;break;
+                    }
+                }
+                if (same && changed) for (int j=0;j<len;++j) {
+                    const auto& em=atlas[start+2*w*h+w+j];
+                    if ((em.r || em.g || em.b) && (changed & (1u<<em.a))) {same=false;break;}
+                }
+                if (same) {
+                    std::copy_n(saved->pixels.data()+y*w+x,len,row+x);
+                    x+=len;continue;
+                }
+            }
             const float u=(x+rect.x+.5f)/n,v=(y+rect.y+.5f)/n;
             const auto& lights=bins[(y/block)*nx+x/block];
             auto c=shade(args,lights,atlas.data()+2*y*w+x,w,h,u*span,v*span);
@@ -445,6 +540,8 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
                 c={channel(d.r,c.r),channel(d.g,c.g),channel(d.b,c.b),Uint8(a+b+.5f)};
             }
             row[x]=c;
+            if (saved) saved->pixels[y*w+x]=c;
+            ++x;
         }
     };
 #ifdef _MSC_VER
@@ -457,6 +554,11 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
     } else
 #endif
     for (int y=0;y<h;++y) scan(y);
+    if (saved) {
+        saved->prior=args;
+        saved->source=atlas;
+        saved->lights=std::move(bins);
+    }
     SDL_UnlockTexture(software.get());
     return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
 }

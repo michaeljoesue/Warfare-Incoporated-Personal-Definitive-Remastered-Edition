@@ -1,5 +1,6 @@
 #include "terrain.hpp"
 #include <algorithm>
+#include <stdexcept>
 #include <cmath>
 #ifdef _MSC_VER
 #include <execution>
@@ -383,6 +384,45 @@ Color paintTile(Soil* out,int stride,const World& world,int index,Biome b,const 
 }
 struct Terrain::Layer {
     std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> texture{nullptr,SDL_DestroyTexture};
+    // One opaque, scaled software viewport per biome. Only reuse the same
+    // tile-aligned source at the exact same raster size. Light, decals, fog
+    // and units are never captured. Keep panning and fractional zoom direct.
+    decltype(texture) scaled{nullptr,SDL_DestroyTexture};
+    SDL_Rect raster{},candidate{};
+    int lastWidth=0,lastHeight=0;
+    bool prepared(SDL_Renderer* r,SDL_FRect source,SDL_FRect dest) {
+        float sx=0,sy=0;
+        int pw=0,ph=0,lw=0,lh=0;
+        SDL_RendererLogicalPresentation mode{};
+        if (SDL_getenv("WI_R3_REFERENCE_CPU") || SDL_GetRenderTarget(r) ||
+            SDL_strcmp(SDL_GetRendererName(r),"software") ||
+            !SDL_GetRenderScale(r,&sx,&sy) || !SDL_GetRenderOutputSize(r,&pw,&ph) ||
+            !SDL_GetRenderLogicalPresentation(r,&lw,&lh,&mode)) return false;
+        if (mode!=SDL_LOGICAL_PRESENTATION_DISABLED && (pw!=lw || ph!=lh)) return false;
+        const int a=int(sx*dest.w),b=int(sy*dest.h);
+        if (a<=0 || b<=0 || a>2304 || b>1536 || a!=sx*dest.w || b!=sy*dest.h ||
+            (a==source.w && b==source.h)) return false;
+        const SDL_Rect key{int(source.x),int(source.y),int(source.w),int(source.h)};
+        auto same=[&](SDL_Rect v){return v.x==key.x && v.y==key.y && v.w==key.w && v.h==key.h;};
+        if (scaled && same(raster) && scaled->w==a && scaled->h==b) return true;
+        if (!same(candidate) || a!=lastWidth || b!=lastHeight) {
+            candidate=key;lastWidth=a;lastHeight=b;
+            return false;
+        }
+        if (!scaled || scaled->w!=a || scaled->h!=b) {
+            scaled.reset(SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,a,b));
+            if (!scaled || !SDL_SetTextureBlendMode(scaled.get(),SDL_BLENDMODE_NONE) ||
+                !SDL_SetTextureScaleMode(scaled.get(),SDL_SCALEMODE_NEAREST)) {
+                scaled.reset();return false;
+            }
+        }
+        raster={};
+        if (!SDL_SetRenderTarget(r,scaled.get())) return false;
+        const bool ok=SDL_RenderTexture(r,texture.get(),&source,nullptr);
+        if (!SDL_SetRenderTarget(r,nullptr)) throw std::runtime_error("software terrain target");
+        if (ok) raster=key;
+        return ok;
+    }
     std::array<Uint32,tiles> mini{};
     std::array<char,tiles> last{};
     std::vector<Soil> scratch;
@@ -428,6 +468,7 @@ struct Terrain::Layer {
             y0=std::min(y0,row(i)); y1=std::max(y1,row(i));
         }
         if (x1<0) return true;
+        raster={};candidate={};
         const auto& grain=grainFor(biome,config);
         if (!texture || masked!=packed || active!=config) {
             const int h=packed?rows*2+swatch+2:rows;
@@ -543,6 +584,8 @@ bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Bi
     if (w<=0 || h<=0) return true;
     const SDL_FRect source{float(x*edge),float(y*edge),float(w*edge),float(h*edge)};
     const SDL_FRect dest{bounds.x+x*dx,bounds.y+y*dy,w*dx,h*dy};
+    if (!packed && layer->prepared(r,source,dest))
+        return SDL_RenderTexture(r,layer->scaled.get(),nullptr,&dest);
     return SDL_RenderTexture(r,layer->texture.get(),&source,&dest);
 }
 Uint32 Terrain::receiver(Biome biome,int x,int y) const {

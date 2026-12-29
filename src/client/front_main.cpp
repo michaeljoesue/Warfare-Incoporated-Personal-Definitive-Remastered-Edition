@@ -35,8 +35,8 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         const auto title=std::string("WI  /  Copper Crossing    ")+
             (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
             basin::ui::Relight::yardVersion+"   0 degrees / normal";
-        const auto stations=std::string("WI  /  Copper Crossing    R2   ")+
-            basin::ui::Relight::stationVersions+"   0 degrees / normal";
+        const auto stations=std::string("WI  /  Copper Crossing    R3   ")+
+            basin::ui::Relight::stationVersions+basin::ui::YardSample::coverage();
         SDL_SetWindowTitle(window.get(),basin::ui::Relight::specialists?stations.c_str():title.c_str());
     }
     if (test) std::printf("STARTUP renderer=%.3f pipeline=%.3f assets_wait=%.3f total=%.3f\n",

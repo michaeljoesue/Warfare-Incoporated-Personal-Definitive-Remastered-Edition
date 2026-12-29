@@ -361,11 +361,13 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
         if (a.kind==warehouse) label="STORE";
         button(c,mid-4*float(label.size())-4,y+heightPx-19,float(label.size())*8+8,16,label,ink,color);
     }
+    const auto strips=factory(a.kind)?factoryStrips(a):
+        FactoryStrips{Relight::specialists && a.exitFrom>=0?-10.f:-3.f,heightPx-5.f};
     if (showHealth || chosen || a.hp<a.def().hp)
-        meter(c,x+3,y-(Relight::specialists && a.exitFrom>=0?10.f:3.f),widthPx-6,a.hp,a.def().hp,color);
+        meter(c,x+3,y+strips.health,widthPx-6,a.hp,a.def().hp,color);
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
     // The yard shows no bar. Its building appears when placed.
-    if (a.n && a.kind!=hq) meter(c,x+2,barracksArt?y+3:y+heightPx-5,widthPx-4,a.work,duration(a.queue[0]),gold);
+    if (a.n && a.kind!=hq) meter(c,x+2,y+strips.training,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=a.recruit<0 && (a.repair || a.n) && w.team[a.side].credits==0;
     const bool power=w.powered(a);
     if (!a.ready() || a.repair || !power || broke) {
@@ -827,7 +829,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
     clampView();
-    const auto skyNow=atmosphere(world.light.position(world.ticks,subTick),lighting7.options);
+    const auto solarFrame=daylightAt(world.light.position(world.ticks,subTick),lighting7.options,biome==Biome::snow);
+    const auto& skyNow=solarFrame.air;
     art.darkness=skyNow.darkness;
     art.nightMasks.clear();
     for (int team=0;team<world.sides();++team) art.shortage[team]=world.grid(team).brownout();
@@ -836,7 +839,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const auto corner=toMap(ox,oy),extent=toMap(mapW(),mapH());
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
-    lighting7.begin(r,*this,world.light.position(world.ticks,subTick));
+    lighting7.begin(r,*this,solarFrame);
     const auto shroud=terrain(c,*this);
     lighting7.ground(r,*this);
     scars(c,*this);
@@ -937,7 +940,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const int yards=counts.studyYards;
         if (Relight::specialists) {
             c.box(ox+8,oy+8,290,21,ink);
-            c.label(ox+14,oy+14,"R2   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            c.label(ox+14,oy+14,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);
