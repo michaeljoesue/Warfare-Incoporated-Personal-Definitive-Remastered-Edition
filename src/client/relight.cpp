@@ -403,7 +403,13 @@ void Relight::begin(SDL_Renderer* r,const View& v,const DayLighting& frame) {
     }
     s.sites.clear();s.indices.clear();s.stats={};s.projection.data.clear();
     s.bank.decodeNS=0;s.bank.decodes=0;s.held=0;s.pinned.clear();s.pending.clear();s.sources.clear();
-    if (v.world.ticks<s.lastTick) {s.cooling.clear();}
+    if (v.world.ticks<s.lastTick) s.cooling.clear();
+    else if (v.world.ticks==s.lastTick) {
+        // Paused edits, repairs and repeated draws can show several states
+        // at the very same tick. Only the last one may leave a trail. Keep
+        // sources from earlier simulated ticks so they still cool naturally.
+        std::erase_if(s.cooling,[&](const Scene::Source& t){return t.stop==s.lastTick;});
+    }
     s.lastTick=v.world.ticks;
     // Gather only visible, resolved layers. No drawing or world mutation here.
     const auto lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
@@ -851,7 +857,10 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
         } else *old=s;
         old->stop=w.ticks;
     }
-    for (const auto& t:cooling) if (t.stop<w.ticks) plume(t,t.stop);
+    for (const auto& t:cooling) if (t.stop<w.ticks) {
+        if (t.fx.type==2 || t.fx.type==3) ++stats.damageTails;
+        plume(t,t.stop);
+    }
 }
 void Relight::sparks(SDL_Renderer* r,const View& v) const {
     if (!scene) return;

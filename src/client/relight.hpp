@@ -68,7 +68,7 @@ struct Relight {
         int station[3]{},turbine=-1,infantryDoor=-1,vehicleDoor=-1,factoryFan=-1,exhaust=0;
         float warning=0,pilot=0,reader=0,room=0,sill=0,headerA=0,headerB=0;
         float roof=0,jamb=0,feet=0;
-        int liveSparks=0;
+        int liveSparks=0,damageTails=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
         Uint64 siteNS[3]{},siteRefresh[3]{},siteBytes[3]{};
         int ambientCrossings=0,pools=0,neighbors=0,litUnits=0,plants=0,litPlants=0,blocked=0;

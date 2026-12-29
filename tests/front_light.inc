@@ -952,10 +952,27 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         w.ticks=int(t);v.subTick=float(t-w.ticks);
         auto c=snapshot("age-"+std::to_string(n));
         check(c.turbine==n%60 && c.factoryFan==n%60,"independent rotors");
+        check(!c.damageTails,"damage from discarded paused state");
         if (n==2) check(c.pilot==1,"pilot pulse");
         if (n==60) check(c.warning==0,"half beacon period");
         if (n==76) check(std::abs(c.pilot-.16f)<.001f,"pilot period");
         if (n==120) check(c.warning>.99f,"beacon period");
+    }
+    // Positive control: unlike a discarded pause edit, damage seen on
+    // the preceding simulated tick must retain a short-lived trail.
+    if (std::string_view(lens::Relight::yardVersion)=="T04") {
+        restore();
+        auto& generator=*w.get(power);
+        generator.hp=generator.def().hp/3;
+        const auto hurt=snapshot("trail-damage");
+        check(hurt.liveSparks>0,"damage trail source");
+        generator.hp=generator.def().hp;
+        ++w.ticks;
+        check(snapshot("trail-repair").damageTails>0,"real damage tail lost");
+        check(snapshot("trail-paused").damageTails>0,"paused real tail lost");
+        w.ticks+=27;
+        check(!snapshot("trail-cleared").damageTails,"expired damage trail");
+        std::printf("R3 damage trails same_tick=clean next_tick=kept pause=kept expired=clean\n");
     }
     restore();demand();
     const auto dark=snapshot("outage");
