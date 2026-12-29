@@ -47,6 +47,12 @@ struct YardSample {
         ++submitted;
         return true;
     }
+    // A survey can hold several independent poses until the first draw.
+    // Keep their material storage alive even when the pose LRU rotates.
+    struct Update { Materials::Frame frame; Changes before,now; };
+    using Uploads=std::vector<Update>;
+    static constexpr std::size_t maxUpdates=6;
+    int flush(Uploads& pending);
     struct Transfers;
     std::shared_ptr<Transfers> transfers;
     struct Slot {
@@ -59,6 +65,6 @@ struct YardSample {
     static void mount(const std::filesystem::path&);
     void controls(double age,bool powered,float night,int pose,bool inhibit,LightArgs&) const;
     enum class Response { realtime, nearest, continuous, noWeld, coldHeader };
-    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false);
+    Materials::Frame frame(int tier,int pose,int fan,Response response,bool solidCasters,bool reference=false,Uploads* pending=nullptr);
 };
 }

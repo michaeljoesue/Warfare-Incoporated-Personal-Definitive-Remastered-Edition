@@ -1183,9 +1183,11 @@ struct YardSample::Transfers {
     SDL_GPUTransferBuffer* staging=nullptr;
     Uint32 capacity=0;
     ~Transfers() { if (staging) SDL_ReleaseGPUTransferBuffer(device,staging); }
-    bool send(F& f,const Changes& before,const Changes& now) {
-        if (!f.image || !f.silhouette || f.n>1024) return false;
-        auto* r=SDL_GetRendererFromTexture(f.image.get());
+    bool send(std::span<const Update> updates) {
+        if (updates.empty() || updates.size()>maxUpdates) return false;
+        const auto& first=*updates.front().frame;
+        if (!first.image) return false;
+        auto* r=SDL_GetRendererFromTexture(first.image.get());
         if (!r || SDL_strcmp(SDL_GetRendererName(r),"gpu") || SDL_getenv("WI_R2_STANDARD_UPLOAD")) return false;
         auto* gpu=SDL_GetGPURendererDevice(r);
         if (!gpu || (device && device!=gpu)) return false;
@@ -1195,33 +1197,46 @@ struct YardSample::Transfers {
             return static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
                 SDL_GetTextureProperties(texture),SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
         };
-        auto* surface=native(f.image.get());
-        auto* alpha=native(f.silhouette.get());
-        if (!surface || !alpha) return false;
         struct Region {
             SDL_GPUTextureRegion dst{};
             SDL_GPUTextureTransferInfo src{};
+            const SDL_Color* pixels;
+            Uint32 stride;
+            bool alphaOnly;
         };
         // Four material planes, plus emission-only and silhouette updates.
-        std::array<Region,4*9+3+3> copies{};
+        std::array<Region,maxUpdates*(4*9+3+3)> copies;
         Uint32 size=0;
         int count=0;
-        const int n=f.n;
-        auto queue=[&](SDL_GPUTexture* texture,SDL_Rect box,int x,int y) {
-            auto& c=copies[count++];
-            c.dst.texture=texture;
-            c.dst.x=box.x+x; c.dst.y=box.y+y;
-            c.dst.w=box.w; c.dst.h=box.h; c.dst.d=1;
-            c.src.offset=(size+511u)&~511u;
-            c.src.pixels_per_row=(box.w+63u)&~63u;
-            c.src.rows_per_layer=box.h;
-            size=c.src.offset+4*c.src.pixels_per_row*box.h;
-        };
-        visitChanges(before.metal,now.metal,[&](SDL_Rect box) {
-            for (int x:{0,n}) for (int y:{0,n}) queue(surface,box,x,y);
-        });
-        visitChanges(before.emission,now.emission,[&](SDL_Rect box) { queue(surface,box,n,n); });
-        visitChanges(before.coverage,now.coverage,[&](SDL_Rect box) { queue(alpha,box,0,0); });
+        for (const auto& [frame,before,now]:updates) {
+            const auto& f=*frame;
+            if (!f.image || !f.silhouette || f.n>1024 ||
+                SDL_GetRendererFromTexture(f.image.get())!=r ||
+                SDL_GetRendererFromTexture(f.silhouette.get())!=r) return false;
+            auto* surface=native(f.image.get());
+            auto* alpha=native(f.silhouette.get());
+            if (!surface || !alpha) return false;
+            const int n=f.n;
+            auto queue=[&](SDL_GPUTexture* texture,SDL_Rect box,int x,int y) {
+                auto& c=copies[count++];
+                c.dst.texture=texture;
+                c.dst.x=box.x+x; c.dst.y=box.y+y;
+                c.stride=2*n;
+                c.pixels=f.atlas.data()+c.dst.y*c.stride+c.dst.x;
+                c.alphaOnly=texture==alpha;
+                c.dst.w=box.w; c.dst.h=box.h; c.dst.d=1;
+                c.src.offset=(size+511u)&~511u;
+                c.src.pixels_per_row=(box.w+63u)&~63u;
+                c.src.rows_per_layer=box.h;
+                size=c.src.offset+4*c.src.pixels_per_row*box.h;
+            };
+            visitChanges(before.metal,now.metal,[&](SDL_Rect box) {
+                for (int x:{0,n}) for (int y:{0,n}) queue(surface,box,x,y);
+            });
+            visitChanges(before.emission,now.emission,[&](SDL_Rect box) { queue(surface,box,n,n); });
+            visitChanges(before.coverage,now.coverage,[&](SDL_Rect box) { queue(alpha,box,0,0); });
+            if (size>32u*1024*1024) return false;
+        }
         if (!count) return true;
         if (capacity<size) {
             SDL_GPUTransferBufferCreateInfo info{};
@@ -1238,8 +1253,8 @@ struct YardSample::Transfers {
             auto& c=copies[i];c.src.transfer_buffer=staging;
             auto* dst=buf+c.src.offset/4;
             for (Uint32 y=0;y<c.dst.h;++y,dst+=c.src.pixels_per_row) {
-                const auto* src=f.atlas.data()+(y+c.dst.y)*2*n+c.dst.x;
-                if (c.dst.texture==surface) std::memcpy(dst,src,c.dst.w*sizeof(SDL_Color));
+                const auto* src=c.pixels+y*c.stride;
+                if (!c.alphaOnly) std::memcpy(dst,src,c.dst.w*sizeof(SDL_Color));
                 else for (Uint32 x=0;x<c.dst.w;++x) dst[x]={255,255,255,src[x].a};
             }
         }
@@ -1253,10 +1268,19 @@ struct YardSample::Transfers {
         return SDL_SubmitGPUCommandBuffer(cmd);
     }
 #else
-    bool send(F&,const Changes&,const Changes&) { return false; }
+    bool send(std::span<const Update>) { return false; }
 #endif
 };
-Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
+int YardSample::flush(Uploads& pending) {
+    if (pending.empty()) return 0;
+    if (!transfers) transfers=std::make_shared<Transfers>();
+    const int sent=transfers->send(pending)?int(pending.size()):0;
+    if (!sent) for (auto& u:pending) refresh(*u.frame,u.before,u.now,false);
+    pending.clear();
+    return sent;
+}
+Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference,
+                                   Uploads* pending) {
     const auto& model=view?views.at(12*(site+1)+view):(site<0?data:buildings.at(site));
     need(bool(model),"unmounted view");
     if (view>=8) {pose=rotor=0;response=Response::realtime;solidCasters=false;}
@@ -1304,9 +1328,15 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     model->compose(f,base,pose,rotor,response,solidCasters,slot.changes,last);
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
-        if (!transfers) transfers=std::make_shared<Transfers>();
-        if (full || slot.used==submitted || !transfers->send(f,prior,slot.changes))
+        if (full || slot.used==submitted || !f.image || !f.silhouette) {
             refresh(f,prior,slot.changes,full);
+        } else if (pending && pending->size()<maxUpdates) {
+            pending->push_back({slot.image,prior,slot.changes});
+        } else {
+            if (!transfers) transfers=std::make_shared<Transfers>();
+            const Update u{slot.image,prior,slot.changes};
+            if (!transfers->send({&u,1})) refresh(f,prior,slot.changes,false);
+        }
         last.updateNS=SDL_GetTicksNS()-upload;
     }
     slot.view=view;

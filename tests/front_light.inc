@@ -634,7 +634,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         snapshot("damaged");
         restore();
         check(!w.order(yard,b::generator) && !w.order(bar,b::guard) && !w.order(works,b::eagle),"motion orders");
-        int active=0,blends=0,seen=0;
+        int active=0,blends=0,seen=0,grouped=0;
         // Both welding segments, full-size and blended tiers, and a moving
         // camera. Leave the four sites in the view throughout the sweep.
         for (int i=0;i<180;++i) {
@@ -652,8 +652,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             active+=row.arcs>0;
             blends+=row.blends>0;
             seen+=row.reusedRays>0;
+            grouped+=row.grouped>1;
         }
         check(active && blends && (direct?!seen:seen>0),"incomplete motion coverage");
+        if (SDL_getenv("WI_R3_EXPECT_GROUPS")) check(grouped>0,"no shared upload during sweep");
+        std::printf("UPLOAD multi=%d\n",grouped);
         std::printf("SWEEP frames=180 arc=%d blend=%d reused=%d direct=%d\n",active,blends,seen,int(direct));
         return;
     }
@@ -1202,11 +1205,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         for (const auto& line:profile) {
             const auto& c=line.sample;
             const auto* sites=c.siteNS;
-            std::printf("COST zoom=%d n=%d total=%.3f draw=%.3f present=%.3f yard=%.3f gen=%.3f bar=%.3f works=%.3f project=%.3f proxy=%.3f raster=%.3f stamp=%.3f refresh=%.3f upload=%.3f cast=%.3f particles=%.3f cache=%llu\n",
-                z,line.index,line.total,line.draw,line.total-line.draw,(c.poseNS-sites[0]-sites[1]-sites[2])/1e6,
+            std::printf("COST zoom=%d n=%d total=%.3f draw=%.3f present=%.3f yard=%.3f gen=%.3f bar=%.3f works=%.3f project=%.3f proxy=%.3f raster=%.3f stamp=%.3f refresh=%.3f upload=%.3f cast=%.3f particles=%.3f cache=%llu grouped=%d groupMs=%.3f\n",
+                z,line.index,line.total,line.draw,line.total-line.draw,(c.poseNS-sites[0]-sites[1]-sites[2]-c.groupNS)/1e6,
                 sites[0]/1e6,sites[1]/1e6,sites[2]/1e6,c.projectNS/1e6,c.proxyNS/1e6,c.rasterNS/1e6,c.stampNS/1e6,
                 c.updateNS/1e6,c.uploadNS/1e6,c.castNS/1e6,c.particleNS/1e6,
-                static_cast<unsigned long long>(c.siteBytes[0]+c.siteBytes[1]+c.siteBytes[2]));
+                static_cast<unsigned long long>(c.siteBytes[0]+c.siteBytes[1]+c.siteBytes[2]),c.grouped,c.groupNS/1e6);
         }
         std::printf("STATIONS zoom=%d p50=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
             z,frames[59],frames[113],frames[118],frames.back(),

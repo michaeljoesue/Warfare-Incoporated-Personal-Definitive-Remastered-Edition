@@ -70,6 +70,8 @@ struct Relight {
         float roof=0,jamb=0,feet=0;
         int liveSparks=0,damageTails=0;
         Uint64 decodeNS=0,uploadNS=0,castNS=0,particleNS=0,poseNS=0;
+        int grouped=0;
+        Uint64 groupNS=0;
         Uint64 siteNS[3]{},siteRefresh[3]{},siteBytes[3]{};
         int ambientCrossings=0,pools=0,neighbors=0,litUnits=0,plants=0,litPlants=0,blocked=0;
         Uint64 projectNS=0,proxyNS=0,rasterNS=0,stampNS=0,localNS=0,updateNS=0,stampBytes=0;
