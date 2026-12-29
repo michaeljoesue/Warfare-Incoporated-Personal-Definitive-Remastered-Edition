@@ -612,6 +612,51 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     const auto idle=snapshot("night");
     std::printf("FIRST sites_draw_and_capture=%.3f\n",(SDL_GetTicksNS()-cold)/1e6);
     check(shown(idle) && idle.warning>.99f && idle.reader>0 && !idle.room && !idle.sill,"night sample missing");
+    if (lens::YardSample::expanded() && SDL_getenv("WI_R3_SWEEP")) {
+        // Rendered twice from the same locked package: incremental path and
+        // full uploads with every visibility ray re-traced. Frame names and
+        // time samples deliberately do not depend on wall time or adapter.
+        const bool direct=SDL_getenv("WI_R3_REFERENCE_CAST")!=nullptr;
+        const auto repeat=snapshot("night-repeat");
+        check(repeat.pools==idle.pools && repeat.blocked==idle.blocked &&
+              (direct?!repeat.reusedRays:repeat.reusedRays>0),"ground ray reuse");
+        w.fog=1;
+        std::fill(w.sight.begin(),w.sight.end(),~0u);
+        w.sight[b::cell(4,4)]=0;
+        const auto edge=snapshot("fog-change");
+        check(shown(edge) && !edge.reusedRays,"fog did not invalidate ground visibility");
+        restore();
+        check(!snapshot("fog-clear").reusedRays,"revealed ray was stale");
+        auto& wall=*w.get(power);
+        wall.facing=1;
+        snapshot("turned");
+        wall.hp=wall.def().hp/3;
+        snapshot("damaged");
+        restore();
+        check(!w.order(yard,b::generator) && !w.order(bar,b::guard) && !w.order(works,b::eagle),"motion orders");
+        int active=0,blends=0,seen=0;
+        // Both welding segments, full-size and blended tiers, and a moving
+        // camera. Leave the four sites in the view throughout the sweep.
+        for (int i=0;i<180;++i) {
+            const double time=(330+i)*12.5/60.;
+            while (w.ticks<int(time)) v.step();
+            v.subTick=float(time-w.ticks);
+            const float u=1.f-std::abs(i-90)/90.f;
+            camera(14,8,1.03f+1.48f*u);
+            v.cam.x+=6.f*std::sin(i*.047f);
+            v.cam.y+=4.f*std::cos(i*.047f);
+            if (i==60) v.biome=lens::Biome::snow;
+            if (i==120) v.biome=lens::Biome::grass;
+            const auto row=snapshot("sweep-"+std::to_string(1000+i));
+            check(shown(row) && row.arcs<=1,"sweep layer or duplicate arc");
+            active+=row.arcs>0;
+            blends+=row.blends>0;
+            seen+=row.reusedRays>0;
+        }
+        check(active && blends && (direct?!seen:seen>0),"incomplete motion coverage");
+        std::printf("SWEEP frames=180 arc=%d blend=%d reused=%d direct=%d\n",active,blends,seen,int(direct));
+        return;
+    }
     if (const auto* request=SDL_getenv("WI_R2_TRAFFIC")) {
         // Keep the real producers, renderers, routing and orders in one world.
         // Initial placements fit the 100% viewport, then march through both
@@ -642,6 +687,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             };
             send(true);
             std::vector<double> ms,simulation;
+            const bool samples=SDL_getenv("WI_R3_PROFILE")!=nullptr;
             int visiblePeak=0;
             for (int n=0;n<frames;++n) {
                 // Advance every game tick. Sample one rendering every six
@@ -682,6 +728,9 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                 if (n<24) continue;
                 ms.push_back((end-before)/1e6);
                 simulation.push_back((end-start)/1e6);
+                if (samples) std::printf("JOINT_FRAME zoom=%d frame=%d sim=%.3f draw=%.3f present=%.3f pose=%.3f cast=%.3f upload=%.3f refresh=%.3f warm=%d\n",
+                    zoom,n,(before-start)/1e6,(drawn-before)/1e6,(end-drawn)/1e6,counts.poseNS/1e6,counts.castNS/1e6,
+                    counts.uploadNS/1e6,counts.updateNS/1e6,counts.reusedRays);
                 if (ms.back()>16.67) std::printf("HITCH zoom=%d frame=%d draw=%.3f present=%.3f pose=%.3f cast=%.3f\n",
                     zoom,n,(drawn-before)/1e6,(end-drawn)/1e6,counts.poseNS/1e6,counts.castNS/1e6);
             }

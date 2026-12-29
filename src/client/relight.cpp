@@ -135,6 +135,45 @@ struct Relight::Scene {
         std::vector<std::size_t> nearby{};
     };
     std::vector<Light> lamps;
+    // Only the visibility of a ray is reusable. Recompute colour, strength,
+    // ground normals, gain, grade and the light's extent on every frame.
+    struct OcclusionSite {
+        int id,size;
+        float x,y;
+        std::vector<SurfaceFrame::Caster> columns;
+        bool matches(const space::Site& s) const {
+            return id==s.id && size==s.size && x==s.cx && y==s.cy &&
+                columns.size()==s.columns.size() && std::equal(columns.begin(),columns.end(),s.columns.begin(),
+                    [](auto a,auto b){return a.low==b.low && a.high==b.high;});
+        }
+    };
+    std::vector<OcclusionSite> walls;
+    std::array<space::Occluder,tiles> previousBlockers{};
+    std::array<bool,tiles> openGround{};
+    struct Rays {
+        int owner=0,x0=0,y0=0;
+        float x=0,y=0,z=0;
+        std::vector<std::size_t> nearby;
+        // Odd world pixels at a 2 px pitch. Each parallel stripe owns
+        // distinct rows. 0 unknown, 1 closed, 2 open.
+        static constexpr int side=64;
+        std::array<Uint8,side*side> cell{};
+        void bind(const Light& light) {
+            const auto& b=light.beam;
+            if (owner==light.owner && x==b.x && y==b.y && z==b.z && nearby==light.nearby) return;
+            owner=light.owner;x=b.x;y=b.y;z=b.z;nearby=light.nearby;
+            x0=2*int(std::floor(x*.5f))-side+1;
+            y0=2*int(std::floor((y+z*.36f)*.5f))-side+1;
+            cell.fill(0);
+        }
+        Uint8* at(int px,int py) {
+            const unsigned u=unsigned(px-x0),v=unsigned(py-y0);
+            if (u>=2*side || v>=2*side || ((u|v)&1)) return nullptr;
+            return &cell[v/2*side+u/2];
+        }
+    };
+    std::vector<Rays> rays;
+    void prepareRays(const View&);
     std::array<space::Occluder,width*height> blockers{};
     Tex7 pools,foliage;
     int plantPhase=-1;

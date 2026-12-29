@@ -726,7 +726,12 @@ struct YardSample::Data {
             b.x=std::min(b.x,x);b.y=std::min(b.y,y);
             b.w=right-b.x;b.h=bottom-b.y;
         };
-        const auto mark=[&](int x,int y) {expand(dirty[3*y/n],x,y);};
+        const auto mark=[&](int x,int y) {expand(dirty.emission[3*y/n],x,y);};
+        const auto include=[&](SDL_Rect& dst,const SDL_Rect& src) {
+            if (!src.w) return;
+            expand(dst,src.x,src.y);
+            expand(dst,src.x+src.w-1,src.y+src.h-1);
+        };
         const auto& lamps=rig.at(tick);
         for (const auto& l:lamps) f.sockets.push_back(l.s);
         auto weld=arcs.find(tick);
@@ -814,7 +819,7 @@ struct YardSample::Data {
             profile.shadowNS+=painting-shadowStart;
             // Preserve source triangle order even on shared edges and depth ties.
             // The reference path rasterizes unsplit triangles for the pixel audit.
-            std::array<SDL_Rect,9> changed{};
+            std::array<SDL_Rect,9> changed{},alpha{};
             const auto draw=[&](Tri t,int band,int first,int rowEnd) {
                 const auto& mat=finishes[material[t.i]];
                 const auto& a=projected[t.i];const auto& b=projected[t.j];const auto& c=projected[t.k];
@@ -839,7 +844,8 @@ struct YardSample::Data {
                     auto& old=depth[cell];
                     if (z>=old) return;
                     old=z;
-                    if (!parallel) mark(x,y); else expand(changed[band],x,y);
+                    expand(changed[band],x,y);
+                    if (mat.paint.a!=base.base.atlas[2*y*n+x].a) expand(alpha[band],x,y);
                     const float w=1-u-v;
                     const int i=2*y*n+x;
                     f.atlas[i]=mat.paint;
@@ -853,7 +859,7 @@ struct YardSample::Data {
             } else {
                 // The narrow working arm may occupy just two full-canvas
                 // bands. Distribute its actual pixel interval instead. For
-                // uncached poses retain the fixed three dirty rectangles.
+                // uncached poses retain fixed canvas bands.
                 const int top=save?std::max(0,*std::min_element(minRow.begin(),minRow.end())):0;
                 const int bottom=save?std::min(n-1,*std::max_element(maxRow.begin(),maxRow.end())):n-1;
                 const int rows=bottom-top+1;
@@ -867,10 +873,10 @@ struct YardSample::Data {
                 distribute(parallel,[&](int j) {
                     for (auto t:strips[j]) draw(t,j,top+(j*rows+8)/9,top+((j+1)*rows+8)/9);
                 });
-                for (int j=0;j<9;++j) if (const auto box=changed[j];box.w) {
-                    expand(dirty[j/3],box.x,box.y);
-                    expand(dirty[j/3],box.x+box.w-1,box.y+box.h-1);
-                }
+            }
+            for (int j=0;j<9;++j) {
+                include(dirty.metal[j],changed[j]);
+                include(dirty.coverage[j/3],alpha[j]);
             }
             profile.rasterNS+=SDL_GetTicksNS()-painting;
         };
@@ -883,7 +889,9 @@ struct YardSample::Data {
                 // the immutable shell is safe and covers later disocclusion.
                 for (const auto& band:stamp.parts) for (const auto& px:band) {
                     seen[px.y*n+px.x]=-1;
-                    expand(stamp.bounds[3*px.y/n],px.x,px.y);
+                    expand(stamp.bounds.metal[9*px.y/n],px.x,px.y);
+                    if (finishes[px.material].paint.a!=base.base.atlas[2*px.y*n+px.x].a)
+                        expand(stamp.bounds.coverage[3*px.y/n],px.x,px.y);
                 }
                 for (auto& band:stamp.parts) band.shrink_to_fit();
                 stamp.shadow.shrink_to_fit();
@@ -901,10 +909,8 @@ struct YardSample::Data {
                 auto& h=heights[column.cell];
                 h=std::max(h,solidCasters?column.face:column.vertex);
             }
-            for (std::size_t j=0;j<dirty.size();++j) if (const auto& b=stamp.bounds[j];b.w) {
-                expand(dirty[j],b.x,b.y);
-                expand(dirty[j],b.x+b.w-1,b.y+b.h-1);
-            }
+            for (int j=0;j<9;++j) include(dirty.metal[j],stamp.bounds.metal[j]);
+            for (int j=0;j<3;++j) include(dirty.coverage[j],stamp.bounds.coverage[j]);
             for (const auto& band:stamp.parts) for (const auto& px:band) {
                 const int row=px.y*n;
                 auto& z=depth[row+px.x];
@@ -1108,51 +1114,64 @@ namespace {
 // Keep two recent GPU surfaces hot. The fixed shell never changes. Upload
 // the union of the old and new silhouettes, including vacated pixels.
 void restore(F& f,const F& base,const YardSample::Changes& changes) {
-    for (auto box:changes) for (int row=box.y;row<box.y+box.h;++row)
+    for (auto box:changes.metal) for (int row=box.y;row<box.y+box.h;++row)
         for (int offset:{0,f.n,2*f.n*f.n,2*f.n*f.n+f.n}) {
             const int i=offset+2*f.n*row+box.x;
             std::copy_n(base.atlas.begin()+i,box.w,f.atlas.begin()+i);
         }
+    for (auto box:changes.emission) for (int row=box.y;row<box.y+box.h;++row) {
+        const int i=2*f.n*(f.n+row)+f.n+box.x;
+        std::copy_n(base.atlas.begin()+i,box.w,f.atlas.begin()+i);
+    }
     f.moving.clear();
     f.sockets=base.sockets;
     f.emitters=base.emitters;
     f.pair.reset();f.pairBytes=0;f.mate.clear();
 }
-void refresh(F& f,const F& base,YardSample::Changes before,YardSample::Changes now) {
+// Merge old and new extents so moving a light or retracting the crane
+// also clears its previous pixels. Never sample or update a queued pose.
+template<class Bounds,class Fn>
+void visitChanges(const Bounds& a,const Bounds& b,Fn visit) {
+    for (std::size_t i=0;i<a.size();++i) {
+        if (!a[i].w && !b[i].w) continue;
+        SDL_Rect box{};
+        need(SDL_GetRectUnion(&a[i],&b[i],&box),"dirty union");
+        if (box.w && box.h) visit(box);
+    }
+}
+void refresh(F& f,const YardSample::Changes& before,const YardSample::Changes& now,bool full) {
     const int n=f.n;
     static thread_local vector<SDL_Color> mask;
-    // One upload per material plane at play sizes. The previous pose can
-    // belong to another producer. Always restore its vacated pixels too.
-    if (n<=512) {
+    if (f.image) {
+        // Retain a single SDL call per plane on the fallback path.
         SDL_Rect bounds{};
-        for (auto changed:{before,now}) for (const auto& box:changed) if (box.w) {
+        const auto add=[&](SDL_Rect box) {
             SDL_Rect joined{};
-            need(SDL_GetRectUnion(&bounds,&box,&joined),"dirty union");
+            need(SDL_GetRectUnion(&bounds,&box,&joined),"fallback union");
             bounds=joined;
-        }
-        if (!bounds.w) return;
-        before={}; now={}; now[0]=bounds;
-    }
-    for (std::size_t i=0;i<now.size();++i) {
-        SDL_Rect box{};
-        if (!SDL_GetRectUnion(&before[i],&now[i],&box) || !box.w || !box.h) continue;
-        if (f.image) for (int x:{0,n}) for (int y:{0,n}) {
-            const SDL_Rect dst{box.x+x,box.y+y,box.w,box.h};
+        };
+        if (full) bounds={0,0,n,n};
+        else visitChanges(before.metal,now.metal,add);
+        for (int x:{0,n}) for (int y:{0,n}) {
+            if (x && y && !full) visitChanges(before.emission,now.emission,add);
+            if (!bounds.w) continue;
+            const SDL_Rect dst{bounds.x+x,bounds.y+y,bounds.w,bounds.h};
             need(SDL_UpdateTexture(f.image.get(),&dst,f.atlas.data()+dst.y*2*n+dst.x,8*n),"surface refresh");
         }
-        if (!f.silhouette) continue;
-        bool visibleEdge=false;
+    }
+    if (!f.silhouette) return;
+    const auto cutout=[&](SDL_Rect box) {
         mask.resize(box.w*box.h);
         for (int y=0;y<box.h;++y) for (int x=0;x<box.w;++x) {
             const int j=2*n*(y+box.y)+x+box.x;
-            visibleEdge|=base.atlas[j].a<255;
             mask[y*box.w+x]={255,255,255,f.atlas[j].a};
         }
-        if (visibleEdge)
-            need(SDL_UpdateTexture(f.silhouette.get(),&box,mask.data(),4*box.w),"silhouette refresh");
-    }
+        need(SDL_UpdateTexture(f.silhouette.get(),&box,mask.data(),4*box.w),"silhouette refresh");
+    };
+    if (full) cutout({0,0,n,n});
+    else visitChanges(before.coverage,now.coverage,cutout);
 }
-}
+
 // Share aligned transfer storage across windows and calls. SDL_UpdateTexture
 // remains the reference for software, unsupported formats and in-batch reuse.
 // No commands are issued until every region and both destinations are ready.
@@ -1162,7 +1181,7 @@ struct YardSample::Transfers {
     SDL_GPUTransferBuffer* staging=nullptr;
     Uint32 capacity=0;
     ~Transfers() { if (staging) SDL_ReleaseGPUTransferBuffer(device,staging); }
-    bool send(F& f,const F& base,const Changes& before,const Changes& now) {
+    bool send(F& f,const Changes& before,const Changes& now) {
         if (!f.image || !f.silhouette || f.n>1024) return false;
         auto* r=SDL_GetRendererFromTexture(f.image.get());
         if (!r || SDL_strcmp(SDL_GetRendererName(r),"gpu") || SDL_getenv("WI_R2_STANDARD_UPLOAD")) return false;
@@ -1181,7 +1200,8 @@ struct YardSample::Transfers {
             SDL_GPUTextureRegion dst{};
             SDL_GPUTextureTransferInfo src{};
         };
-        std::array<Region,15> copies{};
+        // Four material planes, plus emission-only and silhouette updates.
+        std::array<Region,4*9+3+3> copies{};
         Uint32 size=0;
         int count=0;
         const int n=f.n;
@@ -1195,24 +1215,11 @@ struct YardSample::Transfers {
             c.src.rows_per_layer=box.h;
             size=c.src.offset+4*c.src.pixels_per_row*box.h;
         };
-        for (std::size_t i=0;i<now.size();++i) {
-            SDL_Rect box{};
-            if (!SDL_GetRectUnion(&before[i],&now[i],&box) || !box.w || !box.h) continue;
+        visitChanges(before.metal,now.metal,[&](SDL_Rect box) {
             for (int x:{0,n}) for (int y:{0,n}) queue(surface,box,x,y);
-            // Only transparent parts of the shell can change coverage.
-            int lo=box.x+box.w,hi=-1,top=box.y+box.h,bottom=-1;
-            for (int y=box.y;y<box.y+box.h;++y) {
-                const auto* row=base.atlas.data()+2*n*y;
-                int x=box.x;
-                while (x<box.x+box.w && row[x].a==255) ++x;
-                if (x>=box.x+box.w) continue;
-                lo=std::min(lo,x);top=std::min(top,y);bottom=y;
-                x=box.x+box.w-1;
-                while (row[x].a==255) --x;
-                hi=std::max(hi,x);
-            }
-            if (hi>=lo) queue(alpha,{lo,top,hi+1-lo,bottom+1-top},0,0);
-        }
+        });
+        visitChanges(before.emission,now.emission,[&](SDL_Rect box) { queue(surface,box,n,n); });
+        visitChanges(before.coverage,now.coverage,[&](SDL_Rect box) { queue(alpha,box,0,0); });
         if (!count) return true;
         if (capacity<size) {
             SDL_GPUTransferBufferCreateInfo info{};
@@ -1244,7 +1251,7 @@ struct YardSample::Transfers {
         return SDL_SubmitGPUCommandBuffer(cmd);
     }
 #else
-    bool send(F&,const F&,const Changes&,const Changes&) { return false; }
+    bool send(F&,const Changes&,const Changes&) { return false; }
 #endif
 };
 Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response,bool solidCasters,bool reference) {
@@ -1279,10 +1286,12 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
         }
     }
     const bool recycled=capacity>=2 && reuse!=frames.end();
+    const bool full=SDL_getenv("WI_R3_FULL_UPLOAD")!=nullptr;
     Slot slot;
     if (recycled) {
         slot=std::move(*reuse);
         frames.erase(reuse);
+        if (full) slot.image->atlas=base.base.atlas;
         restore(*slot.image,base.base,slot.changes);
     } else slot.image=std::make_shared<F>(base.base);
     auto& f=*slot.image;
@@ -1294,8 +1303,8 @@ Materials::Frame YardSample::frame(int tier,int pose,int rotor,Response response
     if (recycled) {
         const auto upload=SDL_GetTicksNS();
         if (!transfers) transfers=std::make_shared<Transfers>();
-        if (slot.used==submitted || !transfers->send(f,base.base,prior,slot.changes))
-            refresh(f,base.base,prior,slot.changes);
+        if (full || slot.used==submitted || !transfers->send(f,prior,slot.changes))
+            refresh(f,prior,slot.changes,full);
         last.updateNS=SDL_GetTicksNS()-upload;
     }
     slot.view=view;

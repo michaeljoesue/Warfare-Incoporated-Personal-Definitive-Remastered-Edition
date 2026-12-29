@@ -33,7 +33,12 @@ struct YardSample {
     }
     int view=0; // facing + 4 * health state, zero is the original study
     int site=-1; // -1 retains the original yard; each site owns its own pose cache.
-    using Changes=std::array<SDL_Rect,3>;
+    // Bounds are in one plane's coordinates. A light patch can only change
+    // emission. Mechanical coverage can also affect the night cutout.
+    struct Changes {
+        std::array<SDL_Rect,9> metal{};
+        std::array<SDL_Rect,3> emission{},coverage{};
+    };
     // A queued SDL draw still owns its source until presentation. A native
     // copy may precede the next batch only after that boundary.
     static inline thread_local Uint64 submitted=0;
