@@ -68,6 +68,12 @@ bool Front::save(int i) {
     slot=i; return true;
 }
 void Front::enter() {
+    if (prepared) {
+        field->art=std::move(prepared->art);
+        field->ground=std::move(prepared->terrain);
+        field->lighting7.scene=std::move(prepared->lights.scene);
+        prepared.reset();
+    }
     review.options.resetSession();hasReference=false;capture=0;lastFrame=0;frameTimes.clear();
     field->bindings=prefs.key;
     field->biome=field->match.free() || field->match.setup.legacy?biome:basin::ui::Biome(field->match.setup.map);
@@ -237,6 +243,7 @@ void Front::handleFieldRequest() {
 }
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
+    if (e.type==SDL_EVENT_RENDER_DEVICE_RESET) prepared.reset();
     if (e.type==SDL_EVENT_RENDER_DEVICE_RESET && field) {
         field->art=basin::ui::Art{};
         field->lighting={};

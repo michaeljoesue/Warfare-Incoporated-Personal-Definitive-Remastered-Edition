@@ -37,7 +37,15 @@ struct Prefs {
     std::array<int,6> gain{75,50,75,50,75,25};
     bool operator==(const Prefs&) const=default;
 };
+// Only renderer resources cross the loading screen. Never prime a live
+// match, camera, command history or a saved player's simulation.
+struct FieldResources {
+    basin::ui::Art art;
+    basin::ui::Terrain terrain;
+    basin::ui::Relight lights;
+};
 struct Front {
+    std::unique_ptr<FieldResources> prepared;
     std::filesystem::path folder;
     Page page=Page::home;
     int focus=0;
@@ -134,7 +142,7 @@ struct Front {
 void smoke(SDL_Renderer*);
 void reviewLight(SDL_Renderer*,bool);
 void reviewYard(SDL_Renderer*,bool);
-void reviewStations(SDL_Renderer*,bool);
+void reviewStations(SDL_Renderer*,bool,std::unique_ptr<FieldResources>);
 void reviewGround(SDL_Renderer*,bool);
 void reviewField(SDL_Renderer*,const basin::ui::Art&);
 void reviewRendering(SDL_Window*,SDL_Renderer*,bool);

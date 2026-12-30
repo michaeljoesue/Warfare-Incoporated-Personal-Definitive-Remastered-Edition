@@ -621,11 +621,11 @@ struct YardSample::Data {
         for (int i=0;i<3;++i) {
             auto& layer=layers[i];
             auto& f=layer.base;
-            const auto& view=m.at("views")[i];
-            const int n=f.n=view.at("size").integer();
+            const auto& tierView=m.at("views")[i];
+            const int n=f.n=tierView.at("size").integer();
             need(n==(64*cells<<i),"site tier");
             f.cols=f.rows=cells;f.rect={0,0,n,n};f.span=camera.span;f.maxZ=64;
-            f.ax=view.at("anchor")[0].number();f.ay=view.at("anchor")[1].number();
+            f.ax=tierView.at("anchor")[0].number();f.ay=tierView.at("anchor")[1].number();
             const auto stem=std::to_string(n);
             f.atlas=b.read<SDL_Color>(stem+"/atlas","|u1");
             need(f.atlas.size()==std::size_t(4*n*n),"atlas extent");
@@ -1074,8 +1074,8 @@ Views loadViews(const std::filesystem::path& dir,const Study& study) {
         for (int k=j;k<48;k+=4) if (k%12) {
             const auto& e=entries[k];
             const int i=k/12,s=k%12/4;
-            const Specimen spec{i?study.stations[i-1].asset:study.yard.asset,e.size,e.sha};
-            const Bank bank(dir/(e.key+".r1a"),&spec);
+            const Specimen descriptor{i?study.stations[i-1].asset:study.yard.asset,e.size,e.sha};
+            const Bank bank(dir/(e.key+".r1a"),&descriptor);
             const auto& selection=bank.root.at("metadata").at("selection");
             constexpr const char* states[]{"Normal","Damaged","Ruin"};
             need(selection.at("degrees").integer()==(k%4)*90 && selection.at("state").value==states[s],"view identity");

@@ -571,8 +571,8 @@ void control(Canvas& c,View& v,Actor* a) {
         for (int i=0;i<w.sides();++i) {
             const bool out=!w.active(i) || (w.sides()==2 && w.result && w.result!=i+1);
             const auto color=out?muted:factionColor[v.world.banner[i]];
-            c.box(1282+34*i,28,22,6,color);
-            c.label(1282+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
+            c.box(1282.f+34*i,28,22,6,color);
+            c.label(1282.f+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
         }
     } else if (!v.spectator) button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
     if (!review) for (int j=0;j<fieldTabCount;++j)
@@ -609,12 +609,20 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(1256,391,"BUILD, THEN PLACE",muted);
         c.label(1256,411,"3 TILES   TOWER 4",gold);
     }
-    for (int p=0;p<tiles;++p) {
-        const int x=miniX+2*col(p), y=miniY+2*row(p);
+    const auto tone=[&](int p) -> Color {
         const Color ground=v.ground.color(v.biome,p);
-        const auto tone=!w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
+        return !w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
             w.ore[p]?light:ground;
-        c.box(float(x),float(y),2,2,tone);
+    };
+    // At whole-pixel scale contiguous opaque ground cells share a fill.
+    // Keep fractional edge rounding and moving marker coverage untouched.
+    const bool whole=std::floor(v.screen.density)==v.screen.density;
+    for (int p=0;p<tiles;) {
+        const auto color=tone(p);
+        int end=p+1;
+        if (whole) while (end<tiles && col(end) && tone(end)==color) ++end;
+        c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*(end-p),2,color);
+        p=end;
     }
     for (const auto& b:w.all) if (b.alive() && !portable(b.kind) && w.seen(v.side,b)) {
         const int p=b.pos;
@@ -859,7 +867,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         std::printf(" %s=%.3f",name,(now-previousPass)/1e6);
         previousPass=SDL_GetTicksNS();
     };
-    if (trace) std::printf("PASSES tick=%d actors=%zu",world.ticks,world.all.size());
+    if (trace) std::printf("PASSES tick=%d",world.ticks);
     if (showArt) art.load(r);
     pass("art");
     Canvas c(r,screen.density);

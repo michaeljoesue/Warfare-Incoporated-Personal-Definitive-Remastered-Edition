@@ -2444,7 +2444,7 @@ static void stabilityCheck(const std::filesystem::path& root) {
     const auto originalMatch=v.match;
     for (bool backup:{false,true}) {
         const auto slotPath=path/(backup?"match-1.sav.bak":"match-1.sav");
-        const auto mod=backup?SDL_KMOD_SHIFT:SDL_KMOD_NONE;
+        const auto mod=SDL_Keymod(backup?SDL_KMOD_SHIFT:SDL_KMOD_NONE);
         key(f,SDLK_F9,mod);
         check(v.message=="NO SAVED GAME IN SLOT 1","empty quick slot");
         std::ofstream(slotPath)<<"MATCH-5 0\nbroken";

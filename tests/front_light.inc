@@ -604,15 +604,122 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     fs::remove(assets/"relight");fs::remove(assets);
     std::printf("T07 swatches driver=%s dxil=%d accepted=2 rejected=2 day=%u night=%u\n",SDL_GetRendererName(r),int(gpu),day,dark);
 }
+
+// Exercise the same menu, placement, money, production and recording paths
+// as a new match. No free placements, edits to the map or injected credits.
+// This is a continuous one-frame-per-tick run, not a 60 Hz frame benchmark.
+static void reviewBattle(SDL_Renderer* r,const std::filesystem::path& root,int map,int ticks,std::unique_ptr<FieldResources> prepared) {
+    namespace b=wi::basin;
+    Front game(root);
+    game.prepared=std::move(prepared);
+    game.fit(r); game.fixedSeed=7;
+    choose(game,0); choose(game,0); choose(game,1+map); choose(game,0);
+    check(game.page==Page::field && game.field && game.field->match.setup.map==map,"review lobby");
+    auto& v=*game.field;
+    auto& w=v.world;
+    const auto activeCount=[&] {
+        return int(std::count_if(w.all.begin(),w.all.end(),[](const auto& a){return a.alive();}));
+    };
+    check(!v.match.free() && activeCount()==w.sides(),"review single bases");
+    for (int side=0;side<w.sides();++side) check(w.first(side,b::hq)!=0,"missing starting base");
+    const auto tab=[&](int i) {click(game,1100.f+86*i,103);};
+    const auto item=[&](int i) {click(game,1135.f+172*(i%2),158.f+58*(i/2));};
+    const int home=w.get(w.first(0,b::hq))->pos;
+    const auto place=[&](int kind,int slot) {
+        const int facing=b::rotatable(kind)?0:-1;
+        int best=-1,score=100000;
+        for (int p=0;p<b::tiles;++p) {
+            const int dx=b::col(p)-b::col(home),dy=b::row(p)-b::row(home);
+            const int d=dx*dx+dy*dy;
+            if (d>144 || d>=score || !w.near(0,p,kind,facing) || !w.fits(kind,p,0,facing)) continue;
+            const auto point=v.toScreen({v.px(p)+16.f,v.py(p)+16.f});
+            if (v.locate(point.x,point.y)==p) {best=p;score=d;}
+        }
+        if (best<0) return;
+        tab(0);item(slot);
+        const auto point=v.toScreen({v.px(best)+16.f,v.py(best)+16.f});
+        check(v.tool==kind,"battle select plan");
+        click(game,point.x,point.y);
+        check(w.at(best) && !w.finished(0),"battle place");
+    };
+    // Keep the camera on the natural route to the processor and exits.
+    const int kinds[]{b::generator,b::processor,b::hrc,b::vts,b::generator};
+    const int slots[]{0,1,2,3,0};
+    int longest=0,blocked=0,observed=0,peak=0,frames=0,orders=0,skirmishes=0;
+    std::vector<double> framesMs;
+    key(game,SDLK_SPACE);
+    const auto began=SDL_GetTicksNS();
+    while (w.ticks<ticks && !w.result) {
+        const int now=w.ticks;
+        if (now%10==0) {
+            const int i=w.team[0].builtCount;
+            if (i<int(std::size(kinds)) && w.first(0,b::hq)) {
+                if (w.finished(0)) place(kinds[i],slots[i]);
+                else if (!w.building(0) && !w.requirement(0,kinds[i])) {tab(0);item(slots[i]);}
+            }
+            if (i>=4 && now%100==0 && w.team[0].credits>600 && orders<60) {
+                const bool car=orders%3==1 && w.first(0,b::vts);
+                if (const auto* factory=w.get(w.first(0,car?b::vts:b::hrc));factory && factory->n<2) {
+                    tab(1);item(car?3:0);++orders;
+                }
+            }
+        }
+        const auto start=SDL_GetTicksNS();
+        game.tick(24);
+        check(w.ticks==now+1,"battle clock");
+        game.draw(r);
+        check(b::ui::YardSample::present(r) && !v.lighting7.rejected(),"battle present");
+        framesMs.push_back((SDL_GetTicksNS()-start)/1e6);
+        ++frames;
+        peak=std::max(peak,activeCount());
+        for (const auto& a:w.all) if (a.alive()) {
+            if (a.exitFrom>=0) ++observed;
+            if (a.exitBlocked()) ++blocked;
+            if (b::portable(a.kind)) longest=std::max(longest,a.wait);
+        }
+        if (!w.effects.empty()) ++skirmishes;
+        if (w.ticks==750 || w.ticks%3000==0) {
+            check(w.safe() && game.save(0),"battle snapshot");
+            Front restore(root);
+            check(restore.load(0,false) && restore.field->match==v.match,"battle restore");
+            std::printf("BATTLE CHECK map=%d tick=%d buildings=%d trained=%d delivered=%d actors=%d\n",
+                map,w.ticks,w.team[0].builtCount,w.team[0].trained,w.team[0].delivered,activeCount());
+        }
+    }
+    const auto elapsed=SDL_GetTicksNS()-began;
+    check(w.safe() && frames==w.ticks && frames>=750 && v.beginReplay(),"battle end");
+    for (int at:{w.ticks-1,w.ticks/3}) {
+        v.jumpTo(at);
+        while (v.seekGoal>=0) v.pumpSeek();
+        check(v.playback && v.playback->world.ticks==at,"battle rewind");
+    }
+    while (v.playback) v.replayTick();
+    check(v.replayOk,"battle replay mismatch");
+    std::sort(framesMs.begin(),framesMs.end());
+    const auto& team=w.team[0];
+    std::printf("BATTLE RUN map=%d frames=%d seconds=%.3f result=%d built=%d trained=%d delivered=%d kills=%d lost=%d peak=%d exitTicks=%d blockedTicks=%d wait=%d fxFrames=%d p95=%.3f p99=%.3f max=%.3f replay=ok\n",
+        map,frames,elapsed/1e9,w.result,team.builtCount,team.trained,team.delivered,team.kills,team.lost,peak,observed,blocked,longest,skirmishes,
+        framesMs[(frames*95-1)/100],framesMs[(frames*99-1)/100],framesMs.back());
+    check(team.builtCount>=3 && team.delivered>0 && team.trained>0 && observed>0,"battle economy or dispatch");
+}
+
 // The real Sandbox and production queues, with a separate output folder
 // per run. Capture and timing are intentionally disjoint.
-void reviewStations(SDL_Renderer* r,bool gpu) {
+void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> prepared) {
     namespace b=wi::basin;
     namespace lens=wi::basin::ui;
     const auto dir=std::filesystem::path("Stations-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(dir),"station folder");
     SDL_SetRenderVSync(r,0);
-    Front f(dir);choose(f,0);choose(f,3);
+    if (const auto* request=SDL_getenv("WI_R5_BATTLE")) {
+        for (int map=0;map<b::fields;++map) {
+            const auto folder=dir/("battle-"+std::to_string(map));
+            check(std::filesystem::create_directory(folder),"battle folder");
+            reviewBattle(r,folder,map,std::clamp(SDL_atoi(request),3000,90000),std::move(prepared));
+        }
+        return;
+    }
+    Front f(dir);f.prepared=std::move(prepared);choose(f,0);choose(f,3);
     auto& v=*f.field;auto& w=v.world;auto& lighting=v.lighting7;
     v.art.load(r);v.reset(2);v.x=1050;v.y=99;w.fog=0;
     const auto camera=[&](int x,int y,float zoom) {

@@ -266,9 +266,9 @@ Soil road(Soil c,const Palette& p,const Neighbours& near,const DiagonalRoad& dia
     if (apron) dist=(l && r)?std::abs(y):(u && d)?std::abs(x):std::min(std::abs(x),std::abs(y));
     if (wear) {
         // Eroded verges, intermittent twin wheel paths and a broken median.
-        const float d=dist+.018f*wear;
-        const int path=clamp(int(215-std::abs(d-5.6f)*70)+noiseValue*3);
-        const int cover=apron?246:clamp(int((14.2f-d)*39)+noiseValue*4+wear);
+        const float wornDistance=dist+.018f*wear;
+        const int path=clamp(int(215-std::abs(wornDistance-5.6f)*70)+noiseValue*3);
+        const int cover=apron?246:clamp(int((14.2f-wornDistance)*39)+noiseValue*4+wear);
         const int exposure=clamp(185+path/2+wear/3+noiseValue*2);
         const Color base=blend(c.base,blend(p.road,p.track,path*2/3),exposure);
         return mixBed(c,{shade(base,noiseValue+wear/7+7),.62f-.0023f*path+.009f*noiseValue+.003f*wear,
@@ -572,8 +572,12 @@ struct Terrain::Layer {
         return true;
     }
 };
-void Terrain::prime(Biome biome,unsigned config) {
-    (void)grainFor(biome,config);
+void Terrain::prime(SDL_Renderer* r,bool packed) {
+    // Reuse the material, texture allocation and neutral base. refresh()
+    // still compares every tile of the actual map, including bridges.
+    auto layer=std::make_shared<Layer>();
+    if (layer->refresh(r,*std::make_unique<World>(),Biome::grass,packed,0))
+        layers[int(Biome::grass)]=std::move(layer);
 }
 bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible,bool packed,unsigned config) {
     auto& layer=layers.at(int(biome));

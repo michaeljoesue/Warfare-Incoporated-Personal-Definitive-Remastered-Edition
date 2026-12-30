@@ -44,12 +44,12 @@ int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=
             longest=x.wait; blocked=x.pos; atTick=m.world.ticks;
             if (log) { log->unit=x.id; log->goal=x.goal; log->at=x.pos; log->when=atTick; }
         }
-        if (log) for (const auto& a:m.world.all) if (a.alive() && a.wait==450) {
+        if (log) for (const auto& stalled:m.world.all) if (stalled.alive() && stalled.wait==450) {
             std::string line="BLOCK seed="+std::to_string(seed)+" tick="+std::to_string(m.world.ticks)+
-                " unit="+std::to_string(a.id)+" action="+std::to_string(a.action)+" nearby";
-            for (const auto& b:m.world.all) if (b.alive() && span(a.pos,b.pos)<=2)
-                line+=" "+std::to_string(b.side)+"/"+std::to_string(b.kind)+"@"+std::to_string(col(b.pos))+","+
-                      std::to_string(row(b.pos))+"="+std::to_string(b.wait);
+                " unit="+std::to_string(stalled.id)+" action="+std::to_string(stalled.action)+" nearby";
+            for (const auto& nearby:m.world.all) if (nearby.alive() && span(stalled.pos,nearby.pos)<=2)
+                line+=" "+std::to_string(nearby.side)+"/"+std::to_string(nearby.kind)+"@"+std::to_string(col(nearby.pos))+","+
+                      std::to_string(row(nearby.pos))+"="+std::to_string(nearby.wait);
             std::cout<<line<<std::endl;
         }
         if (m.world.ticks%1000==0) {

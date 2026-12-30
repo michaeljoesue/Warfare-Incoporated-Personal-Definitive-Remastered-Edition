@@ -363,16 +363,16 @@ void gateClearance() {
         check(id && w.spawn(0,generator,cell(4,4)),"gate layout");
         auto& a=*w.get(id);
         auto& funds=w.team[0];
-        const auto pads=apron(kind,p,f);
+        const auto exitCells=apron(kind,p,f);
         check(!w.order(id,unit) && !w.order(id,unit),"gate queue");
         run(w,duration(unit));
         const int remaining=funds.credits;
         // Both infantry exits, or a single vehicle shoulder with a clear
         // landing. Neither case may produce through a stationary body.
-        const int pos=pads.cells[kind==hrc?0:1+f%2];
+        const int pos=exitCells.cells[kind==hrc?0:1+f%2];
         const int blocker=w.spawn(0,broadsword,pos);
         check(blocker!=0,"idle hull on threshold");
-        if (kind==hrc) sentry(w,pads.cells[1]);
+        if (kind==hrc) sentry(w,exitCells.cells[1]);
         World old=w;
         for (int i=0;i<40;++i) old.step(Rules::facings);
         check(old.team[0].trained==(kind==vts?1:0) && old.get(blocker)->pos==pos,"v6 gate behavior");
@@ -383,7 +383,7 @@ void gateClearance() {
         funds.credits=0;
         run(w,64);
         check(!a.dispatch && a.recruit<0 && a.n==1 && !a.work && funds.trained==1 &&
-              funds.spent==cost(unit) && w.get(blocker)->pos!=pos && !pads.contains(w.get(blocker)->pos) &&
+              funds.spent==cost(unit) && w.get(blocker)->pos!=pos && !exitCells.contains(w.get(blocker)->pos) &&
               w.legs>0 && w.safe(),"Atlas clears gate, paid unit delivered exactly once");
         funds.credits=cost(unit);
         run(w,duration(unit)+80);
@@ -395,12 +395,12 @@ void gateClearance() {
         const int unit=kind==hrc?guard:eagle;
         check(id && w.spawn(0,generator,cell(4,4)) && !w.order(id,unit),"enclosed gate");
         auto& a=*w.get(id);
-        const auto pads=apron(kind,p,0);
-        const int bay=pads.cells[0];
+        const auto exitCells=apron(kind,p,0);
+        const int bay=exitCells.cells[0];
         // Enclose every outer edge. Even an empty landing is insufficient.
-        for (int q:pads) for (int d:{-1,1,-width,width}) {
+        for (int q:exitCells) for (int d:{-1,1,-width,width}) {
             const int n=q+d;
-            if (!pads.contains(n) && !w.at(n) && !w.rock[n]) check(w.paint(n,-1),"seal exit");
+            if (!exitCells.contains(n) && !w.at(n) && !w.rock[n]) check(w.paint(n,-1),"seal exit");
         }
         run(w,duration(unit)+60);
         check(a.exitBlocked() && !w.team[0].trained,"gate cannot discharge into pocket");
