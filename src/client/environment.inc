@@ -153,8 +153,8 @@ void Relight::Scene::environment(SDL_Renderer* r,const View& v) {
         const SDL_FRect dest{base.x+l,base.y+t,float(w*2),float(h*2)};
         // Pools are opaque additive RGB. Most samples are unlit, so avoid
         // allocating and scaling a second full map for the SDL CPU path.
-        SoftwareField sw;
-        if (pools && !(sw.acquire(r) && sw.blit<true>(dest,w,h,lightmap.data(),w*int(sizeof(SDL_Color)),1)) &&
+        SoftwareField poolSurface;
+        if (pools && !(poolSurface.acquire(r) && poolSurface.blit<true>(dest,w,h,lightmap.data(),w*int(sizeof(SDL_Color)),1)) &&
             SDL_UpdateTexture(pools.get(),nullptr,lightmap.data(),w*sizeof(SDL_Color)))
             SDL_RenderTexture(r,pools.get(),nullptr,&dest);
     }

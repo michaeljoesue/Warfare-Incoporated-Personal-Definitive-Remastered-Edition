@@ -169,7 +169,8 @@ struct SoftwareField {
         });
         return true;
     }
-    // At native size opaque vehicle pixels overwrite the previous
+    // HD strips contain premultiplied color. Classic strips opt in only
+    // for binary alpha. Opaque pixels overwrite the previous
     // surface. Match the software base + additive pass without a second
     // SDL copy. Body, barrel and clip still follow the ordinary draw order.
     void vehicle(SDL_FRect box,const SDL_Color* data,const std::array<float,3>& lights) const {
@@ -187,8 +188,10 @@ struct SoftwareField {
             for (int x=left;x<right;++x) {
                 const auto& p=src[x-x0];
                 if (!p.a) continue;
+                const Uint32 old=dst[x];
                 auto tint=[&](int c,int i) {
-                    return Uint32(std::min(255,c*mod[i]/255+c*extra[i]/255));
+                    const int background=int((old>>(16-8*i))&255)*(255-p.a)/255;
+                    return Uint32(std::min(255,background+c*mod[i]/255+c*extra[i]/255));
                 };
                 dst[x]=(tint(p.r,0)<<16)|(tint(p.g,1)<<8)|tint(p.b,2);
             }

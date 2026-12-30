@@ -39,6 +39,9 @@ class HdLibrary {
         float x=0,y=0,scale=1;
         std::string_view image,team;
         std::array<std::shared_ptr<SDL_Texture>,liveries> ready{};
+        // Native-resolution software copies share the texture's livery,
+        // picture and lifetime. Only small vehicle strips opt in.
+        std::array<std::vector<SDL_Color>,liveries> native{};
         // A menu icon must not repurpose a zoomed actor's texture.
         std::array<std::shared_ptr<SDL_Texture>,liveries> icons{};
     };
@@ -51,7 +54,7 @@ class HdLibrary {
     std::map<int,Strip> strips;
     std::map<std::string,std::map<std::string,std::shared_ptr<Picture>>> packs;
     bool open(const std::filesystem::path& dir,const std::string& name);
-    SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery,bool icon);
+    SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery,bool icon,bool vehicle);
 public:
     int packsRead=0,pictures=0,broken=0;
     using Resolver=std::function<int(const std::string& document,const std::string& strip)>;
