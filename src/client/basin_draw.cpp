@@ -1,5 +1,6 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -624,11 +625,27 @@ void control(Canvas& c,View& v,Actor* a) {
     // At whole-pixel scale contiguous opaque ground cells share a fill.
     // Keep fractional edge rounding and moving marker coverage untouched.
     const bool whole=std::floor(v.screen.density)==v.screen.density;
+    // The opaque base is exactly two physical pixels per field cell at
+    // native scale. Keep moving markers on their fractional coverage path.
+    SoftwareField radar;
+    const SDL_Rect miniBounds{int(miniX+c.offsetX()),miniY,2*width,2*height};
+    bool direct=false;
+    if (v.screen.density==1 && !SDL_strcmp(SDL_GetRendererName(c.r),"software") &&
+        !SDL_RenderClipEnabled(c.r)) {
+        wi::ui::require(SDL_SetRenderClipRect(c.r,&miniBounds));
+        direct=radar.acquire(c.r) && radar.scale==1 && radar.clip.x==miniBounds.x && radar.clip.y==miniBounds.y &&
+               radar.clip.w==miniBounds.w && radar.clip.h==miniBounds.h;
+        wi::ui::require(SDL_SetRenderClipRect(c.r,nullptr));
+    }
     for (int p=0;p<tiles;) {
         const auto color=tone(p);
         int end=p+1;
         if (whole) while (end<tiles && col(end) && tone(end)==color) ++end;
-        c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*(end-p),2,color);
+        if (direct) {
+            const int x=miniBounds.x+2*col(p),y=miniBounds.y+2*row(p);
+            std::fill_n(radar.rowAt(y)+x,2*(end-p),color);
+            std::fill_n(radar.rowAt(y+1)+x,2*(end-p),color);
+        } else c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*(end-p),2,color);
         p=end;
     }
     for (const auto& b:w.all) if (b.alive() && !portable(b.kind) && w.seen(v.side,b)) {
@@ -1019,8 +1036,9 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         const auto counts=lighting7.counts();
         const int yards=counts.studyYards;
         if (Relight::specialists) {
-            c.box(ox+8,oy+8,290,21,ink);
-            c.label(ox+14,oy+14,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            // Use the gap between the command bar and the map. The review
+            // counter must never hide a north-facing exit or health strip.
+            c.label(ox,oy-13,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);

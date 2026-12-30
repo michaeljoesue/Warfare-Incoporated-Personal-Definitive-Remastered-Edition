@@ -110,9 +110,24 @@ float clearance(const View& v,float x,float y,float radius) {
     }
     return radius;
 }
+const Uint8* softMask() {
+    static const auto opacity=[] {
+        std::array<Uint8,64*64> values{};
+        for (int i=0;i<64*64;++i) values[i]=Uint8(255*attenuation(
+            square((i%64-31.5f)/32)+square((i/64-31.5f)/32)));
+        return values;
+    }();
+    return opacity.data();
+}
 void puff(SDL_Renderer* r,const Tex7& tex,SDL_FPoint base,float x,float y,
-          float radius,SDL_Color tint,float strength,float aspect=1) {
+          float radius,SDL_Color tint,float strength,float aspect=1,SoftwareField* direct=nullptr,bool add=false) {
     if (!tex || radius<.5f || strength<.004f) return;
+    if (direct) {
+        tint.a=Uint8(255*sat(strength));
+        direct->queue({base.x+x-radius,base.y+y-radius*aspect,2*radius,2*radius*aspect},
+                      softMask(),64,64,tint,add);
+        return;
+    }
     SDL_SetTextureColorMod(tex.get(),tint.r,tint.g,tint.b);
     SDL_SetTextureAlphaModFloat(tex.get(),sat(strength));
     SDL_FRect dest{base.x+x-radius,base.y+y-radius*aspect,2*radius,2*radius*aspect};
@@ -732,10 +747,13 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
             puff(r,scene->soft,base,m.x,m.y,16,{15,11,8,255},.88f*f,.76f);
             if (nativeLines) wi::ui::require(SDL_FlushRenderer(r));
         } else {
-            if (!batch && !nativeLines) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
+            // SDL's diagonal strokes do not have the single-pixel
+            // coverage of its horizontal/vertical segments.
+            const bool axis=nativeLines && (m.dx==0 || m.dy==0);
+            if (!batch && !axis) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
             if (options.on(R2::Tracks)) for (float d:{-5.f,5.f}) {
                 const float u=x+d*m.dy,t=y-d*m.dx;
-                if (nativeLines) direct->track(int(u-4*m.dx),int(t-4*m.dy),int(u+4*m.dx),int(t+4*m.dy),
+                if (axis) direct->track(int(u-4*m.dx),int(t-4*m.dy),int(u+4*m.dx),int(t+4*m.dy),
                                                {color.r,color.g,color.b,Uint8(84*f)});
                 else if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
                 else {
@@ -758,15 +776,9 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
                 else if (direct && scene->soft && radius>=.5f) {
                     // As on the GPU, dust lies over the treads deposited
                     // since the previous crater. Craters flush both layers.
-                    static const auto opacity=[] {
-                        std::array<Uint8,64*64> values{};
-                        for (int i=0;i<64*64;++i) values[i]=Uint8(255*attenuation(
-                            square((i%64-31.5f)/32)+square((i/64-31.5f)/32)));
-                        return values;
-                    }();
                     const float gain=(1-age*.1f)*.42f;
                     if (gain>=.004f) direct->queue({base.x+u-radius,base.y+t-radius,2*radius,2*radius},
-                        opacity.data(),64,64,{dirt.r,dirt.g,dirt.b,Uint8(255*gain)},false);
+                        softMask(),64,64,{dirt.r,dirt.g,dirt.b,Uint8(255*gain)},false);
                 } else puff(r,scene->soft,base,u,t,radius,dirt,(1-age*.1f)*.42f);
             }
         }
@@ -775,10 +787,12 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
 }
 void Relight::spill(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
+    SoftwareField layer;
+    auto* direct=!scene->pipeline->pass && layer.acquire(r)?&layer:nullptr;
     auto glow=[&](const Beam& b,float scale) {
         const SDL_Color c{Uint8(sat(b.r)*255),Uint8(sat(b.g)*255),Uint8(sat(b.b)*255),255};
-        puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale);
-        puff(r,scene->halo,v.base(),b.x,b.y,b.radius*.26f,c,b.gain*.48f);
+        puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale,1,direct,true);
+        puff(r,scene->halo,v.base(),b.x,b.y,b.radius*.26f,c,b.gain*.48f,1,direct,true);
     };
     if (options.on(R2::Flashes)) for (const auto& f:scene->flashes) if (!f.otherOnly) glow(f.light,.34f+.34f*scene->night);
     if (options.on(R2::Bloom)) for (const auto& b:scene->fixtures) {
@@ -787,13 +801,14 @@ void Relight::spill(SDL_Renderer* r,const View& v) const {
         wide.gain*=.22f;
         glow(wide,.33f);
     }
-    if (!options.on(R2::Lens)) return;
+    if (!options.on(R2::Lens)) {layer.submit();return;}
     // Lens scatter is drawn after the structures. It does not illuminate
     // terrain, trigger another emitter or inherit the sprite alpha edge.
     for (const auto& light:scene->lenses) {
         const SDL_Color tint{Uint8(light.r*255),Uint8(light.g*255),Uint8(light.b*255),255};
-        puff(r,scene->halo,v.base(),light.x,light.y,light.radius,tint,light.gain);
+        puff(r,scene->halo,v.base(),light.x,light.y,light.radius,tint,light.gain,1,direct,true);
     }
+    layer.submit();
 }
 // Particle positions are functions of simulation time. A stopped emitter
 // retains only its last short tail, never a live simulation-side component.
@@ -804,6 +819,8 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     const float windX=.44f+.23f*std::sin(seconds*.27f),windY=.15f*std::cos(seconds*.19f);
     const bool far=v.scale()<.85f;
     const int budget=far?160:512;
+    SoftwareField layer;
+    auto* direct=!pipeline->pass && layer.acquire(r)?&layer:nullptr;
     auto particle=[&](float x,float y,float z,float size,SDL_Color color,float alpha,bool hot=false) {
         if (stats.particles>=budget || alpha<.005f || x+base.x<lo.x-size || x+base.x>hi.x+size ||
             y+base.y<lo.y-size || y+base.y>hi.y+size) return;
@@ -840,7 +857,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             for (const auto& beam:fixtures) scatter(beam);
             color.r=Uint8(std::min(red,255.f));color.g=Uint8(std::min(green,255.f));color.b=Uint8(std::min(blue,255.f));
         }
-        puff(r,hot?halo:soft,base,x,y,size,color,alpha);
+        puff(r,hot?halo:soft,base,x,y,size,color,alpha,1,direct,hot);
         ++stats.particles;
     };
     auto plume=[&](const Source& src,int stop) {
@@ -986,6 +1003,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
         if (t.fx.type==2 || t.fx.type==3) ++stats.damageTails;
         plume(t,t.stop);
     }
+    layer.submit();
 }
 void Relight::sparks(SDL_Renderer* r,const View& v) const {
     if (!scene) return;

@@ -2,7 +2,6 @@
 #include "daylight.hpp"
 #include <algorithm>
 #include <array>
-#include <cstdlib>
 #include <vector>
 #ifdef _MSC_VER
 #include <execution>
@@ -130,6 +129,7 @@ struct SoftwareField {
         return {s/128,std::min(from-1,s/128+1),s%128};
     }
     static int mix(int a,int b,int t) {return (a*(128-t)+b*t)>>7;}
+    template<bool add=false>
     bool blit(const SDL_FRect& box,int w,int h,const void* data,int pitch,float opacity) const {
         const int x0=int(box.x*scale),y0=int(box.y*scale);
         const int dx=int(box.w*scale),dy=int(box.h*scale);
@@ -149,15 +149,18 @@ struct SoftwareField {
                     const auto& u=taps[x-x0];
                     const auto& p=a[u.lo];const auto& q=a[u.hi];
                     const auto& s=b[u.lo];const auto& t=b[u.hi];
-                    if (!(p.a|q.a|s.a|t.a)) continue;
+                    if constexpr (add) {
+                        if (!(p.r|p.g|p.b|q.r|q.g|q.b|s.r|s.g|s.b|t.r|t.g|t.b)) continue;
+                    } else if (!(p.a|q.a|s.a|t.a)) continue;
                     auto filter=[&](int l,int m,int n,int o) {
                         return mix(mix(l,n,v.weight),mix(m,o,v.weight),u.weight);
                     };
-                    const int alpha=filter(p.a,q.a,s.a,t.a)*int(255*opacity)/255;
+                    const int alpha=add?255:filter(p.a,q.a,s.a,t.a)*int(255*opacity)/255;
                     if (!alpha) continue;
                     const auto old=out[x];
                     auto blend=[&](int shift,int color) {
-                        return Uint32((((old>>shift)&255)*(255-alpha)+color*alpha)/255)<<shift;
+                        if constexpr (add) return std::min(255u,((old>>shift)&255)+Uint32(color))<<shift;
+                        else return Uint32((((old>>shift)&255)*(255-alpha)+color*alpha)/255)<<shift;
                     };
                     out[x]=blend(16,filter(p.r,q.r,s.r,t.r))|blend(8,filter(p.g,q.g,s.g,t.g))|
                            blend(0,filter(p.b,q.b,s.b,t.b));
@@ -191,22 +194,18 @@ struct SoftwareField {
             }
         }
     }
-    // Map-space tracks are short, constant-width lines. Rasterize only
+    // Axis-aligned tracks are short, constant-width lines. Rasterize only
     // at 1:1, preserving the current clip, alpha and deposition order.
     void track(int x,int y,int x1,int y1,SDL_Color tint) const {
-        if (!SDL_GetRectAndLineIntersection(&clip,&x,&y,&x1,&y1)) return;
-        const int dx=std::abs(x1-x),dy=-std::abs(y1-y);
-        const int sx=x<x1?1:-1,sy=y<y1?1:-1;
-        int error=dx+dy;
+        if ((x!=x1 && y!=y1) || !SDL_GetRectAndLineIntersection(&clip,&x,&y,&x1,&y1)) return;
+        const int sx=(x1>x)-(x1<x),sy=(y1>y)-(y1<y);
         const int k=255-tint.a;
         const Uint32 color=(Uint32(tint.r*tint.a/255)<<16)|(Uint32(tint.g*tint.a/255)<<8)|Uint32(tint.b*tint.a/255);
         for (;;) {
             auto& dst=rowAt(y)[x];
             dst=color+(((((dst>>16)&255)*k)/255)<<16)+(((((dst>>8)&255)*k)/255)<<8)+((dst&255)*k)/255;
             if (x==x1 && y==y1) break;
-            const int twice=2*error;
-            if (twice>=dy) {error+=dy;x+=sx;}
-            if (twice<=dx) {error+=dx;y+=sy;}
+            x+=sx;y+=sy;
         }
     }
     // The light and dust masks are monochrome. Retain stamp order per
@@ -238,8 +237,12 @@ struct SoftwareField {
                     const auto* a=s.mask+v.lo*s.w;
                     const auto* b=s.mask+v.hi*s.w;
                     for (int x=x0;x<x1;++x) {
-                        const auto u=sample(x-d.x,s.w,d.w);
-                        const int alpha=mix(mix(a[u.lo],b[u.lo],v.weight),mix(a[u.hi],b[u.hi],v.weight),u.weight)*s.tint.a/255;
+                        const int k=x-d.x;
+                        const int alpha=[&] {
+                            if (s.w==d.w && s.h==d.h) return int(a[k])*s.tint.a/255;
+                            const auto u=sample(k,s.w,d.w);
+                            return mix(mix(a[u.lo],b[u.lo],v.weight),mix(a[u.hi],b[u.hi],v.weight),u.weight)*s.tint.a/255;
+                        }();
                         if (!alpha) continue;
                         const auto old=out[x];
                         auto blend=[&](int shift,int color) {

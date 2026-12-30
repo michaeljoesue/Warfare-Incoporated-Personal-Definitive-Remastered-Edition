@@ -1,6 +1,6 @@
 # 游戏与开发文档
 
-**T07 当前进度**　[#94 建起和售卖](devlog.md#r5-94)已合入主线。正式动作、并发开销与两项工程复查见[R5 残题](t07-r1d-residuals.md#r5-94)。四栋沿用[T06 实测版本](t07-r3-review.md#pr92)的在役材质，继续跟踪[R3 六项工作](t07-r1d-residuals.md#open)。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
+**T07 当前进度**　[#94 建起和售卖](devlog.md#r5-94)已合入主线。[#95 工程复验](t07-r1d-residuals.md#r5-95)包含桌面自检、跨局复用、软件渲染、过门与实战。正式动作与并发开销见[R5 素材待办](t07-r1d-residuals.md#r5-94)。四栋沿用[T06 实测版本](t07-r3-review.md#pr92)的在役材质，继续跟踪[R3 六项工作](t07-r1d-residuals.md#open)。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
 
 ## T07 从哪里读
 

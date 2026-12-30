@@ -4,6 +4,12 @@
 
 **主线已接入 [#94 建起和售卖规则](devlog.md#r5-94)。** 四栋沿用 [#92 的 T06 在役材质](t07-r3-review.md#pr92)。[本轮待办](#r5-94)和[R3 六项未结工作](#open)分开追踪。整局画质与持续帧时仍待评审，尚无达到参考录像效果或超过 OpenD2K Modern 的结论。
 
+<a id="r5-95"></a>
+
+## #95 既有素材复验
+
+[#95 草稿分支](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/95)保留四栋 T06、Atlas 调度与 D21–D23。复验方法见[运行入口](relight-tools.md#r3-controls)。以最后一次引擎变更后的实测为准。
+
 <a id="r5-94"></a>
 
 ## R5 实测与残课题 · 2026-12-30
