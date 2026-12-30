@@ -11,7 +11,7 @@ namespace wi::ui {
 int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool lightTest,bool yardTest,bool groundTest) {
     if (test) std::setvbuf(stdout,nullptr,_IONBF,0);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("WI  /  Copper Crossing    T07",test?1440:1280,test?900:800,
+        SDL_CreateWindow("WI  /  Copper Crossing    T07 R5",test?1440:1280,test?900:800,
         test?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY),SDL_DestroyWindow);
     require(bool(window));
     const auto started=SDL_GetTicksNS();
@@ -35,7 +35,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
         const auto title=std::string("WI  /  Copper Crossing    ")+
             (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
             basin::ui::Relight::yardVersion+"   0 degrees / normal";
-        const auto stations=std::string("WI  /  Copper Crossing    R3   ")+
+        const auto stations=std::string("WI  /  Copper Crossing    R5   ")+
             basin::ui::Relight::stationVersions+basin::ui::YardSample::coverage();
         SDL_SetWindowTitle(window.get(),basin::ui::Relight::specialists?stations.c_str():title.c_str());
     }

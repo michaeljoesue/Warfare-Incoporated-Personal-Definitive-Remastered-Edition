@@ -427,6 +427,29 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     for (int i=0;i<3600 && v.playback;++i) f.tick();
     check(v.paused && v.replayOk && !v.playback && w==later,"non-destructive replay");
     std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
+    // Drive the actual UI and recorded input to the last protected tick.
+    // Replay must reconstruct the pending seller, including its original exit.
+    {
+        const int factoryId=w.at(spot);
+        check(v.focus() && v.focus()->id==factoryId,"new site remains selected");
+        auto step=[&](int ticks) { for (int i=0;i<ticks;++i) key(f,SDLK_PERIOD); };
+        step(49);
+        click(f,1300,782);
+        check(!w.get(factoryId)->selling() && !v.canCommand(b::ui::View::sellOrder,v.focus()),"SELL disabled during build");
+        step(1);
+        check(w.get(factoryId)->canSell(),"no queued sale at completion");
+        click(f,1300,782); step(49);
+        check(w.at(spot)==factoryId && w.get(factoryId)->selling() && w.get(factoryId)->remaining(w.ticks)==1,
+              "SELL retained for full countdown");
+        const auto pending=std::make_unique<b::World>(w);
+        key(f,SDLK_F5);
+        check(bool(v.playback),"pending replay starts");
+        for (int i=0;i<4600 && v.playback;++i) f.tick();
+        check(v.paused && v.replayOk && !v.playback && w==*pending,"pending sale replay exact");
+        step(1);
+        check(!w.at(spot) && !w.get(factoryId),"release on last step");
+        std::printf("R5 window=ok lock=ok sell=ok replay=ok release=ok\n");
+    }
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
     {

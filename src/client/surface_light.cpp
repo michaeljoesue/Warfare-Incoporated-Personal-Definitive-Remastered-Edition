@@ -123,6 +123,10 @@ const char* slotName(int k) {
     case hq:return "yard";
     case hrc:return "barracks";
     case vts:return "warfactory";
+    case processor:return "processor";
+    case warehouse:return "warehouse";
+    case gatling:return "gatling";
+    case rocket:return "rocket";
     default:return "";
     }
 }
@@ -608,7 +612,7 @@ bool Materials::Bank::read(const std::string& name,SurfaceFrame& out) {
 void Materials::scan(const fs::path& base) {
     root=base/"relight";
     std::error_code ec;
-    for (int k:{generator,hq,hrc,vts}) {
+    for (int k:{generator,hq,hrc,vts,processor,warehouse,gatling,rocket}) {
         const auto dir=root/slotName(k);
         mounted[k]=fs::is_directory(dir,ec);
         if (mounted[k] && fs::is_regular_file(dir/"frames.idx",ec) &&
@@ -616,6 +620,55 @@ void Materials::scan(const fs::path& base) {
             ++errors;banks.erase(k);
         }
     }
+}
+Materials::Frame Materials::assembly(int kind,int state,int facing,int tier,bool sale,float height) {
+    if (kind<hrc || kind>=count || !mounted[kind] || state<0 || state>1 ||
+        (kind==vts && facing<0)) return {};
+    const std::string dir=std::string(slotName(kind))+"/"+
+        (facing>0?"angle-"+std::to_string(90*facing)+"/":"")+(state?"damaged/":"normal/");
+    auto [it,fresh]=clips.try_emplace(dir);
+    auto& clip=it->second;
+    if (fresh) {
+        const auto path=root/dir/"assembly.txt";
+        std::error_code ec;
+        if (!fs::is_regular_file(path,ec)) return {};
+        std::ifstream in(path);
+        std::string magic,extra;
+        int up=0,down=0;
+        auto validCount=[](int n) {return n==0 || (n>=2 && n<=240);};
+        if (fs::file_size(path,ec)>80 || !(in>>magic>>up>>down) || magic!="WI-R5" ||
+            !validCount(up) || !validCount(down) || (!up && !down) || (in>>extra)) {
+            ++errors; return {};
+        }
+        // A truncated export must not alternate between a pose and the
+        // finished building. Check presence once, decode lazily into the LRU.
+        const auto bank=banks.find(kind);
+        auto complete=[&](const char* prefix,int samples) {
+            for (int i=0;i<samples;++i) {
+                bool found=false;
+                for (int q=0;q<3 && !found;++q) {
+                    const auto key=dir+prefix+std::to_string(i)+"-"+std::to_string(q)+".wi7";
+                    found=bank!=banks.end()?bank->second.ranges.contains(key) || aliases.contains(key):
+                                            fs::is_regular_file(root/key,ec);
+                }
+                if (!found) { ++errors; return 0; }
+            }
+            return samples;
+        };
+        clip={complete("build-",up),complete("sell-",down)};
+    }
+    const bool separate=sale && clip.sale;
+    int& samples=separate?clip.sale:clip.frames;
+    if (!samples) return {};
+    const float t=unit(separate?1.f-height:height);
+    const int sample=std::min(samples-1,int(t*samples));
+    auto layer=get(kind,state,(separate?"sell-":"build-")+std::to_string(sample),tier,facing);
+    if (!layer || !layer->parts.empty()) {
+        if (layer) ++errors;
+        samples=0;
+        return {};
+    }
+    return layer;
 }
 void Materials::accountPair(const Frame& frame,std::size_t oldSize) {
     // Pending scene layers can outlive their entry in the LRU.

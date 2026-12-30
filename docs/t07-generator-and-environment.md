@@ -1,6 +1,6 @@
 # T07 R5 建筑建起与售卖动画 · 发电厂小样
 
-**尚未接入。** [当前进度](t07-r1d-residuals.md) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
+**[草稿 #94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 已接入规则与运行时接口，正式动作素材待交接。** [当前进度](t07-r1d-residuals.md) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
 
 **2026-12-30 · [决定 D21–D23](../quality/DECISIONS.md)**　采用类似《红色警戒 2》的建起与售卖表现，沿用本作建筑、材质和 T07 动态光影。两段各 4 秒，全程无敌。不制作独立破坏动画，保留现有受损、废墟和战斗特效。围架、工程车和撤场不列为交稿要求。
 
@@ -17,10 +17,20 @@
 
 ## 现有代码与实现边界
 
-- **R3 基线**　[放置与售卖](../src/basin.cpp)当前用 25 刻做[落地淡入](../src/client/basin_view.hpp)。售卖时立即结算并移除实体，12 刻的 `salvaged` 事件用于提示和[扬尘](../src/client/relight.cpp)。两段 50 刻无敌尚未接入。
+- **版本边界**　[模拟](../src/basin.cpp)在规则 8 中使用独立的建筑计时。旧录像按原来的 25 刻淡入和即时售卖执行。旧存档中的历史淡入不追补保护。进行中的新阶段使用 BASIN-16 快照，结束后仍可按原有字段选择较早格式。
 - **引擎工作**　由模拟保存阶段与起始刻，统一驱动受击判定、动画、存档与 Replay。显示事件达到上限、缺素材或关闭特效时仍须完整执行规则。卖出只结算一次，保留现有退款金额与已付清未出门的兵员退款规则。
 - **命令与结算**　建起期间禁用 SELL，模拟层也拒绝售卖，不排到完工后自动执行。[玩家操作](../src/client/basin_input.cpp)和[电脑指令](../src/commander.cpp)遵守同一规则。重复点击不得重置售卖进度。动画未结束时不得显示已退款，也不得将待退金额计入可用资金。
 - **占地与释放**　以接受售卖的时刻为 `s`。从 `s` 到 `s+49` 保留实际占地和对应预留格，寻路与放置检查继续生效。在 `s+50` 同一次模拟更新中退款、移除建筑并解除该建筑的占地和预留。结算不依赖最后一帧是否绘出。
+
+## 运行时接口与缺图回退
+
+以下约定仅用于转换完成的可选游戏数据。母版保持独立，不要求美术直接输出 WI7。没有序列时使用原有成品材质正向淡入、反向淡出。选择面板显示状态与时间，建筑四角标出受保护占地。沙盒直接放置、初始基地和移动总部展开沿用各自行为。
+
+- 读取 `assets/relight/<建筑>/<方向>/<状态>/assembly.txt`。建筑目录为 `generator`、`yard`、`barracks`、`warfactory`、`processor`、`warehouse`、`gatling`、`rocket`。0° 省略方向目录，其余使用 `angle-90`、`angle-180`、`angle-270`。状态为 `normal` 或 `damaged`。只取当前方向与状态，受损回收不切完好图。
+- 文件一行 `WI-R5 6 0` 表示六帧结构姿态、回收反向复用。第二个数非零时优先读独立售卖序列，按售卖进度正序播放。各序列可有 2 至 240 个姿态，0 表示未提供。不能同时为 0。时间始终由模拟决定。
+- 例子为 `assets/relight/generator/normal/build-0-0.wi7` 至 `build-5-0.wi7`。文件名为 `build-序号-档位.wi7` 或 `sell-序号-档位.wi7`，序号从 0 起。沿用已有材质读取器，支持各档、别名和同楼型的索引库。索引库存在时需把帧列入该库，说明文件仍单独存放。
+- 每个姿态使用一份完整受光表面，带对应高度、覆盖、锚点和挂点。静态结构与活动件在该姿态内合成，不再引用子层。保持一致的画布与落点。引擎用同一姿态处理投影、遮挡、受光与绘制。序列缺号时整段回退，损坏帧解码失败后停用对应序列。
+- 在 BUILD 生产并放置发电厂，暂停后用句点单步。检查第 49 刻仍禁售、第 50 刻开放 SELL。出售后第 49 刻仍占地，下一刻退款并释放。用 F6、F9 和 F5 分别检查存档、读档和回放。未交付实物前，仅可验证规则与回退，不能签收正式动画。
 
 ## 第一份试件
 

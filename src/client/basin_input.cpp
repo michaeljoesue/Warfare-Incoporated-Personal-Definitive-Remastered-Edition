@@ -151,7 +151,7 @@ void View::respond(const Actor& a,const char* what) {
 void View::watch() {
     for (const auto& e:world.effects) if (e.due==world.ticks && (e.damage==shot || e.damage==forced) && e.side!=side) {
         const auto* hit=world.get(world.at(e.dest));
-        if (!hit || hit->side!=side) continue;
+        if (!hit || hit->transition || hit->side!=side) continue;
         // One warning per incident. A quiet spell starts a new one.
         auto& alert=alerts[side];
         const bool fresh=alert.cell<0 || world.ticks-alert.tick>375 || span(alert.cell,e.dest)>12;

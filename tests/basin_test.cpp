@@ -170,6 +170,23 @@ void structureClock() {
     check(w.spawn(0,generator,p) && w.get(w.at(p))->canSell(),"same-site replacement has its own clock");
     run(w,50);
     check(w.team[0].credits==balance+375 && w.at(p)!=id,"no duplicate refund");
+    for (int kind:{hrc,vts}) for (int facing=0;facing<4;++facing) {
+        World gate;
+        const int origin=cell(18,18),owner=gate.spawn(0,kind,origin,facing);
+        const int unit=kind==hrc?guard:eagle;
+        check(owner && gate.spawn(0,generator,cell(5,5)) && !gate.order(owner,unit),"sale gate setup");
+        run(gate,duration(unit));
+        check(gate.get(owner)->recruit==unit && gate.sell(owner),"sale at paid gate");
+        const int paid=gate.team[0].credits;
+        run(gate,sellDown-1);
+        const auto exit=apron(kind,origin,facing);
+        for (int q:exit) check(!gate.fits(wall,q),"apron locked until sale ends");
+        check(gate.at(origin)==owner && !gate.team[0].trained && gate.team[0].credits==paid,"no early dispatch or refund");
+        resume(gate,2); gate.step();
+        for (int q:exit) check(gate.fits(wall,q),"apron released with footprint");
+        check(gate.fits(kind,origin,0,facing) && gate.team[0].credits==5000+cost(kind)/2 &&
+              !gate.team[0].spent && !gate.team[0].trained,"paid gate refunded on sale");
+    }
     std::cout<<"R5 build=50 sale=50 protected=ok legacy=ok boundary=ok resume=ok\n";
 }
 void building() {

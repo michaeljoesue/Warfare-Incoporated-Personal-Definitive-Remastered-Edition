@@ -387,8 +387,36 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     const auto door=assets/"relight/barracks/angle-270/normal";
     packed(door/"idle-0.wi7",3,15,0,"lintel 1 0 60 1 0\nEXIT 2 30 -26 28 -31\n");
     packed(door/"parts/lintel/idle-0.wi7",3,200,0,"");
+    // Self-contained, direction-specific R5 samples. Use the normal WI7
+    // decoder and verify both the chosen frame and its rendered output.
+    auto timeline=[&](const fs::path& folder,const char* description) {
+        std::ofstream(folder/"assembly.txt")<<description<<"\n";
+        created.push_back(folder/"assembly.txt");
+    };
+    packed(yard/"build-0-0.wi7",4,18,0,"");
+    packed(yard/"build-1-0.wi7",4,232,0,"");
+    timeline(yard,"WI-R5 2 0");
     const auto rear=assets/"relight/generator/angle-180/damaged";
     packed(rear/"idle-0.wi7",2,10,255,"");
+    packed(rear/"sell-0-0.wi7",2,210,0,"");
+    packed(rear/"sell-1-0.wi7",2,12,0,"");
+    timeline(rear,"WI-R5 0 2");
+    timeline(door,"WI-R5 4 0"); // missing poses must fall back as a set
+    {
+        lens::Materials clips;
+        clips.scan(assets);
+        auto start=clips.assembly(b::hq,0,1,0,false,0.f);
+        auto end=clips.assembly(b::hq,0,1,2,false,1.f);
+        check(start && end && start!=end && clips.assembly(b::hq,0,1,0,true,1.f)==end &&
+              clips.assembly(b::hq,0,1,0,true,.01f)==start,"R5 reverse at the same height");
+        const auto damaged=clips.assembly(b::generator,1,2,0,true,1.f);
+        check(damaged && damaged->name.ends_with("/sell-0-0.wi7") &&
+              !clips.assembly(b::generator,0,2,0,true,1.f) &&
+              !clips.assembly(b::generator,1,2,0,false,1.f) &&
+              !clips.assembly(b::generator,1,3,0,true,1.f),"R5 damage, direction and sale isolation");
+        check(!clips.assembly(b::hrc,0,3,0,false,.7f) && clips.errors==1 &&
+              !clips.assembly(b::hrc,0,3,0,false,.3f) && clips.errors==1,"R5 incomplete clip rejected once");
+    }
     w.fog=0;w.light={1,0};w.team[0].credits=0;
     const int id=w.spawn(0,b::hq,b::cell(3,3),1);
     check(id && !w.order(id,b::generator),"T07.1 stalled order");
@@ -426,6 +454,22 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     };
     auto fan0=swatch(crane,0),fan1=swatch(crane,.5f);
     check(fan1>fan0 && !crane.work && fan0==swatch(crane,0),"fan advances while crane is frozen");
+    {
+        crane.transition=1;
+        v.subTick=0; f.draw(r);
+        check(fx.mapped(id) && fx.counts().assemblyPoses==1,"R5 placement survey uses authored surface");
+        const auto low=swatch(crane,0);
+        w.ticks=35; f.draw(r);
+        const auto high=swatch(crane,0);
+        check(high>low,"R5 two distinct poses reach the window");
+        crane.transition=-1; w.ticks=10; f.draw(r);
+        check(swatch(crane,0)==high,"R5 sale starts near the operating pose");
+        w.ticks=40; f.draw(r);
+        check(swatch(crane,0)==low,"R5 sale retracts to the base");
+        crane.transition=0; w.ticks=0; f.draw(r);
+        check(fx.counts().assemblyPoses==0 && w==*snapshot,"R5 returns to the live material");
+        std::printf("R5 material=ok reverse=ok damaged=ok fallback=ok\n");
+    }
     // Paid tick 80 selects working pose 192. A loss of income suppresses
     // the arc, but particles already airborne finish their short trajectory.
     crane.work=8000;crane.paid=b::cost(b::generator)*80/b::duration(b::generator);

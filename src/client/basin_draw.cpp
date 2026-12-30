@@ -308,7 +308,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
         const float v0=float(a.timer)/8;
         c.box((v.px(a.goal)+14)*(1-v0)+(x+14)*v0,(v.py(a.goal)+14)*(1-v0)+(y+14)*v0,5,5,light);
     }
-    if (!relit && a.kind==vts && a.n && w.powered(a)) {
+    if (!relit && !a.selling() && a.kind==vts && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
     if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
@@ -366,6 +366,16 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
     if (showHealth || chosen || a.hp<a.def().hp)
         meter(c,x+3,y+strips.health,widthPx-6,a.hp,a.def().hp,color);
     if (a.kind==bullpup) meter(c,x+2,y+27,28,a.cargo,100,light);
+    // Keep the footprint readable even at either transparent endpoint.
+    // Frozen orders are retained for accounting, never shown as active work.
+    if (a.transition) {
+        const auto tint=a.selling()?gold:blue;
+        for (int dx:{0,1}) for (int dy:{0,1}) {
+            const float u=x+dx*(widthPx-2),v0=y+dy*(heightPx-2);
+            c.box(u-6*dx,v0,8,2,tint); c.box(u,v0-6*dy,2,8,tint);
+        }
+        if (a.selling()) return;
+    }
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,y+strips.training,widthPx-4,a.work,duration(a.queue[0]),gold);
     const bool broke=a.recruit<0 && (a.repair || a.n) && w.team[a.side].credits==0;
