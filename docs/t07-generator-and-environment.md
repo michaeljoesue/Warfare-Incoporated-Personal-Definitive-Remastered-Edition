@@ -1,6 +1,6 @@
 # T07 R5 建筑建起与售卖动画 · 发电厂小样
 
-**[#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 已接入规则与运行时接口，正式动作素材待交接。** [实测与残题](t07-r1d-residuals.md#r5-94) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
+**[#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 接入计时和序列接口，[#95](devlog.md#r5-d25)更新受击与选帧。** [实测](t07-r1d-residuals.md#d25) · [正式动作待办](t07-r1d-residuals.md#assets) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
 
 **2026-12-30 · [决定 D21–D23、D25](../quality/DECISIONS.md)**　采用类似《红色警戒 2》的建起与售卖表现，沿用本作建筑、材质和 T07 动态光影。两段各 4 秒，均可受击和被摧毁。不制作独立破坏动画，保留现有受损、废墟和战斗特效。围架、工程车和撤场不列为交稿要求。
 
@@ -20,9 +20,10 @@
 ## 现有代码与实现边界
 
 - **版本边界**　[模拟](../src/basin.cpp)规则 9 用于新局和普通读档。进行中的阶段沿用 BASIN-16。录像按记录版本重演，规则 8 保留无敌，7 及以前使用 25 刻淡入和即时售卖。
+- **生产、接管与供电**　BUILD 放置后立即计入电网及科技条件。售卖期间保留供电、负载和仓容，停止训练与放行。两段均不能被接管。沙盒直接放置和移动总部展开不触发 BUILD 倒计时。
 - **引擎工作**　由模拟保存阶段与起始刻，统一驱动受击判定、动画、存档与 Replay。显示事件达到上限、缺素材或关闭特效时仍须完整执行规则。卖出只结算一次，保留现有退款金额与已付清未出门的兵员退款规则。
 - **命令与结算**　建起期间禁用 SELL，模拟层也拒绝售卖，不排到完工后自动执行。[玩家操作](../src/client/basin_input.cpp)和[电脑指令](../src/commander.cpp)遵守同一规则。重复点击不得重置售卖进度。动画未结束时不得显示已退款，也不得将待退金额计入可用资金。
-- **占地与释放**　以接受售卖的时刻为 `s`。从 `s` 到 `s+49` 保留实际占地和对应预留格，寻路与放置检查继续生效。若未被击毁，在 `s+50` 同一次模拟更新中退款、移除建筑并解除该建筑的占地和预留。结算不依赖最后一帧是否绘出。
+- **占地与释放**　以接受售卖的时刻为 `s`。在建筑存活期间，从 `s` 到 `s+49` 保留实际占地和对应预留格，寻路与放置检查继续生效。若未被击毁，在 `s+50` 同一次模拟更新中退款、移除建筑并解除该建筑的占地和预留。结算不依赖最后一帧是否绘出。
 
 ## 运行时接口与缺图回退
 

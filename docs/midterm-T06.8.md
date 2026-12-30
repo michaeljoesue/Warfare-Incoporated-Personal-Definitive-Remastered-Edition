@@ -1,12 +1,8 @@
 # Warfare Incoporated Personal Definitive Remastered Edition 中期开发总结
 
-> 本报告止于 T06.8。后续[生产与回放](devlog-skirmish.md)和[四栋接入](devlog.md)分别追踪，不沿用此处的未完成计数。
-
 **立项至 T06.8 · 2026 年 12 月 14 日至 22 日 · Windows 单人版**
 
-> 本报告以 #58 为准，第七节附 #59 的修复结果。末尾的 T07、T08 是当时的提案。后续变更见[早期日志](devlog-early.md)，现行范围见[进度总表](roadmap.md)。
-
-> **2026-12-25 续记**　[PR #74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 已合入主线。T07 已用于实时光照、四向摆放、材质、投影与环境融合。下文的旧车厂、即时回放及 T07 候选规划保留为 T06.8 历史记录。现行车厂为 4×4，旧无朝向 VTS 仍为 3×2。现行回放支持单独保存。阶段进度见[主线日志](devlog.md)，验证范围见[沙盒记录](sandbox.md)。
+> 本报告以 #58 为准，第七节附 #59 的修复结果。保留当时的即时回放、旧车厂、未完项和 T07、T08 提案。2026-12-25 [#74](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/74) 合并后，T07 已用于实时光照、四向摆放、材质、投影和环境融合。现行回放可单独保存。见[早期日志](devlog-early.md)、[项目总表](roadmap.md)、[生产与回放](devlog-skirmish.md)、[四栋接入](devlog.md)和[沙盒参数](sandbox.md)。四向车厂占 4×4，旧无朝向 VTS 为 3×2。
 
 | 版本依据 | 核对结果 |
 | --- | --- |
