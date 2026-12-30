@@ -1576,6 +1576,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
                 }
             }
             std::vector<double> ms;
+            const auto startNative=v.art.hd.nativeDraws;
             for (int i=0;i<144;++i) {
                 const double tick=i*12.5/60;
                 while (w.ticks<int(tick)) v.step();
@@ -1601,6 +1602,8 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
             f.draw(r);
             if (n==0 || n==500) save("load-"+std::to_string(width)+"-"+std::to_string(n));
             check(w.safe() && (!n || w.legs),"night scene safety");
+            std::printf("HD VEHICLE count=%d nativeDraws=%llu\n",n,
+                        static_cast<unsigned long long>(v.art.hd.nativeDraws-startNative));
             std::sort(ms.begin(),ms.end());
             std::printf("NIGHT LOAD %dx%d vehicles=%d frames=120 median_ms=%.3f p95_ms=%.3f max_ms=%.3f p99_ms=%.3f\n",
                         width,height,n,(ms[59]+ms[60])/2,ms[113],ms.back(),ms[118]);

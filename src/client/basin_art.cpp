@@ -260,7 +260,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                         if (right<=f.x || bottom<=f.y) { problem(stem+".txt"); continue; }
                         f.w=right-f.x; f.h=bottom-f.y;
                         const auto frameName=stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png";
-                        if (texture(r,classic/frameName,f,pages,false,k>=eagle && k<=raider)) ++loaded;
+                        if (texture(r,classic/frameName,f,pages,false,mobileVehicle(k))) ++loaded;
                         else unreadable(classic,frameName);
                     }
                 }

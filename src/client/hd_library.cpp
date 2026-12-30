@@ -268,7 +268,7 @@ bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,
     else if (n==count || count<1) i=int(frame);
     else i=int(frame*n/count);
     auto& p=*list[std::clamp(i,0,n-1)];
-    const bool vehicle=code/64>=eagle && code/64<=raider;
+    const bool vehicle=mobileVehicle(code/64);
     auto* texture=prepare(r,p,livery,fitW>0,vehicle);
     if (!texture) return false;
     int w=0,h=0; qoiSize(p.image,w,h);
@@ -282,6 +282,7 @@ bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,
         SoftwareField pixels;
         if (pixels.acquire(r) && pixels.scale==1) {
             pixels.vehicle(dst,p.native[livery].data(),actorLight);
+            ++nativeDraws;
             return true;
         }
     }
