@@ -1,8 +1,8 @@
 # Basin 自由沙盒 · 规则、参数与验收
 
-[操作说明](sandbox.txt) · [车队与 OpenD2K Modern 的对照](modern.md) · [T07 主线 R3的实测范围](t07-r1d-residuals.md)
+[操作说明](sandbox.txt) · [车队与 OpenD2K Modern 的对照](modern.md) · [T07 主线 R3 的实测范围](t07-r1d-residuals.md)
 
-普通入口保留原操作。配齐四份样件并启用四栋评审入口后，选正向完好建筑，左上角 Y、G、B、W 分别显示新建造厂、发电厂、兵营和车厂的绘制数量。带完整视图库的 R3还支持另三向、受损及废墟。旧车厂沿用其原始占格。
+普通入口保留原操作。使用[四栋 T06 评审包](t07-feature-switches.md)时，先核对标题和 FOUR 来源。左上角 Y、G、B、W 分别显示新建造厂、发电厂、兵营和战车工厂的绘制数量。四向、完好、受损与废墟均需本批完整视图库。旧车厂沿用其原始占格。
 
 运行 **wi_front.exe → PLAY → SANDBOX / FREE PLAY**。两个阵营都由你指挥，共用一个时钟，没有战略 AI。默认有两座预置基地。TOOLS 页可改为双方各一座建造厂的开局或空白地图。
 

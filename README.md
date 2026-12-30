@@ -25,10 +25,10 @@ Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，�
 
 [R2 基线](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已有统一受光与六页画面设置。公开程序使用内置画面。配齐本机运行库后可从 **OPTIONS → DISPLAY → T07** 选择 FOUR，进入四栋建筑模式。仅有初期四份样件的旧包使用 0° 完好态，其他方向、受损和废墟回退。
 
-[R3](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 加入新昼夜与四向预览。有完整视图库时，FOUR 可使用四栋四向、完好、受损和废墟的三档材质。带四栋启动标记的本机评审包可直接运行。局内按 **Ctrl+F8** 对照。本次改动和限制见[#91 实测](docs/t07-r3-review.md#pr91)。[实测步骤](docs/t07-feature-switches.md) · [素材清单](docs/t07-next-rendering-and-art.md)
+[R3](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 加入昼夜与四向预览。[#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 已将四栋 T06 的读取与实景光照合入主线。使用配齐本机运行库的评审包，双击 `wi_front.exe`，确认标题含 `T06 T06 T06 T06` 和 `4 directions / 3 states`。局内按 **Ctrl+F8** 对照。[实测步骤](docs/t07-feature-switches.md) · [T06 复验](docs/t07-r3-review.md#pr92) · [六项未结工作](docs/t07-r1d-residuals.md#open) · [素材清单](docs/t07-next-rendering-and-art.md)
 
 ## 开发和打包
 
 游戏只在云端编译。构建配置见 [Windows 预设](CMakePresets.json) 和[工作流](.github/workflows/core.yml)。开始开发前阅读[项目规则](AGENTS.md)和[转换工具说明](docs/relight-tools.md)。
 
-本机项目中的 `assets` 是独立副本。更新程序后，可在本机用 PowerShell 7.2 或更高版本执行 `./tools/Pack-Portable.ps1 -GameDirectory <云端程序解压目录> -Name WI-Portable`。脚本核对 `assets/SHA256SUMS` 并在 dist 生成新目录和压缩包，拒绝覆盖已有版本。无需访问旧项目。详见[打包脚本](tools/Pack-Portable.ps1)。
+本机项目中的 `assets` 是独立副本。普通打包只取该副本，不会自动转换母版或带入另一目录的四栋库。更新程序后，可在本机用 PowerShell 7.2 或更高版本执行 `./tools/Pack-Portable.ps1 -GameDirectory <云端程序解压目录> -Name WI-Portable`。脚本核对 `assets/SHA256SUMS` 并在 dist 生成新目录和压缩包，拒绝覆盖已有版本。无需访问旧项目。详见[打包脚本](tools/Pack-Portable.ps1)。
