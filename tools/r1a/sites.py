@@ -8,7 +8,7 @@ from rig import relative
 from calibration import openings
 import integration
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"quality"))
-from lock_r0 import file_under,decode,placement,select
+from lock_r0 import file_under,decode,placement, review_items, review_page
 from audit_masters import doc,digest,read,checksums
 T=np.array([[1,0,0],[0,0,-1],[0,1,0]],dtype='f')
 def glb(q):
@@ -72,7 +72,7 @@ def mesh(i,role,w,sh,state="Normal",reference=None):
     p,n=[get(part['attributes'][k]) for k in ('POSITION','NORMAL')]
     faces=get(part['indices']) if 'indices'in part else np.arange(len(p))
     props=model['materials'][part['material']]['pbrMetallicRoughness']
-    finish=integration.glass(model['materials'][part['material']]) if role('exchange.Normal').parents[2].name.endswith('-T04') else (.52,.38)
+    finish=integration.glass(model['materials'][part['material']]) if role('exchange.Normal').parents[2].name.endswith(('-T04', '-T06')) else (.52,.38)
     mid=mat(props['baseColorFactor'][:3],*finish)
     add(idx,p,n,np.full(len(p),mid),faces)
  else:
@@ -123,9 +123,11 @@ def surfaces(i,ix,role,sh,w,span,markers,state='Normal',angle=0):
  good=(u>=0)&(u<side)&(v>=0)&(v<side)
  top=np.zeros((side,side),'f')
  np.maximum.at(top,(v[good],u[good]),height[y[good],x[good]])
- current=ix['asset'].endswith('-T04')
+ current=ix['asset'].endswith(('-T04', '-T06'))
  if current:
   settings=integration.contract(ix,role)
+  if ix['asset']=='Generator-T06' and state=='Damaged':
+   integration.fallen_access(sh,doc(role('objects.Damaged')))
   skip=set()
   if i==2:
    skip={j['name'] for j in doc(role('doors'))['byState'][state]['slide']}
@@ -265,15 +267,16 @@ def surfaces(i,ix,role,sh,w,span,markers,state='Normal',angle=0):
 
 def site_editions(records):
  names=tuple(record["building"] for record in records)
- for versions in (("T71","T69","T65","T34"),("T01",)*4,("T04",)*4):
+ for versions in (("T71","T69","T65","T34"),("T01",)*4,("T04",)*4,("T06",)*4):
   if names==tuple(name+"-"+v for name,v in zip(("ConstructionYard","Generator","Barracks","WarFactory"),versions)):
    return versions
  raise ValueError("unsupported or mixed four-building study")
 
 def convert(root,lock,output):
- active=doc(lock);page=file_under(root,'ACME-4-Review.html')
+ active=doc(lock);versions=site_editions(active['buildings'])
+ page=review_page(root,versions)
  require(digest(page)==active['reviewSha256'],'active selection')
- items=select(read(page),site_editions(active['buildings']))
+ items=review_items(root,page,versions)
  require(all(not b['issues'] and b['plan']==item['plan'] for b,item in zip(active['buildings'],items,strict=True)), 'invalid R0')
  require(not output.resolve().is_relative_to(lock.resolve().parent), 'keep output outside R0 evidence')
  require(not output.resolve().is_relative_to(root.resolve()), "keep output outside masters")

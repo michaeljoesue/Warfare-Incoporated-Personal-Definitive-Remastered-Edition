@@ -31,6 +31,8 @@ SDL_Renderer* fieldRenderer(SDL_Window*,bool software);
 // A launch-only comparison. Never persisted in a replay, save or preferences.
 enum class YardStudy { disabled, realtime, hybrid };
 struct Relight {
+    inline static SunPath sunPath=SunPath::original;
+    inline static bool integratedCircuits=false;
     inline static bool specialists=false; // Four locked samples, opt-in only.
     inline static bool yardB=false; // Mount a pinned specimen for either study.
     inline static const char* yardVersion="unloaded";

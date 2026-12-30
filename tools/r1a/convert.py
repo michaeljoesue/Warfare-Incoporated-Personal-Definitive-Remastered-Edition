@@ -15,17 +15,17 @@ from verify import inspect
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"quality"))
 from audit_masters import SLOTS, digest, doc, read, verify
-from lock_r0 import decode, file_under, placement, select
+from lock_r0 import decode, file_under, placement, review_items, review_page
 
 
 def sources(root, lock):
     registry = doc(lock)
-    page = file_under(root, "ACME-4-Review.html")
-    require(digest(page) == registry["reviewSha256"], "the active review differs from R0")
     versions = [b["building"].rsplit("-", 1)[-1] for b in registry["buildings"]]
-    item = select(read(page), versions)[0]
+    page = review_page(root, versions)
+    require(digest(page) == registry["reviewSha256"], "the active review differs from R0")
+    item = review_items(root, page, versions)[0]
     locked = registry["buildings"][0]
-    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04"), "unknown yard study")
+    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06"), "unknown yard study")
     folder = root/item["path"]
     require(folder.resolve() == folder, "redirected source")
     inv = file_under(folder, "Master/SHA256SUMS.txt")
@@ -66,6 +66,10 @@ def build(root, lock, output):
     renderer = read(role("renderer"))
     basis = json_constant(read(source("Preview/Projection.js")), "basis=")[0]
     lighting = doc(role("lighting"))
+    sun = lighting["sun"]
+    if index["asset"] == "ConstructionYard-T06":
+        from integration import field_lighting
+        sun = field_lighting(lighting)["directions"]
     clocks = {k: timeline[k] for k in ("fan", "beacon", "entrance", "weld", "fps", "idle")}
     clocks["work"] = {k: timeline["work"][k] for k in ("start", "weld", "finish")}
     manifest = dict(asset=index["asset"], identity=frozen["inventory"], review=review_hash,
@@ -74,12 +78,12 @@ def build(root, lock, output):
                     views=angle["levels"], pitch=index["pitch"], span=angle["worldSpan"],
                     projection=view["blenderToSourcePixel"], unitsPerPixel=view["unitsPerSourcePixel"],
                     siteOrigin=view["siteOrigin"], siteSpan=view["siteSpan"], clock=clocks,
-                    sun=lighting["sun"], shellChannels=index["samples"]["Normal"],
+                    sun=sun, shellChannels=index["samples"]["Normal"],
                     color="scene-linear Rec709; straight surfaces; local layers additive, apply once",
                     depth="greater is farther", referenceOnly=["off", "glossy"],
                     rig=pack_rig(view, timeline, table, site, contacts, renderer, basis))
     node_map = doc(role("channels"))
-    if index["asset"] in ("ConstructionYard-T01", "ConstructionYard-T04"):
+    if index["asset"] in ("ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06"):
         from proxy_table import resolve
         from rig import validated_proxy
         # Preserve the original strict release pins before deriving any new binding.
@@ -110,7 +114,7 @@ def build(root, lock, output):
         returns(writer,index,role)
         writer.finish(manifest)
         print("Stored solar terms, separate fixture contributions and controls", flush=True)
-    require(digest(root/"ACME-4-Review.html") == review_hash, "review changed during conversion")
+    require(digest(review_page(root, [item["ver"]]*4)) == review_hash, "review changed during conversion")
     require(digest(source("Master/SHA256SUMS.txt")) == frozen["inventory"], "inventory changed")
     # Reject an in-place source edit even when the producer did not rebuild its checksum list.
     from audit_masters import checksums

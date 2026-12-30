@@ -69,7 +69,7 @@ function Invoke-YardReview([string]$dir,[string]$file,[string]$arg,[string]$expe
     $count=if ($arg.StartsWith('--r1c-')) {3} else {6}
     if (@($result|Where-Object {$_ -match '^R1 PERF '}).Count -ne $count) {throw 'Missing benchmark'}
     if ($arg.StartsWith($prefix)) {
-        $loaded=[regex]::Match(($result -join " "),'loaded ConstructionYard-(T(?:01|04|69|71)) 0 Normal ')
+        $loaded=[regex]::Match(($result -join " "),'loaded ConstructionYard-(T(?:01|04|06|69|71)) 0 Normal ')
         $version=$loaded.Groups[1].Value
         if (!$loaded.Success -or !($result -match "^$version hybrid motion-477 .*explicit=0 ")) {throw 'Missing yard evidence'}
         if ($R1C) {

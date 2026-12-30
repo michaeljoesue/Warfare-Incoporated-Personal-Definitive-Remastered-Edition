@@ -106,10 +106,45 @@ def light_tests(folder, size):
     return data
 
 
+def review_page(root, versions, override=None):
+    name = 'ACME-T06-Review.html' if tuple(versions) == ('T06',)*4 else 'ACME-4-Review.html'
+    if override is not None:
+        require(override == name or (tuple(versions) == ('T01',)*4 and
+                                     override == 'ACME-4-Review-T01.html'), 'wrong review edition')
+        name = override
+    return file_under(root, name)
+
+
+def review_items(root, page, versions):
+    if tuple(versions) != ('T06',)*4:
+        return select(audit.read(page), versions)
+    # This review constructs its cards in the browser. Read its signed-off
+    # companion data and per-site plans, without executing any page scripts.
+    info = audit.doc(file_under(root, 'structure-docs/data/preview-T06.json'))
+    require(info['edition'] == 'T06' and info['reviewSha256'] == audit.digest(page),
+            'T06 review changed')
+    items = []
+    for slot, path, entry in zip(audit.SLOTS, info['paths'], info['master'], strict=True):
+        name = slot[0] + '-T06'
+        require(path == slot[1]+'/'+name and entry['name'] == name, 'wrong T06 selection')
+        folder = root/path
+        inv = file_under(folder, 'SHA256SUMS.txt' if slot[0] == 'WarFactory' else 'Master/SHA256SUMS.txt')
+        require(audit.digest(inv) == entry['sha'] and len(audit.read(inv).splitlines()) == entry['items'],
+                'wrong T06 inventory')
+        plan = audit.doc(file_under(folder, 'Master/Placement.json'))
+        require(plan['version'] == name, 'wrong T06 placement')
+        field = audit.doc(file_under(folder, 'Master/Lighting.json'))['terrainPreview']
+        require(info['northUp'] and field['northUp'] and field['eastRight'] and
+                field['directions'] == info['directions'] and
+                field['plateFolders'] == ['Site', 'Cycles', 'Site', 'Cycles'], 'wrong field lighting')
+        items.append(dict(ver='T06', path=path, plan=plan))
+    return items
+
+
 def capture(root, versions):
     root = root.resolve()
-    page = file_under(root, 'ACME-4-Review.html')
-    live = select(audit.read(page), versions)
+    page = review_page(root, versions)
+    live = review_items(root, page, versions)
     evidence = {'reviewSha256': audit.digest(page), 'buildings': []}
     for slot, version, item in zip(audit.SLOTS, versions, live):
         folder = root / item['path']

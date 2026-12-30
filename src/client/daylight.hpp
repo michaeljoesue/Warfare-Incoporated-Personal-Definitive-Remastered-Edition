@@ -28,6 +28,8 @@ struct DayLighting {
     std::array<float,3> direct,lunar;
     float exposure,desaturation,terrainSky;
 };
+enum class SunPath { original, northUp };
+DayLighting daylightAt(double phase,const RenderOptions&,bool snow,SunPath);
 DayLighting daylightAt(double phase,const RenderOptions&,bool snow=false);
 Atmosphere sky(double phase);
 Sun solarDirection(double phase);

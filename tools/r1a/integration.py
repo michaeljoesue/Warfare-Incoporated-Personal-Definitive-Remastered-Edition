@@ -1,4 +1,4 @@
-"""T04 handoff. Local measurements stay in the master. No preview code is executed."""
+"""Version 4 handoff. Local measurements stay in the master. No preview code is executed."""
 import base64
 import hashlib
 import json
@@ -31,17 +31,61 @@ def plate(path, shape):
     return np.frombuffer(data, 'u1').reshape(shape)
 
 
+def field_lighting(lighting):
+    field = lighting['terrainPreview']
+    require(field['northUp'] and field['eastRight'] and
+            field['plateFolders'] == ['Site', 'Cycles', 'Site', 'Cycles'] and
+            set(field['directions']) == {'Dawn', 'Noon', 'Dusk', 'Night'},
+            'unknown field lighting')
+    return field
+
+
+def fallen_access(shell, model):
+    # The T06 EXR retains original panel IDs. Transfer only the finish change
+    # on the detached object, preserving the measured texture variation.
+    parts = [p for p in model['objects'] if p['name'] == 'Heavy | Dislodged enamel']
+    require(len(parts) == 1, 'unknown fallen door')
+    obj = parts[0]
+    table = {m['name']: m for m in model['materials']}
+    seal = table['Access / Seal']['id']
+    panels = ('Enamel', 'Upper', 'Lower')
+    target = {table['Fallen Access / '+name]['id'] for name in panels}
+    require(len(target) == 3 and target | {seal} == set(obj['materials']), 'fallen door palette')
+    selected = (shell['ObjectID'] == obj['id']) & (shell['Coverage'] > 0)
+    ids = shell['MaterialID']
+    valid = {seal}
+    for name in panels:
+        old = table['Access / '+name]
+        new = table['Fallen Access / '+name]
+        require(old['id'] not in target and old['rgb'] == new['rgb'] and old['paint'] == new['paint'],
+                'unexpected door paint')
+        valid.add(old['id'])
+        mask = selected & (ids == old['id'])
+        for plane, key in [('Metalness', 'metallic'), ('Roughness', 'roughness')]:
+            layer = shell[plane]
+            layer[mask] = np.clip(layer[mask].astype('f') + (new[key] - old[key]), 0, 1)
+    # A facing may completely hide the panel. Never recolor neighbouring doors.
+    require(set(np.unique(ids[selected])) <= valid, 'unexpected fallen door shell')
+
+
 def returns(writer, ix, role, state='Normal', angle=0):
-    if not ix['asset'].endswith('-T04'):
+    if not ix['asset'].endswith(('-T04', '-T06')):
         return
     config = contract(ix, role)
     root = role('integration').parents[2]
     spec = config['teamReturn']
     require(spec == ix['teamReflection'] and spec['plateCount'] == 48, 'reflection response')
+    folders = None
+    if ix['asset'] == 'ConstructionYard-T06':
+        lighting = json.loads(role('lighting').read_text('utf-8-sig'))
+        folders = field_lighting(lighting)['plateFolders']
     mask = []
     for hour in range(4):
         name = spec['path'].format(stateIndex=('Normal','Damaged','Ruin').index(state),
                                    angle=90*angle, hourIndex=hour)
+        if folders:
+            require(Path(name).parent == Path('Preview/Scene/Cycles'), 'unexpected team source')
+            name = Path('Preview/Scene')/folders[hour]/Path(name).name
         path = root/name
         require(path.resolve().is_relative_to(root) and path.suffix == '.js', 'response path')
         image = plate(path, (2048,2048,4))

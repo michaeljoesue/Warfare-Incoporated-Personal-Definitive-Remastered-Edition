@@ -19,6 +19,43 @@ class RefreshTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_order(dict(row, p99_ms=value), 'CAST/3')
 
+    def test_standalone_field_review(self):
+        import tempfile
+        from lock_r0 import review_page, review_items
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            versions = ('T06',)*4
+            page = root/'ACME-T06-Review.html'
+            page.write_text('review')
+            manifest = root/'structure-docs/data/preview-T06.json'
+            manifest.parent.mkdir(parents=True)
+            info = dict(edition='T06', reviewSha256=audit.digest(page), northUp=True,
+                        directions={'Noon':[1,2,3]}, paths=[], master=[])
+            for i,(label,slot,*_) in enumerate(audit.SLOTS):
+                name = label+'-T06'
+                path = slot+'/'+name
+                base = root/path/'Master'
+                base.mkdir(parents=True)
+                inv = (base.parent if i == 3 else base)/'SHA256SUMS.txt'
+                inv.write_text('inventory')
+                info['paths'].append(path)
+                info['master'].append(dict(name=name, sha=audit.digest(inv), items=1))
+                (base/'Placement.json').write_text(json.dumps(dict(version=name)))
+                field = dict(northUp=True, eastRight=True, directions=info['directions'],
+                             plateFolders=['Site','Cycles','Site','Cycles'])
+                (base/'Lighting.json').write_text(json.dumps(dict(terrainPreview=field)))
+            manifest.write_text(json.dumps(info))
+            self.assertEqual(review_page(root,versions),page)
+            self.assertEqual(len(review_items(root,page,versions)),4)
+            with self.assertRaisesRegex(ValueError,'wrong review edition'):
+                review_page(root,versions,'ACME-4-Review.html')
+            inv.write_text('changed')
+            with self.assertRaisesRegex(ValueError,'inventory'):
+                review_items(root,page,versions)
+            page.write_text('switched')
+            with self.assertRaisesRegex(ValueError,'review changed'):
+                review_items(root,page,versions)
+
     def test_entry_must_match_all_versions(self):
         data = [dict(ver="T1", path=f"{slot[1]}/{slot[0]}-T1") for slot in audit.SLOTS]
         def validate():

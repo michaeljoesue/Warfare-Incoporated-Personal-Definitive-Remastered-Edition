@@ -994,7 +994,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const Uint32 color=factionColor[w.banner[a.side]];
     for (int i=0;i<3;++i) args.team[i]=float((color>>(16-i*8))&255)/255;
     const float night=scene->night;
-    const bool current=(special || modern) && std::string_view(yardVersion)=="T04";
+    const bool current=(special || modern) && integratedCircuits;
     auto& gate=args.gates;
     gate[0]=powered?1.f:0.f;
     gate[1]=powered?night:0;
@@ -1292,7 +1292,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         if (!options.on(R2::Sill)) gate[10]=gate[12]=0;
     }
     if (!options.on(R2::Lights)) std::fill_n(gate,32,0.f);
-    // Reserved for T04 first-bounce data. It is not a powered lamp.
+    // Reserved for first-bounce data. It is not a powered lamp.
     if (current && a.kind==hq) gate[31]=-1.f;
     const float cx=x+a.def().w*16+frame->shiftX,cy=y+a.def().h*16+frame->shiftY;
     if (scene->surveying) {

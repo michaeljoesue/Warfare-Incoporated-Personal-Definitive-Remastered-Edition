@@ -11,7 +11,7 @@ from rig import json_constant, pack_motion, pack_rig, relative
 from layers import pack_shell
 from proxy_table import resolve
 from audit_masters import checksums, digest, doc, read
-from lock_r0 import decode, file_under, placement, select
+from lock_r0 import decode, file_under, placement, review_items, review_page
 
 STATES = ('Normal', 'Damaged', 'Ruin')
 
@@ -115,7 +115,7 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
                     xy = (proj[:,:3] @ row[:3] + proj[:,3] - view['anchor']) * unit
                     z = row[2] * np.linalg.norm(proj[0,:3]) * unit
                     effects.append(dict(kind=kind, point=[*xy, z], gain=row[3] if kind==2 else .65))
-        if ix['asset'].endswith('-T04'):
+        if ix['asset'].endswith(('-T04', '-T06')):
             from integration import destruction, returns
             if i == 0:
                 returns(w,ix,actual,state,angle)
@@ -126,16 +126,16 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
     readback(target/'yard.r1a', record, i, angle, state)
 
 
-def build(root, lock, output, review="ACME-4-Review.html"):
+def build(root, lock, output, review=None):
     require(not output.resolve().is_relative_to(root.resolve()) and not output.exists(),
             'new output outside masters required')
     records = doc(lock)
     items = records['buildings']
     editions = site_editions(items)
-    require(editions in (('T01',)*4,('T04',)*4), 'unsupported edition')
-    page = file_under(root, review)
+    require(editions in (('T01',)*4,('T04',)*4,('T06',)*4), 'unsupported edition')
+    page = review_page(root, editions, review)
     require(digest(page) == records['reviewSha256'], 'review changed')
-    active = select(read(page), list(editions))
+    active = review_items(root, page, editions)
     output.mkdir()
     rows = []
     for i, (item, record) in enumerate(zip(active, items, strict=True)):
@@ -175,7 +175,6 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     for field in ('root', 'lock', 'output'):
         p.add_argument(field, type=Path)
-    p.add_argument('--review', choices=('ACME-4-Review.html','ACME-4-Review-T01.html'),
-                   default='ACME-4-Review.html')
+    p.add_argument('--review', choices=('ACME-4-Review.html','ACME-4-Review-T01.html','ACME-T06-Review.html'))
     a = p.parse_args()
     build(a.root.resolve(), a.lock.resolve(), a.output.resolve(), a.review)

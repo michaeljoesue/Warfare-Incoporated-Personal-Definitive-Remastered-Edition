@@ -22,10 +22,18 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
               !wall.intersects(20.5f,50.5f,13) && !wall.intersects(19.5f,50.5f,8) &&
               !wall.intersects(17.5f,50.5f,8),"R2 column and overhead gap");
     }
-    {
-        const auto dawn=lens::daylightAt(0,{}),noon=lens::daylightAt(1,{});
-        const auto dusk=lens::daylightAt(2,{}),night=lens::daylightAt(3,{});
-        check(dawn.sun.x<-.8f && noon.sun.x<-.45f && dusk.sun.x>.8f &&
+    for (auto path:{lens::SunPath::original,lens::SunPath::northUp}) {
+        auto sample=[path](double phase) { return lens::daylightAt(phase,{},false,path); };
+        const bool east=path==lens::SunPath::northUp;
+        const auto dawn=sample(0),noon=sample(1),dusk=sample(2),night=sample(3);
+        if (east) {
+            auto aligned=[](lens::Sun s,float x,float y,float z) {
+                return std::abs(s.x*z-s.z*x)<.0001f && std::abs(s.y*z-s.z*y)<.0001f;
+            };
+            check(aligned(dawn.sun,.919f,.065f,.389f) && aligned(noon.sun,-.629f,.143f,.89f) &&
+                  aligned(dusk.sun,-.925f,.085f,.372f),"R3 field light axes");
+        }
+        check((east?dawn.sun.x>.8f:dawn.sun.x<-.8f) && noon.sun.x<-.45f && (east?dusk.sun.x<-.8f:dusk.sun.x>.8f) &&
               dawn.sun.z<.45f && noon.sun.z>.75f && dusk.sun.z<.4f &&
               dawn.sun.power>0 && dusk.sun.power>0 && night.sun.power==0 &&
               night.moon.power>0 && night.moon.x<0 && noon.moon.power==0,"R3 field light bearings");
@@ -48,8 +56,8 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
               "R3 key light isolation");
         for (int k=0;k<4096;++k) {
             const double phase=k/1024.;
-            const auto a=lens::daylightAt(phase,{}),b0=lens::daylightAt(phase+1./1024,{});
-            const auto replay=lens::daylightAt(phase-4,{});
+            const auto a=sample(phase),b0=sample(phase+1./1024);
+            const auto replay=sample(phase-4);
             const auto& s=a.sun;
             check(std::abs(s.x*s.x+s.y*s.y+s.z*s.z-1)<1e-5f &&
                   s.x==replay.sun.x && a.air.red==replay.air.red &&
@@ -60,7 +68,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
                   std::abs(a.desaturation-b0.desaturation)<.001f &&
                   std::abs(a.air.red-b0.air.red)<.4f && s.z>0,"R3 time step discontinuity");
             if (phase<=2.39 || phase>=3.6)
-                check(s.x<=b0.sun.x+.00001f,"R3 solar bearing reversed");
+                check(east?s.x>=b0.sun.x-.00001f:s.x<=b0.sun.x+.00001f,"R3 solar bearing reversed");
             if (phase>=2 && phase<2.39) check(b0.sun.z<=s.z+.00001f,"R3 sunset rose again");
             if (phase>=3.6) check(b0.sun.z>=s.z-.00001f,"R3 dawn dipped");
             check(std::abs(a.terrainSky-b0.terrainSky)<.003f,"R3 terrain fill discontinuity");
@@ -217,15 +225,16 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
             lens::space::Site caster;
             surface.columns[136]={0,14};
             caster.start(surface,4,30,30,1);
-            for (double phase:{.5,1.5}) {
+            for (auto path:{lens::SunPath::original,lens::SunPath::northUp}) for (double phase:{0.,1.,2.}) {
                 lens::space::SunMap map;
-                map.reset(0,0,32,32,lens::solarDirection(phase));map.project(caster);
+                map.reset(0,0,32,32,lens::daylightAt(phase,{},false,path).sun);map.project(caster);
                 int left=0,right=0;
                 for (int j=0;j<1024;++j) if (map.data[j].opacity) {
                     if (j%32<15) ++left;
                     if (j%32>15) ++right;
                 }
-                check(phase<1?right>left:left>right,"project hidden column away from the moving sun");
+                const bool west=phase==1 || (path==lens::SunPath::northUp?phase==2:phase==0);
+                check(west?right>left:left>right,"project hidden column away from the moving sun");
             }
         }
         fs::remove(bank/"frames.idx");fs::remove(bank/"frames.wi7c");fs::remove(bank);
@@ -1012,7 +1021,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     }
     // Positive control: unlike a discarded pause edit, damage seen on
     // the preceding simulated tick must retain a short-lived trail.
-    if (std::string_view(lens::Relight::yardVersion)=="T04") {
+    if (lens::Relight::integratedCircuits) {
         restore();
         auto& generator=*w.get(power);
         generator.hp=generator.def().hp/3;
@@ -1044,7 +1053,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
     check(w.cancel(bar) && w.cancel(works),"cancel orders");
     const auto cancelled=snapshot("cancel");
     check(!cancelled.room && std::abs(cancelled.reader-.09f)<.001f,"cancel reader");
-    if (std::string_view(lens::Relight::yardVersion)=="T04") {
+    if (lens::Relight::integratedCircuits) {
         for (int angle=0;angle<4;++angle) for (int damage=0;damage<2;++damage) {
             restore();
             for (const int id:{yard,power,bar,works}) {
@@ -1075,7 +1084,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
                   "independent emergency supplies");
         }
         restore();
-        std::printf("T04 production, cancel, damage and emergency circuits OK\n");
+        std::printf("%s production, cancel, damage and emergency circuits OK\n",lens::Relight::yardVersion);
     }
     const int configurations=lens::YardSample::expanded() && SDL_getenv("WI_R3_DOORS")?8:1;
     for (int config=0;config<configurations;++config) for (int kind:{b::hrc,b::vts}) {
