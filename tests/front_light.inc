@@ -608,7 +608,7 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
 // Exercise the same menu, placement, money, production and recording paths
 // as a new match. No free placements, edits to the map or injected credits.
 // This is a continuous one-frame-per-tick run, not a 60 Hz frame benchmark.
-static void reviewBattle(SDL_Renderer* r,const std::filesystem::path& root,int map,int ticks,std::unique_ptr<FieldResources> prepared) {
+static void reviewBattle(SDL_Renderer* r,const std::filesystem::path& root,int map,int ticks,std::unique_ptr<FieldResources>& prepared) {
     namespace b=wi::basin;
     Front game(root);
     game.prepared=std::move(prepared);
@@ -695,12 +695,17 @@ static void reviewBattle(SDL_Renderer* r,const std::filesystem::path& root,int m
     }
     while (v.playback) v.replayTick();
     check(v.replayOk,"battle replay mismatch");
+    const auto peakFrame=std::max_element(framesMs.begin(),framesMs.end());
+    std::printf("BATTLE COLD map=%d first=%.3f slowestTick=%d over33=%d\n",map,framesMs.front(),
+        int(peakFrame-framesMs.begin())+1,int(std::count_if(framesMs.begin(),framesMs.end(),[](double ms){return ms>100./3;})));
     std::sort(framesMs.begin(),framesMs.end());
     const auto& team=w.team[0];
     std::printf("BATTLE RUN map=%d frames=%d seconds=%.3f result=%d built=%d trained=%d delivered=%d kills=%d lost=%d peak=%d exitTicks=%d blockedTicks=%d wait=%d fxFrames=%d p95=%.3f p99=%.3f max=%.3f replay=ok\n",
         map,frames,elapsed/1e9,w.result,team.builtCount,team.trained,team.delivered,team.kills,team.lost,peak,observed,blocked,longest,skirmishes,
         framesMs[(frames*95-1)/100],framesMs[(frames*99-1)/100],framesMs.back());
     check(team.builtCount>=3 && team.delivered>0 && team.trained>0 && observed>0,"battle economy or dispatch");
+    game.leave();
+    prepared=std::move(game.prepared);
 }
 
 // The real Sandbox and production queues, with a separate output folder
@@ -715,7 +720,7 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
         for (int map=0;map<b::fields;++map) {
             const auto folder=dir/("battle-"+std::to_string(map));
             check(std::filesystem::create_directory(folder),"battle folder");
-            reviewBattle(r,folder,map,std::clamp(SDL_atoi(request),3000,90000),std::move(prepared));
+            reviewBattle(r,folder,map,std::clamp(SDL_atoi(request),3000,90000),prepared);
         }
         return;
     }
@@ -1309,6 +1314,11 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
             const float top=v.toMap(lens::ox,lens::oy).y;
             const auto text=lens::readyTextY(v.py(actor->pos)+16,y,float(w.ticks-actor->born),top);
             check(text>=top && (text+8<=y-29+.001f || text>=y+19),"vehicle label crossed moving bar");
+            const float bx=v.px(w.get(id)->pos),end=bx+w.get(id)->def().w*32.f;
+            const float left=v.toMap(lens::ox,lens::oy).x,right=v.toMap(lens::ox+v.mapW(),lens::oy).x;
+            const float pad=v.px(actor->pos)+16;
+            const float x=lens::readyTextX(pad,true,bx,end,left,right);
+            check(x>=left && x+40<=right && (x+40<=bx || x>=end),"vehicle label on factory roof");
         };
         checkSignal();
         check(leaving.ambientCrossings==1,"departure was not shaded independently");
@@ -1836,7 +1846,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             }
             // Separate simultaneous and staggered starts: one build queue per side.
             // Keep simulation outside the timed draw, exactly as above.
-            if (gpu) for (int spacing:{0,7}) for (int count:{2,4}) {
+            if (gpu || SDL_getenv("WI_SITES_TIMING")) for (int spacing:{0,7}) for (int count:{2,4}) {
                 v.reset(2);v.cam={0,0,1.5f};v.subTick=0;w.fog=0;
                 f.prefs.lighting=lens::LightMode::shadows;
                 w.light={0,4,-300};

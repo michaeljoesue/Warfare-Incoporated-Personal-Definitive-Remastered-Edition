@@ -84,6 +84,15 @@ void Front::enter() {
 void Front::leave() {
     review.options.resetSession();
     hasReference=false; capture=0; lastFrame=0; frameTimes.clear();
+    if (field && basin::ui::Relight::specialists && field->art.tried &&
+        !field->art.badFiles() && !SDL_getenv("WI_LAZY_FIELD")) {
+        field->lighting7.discardTimeline();
+        field->art.nightMasks.clear();
+        prepared=std::make_unique<FieldResources>();
+        prepared->art=std::move(field->art);
+        prepared->terrain=std::move(field->ground);
+        prepared->lights.scene=std::move(field->lighting7.scene);
+    }
     field.reset();
     page=Page::home; focus=0; stack.clear(); until=0;
 }

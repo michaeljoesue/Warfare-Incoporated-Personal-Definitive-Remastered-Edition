@@ -218,8 +218,7 @@ bool View::restore(bool backup) {
     return true;
 }
 void View::recordFromHere() {
-    lighting7.marks.clear();
-    lighting7.scene.reset(); // discard cached positions and dying effects from another timeline
+    lighting7.discardTimeline();
     // A load starts a new timeline. Do not reuse the previous alert cooldown.
     alerts={}; voices.clear();
     tape.clear(); checkpoints.clear(); overflow=replayOk=autoSaved=false;

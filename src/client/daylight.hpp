@@ -58,5 +58,8 @@ struct NightMask {
     std::shared_ptr<SDL_Texture> texture;
     SDL_FRect bounds;
     float opacity=1;
+    // Aliased ownership keeps the source alive for this pass only.
+    std::shared_ptr<const std::vector<SDL_Color>> plane{};
+    int cols=0,rows=0;
 };
 }

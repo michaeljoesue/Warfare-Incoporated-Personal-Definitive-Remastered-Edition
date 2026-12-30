@@ -1,5 +1,6 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include "relight.hpp"
 #include <algorithm>
 #include <cmath>
@@ -155,8 +156,12 @@ struct Lighting::Buffer {
             }
             composite(mode);
         };
-        layer(skyColor,SDL_BLENDMODE_MOD);
-        layer({byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255},SDL_BLENDMODE_ADD);
+        const SDL_Color haze{byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255};
+        SoftwareField field;
+        if (SDL_getenv("WI_MASK_PASS") || !field.acquire(r) || !field.sky(masks,skyColor,haze)) {
+            layer(skyColor,SDL_BLENDMODE_MOD);
+            layer(haze,SDL_BLENDMODE_ADD);
+        }
         if (foreground) {
             beginLayer({0,0,0,0});
             foreground();

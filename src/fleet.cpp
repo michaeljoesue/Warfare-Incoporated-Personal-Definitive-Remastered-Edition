@@ -165,7 +165,7 @@ void Fleet::dispatch(const std::vector<Request>& batch,Pullout& pullout,Queues p
         o.crowd=!r && goal>=0 && strength[g]>1;
         if (!r || goal<0) continue;
         // All valid firing, harvesting or capture positions are equivalent.
-        std::fill(o.bay.begin(),o.bay.end(),0);
+        std::fill(o.bay.begin(),o.bay.end(),static_cast<unsigned char>(0));
         const int x=goal%w,y=goal/w;
         for (int j=y-r;j<y+bh+r;++j) for (int i=x-r;i<x+bw+r;++i) {
             if (!field.open(i,j)) continue;
@@ -213,11 +213,11 @@ void Fleet::buildBays() {
         return (!ground.open(x-1,y) && !ground.open(x+1,y)) || (!ground.open(x,y-1) && !ground.open(x,y+1));
     };
     std::vector<int> spareRoom;
-    std::fill(taken.begin(),taken.end(),0);
+    std::fill(taken.begin(),taken.end(),static_cast<unsigned char>(0));
     for (int i=0;i<int(cars.size());++i) if (orders[cars[i].group].goal<0) taken[seats[i]]=1;
     for (int g=0;g<int(orders.size());++g) {
         auto& o=orders[g];
-        std::fill(o.bay.begin(),o.bay.end(),0);
+        std::fill(o.bay.begin(),o.bay.end(),static_cast<unsigned char>(0));
         if (o.goal<0 || !field.open(o.goal%w,o.goal/w)) continue;
         // Coming within reach of a place does not book it.
         if (live[lead[g]].reach) continue;
@@ -572,7 +572,7 @@ bool Fleet::passing(bool stalledTrucks) {
         int k=seats[i];
         if (o.distance[k]==inf || o.bay[k]) continue;
         int blocker=-1;
-        std::fill(marked.begin(),marked.end(),0);
+        std::fill(marked.begin(),marked.end(),static_cast<unsigned char>(0));
         for (;;) {
             marked[k]=1;
             int j=owner[k];
@@ -785,7 +785,7 @@ bool Fleet::sidestep(int i) {
 }
 
 void Fleet::plan() {
-    std::fill(taken.begin(),taken.end(),0);
+    std::fill(taken.begin(),taken.end(),static_cast<unsigned char>(0));
     for (const auto& a:cars) if (a.moving()) taken[id(a.end)]=1;
     for (int g=0;g<int(orders.size());++g) if (orders[g].goal>=0 && waiting(g)) wave(orders[g]);
     priority.clear();

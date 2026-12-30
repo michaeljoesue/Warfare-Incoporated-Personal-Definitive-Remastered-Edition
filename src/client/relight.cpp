@@ -2,6 +2,7 @@
 #include "scene_space.hpp"
 #include "yard_sample.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -55,138 +56,6 @@ Tex7 falloff(SDL_Renderer* r,SDL_BlendMode blend,bool cone=false) {
 // Cache just the lit rectangle of each heading, at 1:1 gameplay scale.
 // This approximates the continuous angle within 1.41 degrees on the CPU.
 // Camera scale, sunlight and fog clearance still vary on every draw.
-// The SDL software renderer normally allocates and bilinearly scales a
-// temporary surface on every copy. A contact shadow is almost all clear.
-// Keep the shared projection and filter it directly into disjoint bands of
-// the existing software framebuffer. All SDL calls stay on the main thread.
-struct SoftwareField {
-    SDL_Surface* surface=nullptr;
-    SDL_Rect clip{};
-    float scale=1;
-    bool acquire(SDL_Renderer* r) {
-        if (SDL_GetRenderTarget(r) || SDL_strcmp(SDL_GetRendererName(r),"software") ||
-            SDL_getenv("WI_R3_REFERENCE_CPU") || !SDL_RenderClipEnabled(r)) return false;
-        auto* window=SDL_GetRenderWindow(r);
-        if (!window || !SDL_WindowHasSurface(window)) return false;
-        auto* s=SDL_GetWindowSurface(window);
-        if (!s || s->format!=SDL_PIXELFORMAT_XRGB8888 || SDL_MUSTLOCK(s) || !s->pixels) return false;
-        SDL_Rect rect{};
-        int lw=0,lh=0;
-        float sy=0;
-        SDL_RendererLogicalPresentation mode{};
-        if (!SDL_GetRenderLogicalPresentation(r,&lw,&lh,&mode) ||
-            (mode!=SDL_LOGICAL_PRESENTATION_DISABLED && (lw!=s->w || lh!=s->h)) ||
-            !SDL_GetRenderScale(r,&scale,&sy) || scale!=sy || scale<=0 ||
-            SDL_RenderViewportSet(r) || !SDL_GetRenderClipRect(r,&rect)) return false;
-        SDL_Rect pixels{int(rect.x*scale),int(rect.y*scale),int(rect.w*scale),int(rect.h*scale)};
-        const SDL_Rect screen{0,0,s->w,s->h};
-        if (!SDL_GetRectIntersection(&pixels,&screen,&clip) || !SDL_FlushRenderer(r)) return false;
-        surface=s;
-        return true;
-    }
-    Uint32* rowAt(int y) const {
-        return reinterpret_cast<Uint32*>(static_cast<Uint8*>(surface->pixels)+y*surface->pitch);
-    }
-    template<class Draw> void paint(Draw draw) const {
-#ifdef _MSC_VER
-        std::array<int,32> bands{};
-        for (int i=0;i<int(bands.size());++i) bands[i]=i;
-        std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int i) {
-            draw(clip.y+clip.h*i/32,clip.y+clip.h*(i+1)/32);
-        });
-#else
-        draw(clip.y,clip.y+clip.h);
-#endif
-    }
-    // SDL linear filtering uses pixel centres and clamps outside taps.
-    struct Tap {int lo,hi,weight;};
-    static Tap sample(int i,int from,int to) {
-        const int s=std::clamp(((2*i+1)*from*64)/to-64,0,128*(from-1));
-        return {s/128,std::min(from-1,s/128+1),s%128};
-    }
-    static int mix(int a,int b,int t) {return (a*(128-t)+b*t)>>7;}
-    bool shadow(const SDL_FRect& box,int w,int h,const void* data,int pitch) const {
-        const int x0=int(box.x*scale),y0=int(box.y*scale);
-        const int dx=int(box.w*scale),dy=int(box.h*scale);
-        if (dx<1 || dy<1 || dx>8192 || dy>8192 || w>4096 || h>4096) return false;
-        std::vector<Tap> taps(dx);
-        for (int x=0;x<dx;++x) taps[x]=sample(x,w,dx);
-        const auto source=[&](int y) {
-            return reinterpret_cast<const SDL_Color*>(static_cast<const Uint8*>(data)+pitch*y);
-        };
-        paint([&](int start,int end){
-            for (int y=std::max(start,y0);y<std::min(end,y0+dy);++y) {
-                const auto v=sample(y-y0,h,dy);
-                const auto* a=source(v.lo);
-                const auto* b=source(v.hi);
-                auto* out=rowAt(y);
-                for (int x=std::max(clip.x,x0);x<std::min(clip.x+clip.w,x0+dx);++x) {
-                    const auto& u=taps[x-x0];
-                    const auto& p=a[u.lo];const auto& q=a[u.hi];
-                    const auto& s=b[u.lo];const auto& t=b[u.hi];
-                    if (!(p.a|q.a|s.a|t.a)) continue;
-                    auto filter=[&](int l,int m,int n,int o) {
-                        return mix(mix(l,n,v.weight),mix(m,o,v.weight),u.weight);
-                    };
-                    const int alpha=filter(p.a,q.a,s.a,t.a);
-                    if (!alpha) continue;
-                    const auto old=out[x];
-                    auto blend=[&](int shift,int color) {
-                        return Uint32((((old>>shift)&255)*(255-alpha)+color*alpha)/255)<<shift;
-                    };
-                    out[x]=blend(16,filter(p.r,q.r,s.r,t.r))|blend(8,filter(p.g,q.g,s.g,t.g))|
-                           blend(0,filter(p.b,q.b,s.b,t.b));
-                }
-            }
-        });
-        return true;
-    }
-    // The light and dust masks are monochrome. Retain stamp order per
-    // row and modulate only once, with the same clipped radius as SDL.
-    struct Stamp {
-        SDL_Rect dest;
-        const Uint8* mask;
-        int w,h;
-        SDL_Color tint;
-        bool add;
-    };
-    std::vector<Stamp> stamps;
-    void queue(const SDL_FRect& box,const Uint8* mask,int w,int h,SDL_Color tint,bool add) {
-        SDL_Rect dst{int(box.x*scale),int(box.y*scale),int(box.w*scale),int(box.h*scale)};
-        if (dst.w>0 && dst.h>0 && SDL_HasRectIntersection(&dst,&clip))
-            stamps.push_back({dst,mask,w,h,tint,add});
-    }
-    void submit() {
-        if (stamps.empty()) return;
-        paint([&](int start,int end) {
-            for (const auto& s:stamps) {
-                const auto& d=s.dest;
-                const int y0=std::max(start,d.y),y1=std::min(end,d.y+d.h);
-                if (y0>=y1) continue;
-                const int x0=std::max(clip.x,d.x),x1=std::min(clip.x+clip.w,d.x+d.w);
-                for (int y=y0;y<y1;++y) {
-                    auto* out=rowAt(y);
-                    const auto v=sample(y-d.y,s.h,d.h);
-                    const auto* a=s.mask+v.lo*s.w;
-                    const auto* b=s.mask+v.hi*s.w;
-                    for (int x=x0;x<x1;++x) {
-                        const auto u=sample(x-d.x,s.w,d.w);
-                        const int alpha=mix(mix(a[u.lo],b[u.lo],v.weight),mix(a[u.hi],b[u.hi],v.weight),u.weight)*s.tint.a/255;
-                        if (!alpha) continue;
-                        const auto old=out[x];
-                        auto blend=[&](int shift,int color) {
-                            const int prior=(old>>shift)&255;
-                            const int base=s.add?prior:prior*(255-alpha)/255;
-                            return Uint32(std::min(255,base+color*alpha/255))<<shift;
-                        };
-                        out[x]=blend(16,s.tint.r)|blend(8,s.tint.g)|blend(0,s.tint.b);
-                    }
-                }
-            }
-        });
-        stamps.clear();
-    }
-};
 struct BeamStamp {
     Tex7 texture;
     SDL_FRect bounds{};
@@ -569,6 +438,18 @@ void Relight::advance(const World& w) {
         record(col(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).w:1),row(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).h:1),0,0,true);
     }
 }
+void Relight::discardTimeline() {
+    marks.clear();
+    // Retain immutable files/decoded surfaces only. Never reuse light
+    // positions, emission tails, unit IDs, depth or dirty masks after load.
+    auto previous=std::move(scene);
+    if (!previous || previous.use_count()!=1 || previous->bank.root.empty() ||
+        previous->bank.errors || !previous->halo || !specialists || SDL_getenv("WI_LAZY_FIELD")) return;
+    auto* renderer=SDL_GetRendererFromTexture(previous->halo.get());
+    if (!renderer) return;
+    scene=std::make_shared<Scene>(renderer);
+    scene->bank=std::move(previous->bank);
+}
 void Relight::prepare(SDL_Renderer* r,const std::filesystem::path& audio) {
     if (!scene) scene=std::make_shared<Scene>(r);
     if (scene->bank.root.empty() && !audio.empty()) scene->bank.scan(audio.parent_path());
@@ -780,7 +661,7 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
     }
     const SDL_FRect dest{base.x+left,base.y+top,float(w*resolution),float(h*resolution)};
     SoftwareField native;
-    const bool drawn=!pipeline->pass && native.acquire(r) && native.shadow(dest,w,h,buf,pitch);
+    const bool drawn=!pipeline->pass && native.acquire(r) && native.blit(dest,w,h,buf,pitch,1.f);
     SDL_UnlockTexture(shadow.get());
     if (!drawn) SDL_RenderTexture(r,shadow.get(),nullptr,&dest);
 }
@@ -1745,7 +1626,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
         if (bound) SDL_SetGPURenderState(r,nullptr);
-        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,layer->window(dest),opacity});
+        if (ok && !preview) {
+            auto& mask=v.art.nightMasks.emplace_back(NightMask{layer->silhouette,layer->window(dest),opacity});
+            if (!bound && layer->atlas.size()==std::size_t(4*layer->rect.w*layer->rect.h)) {
+                mask.plane=std::shared_ptr<const std::vector<SDL_Color>>(layer,&layer->atlas);
+                mask.cols=layer->rect.w;
+                mask.rows=layer->rect.h;
+            }
+        }
         return ok;
     };
     for (const auto& layer:body) {

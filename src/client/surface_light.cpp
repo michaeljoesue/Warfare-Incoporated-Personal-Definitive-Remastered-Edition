@@ -1,4 +1,5 @@
 #include "surface_light.hpp"
+#include "software_field.hpp"
 #include "structure_art.hpp"
 #include <algorithm>
 #include <cmath>
@@ -567,8 +568,11 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
         saved->prior=args;
         saved->lights=std::move(bins);
     }
+    SoftwareField field;
+    const bool drawn=w*h>=32768 && field.acquire(r) && field.blit(region,w,h,out,pitch,opacity);
     SDL_UnlockTexture(software.get());
-    return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
+    return drawn || (SDL_SetTextureAlphaModFloat(software.get(),opacity) &&
+                     SDL_RenderTexture(r,software.get(),nullptr,&region));
 }
 bool Materials::Bank::load(const fs::path& dir,const std::string& prefix,std::map<std::string,std::string>& aliases) {
     std::ifstream index(dir/"frames.idx");

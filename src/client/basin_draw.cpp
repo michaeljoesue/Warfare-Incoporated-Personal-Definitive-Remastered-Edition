@@ -418,15 +418,22 @@ void effects(Canvas& c,const View& v,Pass pass) {
             const Color tint=e.damage==salvaged?gold:factionColor[v.world.banner[e.side]];
             outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
             const char* label[]{"READY","CAPTURED","DEPLOYED","SOLD"};
-            float line=y-31-pulse;
+            float line=y-31-pulse,labelX=x-12;
             if (e.damage==built) {
                 // Signals outlive the occupant. Only follow the original
                 // recruit while it still occupies this visible apron.
                 const auto* a=v.world.get(v.world.at(e.origin));
-                if (a && a->kind==e.kind && a->side==e.side && a->born==e.start && a->exitFrom>=0)
-                    line=readyTextY(y,v.point(*a).y,pulse,v.toMap(ox,oy).y);
+                if (a && a->kind==e.kind && a->side==e.side && a->born==e.start && a->exitFrom>=0) {
+                    const auto top=v.toMap(ox,oy);
+                    line=readyTextY(y,v.point(*a).y,pulse,top.y);
+                    if (a->exitFacing>=0) {
+                        const float bay=v.px(a->exitFrom);
+                        labelX=readyTextX(x,line>y,bay,bay+tile*footprint(vts,a->exitFacing).w,
+                                          top.x,v.toMap(ox+v.mapW(),oy).x);
+                    }
+                }
             }
-            c.label(x-12,line,label[e.damage-built],tint);
+            c.label(labelX,line,label[e.damage-built],tint);
             continue;
         }
         const int age=time-e.due;
