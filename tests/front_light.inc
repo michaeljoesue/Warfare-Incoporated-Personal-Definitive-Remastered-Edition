@@ -600,11 +600,19 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // just as combat does. Otherwise every ruined building turns to zero.
     v.tab=3;v.choose(lens::damage);
     const int site=crane.pos;
-    crane.hp=1;v.apply(site);v.clearTool();v.tab=0;
+    crane.hp=51;
+    check(w.sell(id),"sandbox sale starts");
+    v.rules=b::Rules::structures;
+    v.apply(site);
+    check(crane.hp==51,"legacy damage brush ignores seller");
+    v.rules=b::currentRules;
+    v.apply(site);
+    check(crane.hp==1 && crane.selling() && !crane.damagedAppearance(),"damage brush reaches seller");
+    v.apply(site);v.clearTool();v.tab=0;
     check(!w.at(site) && !w.effects.empty() && w.effects.back().damage==b::destroyed &&
           w.effects.back().facing==1,"sandbox wreck orientation");
     for (const auto& path:created) fs::remove(path);
-    for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear})
+    for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear,normalRear})
         for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);
     std::printf("T07.1 WI7B packed=ok WI7R=ok mechanical=ok foreground=ok rear=ok\n");
     // Only the four known fixture files remain.
