@@ -2,6 +2,15 @@
 
 **2026-12-30 · 主线已接入建筑建起和售卖规则。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [R5 实测与残题](t07-r1d-residuals.md#r5-94) · [R3 未结工作](t07-r1d-residuals.md#open) · [素材清单](t07-next-rendering-and-art.md)
 
+<a id="r5-d25"></a>
+
+## 2026-12-30 · #95 追加 D25 建起与售卖期间的战斗规则
+
+- 两段仍各 50 刻。攻击、强制开火和沙盒 DAMAGE 均可扣血。血条与面板显示真实 HP，正常受袭会报警。建起期间不能出售，售卖中继续保留占地和出口。
+- [建起和售卖](t07-generator-and-environment.md)只读取正常姿态，包含受损建筑发起的售卖。中途不换损毁材质，不延续战损烟火。完工时低于一半生命显示损毁，恰好一半显示正常。缺动作时使用同方向正常成品渐显、渐隐。
+- 致命伤立即中止动作并按普通战斗击毁处理。售卖失败不退建筑、队列或待出门单位款。成功出售的金额与时点不变。正常存档沿用 BASIN-16 时间字段。新录像规则为 9，规则 8 的旧录像保留保护判定。
+- [复验入口](relight-tools.md#r5-controls)覆盖普通攻击、同刻命中、四向出口、实机选帧及新旧回放。正式动作仍待素材。下方 #94 与 #95 先前的测量只适用于各自版本。
+
 <a id="r5-95"></a>
 
 ## 2026-12-30 · [#95](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/95) 既有素材修复与回归
@@ -14,7 +23,7 @@
 
 <a id="r5-94"></a>
 
-## 2026-12-30 · R5 建起和售卖规则合入主线
+## 2026-12-30 · R5 建起和售卖规则合入主线（规则 8，受击已由 D25 更新）
 
 [#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 接续 #93，按[决定 D21–D23](../quality/DECISIONS.md)统一沙盒、遭遇战与电脑行为。游戏实测对应 [64fe5300](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/64fe530076ade7b2b70b4e36f89349db61e0ad2a)，其后的合并整理只改 Markdown。[规则、车队与 Windows 检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52687182180)通过。
 

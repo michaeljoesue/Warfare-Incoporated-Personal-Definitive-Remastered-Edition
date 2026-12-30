@@ -119,7 +119,7 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
     const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
     const int blink=yard?crane.blink:gen.blink,cool=yard?crane.cool:gen.cool;
     const float beacon=live?night*GeneratorClock::beacon(blink):0;
-    const float door=power && (yard || a.hp*2>=a.def().hp)?GeneratorClock::entrance(cool):0;
+    const float door=power && (yard || !a.damagedAppearance())?GeneratorClock::entrance(cool):0;
     const float w=a.def().w*32.f,h=a.def().h*32.f;
     if (yard) {
         for (int i=0;i<3;++i) fan(c,x+29+i*35,y+24,10,-crane.fan*.20943951f);
@@ -313,7 +313,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     if (!relit && !a.selling() && a.kind==vts && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
-    if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
+    if (!local && a.ready() && a.damagedAppearance() && !portable(a.kind) && a.kind!=wall) {
         for (int i=0;i<3;++i) {
             float t=float((w.ticks+i*7)%21);
             c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
@@ -692,7 +692,8 @@ void control(Canvas& c,View& v,Actor* a) {
         if (owner->transition) {
             const int tenths=(owner->remaining(w.ticks)*8+9)/10;
             c.label(1086,662,std::string(owner->selling()?"SELLING":"BUILDING")+"   "+
-                    to_string(tenths/10)+"."+to_string(tenths%10)+" S   /   INVULNERABLE",gold);
+                    to_string(tenths/10)+"."+to_string(tenths%10)+" S   /   "+
+                    (legacyProtection(*owner,v.rules)?"INVULNERABLE":"VULNERABLE"),gold);
             c.label(1086,689,owner->selling()?"REFUND ON COMPLETION":"SELL LOCKED UNTIL COMPLETE",muted);
         } else if (owner->n && owner->kind==hq) {
             const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);

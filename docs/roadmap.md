@@ -25,7 +25,7 @@
 | R2 · [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) | 统一地表、建筑与人车局部受光，六页设置、错峰施工和上传优化 | 已合入 main。[实机操作](t07-feature-switches.md)需区分普通画面和带四栋素材的入口 |
 | R3 · #89、#91 | 四栋 T04 四向三态、摆放预览、备用焊接、尾迹、材质与光路复用、出车提示避让 | [历史同包复验](t07-r3-review.md#pr91) |
 | R3 · [#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) | 四栋母版 T06，实景日照、建造厂晨昏反射和发电厂受损门板 | 已合并。[T06 复验](t07-r3-review.md#pr92)覆盖八色、三档、出门与车流。[既有素材复验](t07-r1d-residuals.md#r5-95) |
-| R5 · [#94](devlog.md#r5-94) | 建起和售卖各 50 刻，全程无敌。建起禁售，售卖结束时结算和腾地。存读与回放沿用模拟时钟 | 规则和合成序列已测。[正式动画与其余待办](t07-r1d-residuals.md#r5-94) |
+| R5 · [D25](devlog.md#r5-d25) | 建起和售卖各 50 刻，均受伤且只用正常动画。建起禁售，完工按 HP 分态。售卖成功才退款，途中击毁直接坍塌。存读与回放沿用模拟时钟 | 规则和合成序列已测。[正式动画与其余待办](t07-r1d-residuals.md#r5-94) |
 
 <a id="pc"></a>
 

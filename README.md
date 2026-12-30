@@ -27,7 +27,7 @@ Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，�
 
 [R3](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 加入昼夜与四向预览。[#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 已将四栋 T06 的读取与实景光照合入主线。使用配齐本机运行库的评审包，双击 `wi_front.exe`，确认标题含 `T06 T06 T06 T06` 和 `4 directions / 3 states`。局内按 **Ctrl+F8** 对照。[实测步骤](docs/t07-feature-switches.md) · [T06 复验](docs/t07-r3-review.md#pr92) · [R3 复测与边界](docs/t07-r1d-residuals.md#r5-95) · [素材清单](docs/t07-next-rendering-and-art.md)
 
-[R5 建起与售卖](docs/devlog.md#r5-94)各持续 4 秒，全程无敌。建起时不能卖，售卖结束后退款并释放占地。当前四栋用成品淡入淡出，正式动作和性能复验见[本轮残题](docs/t07-r1d-residuals.md#r5-94)。
+[R5 建起与售卖](docs/devlog.md#r5-d25)各持续 4 秒，均能受击。两段只用正常动画。建起时禁售，完工按剩余 HP 显示。售卖成功才退款，中途击毁立即坍塌。当前四栋用成品淡入淡出，正式动作和性能复验见[本轮残题](docs/t07-r1d-residuals.md#r5-94)。
 
 ## 开发和打包
 

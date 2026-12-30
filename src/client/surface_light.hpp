@@ -110,7 +110,7 @@ struct Materials {
     // a full relight surface; the simulation is independent of sample count.
     struct Clip { int frames=0,sale=0; };
     std::map<std::string,Clip> clips;
-    Frame assembly(int kind,int state,int facing,int tier,bool sale,float builtFraction);
+    Frame assembly(int kind,int facing,int tier,bool sale,float builtFraction);
     void scan(const std::filesystem::path&);
     Frame get(int kind,int state,const std::string& pose,int tier,int facing,const std::string& part={});
 };

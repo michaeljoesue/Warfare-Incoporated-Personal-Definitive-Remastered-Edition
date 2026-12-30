@@ -873,7 +873,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
         const int last=std::min(stop,w.ticks);
         const bool measured=Relight::yardB && p.type==4 && src.owner &&
                             w.get(src.owner) && w.get(src.owner)->kind==hq && w.get(src.owner)->facing<=0 &&
-                            w.get(src.owner)->hp*2>=w.get(src.owner)->def().hp;
+                            !w.get(src.owner)->damagedAppearance();
         // The measured contact already has a lens and a material response.
         // Keep a small incandescent tip without adding a second broad flare.
         if (measured && last==w.ticks) {
@@ -963,6 +963,12 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             }
             continue;
         }
+        // A wound may predate the sell command. Do not draw its fallback
+        // plume over a normal sale, a replacement site or a wreck.
+        if (!ruin) {
+            const auto* owner=w.get(w.at(pos));
+            if (!owner || owner->transition || owner->born>e.start || owner->kind!=e.kind) continue;
+        }
         if (!ruin && std::any_of(sources.begin(),sources.end(),[&](const Source& s){
             const auto* a=w.get(s.owner);
             return s.fx.type==2 && a && a->pos==pos;
@@ -986,6 +992,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     std::erase_if(cooling,[&](const Source& tail) {
         const auto* a=w.get(tail.owner);
         return !a || !a->alive() || a->born!=tail.born || w.ticks-tail.stop>26 ||
+               (a->transition && (tail.fx.type==2 || tail.fx.type==3)) ||
                !w.seen(v.side,*a) || !w.visible(v.side,at(tail.fx.x,tail.fx.y));
     });
     for (const auto& s:sources) if (s.fx.type!=6) {
@@ -1030,7 +1037,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // site, but cannot own a light, cast, door, particle or production state.
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
-    const int state=ruin?2:int(2*a.hp<a.def().hp);
+    const int state=ruin?2:int(a.damagedAppearance());
     const int siteIndex=a.kind==generator?0:a.kind==hrc?1:a.kind==vts?2:-1;
     // A legacy factory has a different footprint/exit convention. Never
     // project it into a modern gate by interpreting -1 as north.
@@ -1245,7 +1252,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Read the selected pose in both survey and paint. Whole poses supply
     // height, contact, masks and sockets together. Preview stays complete.
     const auto assembly=!preview && !ruin && a.transition?
-        scene->bank.assembly(a.kind,state,a.facing,tier,a.selling(),placement(w,a,v.subTick)):Materials::Frame{};
+        scene->bank.assembly(a.kind,a.facing,tier,a.selling(),placement(w,a,v.subTick)):Materials::Frame{};
     const bool candidate=!assembly && yardStudy!=YardStudy::disabled && scene->study && !preview &&
                          a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
     auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};

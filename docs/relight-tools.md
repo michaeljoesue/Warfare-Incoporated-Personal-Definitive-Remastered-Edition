@@ -84,6 +84,8 @@ python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELI
 
 ## R5 既有素材复验
 
+[D25](devlog.md#r5-d25) 的模拟测试为 `structureClock`。用 `--smoke` 查规则 8 与 9 的同一发炮弹，分别跳至命中前、命中刻与结尾。用 `--t07-software` 和 `--t07-gpu` 确认只装损毁售卖序列时不读取，装齐两套时只取正常序列。四栋完整库运行 `--r1c-sites-software` 和 `--r1c-sites-gpu`，对照四向的 `r5-rise`、`r5-complete`、`r5-sale`、`r5-wreck`。建造厂通过总部展开进入场景，只参加后续状态检查。
+
 只对本次启动设置环境变量。每次换一个空工作目录，运行库仍从程序目录读取。正式计时关掉分段诊断和录制，硬件、倍率、显示缩放和负载一起记。核对 [#95 记录](t07-r1d-residuals.md#r5-95)。
 
 | 入口 | 操作与判读 |

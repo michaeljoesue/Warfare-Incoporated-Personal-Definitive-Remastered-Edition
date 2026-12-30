@@ -427,7 +427,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     for (int i=0;i<3600 && v.playback;++i) f.tick();
     check(v.paused && v.replayOk && !v.playback && w==later,"non-destructive replay");
     std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
-    // Drive the actual UI and recorded input to the last protected tick.
+    // Drive the actual UI and recorded input to the last tick before settlement.
     // Replay must reconstruct the pending seller, including its original exit.
     {
         const int factoryId=w.at(spot);
@@ -1229,8 +1229,8 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
     const int yard=start.world.first(1,b::hq);
     check(yard && !start.world.order(yard,b::generator),"old AI queue");
     start.world.get(yard)->enabled=0;
-    const auto before=b::encode(start);
     auto writeFixture=[&](const b::Match& last,int revision) {
+        const auto before=b::encode(start);
         const auto after=b::encode(last);
         const auto tag=revision?std::to_string(revision)+" ":"";
         const auto body="1 4 0 400 0 1\n"+tag+"0 0 "+std::to_string(before.size())+" "+
@@ -1266,6 +1266,33 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
                   mismatch.message.starts_with("REPLAY RULES MISMATCH"),"never accept a different endpoint");
         }
     }
+    // Identical initial frame and incoming round. Only revision 8 protects
+    // the sale. Check seeking into the hit as well as the complete archive.
+    auto& map=start.world;
+    int site=0;
+    for (int p=0;p<b::tiles && !site;++p)
+        if (map.fits(b::generator,p,0,0)) site=map.spawn(0,b::generator,p,0);
+    check(site && map.sell(site),"record damaged sale");
+    auto& actor=*map.get(site);
+    actor.hp=1;
+    map.effects.push_back({b::cyclops,1,actor.pos,actor.pos,0,12,16,site,b::shot});
+    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites}) {
+        auto last=start;
+        for (int i=0;i<400;++i) last.step(revision);
+        writeFixture(last,int(revision));
+        b::ui::View archive(root);
+        check(archive.loadReplay(path) && archive.beginReplay() && archive.rules==revision,"site replay revision");
+        for (int tick:{30,10,12}) {
+            archive.jumpTo(tick);
+            while (archive.seekGoal>=0) archive.pumpSeek();
+            check(archive.playback && archive.playback->world.ticks==tick &&
+                  bool(archive.playback->world.get(site))==(tick<12 || revision==b::Rules::structures),
+                  "sale survives only in legacy tape");
+        }
+        while (archive.playback) archive.replayTick();
+        check(archive.replayOk && archive.match==last,"sale outcome matches recording");
+    }
+    std::printf("R5 replay=8+9 seek=before+after hit=verified\n");
     check(std::filesystem::remove(path),"legacy fixture cleanup");
     std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
 }

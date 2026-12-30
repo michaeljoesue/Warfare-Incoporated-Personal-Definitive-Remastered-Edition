@@ -140,26 +140,78 @@ void structureClock() {
           old.effects.back().end-old.ticks==25,"old visual timing");
     const int legacy=old.at(p);
     check(old.sell(legacy,Rules::clearance) && !old.at(p) && old.team[0].credits==4625,"old immediate refund");
-    check(!w.place(0,p,0),"place for invulnerability");
+    check(!w.place(0,p,0),"place for exposure");
     const int id=w.at(p);
     auto impact=[&](int wait,int event) {
         const int when=w.ticks+wait;
         w.effects.push_back({cyclops,1,p,p,w.ticks,when,when+1,id,event});
     };
-    check(w.get(id)->remaining(w.ticks)==50 && !w.sell(id) && !w.fits(generator,p),"protected on placement");
+    check(w.get(id)->remaining(w.ticks)==50 && !w.sell(id) && !w.fits(generator,p),"occupied on placement");
     w.effects.clear(); // never use the optional FX pool as the clock
     check(encode(w).starts_with("BASIN-16 "),"phase encoding");
-    impact(1,shot); run(w,48);
-    impact(1,forced); impact(2,shot);
+    // A real attack order, in addition to deterministic same-tick impacts.
+    auto live=w;
+    live.fog=0;
+    const int gun=live.spawn(1,cyclops,cell(5,6));
+    check(gun && !live.direct(gun,p) && burst(live,gun,id)==hitOn(cyclops,generator) &&
+          live.get(id)->transition,"enemy targets the rising site");
+    auto killed=[&](World target,int victim) {
+        auto& a=*target.get(victim);
+        const int tile=a.pos,kind=a.kind,facing=a.facing,credits=target.team[0].credits;
+        a.hp=1;
+        const int now=target.ticks;
+        for (int j=0;j<2;++j)
+            target.effects.push_back({cyclops,1,tile,tile,now,now+1,now+5,victim,shot});
+        resume(target,3);
+        target.step();
+        check(!target.get(victim) && !target.at(tile) && target.fits(kind,tile,0,facing) &&
+              !target.scars.empty() && target.team[0].lost==1 && target.team[1].kills==1,
+              "lethal impact removes site and credits exactly one kill");
+        for (int q:apron(kind,tile,facing)) check(target.fits(wall,q),"collapse frees exit");
+        check(std::count_if(target.effects.begin(),target.effects.end(),[&](const Effect& e){
+            return e.damage==destroyed && e.dest==tile && e.kind==kind && e.facing==facing &&
+                   e.start==now+1 && e.end==e.start+wreck;
+        })==1,"one normal directional wreck");
+        check(std::none_of(target.effects.begin(),target.effects.end(),[](const Effect& e){
+            return e.damage==salvaged;
+        }),"no sale effect on destruction");
+        resume(target,3);
+        run(target,55);
+        check(target.team[0].credits==credits && target.team[0].lost==1 && target.team[1].kills==1 &&
+              !target.team[0].trained && !target.get(victim),"no sale, queue refund or second death");
+    };
+    killed(w,id);
+    impact(1,shot);
+    old=w;
+    old.step(Rules::structures);
+    check(old.get(id)->hp==spec[generator].hp,"revision 8 building still shielded");
     w.step();
-    check(!w.sell(id) && w.get(id)->hp==spec[generator].hp && w.get(id)->remaining(w.ticks)==1,"last protected tick");
+    check(w.get(id)->hp==152 && !w.get(id)->damagedAppearance(),"first hit on placement");
+    run(w,47);
+    impact(1,forced); impact(1,shot);
+    w.step();
+    check(!w.sell(id) && w.get(id)->hp==56 && !w.get(id)->damagedAppearance() &&
+          w.get(id)->remaining(w.ticks)==1,"last build tick retains normal pose");
+    check(std::none_of(w.effects.begin(),w.effects.end(),[](const Effect& e){return e.damage==wounded;}),
+          "no damage plume during construction");
     resume(w,2); w.step();
-    check(w.get(id) && w.get(id)->hp<spec[generator].hp && !w.get(id)->transition,"incoming shot hits on completion");
-    const int hp=w.get(id)->hp,balance=w.team[0].credits;
-    check(w.sell(id) && !w.sell(id) && w.team[0].credits==balance && !w.team[0].lost,"sale starts once");
-    impact(1,shot); run(w,48); impact(1,forced); w.step();
-    check(w.at(p)==id && !w.fits(generator,p) && !w.sell(id) && w.get(id)->hp==hp &&
-          !w.team[0].lost && w.team[0].credits==balance,"still protected and occupied");
+    check(w.get(id)->hp==56 && w.get(id)->damagedAppearance() && !w.get(id)->transition,
+          "completed material follows actual HP");
+    const int balance=w.team[0].credits;
+    check(w.sell(id) && !w.sell(id) && w.team[0].credits==balance && !w.team[0].lost &&
+          !w.get(id)->damagedAppearance(),"damaged sale starts once with normal pose");
+    impact(1,shot);
+    old=w;
+    old.step(Rules::structures);
+    check(old.get(id)->hp==56,"revision 8 sale still shielded");
+    run(w,48);
+    check(w.get(id)->hp==8,"incoming fire reaches seller");
+    killed(w,id); // would have settled one tick later
+    w.effects.push_back({guard,0,p,p,w.ticks,w.ticks+1,w.ticks+2,0,forced});
+    w.step();
+    check(w.at(p)==id && !w.fits(generator,p) && !w.sell(id) && w.get(id)->hp==5 &&
+          !w.get(id)->damagedAppearance() && !w.team[0].lost && w.team[0].credits==balance,
+          "forced fire hits occupied sale site on last tick");
     resume(w,3);
     auto bad=w;
     bad.get(id)->transition=-(w.ticks-sellDown+1);
@@ -178,6 +230,7 @@ void structureClock() {
         run(gate,duration(unit));
         check(gate.get(owner)->recruit==unit && gate.sell(owner),"sale at paid gate");
         const int paid=gate.team[0].credits;
+        killed(gate,owner); // destruction also forfeits the paid recruit
         run(gate,sellDown-1);
         const auto exit=apron(kind,origin,facing);
         for (int q:exit) check(!gate.fits(wall,q),"apron locked until sale ends");
@@ -187,7 +240,7 @@ void structureClock() {
         check(gate.fits(kind,origin,0,facing) && gate.team[0].credits==5000+cost(kind)/2 &&
               !gate.team[0].spent && !gate.team[0].trained,"paid gate refunded on sale");
     }
-    std::cout<<"R5 build=50 sale=50 protected=ok legacy=ok boundary=ok resume=ok\n";
+    std::cout<<"R5 build=50 sale=50 damage=ok collapse=once paid-loss=ok legacy=ok boundary=ok resume=ok\n";
 }
 void building() {
     // Hash every length-prefixed exit path against T48's private map.

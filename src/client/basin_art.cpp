@@ -467,7 +467,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int k=a.kind;
     const int side=a.ready()?w.banner[a.side]:int(sitePaint);
     const bool walking=a.next>=0;
-    harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
+    harmed=a.ready() && a.damagedAppearance(); closing=false;
     if (k==hrc) return barracks.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
         BarracksClock::at(w,a,beat),darkness,!shortage[a.side],glow,false,&nightMasks);
     if (k==hq || k==generator) return false; // View already tried the T07 package.

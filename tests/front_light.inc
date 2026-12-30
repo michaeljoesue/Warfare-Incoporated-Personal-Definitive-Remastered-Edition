@@ -405,17 +405,26 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     {
         lens::Materials clips;
         clips.scan(assets);
-        auto start=clips.assembly(b::hq,0,1,0,false,0.f);
-        auto end=clips.assembly(b::hq,0,1,2,false,1.f);
-        check(start && end && start!=end && clips.assembly(b::hq,0,1,0,true,1.f)==end &&
-              clips.assembly(b::hq,0,1,0,true,.01f)==start,"R5 reverse at the same height");
-        const auto damaged=clips.assembly(b::generator,1,2,0,true,1.f);
-        check(damaged && damaged->name.ends_with("/sell-0-0.wi7") &&
-              !clips.assembly(b::generator,0,2,0,true,1.f) &&
-              !clips.assembly(b::generator,1,2,0,false,1.f) &&
-              !clips.assembly(b::generator,1,3,0,true,1.f),"R5 damage, direction and sale isolation");
-        check(!clips.assembly(b::hrc,0,3,0,false,.7f) && clips.errors==1 &&
-              !clips.assembly(b::hrc,0,3,0,false,.3f) && clips.errors==1,"R5 incomplete clip rejected once");
+        auto start=clips.assembly(b::hq,1,0,false,0.f);
+        auto end=clips.assembly(b::hq,1,2,false,1.f);
+        check(start && end && start!=end && clips.assembly(b::hq,1,0,true,1.f)==end &&
+              clips.assembly(b::hq,1,0,true,.01f)==start,"R5 reverse at the same height");
+        check(!clips.assembly(b::generator,2,0,true,1.f),"ignore a damaged-only sale track");
+        check(!clips.assembly(b::hrc,3,0,false,.7f) && clips.errors==1 &&
+              !clips.assembly(b::hrc,3,0,false,.3f) && clips.errors==1,"R5 incomplete clip rejected once");
+    }
+    const auto normalRear=rear.parent_path()/"normal";
+    packed(normalRear/"idle-0.wi7",2,20,0,"");
+    packed(normalRear/"sell-0-0.wi7",2,100,0,"");
+    packed(normalRear/"sell-1-0.wi7",2,90,0,"");
+    timeline(normalRear,"WI-R5 0 2");
+    {
+        lens::Materials clips;
+        clips.scan(assets);
+        const auto salePose=clips.assembly(b::generator,2,0,true,1.f);
+        check(salePose && salePose->name.ends_with("normal/sell-0-0.wi7") &&
+              !clips.assembly(b::generator,2,0,false,1.f) &&
+              !clips.assembly(b::generator,3,0,true,1.f),"normal sale only, same direction");
     }
     w.fog=0;w.light={1,0};w.team[0].credits=0;
     const int id=w.spawn(0,b::hq,b::cell(3,3),1);
@@ -462,13 +471,16 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         w.ticks=35; f.draw(r);
         const auto high=swatch(crane,0);
         check(high>low,"R5 two distinct poses reach the window");
+        crane.hp=1;
+        f.draw(r);
+        check(swatch(crane,0)==high,"R5 damage cannot switch the rising clip");
         crane.transition=-1; w.ticks=10; f.draw(r);
         check(swatch(crane,0)==high,"R5 sale starts near the operating pose");
         w.ticks=40; f.draw(r);
         check(swatch(crane,0)==low,"R5 sale retracts to the base");
-        crane.transition=0; w.ticks=0; f.draw(r);
+        crane.hp=crane.def().hp; crane.transition=0; w.ticks=0; f.draw(r);
         check(fx.counts().assemblyPoses==0 && w==*snapshot,"R5 returns to the live material");
-        std::printf("R5 material=ok reverse=ok damaged=ok fallback=ok\n");
+        std::printf("R5 material=ok reverse=ok sale=normal-only damaged-track=ignored fallback=ok\n");
     }
     // Paid tick 80 selects working pose 192. A loss of income suppresses
     // the arc, but particles already airborne finish their short trajectory.
@@ -1061,6 +1073,45 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
         check(hit.viewMask[site+1]==(lens::YardSample::expanded()?16:0),"intact reused for damage");
     }
     restore();
+    if (lens::YardSample::expanded()) {
+        // HQ deploys separately. Exercise the three buildable sites, then
+        // sell all four while damaged. Compare actual T06 material indices.
+        for (int facing=0;facing<4;++facing) {
+            restore();
+            const auto suffix="-"+std::to_string(facing);
+            for (int id:{yard,power,bar,works}) {
+                auto& actor=*w.get(id);
+                actor.facing=facing;
+                actor.hp=actor.def().hp/3;
+                if (id!=yard) actor.transition=1;
+            }
+            for (int i=0;i<b::buildUp-1;++i) w.step();
+            const auto rising=snapshot("r5-rise"+suffix);
+            for (int i=0;i<4;++i)
+                check(rising.viewMask[i]==(1<<(facing+(i?0:4))),"rising site borrowed damage material");
+            w.step();
+            const auto builtView=snapshot("r5-complete"+suffix);
+            for (int mask:builtView.viewMask) check(mask==(1<<(4+facing)),"completion did not read HP");
+            for (int id:{yard,power,bar,works}) check(w.sell(id),"damaged sale command");
+            w.step();
+            const auto saleView=snapshot("r5-sale"+suffix);
+            for (int mask:saleView.viewMask) check(mask==(1<<facing),"sale borrowed damage material");
+            check(!saleView.liveSparks && !saleView.damageTails,"damage sources persisted into sale");
+            for (int id:{yard,power,bar,works}) {
+                auto& actor=*w.get(id);
+                actor.hp=1;
+                w.effects.push_back({b::cyclops,1,actor.pos,actor.pos,w.ticks,w.ticks+1,w.ticks+5,id,b::shot});
+            }
+            w.step();
+            check(!w.get(power) && !w.get(yard) && !w.get(bar) && !w.get(works) &&
+                  w.team[1].kills==4 && w.team[0].credits==20000,"four sales interrupted");
+            for (int i=0;i<36;++i) w.step();
+            const auto debris=snapshot("r5-wreck"+suffix);
+            for (int mask:debris.viewMask) check(mask==(1<<(8+facing)),"missing ordinary rotated wreck");
+        }
+        restore();
+        std::printf("R5 views=4 directions=4 rise=intact completed=damaged sale=intact wreck=normal\n");
+    }
     if (lens::YardSample::expanded() && SDL_getenv("WI_R3_MATRIX")) {
         const int actors[]{yard,power,bar,works};
         // Use the actual map damage command. An invalid turn or an old

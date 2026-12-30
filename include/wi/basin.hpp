@@ -121,7 +121,7 @@ constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return spec[k].price; }
 constexpr int duration(int k) { return spec[k].duration; }
 enum Activity { idle,travel,attack,seek,haul,sweep,guarding,barrage,defend,escort,patrol,settling };
-// placed remains the legacy visual cue. Rules 8 use the actor clock instead.
+// placed remains the legacy visual cue. Rules 8+ use the actor clock instead.
 enum Event { destroyed,shot,forced,built,taken,expanded,salvaged,wounded,placed };
 constexpr int legacyFade=25,buildUp=50,sellDown=50; // 80 ms per simulation tick
 struct Effect {
@@ -240,6 +240,9 @@ struct Actor {
     // belongs to the actor, not the bounded list of transient effects.
     int transition=0;
     bool selling() const { return transition<0; }
+    // HP and meters stay live. Both directions use the intact material until
+    // completion. Death is handled separately by the existing wreck event.
+    bool damagedAppearance() const { return !transition && hp*2<def().hp; }
     bool operating() const { return ready() && !selling(); }
     int transitionStart() const { return (selling()?-transition:transition)-1; }
     int transitionTicks() const { return selling()?sellDown:buildUp; }
@@ -294,8 +297,11 @@ struct Daylight {
 };
 // Playback chooses the rules of the recording. A normal game, including a
 // resumed save, always uses current rules. Values are stable on disk in V2.
-enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8 };
-inline constexpr Rules currentRules=Rules::structures;
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8, vulnerableSites=9 };
+inline constexpr Rules currentRules=Rules::vulnerableSites;
+inline bool legacyProtection(const Actor& a,Rules rules) {
+    return rules==Rules::structures && a.transition!=0;
+}
 struct World {
     Daylight light;
     int ticks=0,serial=1,regrowth=0;
@@ -405,7 +411,7 @@ private:
     int approach(int from,int goal,bool parking=false,const Apron* exit=nullptr) const;
     int findOre(const Actor& a) const;
     int findPlant(const Actor& a,int skip=0) const;
-    void impacts();
+    void impacts(Rules rules);
     int openLane(const Actor& a,int kind,Rules rules) const;
     void clearExit(const Actor& a);
     int release(Actor& a,int kind,Rules rules=currentRules);
