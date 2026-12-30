@@ -1,6 +1,6 @@
 # T07 R5 建筑建起与售卖动画 · 发电厂小样
 
-**[草稿 #94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 已接入规则与运行时接口，正式动作素材待交接。** [当前进度](t07-r1d-residuals.md) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
+**[#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 已接入规则与运行时接口，正式动作素材待交接。** [实测与残题](t07-r1d-residuals.md#r5-94) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
 
 **2026-12-30 · [决定 D21–D23](../quality/DECISIONS.md)**　采用类似《红色警戒 2》的建起与售卖表现，沿用本作建筑、材质和 T07 动态光影。两段各 4 秒，全程无敌。不制作独立破坏动画，保留现有受损、废墟和战斗特效。围架、工程车和撤场不列为交稿要求。
 
