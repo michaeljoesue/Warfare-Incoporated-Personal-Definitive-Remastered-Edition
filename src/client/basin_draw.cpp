@@ -283,7 +283,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     if (local && !relit && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
     }
-    if (!local) fallback(c,v,a,x,y,color);
+    if (!local) { VehicleBatch::flush();fallback(c,v,a,x,y,color); }
     if (!relit && a.facing>=0 && rotatable(a.kind)) {
         // The retained flat sprites have one view. Mark the actual door
         // even if no directional material has been installed yet.
@@ -522,7 +522,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
 }
 // A unit only travels two minimap pixels per cell. Distribute its square
 // across neighbouring pixels by coverage so a fraction of a pixel is visible.
-void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
+void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density,const SoftwareField* pixels) {
     const float x=std::clamp(at.x-miniScale*.5f,float(miniX),float(miniX+(width-1)*miniScale));
     const float y=std::clamp(at.y-miniScale*.5f,float(miniY),float(miniY+(height-1)*miniScale));
     // Work in physical pixels. At fractional UI sizes two logical pixel
@@ -539,8 +539,19 @@ void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
     for (auto u:xs) for (auto v:ys) {
         const float a=u.weight*v.weight;
         if (a<=0) continue;
-        c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,
-              tint,Uint8(std::lround(a*255)));
+        const auto weight=Uint8(std::lround(a*255));
+        if (pixels) {
+            // At density 1 every subspan is one physical pixel. Reuse
+            // the same fractional centre, weights and actor draw order.
+            const SDL_Point p{int(u.first),int(v.first)};
+            if (SDL_PointInRect(&p,&pixels->clip)) {
+                auto& old=pixels->rowAt(p.y)[p.x];
+                const auto blend=[&](int shift) {
+                    return ((((old>>shift)&255)*(255-weight))/255+(((tint>>shift)&255)*weight)/255)<<shift;
+                };
+                old=blend(16)|blend(8)|blend(0);
+            }
+        } else c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,tint,weight);
     }
 }
 void control(Canvas& c,View& v,Actor* a) {
@@ -653,8 +664,9 @@ void control(Canvas& c,View& v,Actor* a) {
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
               factionColor[v.world.banner[b.side]]);
     }
+    if (direct) wi::ui::require(SDL_FlushRenderer(c.r));
     for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
-        movingMarker(c,v.radarPoint(b),factionColor[v.world.banner[b.side]],v.screen.density);
+        movingMarker(c,v.radarPoint(b),factionColor[v.world.banner[b.side]],v.screen.density,direct?&radar:nullptr);
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
@@ -950,8 +962,12 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     // A relit door is depth-clipped, not a two-layer flat sprite. Its
     // silhouette must not exempt a departing sprite from the night tint.
     std::vector<int> departures;
+    VehicleBatch vehicles(r,showArt && order.size()>=12 && !lighting7.gpu());
     for (std::size_t i=0;i<order.size();++i) if (!deferred[i]) {
-        if (!paired[i]) { painted[i]=drawBody(c,*this,*order[i].second); continue; }
+        const auto& actor=*order[i].second;
+        vehicles.accept(mobileVehicle(actor.kind) && actor.id!=struck && actor.exitFrom<0 &&
+                        !(actor.kind==bullpup && actor.timer));
+        if (!paired[i]) { painted[i]=drawBody(c,*this,actor); continue; }
         const int j=paired[i]-1;
         bool rendered=false;
         auto cross=[&] {
@@ -962,6 +978,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         painted[i]=drawBody(c,*this,*order[i].second,cross);
         if (!rendered) cross();
     }
+    vehicles.finish();
     pass("bodies");
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.

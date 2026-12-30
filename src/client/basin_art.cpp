@@ -306,6 +306,7 @@ int Art::length(int k,int strip) const {
     return total;
 }
 static void drawRegion(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect* src,const SDL_FRect& where,bool glow) {
+    VehicleBatch::flush();
     // Added over itself the picture flares up in its own shape.
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
     // The SDL software renderer clamps texture color multipliers to 1.
@@ -381,11 +382,7 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
     auto dye=[&](const auto& layer,const SDL_FRect& bounds) {
         const auto& region=layer.colors[side]?layer.colors[side]:layer.image;
         if (region.native && !icon && !glow && buildFade==1 && f.zoom==1) {
-            SoftwareField sw;
-            if (sw.acquire(r) && sw.scale==1) {
-                sw.vehicle(bounds,region.native->data(),actorLight);
-                return;
-            }
+            if (VehicleBatch::draw(r,bounds,region.native->data())) return;
         }
         drawRegion(r,region.texture.get(),region.src.w?&region.src:nullptr,bounds,glow);
     };

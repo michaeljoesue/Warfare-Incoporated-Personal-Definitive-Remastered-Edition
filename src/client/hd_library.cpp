@@ -279,9 +279,7 @@ bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,
     }
     if (vehicle && !glow && fitW<=0 && buildFade==1 && !p.native[livery].empty() &&
         p.native[livery].size()==std::size_t(int(dst.w)*int(dst.h))) {
-        SoftwareField pixels;
-        if (pixels.acquire(r) && pixels.scale==1) {
-            pixels.vehicle(dst,p.native[livery].data(),actorLight);
+        if (VehicleBatch::draw(r,dst,p.native[livery].data())) {
             ++nativeDraws;
             return true;
         }

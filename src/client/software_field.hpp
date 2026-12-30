@@ -173,16 +173,16 @@ struct SoftwareField {
     // for binary alpha. Opaque pixels overwrite the previous
     // surface. Match the software base + additive pass without a second
     // SDL copy. Body, barrel and clip still follow the ordinary draw order.
-    void vehicle(SDL_FRect box,const SDL_Color* data,const std::array<float,3>& lights) const {
+    void vehicle(SDL_FRect box,const SDL_Color* data,const std::array<float,3>& lights,SDL_Rect visible) const {
         int mod[3]{},extra[3]{};
         for (int i=0;i<3;++i) {
             mod[i]=int(255*std::clamp(lights[i],0.f,1.f));
             extra[i]=int(255*std::clamp(lights[i]-1.f,0.f,1.f));
         }
         const int x0=int(box.x),y0=int(box.y),w=int(box.w),h=int(box.h);
-        const int left=std::max(clip.x,x0),right=std::min(clip.x+clip.w,x0+w);
+        const int left=std::max(visible.x,x0),right=std::min(visible.x+visible.w,x0+w);
         if (left>=right) return;
-        for (int y=std::max(clip.y,y0);y<std::min(clip.y+clip.h,y0+h);++y) {
+        for (int y=std::max(visible.y,y0);y<std::min(visible.y+visible.h,y0+h);++y) {
             const auto* src=data+(y-y0)*w;
             auto* dst=rowAt(y);
             for (int x=left;x<right;++x) {
@@ -259,6 +259,68 @@ struct SoftwareField {
             }
         });
         stamps.clear();
+    }
+};
+// Only active while the ordinary depth-sorted body pass paints consecutive
+// vehicles. Record the clip for each draw, including doorway slices. No
+// SDL calls on workers, no reordering across a turret, sprite or fallback.
+class VehicleBatch {
+    struct Copy {
+        SDL_FRect box;
+        const SDL_Color* source;
+        std::array<float,3> lights;
+        SDL_Rect clip;
+    };
+    SoftwareField canvas;
+    SDL_Renderer* renderer=nullptr;
+    std::vector<Copy> work;
+    inline static thread_local VehicleBatch* active=nullptr;
+public:
+    VehicleBatch(SDL_Renderer* r,bool eligible) {
+        if (eligible && !active && canvas.acquire(r) && canvas.scale==1) {
+            renderer=r;
+            active=this;
+        }
+    }
+    ~VehicleBatch() { if (active==this) active=nullptr; }
+    static void flush() {
+        if (!active || active->work.empty()) return;
+        auto& field=active->canvas;
+        auto& list=active->work;
+        auto paintRows=[&](int start,int end) {
+            for (const auto& item:list) {
+                const int lo=std::max(start,std::max(item.clip.y,int(item.box.y)));
+                const int hi=std::min(end,std::min(item.clip.y+item.clip.h,int(item.box.y)+int(item.box.h)));
+                if (hi>lo) field.vehicle(item.box,item.source,item.lights,{item.clip.x,lo,item.clip.w,hi-lo});
+            }
+        };
+        if (list.size()<12) paintRows(field.clip.y,field.clip.y+field.clip.h);
+        else field.paint(paintRows);
+        list.clear();
+    }
+    void accept(bool mobile) {
+        if (!mobile) finish();
+        else if (renderer && !active) active=this;
+    }
+    void finish() {
+        if (active==this) { flush();active=nullptr; }
+    }
+    static bool draw(SDL_Renderer* r,SDL_FRect box,const SDL_Color* pixels) {
+        // The source belongs to the selected picture/livery. A batch
+        // ends before a target, camera scale or picture size can change.
+        if (active && active->renderer==r) {
+            SDL_Rect clip{},visible{};
+            if (!SDL_RenderClipEnabled(r) || !SDL_GetRenderClipRect(r,&clip)) return false;
+            if (!SDL_GetRectIntersection(&clip,&active->canvas.clip,&visible)) return true;
+            auto& list=active->work;
+            if (list.empty() && !SDL_FlushRenderer(r)) return false;
+            list.push_back({box,pixels,actorLight,visible});
+            return true;
+        }
+        SoftwareField plain;
+        if (!plain.acquire(r) || plain.scale!=1) return false;
+        plain.vehicle(box,pixels,actorLight,plain.clip);
+        return true;
     }
 };
 }
