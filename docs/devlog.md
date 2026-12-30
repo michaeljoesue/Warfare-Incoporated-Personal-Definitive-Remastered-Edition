@@ -1,19 +1,22 @@
 # 开发日志
 
-**截至 2026-12-30，R3 主线保留四栋 T04，最新四栋 T06 在独立分支接入。性能与画面仍分项跟踪。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [完成项与残题](t07-r1d-residuals.md) · [素材清单](t07-next-rendering-and-art.md)
+**截至 2026-12-30，R3 四栋 T06 已合入 main，T04 保留作对照。性能与画面仍分项跟踪。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [完成项与残题](t07-r1d-residuals.md) · [素材清单](t07-next-rendering-and-art.md)
 
-从[最近一次合并](#r3-91)查本版变化，从[残题表](t07-r1d-residuals.md#open)查下一步。旧测量按程序版本保留。
+从[四栋 T06 合并记录](#r3-92)查本版变化，从[残题表](t07-r1d-residuals.md#open)查下一步。旧测量按程序版本保留。
 
 **目前离目标还差什么**　四栋已接入四向和三态。正式环境与单位材质、真实装配与连续破坏仍未完成。完整对战的动态画质待评。
 
+<a id="r3-92"></a>
+
 ## 2026-12-30 · R3 四栋 T06 接入
 
-玩家指定接入最新母版并以母版场景的世界方向为准。基于 #91 的主线，四栋清单共 3,239 项，通过两次输入锁复核。四份正向完好库和 44 份追加视图已分别转换读回，每份三档。保留原有占地、生产、门位、停焊条件与回放时钟。此次只开草稿，主线仍用 T04。
+玩家指定接入最新母版并以母版场景的世界方向为准。基于 #91 的主线，四栋清单共 3,239 项，通过两次输入锁复核。四份正向完好库和 44 份追加视图已分别转换读回，每份三档。保留原有占地、生产、门位、停焊条件与回放时钟。按玩家后续指示，[#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 已合入 main，合并点 [decabbee](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/decabbeee928b1d18aa57dae64586f1d4fb4afd8)。
 
 - [建造厂专项](../tools/r1a/Review-R1B.ps1)和[四栋专项](../tools/r1a/Review-Sites.ps1)均按 T06 识别实际载入版本。留存的 T04 仍按旧批次检查。
 - [转换入口](relight-tools.md)按综合页对应的校验记录和四份独立摆放数据选版，拒绝混批。正式游戏按建造厂摘要一次性选择其余三栋、视图目录、灯路及光照路径。
 - 地形场景上北下南，黎明从东侧、正午从西偏南、黄昏从西侧入射。建造厂晨昏金属反射跟随场景。发电厂损毁态按独立脱落门板的材质表更新粗糙度与金属度。完好门与密封条不变。
-- 源数据、云端程序、解压包运行和玩家画质评审分开记录。#91 的[性能与画面残题](t07-r1d-residuals.md#open)继续保留，不用检视页计时或旧版实测代表本版。
+- [实测程序和结果](t07-r3-review.md#pr92)覆盖四向、三态、三档、八色、两段施焊、过门存读、画面复用与 500 车。首次入镜和软件高倍率仍有慢帧，两小时模拟只抽查渲染。[残课题与关闭条件](t07-r1d-residuals.md#open)按下一轮验证顺序排列。
+- [本次文档复查](markdown-inventory.md)同步了操作手册、实景光向、转换文件名和质量检查。历史开发阶段 T06 与本批四栋母版 T06 分开记载。原始实测和私人素材仅存本机。
 
 ## 2026-12-24 至 25 · 从参考录像到双楼试验
 
@@ -68,9 +71,9 @@
 
 训练进度与血量按门向布置。投影按地面子格记录覆盖，避免将细杆的一个采样放大到整个阴影格。软件地表与材质复用均保留直接绘制对照。补充独立遮挡映射重发工具、两段焊缝、多方向工况、移动雾边和长时模拟检查。模拟时长与实际连续渲染时间单独报告。
 
-**本轮复验**　[c373f9b8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c373f9b8b289a6e95d1fa9725a45554b8215af98) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52247367841)。结果按[同版实测](t07-r1d-residuals.md#views)记录。只使用四份 T01。原始遮挡表保留，[独立修订副本](t07-next-rendering-and-art.md)通过严格核验。本节数据限定在上述程序。后续 [T04 接入提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/976af999252949690a4df588c22790ef9c2ab52c) 的单独复验见下文。
+**本轮复验**　[c373f9b8](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/c373f9b8b289a6e95d1fa9725a45554b8215af98) · [云端检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52247367841)。结果按[T01 历史实测](t07-r1d-residuals.md#t01-历史对照)记录。只使用四份 T01。原始遮挡表保留，[独立修订副本](t07-next-rendering-and-art.md)通过严格核验。本节数据限定在上述程序。后续 [T04 接入提交](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/976af999252949690a4df588c22790ef9c2ab52c) 的单独复验见下文。
 
-## 本次文档整理
+## #89 期间的文档整理
 
 按游戏开发和母版制作两条记录交叉核对，保留各版实测边界。原写实评估中的环境目标、灯效编号和建设方案分别归入[路线图](t07-restart-roadmap.md)、[问题对照](t07-lighting-topics.md)和[发电厂小样](t07-generator-and-environment.md)。母版检视与游戏实际加载分别登记。已交付的程序和素材保持原样。
 
@@ -104,4 +107,4 @@ PR #89 接入同批四栋的四向、完好、受损和废墟视图。建造厂�
 - 逐帧检查发现车辆刚出门时血条盖住 READY。提示改按车辆实际过门高度避让。放行方框仍标记出口，生产、扣款、Atlas 寻路、存档和回放规则没有改变。
 - 四栋交互、整图重绘、异常输入、普通游戏与持续模拟已复查。建造厂有资金时断电保留一束焊弧，缺资立即熄弧。合并不代表整局画质或所有负载已验收。
 
-**下一步**　优先复现 100% 车流、四厂错峰与软件放大的慢帧。低负载复测与首轮数据同时保留。动作、光影、设备与实战的待办和关闭条件统一见[残课题](t07-r1d-residuals.md#open)。本机原始报告按程序提交和四栋批次索引，公开仓库只收录复验结论。
+**#91 之后的跟进**　100% 车流、四厂错峰与软件放大的慢帧需继续复现。新批次测量见[#92](t07-r3-review.md#load92)。低负载复测与首轮数据同时保留。动作、光影、设备与实战的待办和关闭条件统一见[残课题](t07-r1d-residuals.md#open)。本机原始报告按程序提交和四栋批次索引，公开仓库只收录复验结论。

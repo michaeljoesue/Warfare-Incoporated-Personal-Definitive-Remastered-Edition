@@ -1,6 +1,6 @@
 # 游戏与开发文档
 
-**T07 当前进度**　[#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合并 R2。[#89](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 已合入主线，新增昼夜、四向预览和四栋三态运行库。[#91](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/91) 更新材质上传、光路遮挡和车辆出门提示。高负载帧时与整局画质仍待评审。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
+**T07 当前进度**　R3 四栋 T06 已随 [#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 合入主线。要核对实景方向和受损门板，先看[T06 复验](t07-r3-review.md#pr92)。下一步按[六项未结工作](t07-r1d-residuals.md#open)复查慢帧、持续实战和画面。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
 
 ## T07 从哪里读
 
@@ -49,4 +49,4 @@
 | R1-C | [发电厂、兵营和车厂专项](t07-r1c-specialists.md) | 逐栋分清母版检视和真实出兵、出车 |
 | R1-D | [四栋同场与换版复查](t07-r1d-review.md) | 画质、录像、性能、包体，含 #87 新四栋 T01 |
 | R2 | [统一受光与车队](t07-r2-review.md) | 三种地表、人车、邻楼与百车第 116 帧 |
-| R3 | [出车提示与两轮负荷](t07-r3-review.md#pr91) · [现行验收表](t07-r1d-residuals.md#views) | T04 四向三态、焊弧、粒子与慢帧 |
+| R3 | [T06 四栋实测](t07-r3-review.md#pr92) · [T04 两轮负荷](t07-r3-review.md#pr91) · [现行验收表](t07-r1d-residuals.md#views) | 实景方向、损毁门板、四向三态、出车与慢帧 |

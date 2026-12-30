@@ -2,7 +2,7 @@
 
 [返回总日志](devlog.md) · [重启以后的路线](t07-restart-roadmap.md) · [原始逐轮记录与构建编号](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/devlog-t07.md)
 
-> 四栋 T04 的最新复测见[#91 出车与渲染记录](devlog.md#r3-91)，后续工作见[现行残题](t07-r1d-residuals.md#open)。
+> 当前母版 T06 见[#92 四栋接入](devlog.md#r3-92)，旧批次 T04 见[#91 出车与渲染](devlog.md#r3-91)。后续工作见[现行残题](t07-r1d-residuals.md#open)。
 
 本页解释历史代码与试验编号。首轮的 T01 是建造厂和发电厂双楼。后来的四栋 T01 使用不同输入、运行格式和证据。旧数据可以复现当时的问题，不能据此判断当前四栋已经支持四向三态。
 

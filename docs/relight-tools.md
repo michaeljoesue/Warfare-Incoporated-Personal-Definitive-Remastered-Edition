@@ -95,7 +95,7 @@ python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELI
 | `WI_SITES_FILM=1` | 四栋入口另跑 240 帧并行生产。保留原始帧号，检查车辆过门时 READY 和血条，重点查看 110–143 |
 | `WI_R3_FULL_UPLOAD=1`、`WI_R3_REFERENCE_CAST=1` | 同机位完整上传并重算地灯、地基与单位遮挡。硬件对照再加 `WI_R2_STANDARD_UPLOAD=1`，软件对照再加 `WI_R3_REFERENCE_CPU=1`。不要在直接重绘时要求命中合并上传 |
 | `WI_R3_SINGLE_UPLOAD=1` | 仅禁用同帧合并，仍保留分区更新。与默认路径分别跑同样的车流或厂房场景 |
-| `WI_R2_TRAFFIC=1200`、可加 `WI_R3_PROFILE=1` | #91 车流窗口。每档取 1,176 个计时帧，后者另记模拟、绘制、姿态、更新和呈现分项。对照时两边保持相同日志选项 |
+| `WI_R2_TRAFFIC=1200`、可加 `WI_R3_PROFILE=1` | #91 与 #92 车流窗口。每档取 1,176 个计时帧，后者另记模拟、绘制、姿态、更新和呈现分项。对照时两边保持相同日志选项 |
 
 ## 实机复查
 
@@ -106,4 +106,8 @@ python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELI
 ./tools/r1a/Review-Sites.ps1 -GameDirectory "$env:WI_GAME" -OutputDirectory "$env:RELIGHT_OUT/film" -Cases Film -MeasureMemory
 ```
 
-`Review-R1B.ps1 -R1C` 是建造厂专项入口。历史汇总工具 `audit_r1c_load.py` 的 `--specimen` 只接受 T71 和 T01，不能据此判断 T04。复查 T04 用 [四栋入口](../tools/r1a/Review-Sites.ps1)及上表的对应检查项。独立游戏的 `assets/r1b` 中应有 `yard.r1a`、`Generator-T04.r1a`、`Barracks-T04.r1a`、`WarFactory-T04.r1a` 和 `views`，并核对运行日志。普通车队、建造厂错峰、四种建筑同场要分别记录。提交前核对暂存列表，仅发布通用代码、合成反例和公开结论。本机配置、完整检查记录、原始文件、转换包、截图、存档与录像需独立保管。
+[建造厂专项](../tools/r1a/Review-R1B.ps1)使用 `-R1C`，[四栋检查](../tools/r1a/Review-Sites.ps1)按建造厂摘要选择同批三个文件。两者均识别 T06。历史工具 `audit_r1c_load.py` 的 `--specimen` 只接受 T71 和 T01。
+
+**T06 整包核对**　独立游戏的 `assets/r1b` 下应有 `yard.r1a`、`Generator-T06.r1a`、`Barracks-T06.r1a`、`WarFactory-T06.r1a` 及 `views/catalog.txt` 和 44 个视图。保留游戏根目录的 `r1c-sites.flag`。使用 `--r1c-sites-gpu` 和 `--r1c-sites-software` 时核对四个实际版本与 `48 views ready`。单独检查缺目录、旧目录清单、改名旧库及最后一份损坏。复查 T04 时使用整套旧库与旧清单。
+
+普通车队、建造厂错峰、四种建筑同场分别记录。提交前核对暂存列表，仅发布通用代码、合成反例和公开结论。本机配置、完整检查记录、原始文件、转换包、截图、存档与录像需独立保管。
