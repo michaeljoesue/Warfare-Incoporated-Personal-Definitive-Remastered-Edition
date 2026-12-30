@@ -80,6 +80,8 @@ python -B tools/r1a/variants.py "$env:ACME_STRUCTURES" "$env:R0_LOCK" "$env:RELI
 
 <a id="r3-controls"></a>
 
+<a id="r5-controls"></a>
+
 ## R5 既有素材复验
 
 只对本次启动设置环境变量。每次换一个空工作目录，运行库仍从程序目录读取。正式计时关掉分段诊断和录制，硬件、倍率、显示缩放和负载一起记。核对 [#95 记录](t07-r1d-residuals.md#r5-95)。
