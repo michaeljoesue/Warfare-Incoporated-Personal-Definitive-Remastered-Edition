@@ -95,6 +95,7 @@ struct Art {
     struct Region {
         std::shared_ptr<SDL_Texture> texture;
         SDL_FRect src{};
+        std::shared_ptr<const std::vector<SDL_Color>> native{};
         explicit operator bool() const { return bool(texture); }
     };
     struct Layer {

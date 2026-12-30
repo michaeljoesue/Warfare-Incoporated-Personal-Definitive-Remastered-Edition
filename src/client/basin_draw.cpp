@@ -948,11 +948,30 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     pass("bodies");
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
-    if (world.effects.empty() && departures.empty()) lighting.paint(r,*this,skyNow);
-    else lighting.paint(r,*this,skyNow,[&]{
-        for (int j:departures) painted[j]=drawBody(c,*this,*order[j].second);
-        if (!world.effects.empty()) effects(c,*this,Pass::lit);
+    const bool lit=std::any_of(world.effects.begin(),world.effects.end(),[&](const auto& e) {
+        return e.start<=world.ticks && e.damage<built && e.damage!=wounded;
     });
+    if (!lit && departures.empty()) lighting.paint(r,*this,skyNow);
+    else {
+        // READY and other signal boxes belong to the later HUD pass.
+        // A lone depth-tested recruit needs no full-map alpha copy. Use
+        // a generous guard outside the 44-unit door clip on every side.
+        SDL_Rect crossing{};
+        if (!lit && !lighting7.gpu()) for (int j:departures) {
+            const auto p=point(*order[j].second);
+            const SDL_Rect box{int(p.x)-96,int(p.y)-96,193,193};
+            if (!crossing.w) crossing=box;
+            else {
+                SDL_Rect both{};
+                wi::ui::require(SDL_GetRectUnion(&crossing,&box,&both));
+                crossing=both;
+            }
+        }
+        lighting.paint(r,*this,skyNow,[&]{
+            for (int j:departures) painted[j]=drawBody(c,*this,*order[j].second);
+            if (lit) effects(c,*this,Pass::lit);
+        },crossing);
+    }
     pass("sky");
     lighting7.spill(r,*this);
     lighting7.sparks(r,*this);

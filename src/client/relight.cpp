@@ -709,6 +709,7 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
     auto& drifts=scene->drifts;
     tread.clear();drifts.clear();
     const bool batch=scene->pipeline->pass!=nullptr;
+    const bool nativeLines=direct && direct->scale==1;
     auto flush=[&] {
         if (!tread.empty()) wi::ui::require(SDL_RenderGeometry(r,nullptr,tread.data(),int(tread.size()),nullptr,0));
         if (direct && !direct->stamps.empty()) {
@@ -729,11 +730,14 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
             if (!options.on(R2::Crater)) continue;
             flush();
             puff(r,scene->soft,base,m.x,m.y,16,{15,11,8,255},.88f*f,.76f);
+            if (nativeLines) wi::ui::require(SDL_FlushRenderer(r));
         } else {
-            if (!batch) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
+            if (!batch && !nativeLines) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
             if (options.on(R2::Tracks)) for (float d:{-5.f,5.f}) {
                 const float u=x+d*m.dy,t=y-d*m.dx;
-                if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
+                if (nativeLines) direct->track(int(u-4*m.dx),int(t-4*m.dy),int(u+4*m.dx),int(t+4*m.dy),
+                                               {color.r,color.g,color.b,Uint8(84*f)});
+                else if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
                 else {
                     // Keep the two wheel paths at native width. Paint
                     // airborne dust over the tread, retaining crater order.

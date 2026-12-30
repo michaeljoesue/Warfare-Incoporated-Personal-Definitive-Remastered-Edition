@@ -2,6 +2,7 @@
 #include "daylight.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <vector>
 #ifdef _MSC_VER
 #include <execution>
@@ -36,6 +37,14 @@ struct SoftwareField {
         paint([&](int start,int end) {
             std::array<Uint8,8192> coverage;
             for (int y=start;y<end;++y) {
+                if (regions.empty()) {
+                    auto* row=rowAt(y)+clip.x;
+                    for (int x=0;x<clip.w;++x) {
+                        const auto src=row[x];
+                        row[x]=red[(src>>16)&255]|green[(src>>8)&255]|blue[src&255];
+                    }
+                    continue;
+                }
                 std::fill_n(coverage.begin(),clip.w,Uint8(0));
                 for (const auto& region:regions) {
                     const auto& d=region.rect;
@@ -156,6 +165,49 @@ struct SoftwareField {
             }
         });
         return true;
+    }
+    // At native size opaque vehicle pixels overwrite the previous
+    // surface. Match the software base + additive pass without a second
+    // SDL copy. Body, barrel and clip still follow the ordinary draw order.
+    void vehicle(SDL_FRect box,const SDL_Color* data,const std::array<float,3>& lights) const {
+        int mod[3]{},extra[3]{};
+        for (int i=0;i<3;++i) {
+            mod[i]=int(255*std::clamp(lights[i],0.f,1.f));
+            extra[i]=int(255*std::clamp(lights[i]-1.f,0.f,1.f));
+        }
+        const int x0=int(box.x),y0=int(box.y),w=int(box.w),h=int(box.h);
+        const int left=std::max(clip.x,x0),right=std::min(clip.x+clip.w,x0+w);
+        if (left>=right) return;
+        for (int y=std::max(clip.y,y0);y<std::min(clip.y+clip.h,y0+h);++y) {
+            const auto* src=data+(y-y0)*w;
+            auto* dst=rowAt(y);
+            for (int x=left;x<right;++x) {
+                const auto& p=src[x-x0];
+                if (!p.a) continue;
+                auto tint=[&](int c,int i) {
+                    return Uint32(std::min(255,c*mod[i]/255+c*extra[i]/255));
+                };
+                dst[x]=(tint(p.r,0)<<16)|(tint(p.g,1)<<8)|tint(p.b,2);
+            }
+        }
+    }
+    // Map-space tracks are short, constant-width lines. Rasterize only
+    // at 1:1, preserving the current clip, alpha and deposition order.
+    void track(int x,int y,int x1,int y1,SDL_Color tint) const {
+        if (!SDL_GetRectAndLineIntersection(&clip,&x,&y,&x1,&y1)) return;
+        const int dx=std::abs(x1-x),dy=-std::abs(y1-y);
+        const int sx=x<x1?1:-1,sy=y<y1?1:-1;
+        int error=dx+dy;
+        const int k=255-tint.a;
+        const Uint32 color=(Uint32(tint.r*tint.a/255)<<16)|(Uint32(tint.g*tint.a/255)<<8)|Uint32(tint.b*tint.a/255);
+        for (;;) {
+            auto& dst=rowAt(y)[x];
+            dst=color+(((((dst>>16)&255)*k)/255)<<16)+(((((dst>>8)&255)*k)/255)<<8)+((dst&255)*k)/255;
+            if (x==x1 && y==y1) break;
+            const int twice=2*error;
+            if (twice>=dy) {error+=dy;x+=sx;}
+            if (twice<=dx) {error+=dx;y+=sy;}
+        }
     }
     // The light and dust masks are monochrome. Retain stamp order per
     // row and modulate only once, with the same clipped radius as SDL.

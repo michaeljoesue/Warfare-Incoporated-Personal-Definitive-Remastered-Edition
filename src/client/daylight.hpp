@@ -42,7 +42,7 @@ constexpr float lampLevel(float darkness) {
 struct Lighting {
     struct Buffer;
     std::shared_ptr<Buffer> buffer;
-    void paint(SDL_Renderer*,const View&,Atmosphere,const std::function<void()>& foreground={});
+    void paint(SDL_Renderer*,const View&,Atmosphere,const std::function<void()>& foreground={},SDL_Rect crossing={});
 };
 // Independent tracks follow simulation age, including the interpolated fraction.
 // The door pulse is six samples at 30 Hz, followed by four eight-frame gaps.
