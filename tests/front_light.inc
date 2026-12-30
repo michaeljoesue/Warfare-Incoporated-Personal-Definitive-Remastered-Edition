@@ -1250,7 +1250,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             }
             snapshot("film/"+std::to_string(n));
         }
-    } else if (gpu) for (int z:{100,150,200}) {
+    } else if (gpu || SDL_getenv("WI_SITES_TIMING")) for (int z:{100,150,200}) {
         struct Cost { int index;double total,draw; lens::Relight::Counts sample; };
         std::vector<Cost> profile;
         profile.reserve(144);

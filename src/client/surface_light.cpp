@@ -621,7 +621,7 @@ void Materials::scan(const fs::path& base) {
         }
     }
 }
-Materials::Frame Materials::assembly(int kind,int state,int facing,int tier,bool sale,float height) {
+Materials::Frame Materials::assembly(int kind,int state,int facing,int tier,bool sale,float builtFraction) {
     if (kind<hrc || kind>=count || !mounted[kind] || state<0 || state>1 ||
         (kind==vts && facing<0)) return {};
     const std::string dir=std::string(slotName(kind))+"/"+
@@ -660,7 +660,7 @@ Materials::Frame Materials::assembly(int kind,int state,int facing,int tier,bool
     const bool separate=sale && clip.sale;
     int& samples=separate?clip.sale:clip.frames;
     if (!samples) return {};
-    const float t=unit(separate?1.f-height:height);
+    const float t=unit(separate?1.f-builtFraction:builtFraction);
     const int sample=std::min(samples-1,int(t*samples));
     auto layer=get(kind,state,(separate?"sell-":"build-")+std::to_string(sample),tier,facing);
     if (!layer || !layer->parts.empty()) {

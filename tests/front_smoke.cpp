@@ -2576,21 +2576,44 @@ void smoke(SDL_Renderer* r) {
     check(bool(previewWindow),"test window");
     f.window=previewWindow.get();
     // Every row of the display page takes effect at once.
-    int width=0,height=0;
-    SDL_Rect room{};
-    check(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&room),"display bounds");
+    // Read the monitor independently of Front::desk. Hidden windows use
+    // the real desktop scale too. Window units need not be device pixels.
+    auto available=[&] {
+        SDL_Rect bounds{};
+        const auto display=SDL_GetDisplayForWindow(f.window);
+        check(display && SDL_GetDisplayUsableBounds(display,&bounds),"display bounds");
+        const float density=SDL_GetWindowPixelDensity(f.window);
+        const float scale=SDL_GetWindowDisplayScale(f.window);
+        check(density>0 && scale>0,"display scale");
+        const float grow=std::max(1.f,scale/density);
+        return Desk{grow,bounds.w,bounds.h-int(32*grow)};
+    };
     auto shaped=[&](int mode) {
-        return SDL_SyncWindow(f.window) && SDL_GetWindowSize(f.window,&width,&height) &&
-            width==std::min(sizes[mode][0],room.w) && height==std::min(sizes[mode][1],room.h-32);
+        int width=0,height=0,pw=0,ph=0;
+        if (!SDL_SyncWindow(f.window) || !SDL_GetWindowSize(f.window,&width,&height) ||
+            !SDL_GetWindowSizeInPixels(f.window,&pw,&ph)) return false;
+        const auto d=available();
+        const int x=std::min(int(sizes[mode][0]*d.grow),d.w);
+        const int y=std::min(int(sizes[mode][1]*d.grow),d.h);
+        std::printf("DISPLAY driver=%s mode=%d scale=%.2f request=%dx%d actual=%dx%d pixels=%dx%d\n",
+                    SDL_GetCurrentVideoDriver(),mode,d.grow,x,y,width,height,pw,ph);
+        return !(SDL_GetWindowFlags(f.window)&SDL_WINDOW_FULLSCREEN) &&
+               width==x && height==y && pw>0 && ph>0;
     };
     f.prefs.video=3; check(f.showWindow() && shaped(3),"window size");
     choose(f,0); SDL_SyncWindow(f.window);
     check(Front(root).prefs.full && (SDL_GetWindowFlags(f.window)&SDL_WINDOW_FULLSCREEN),"full screen");
     choose(f,0);
     check(!Front(root).prefs.full && shaped(3),"back to the same window");
-    // The test screen has room for the smallest only.
-    choose(f,0); choose(f,1);
-    check(!f.prefs.full && Front(root).prefs.video==0 && shaped(0),"a window size leaves full screen");
+    choose(f,0);
+    const auto desktopRoom=available();
+    const int expectedMode=sizes[4][0]*desktopRoom.grow<=desktopRoom.w &&
+                           sizes[4][1]*desktopRoom.grow<=desktopRoom.h?4:0;
+    choose(f,1);
+    check(!f.prefs.full && Front(root).prefs.video==expectedMode && shaped(expectedMode),"a window size leaves full screen");
+    check(nextSize(3,{1,1024,736})==0 && nextSize(3,{1.5f,3840,2040})==4 &&
+          nextSize(3,{1.5f,3840,1499})==0 && nextSize(3,{1.5f,2399,2040})==0,
+          "window cycle checks scaled width and height");
     auto largest=[](Desk d) { int mode=0; while (const int n=nextSize(mode,d)) mode=n; return windowSize(mode,d); };
     using Size=std::array<int,2>;
     check(largest({1,1920,1000})==Size{1600,1000} && largest({1,2560,1360})==Size{1920,1080},"HD and QHD screens");

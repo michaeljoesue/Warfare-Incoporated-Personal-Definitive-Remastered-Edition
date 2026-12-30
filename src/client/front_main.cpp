@@ -31,6 +31,9 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
     const auto pipeline=basin::ui::Pipeline::acquire(r.get());
     const auto compiled=SDL_GetTicksNS();
     if (assets.valid()) {
+        // This CPU-only, immutable swatch is shared by all grass maps.
+        // Build it while the separate structure reader is still running.
+        basin::ui::Terrain::prime(basin::ui::Biome::grass,0);
         assets.get();
         const auto title=std::string("WI  /  Copper Crossing    ")+
             (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+

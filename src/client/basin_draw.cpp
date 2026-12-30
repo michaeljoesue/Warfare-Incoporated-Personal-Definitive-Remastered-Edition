@@ -2,6 +2,7 @@
 #include "canvas.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 namespace wi::basin::ui {
 namespace {
 using wi::ui::Canvas;
@@ -847,7 +848,20 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         replayOverlay(r);
         return;
     }
+    // The diagnostic run drains each pass. Benchmark runs must leave this
+    // off so that SDL can keep its normal command batching.
+    const bool trace=SDL_getenv("WI_PROFILE_PASSES")!=nullptr;
+    Uint64 previousPass=trace?SDL_GetTicksNS():0;
+    auto pass=[&](const char* name) {
+        if (!trace) return;
+        wi::ui::require(SDL_FlushRenderer(r));
+        const auto now=SDL_GetTicksNS();
+        std::printf(" %s=%.3f",name,(now-previousPass)/1e6);
+        previousPass=SDL_GetTicksNS();
+    };
+    if (trace) std::printf("PASSES tick=%d actors=%zu",world.ticks,world.all.size());
     if (showArt) art.load(r);
+    pass("art");
     Canvas c(r,screen.density);
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
@@ -863,10 +877,14 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
     lighting7.begin(r,*this,solarFrame);
+    pass("begin");
     const auto shroud=terrain(c,*this);
+    pass("terrain");
     lighting7.ground(r,*this);
+    pass("ground");
     scars(c,*this);
     effects(c,*this,Pass::ground);
+    pass("scars");
     // Whatever stands further south covers what is behind it.
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
@@ -912,6 +930,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         painted[i]=drawBody(c,*this,*order[i].second,cross);
         if (!rendered) cross();
     }
+    pass("bodies");
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
     if (world.effects.empty() && departures.empty()) lighting.paint(r,*this,skyNow);
@@ -919,11 +938,13 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         for (int j:departures) painted[j]=drawBody(c,*this,*order[j].second);
         if (!world.effects.empty()) effects(c,*this,Pass::lit);
     });
+    pass("sky");
     lighting7.spill(r,*this);
     lighting7.sparks(r,*this);
     effects(c,*this,Pass::signals);
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
+    pass("fx");
     const int hovered=pick(x,y);
     for (std::size_t i=0;i<order.size();++i) {
         const auto& actor=*order[i].second;
@@ -958,6 +979,8 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
     control(c,*this,a);
+    pass("ui");
+    if (trace) std::printf("\n");
     if (Relight::yardB) {
         const auto counts=lighting7.counts();
         const int yards=counts.studyYards;

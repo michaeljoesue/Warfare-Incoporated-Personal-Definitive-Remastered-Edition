@@ -174,7 +174,8 @@ void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::funct
     // With no material cutouts or foreground, each layer is a constant.
     // Submit the same multiply and add inside the map clip, avoiding two
     // full-screen target switches and two intermediate texture samples.
-    if (v.art.nightMasks.empty() && !foreground && v.lighting7.gpu() && !SDL_getenv("WI_MASK_PASS")) {
+    if (v.art.nightMasks.empty() && !foreground && !SDL_getenv("WI_MASK_PASS") &&
+        (v.lighting7.gpu() || !SDL_strcmp(SDL_GetRendererName(r),"software"))) {
         SDL_BlendMode previous{};
         Uint8 red,green,blue,alpha;
         require(SDL_GetRenderDrawBlendMode(r,&previous));
