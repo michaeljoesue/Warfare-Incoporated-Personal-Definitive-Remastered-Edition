@@ -1,5 +1,6 @@
 #include "hd_library.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -191,7 +192,7 @@ int HdLibrary::length(int code) const {
     const auto it=strips.find(code);
     return it==strips.end()?0:int(it->second.pictures[0].size());
 }
-SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon) {
+SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon,bool vehicle) {
     // Window pixels per logical pixel. A resize remakes what is on screen.
     SDL_FRect view{};
     int lw=0,lh=0;
@@ -225,6 +226,30 @@ SDL_Texture* HdLibrary::prepare(SDL_Renderer* r,Picture& p,int livery,bool icon)
     if (!ready || !SDL_UpdateTexture(ready.get(),nullptr,image.data(),tw*4) ||
         !SDL_SetTextureBlendMode(ready.get(),SDL_BLENDMODE_BLEND_PREMULTIPLIED) ||
         !SDL_SetTextureScaleMode(ready.get(),SDL_SCALEMODE_LINEAR)) return nullptr;
+    if (vehicle && !icon) {
+        auto& cache=p.native[livery];
+        cache.clear();
+        const int dx=int(w/p.scale),dy=int(h/p.scale);
+        if (zoom==1 && dx>0 && dy>0 && dx<=64 && dy<=64 &&
+            !SDL_strcmp(SDL_GetRendererName(r),"software")) {
+            // SDL truncates the destination bounds after the HD area
+            // filter. Cache its final linear sample grid once, before
+            // lighting. A shot or moving lamp still changes every pixel.
+            if (dx==tw && dy==th) {
+                cache.resize(dx*dy);
+                std::memcpy(cache.data(),image.data(),cache.size()*sizeof(SDL_Color));
+            } else {
+                using Surface=std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>;
+                Surface raw(SDL_CreateSurfaceFrom(tw,th,SDL_PIXELFORMAT_RGBA32,image.data(),4*tw),SDL_DestroySurface);
+                Surface fit(raw?SDL_ScaleSurface(raw.get(),dx,dy,SDL_SCALEMODE_LINEAR):nullptr,SDL_DestroySurface);
+                if (fit && fit->format==SDL_PIXELFORMAT_RGBA32 && !SDL_MUSTLOCK(fit.get())) {
+                    cache.resize(dx*dy);
+                    for (int y=0;y<dy;++y)
+                        std::memcpy(cache.data()+y*dx,static_cast<const Uint8*>(fit->pixels)+fit->pitch*y,dx*4);
+                }
+            }
+        }
+    }
     slot=std::move(ready);
     return slot.get();
 }
@@ -243,13 +268,21 @@ bool HdLibrary::draw(SDL_Renderer* r,int code,float frame,int count,float clock,
     else if (n==count || count<1) i=int(frame);
     else i=int(frame*n/count);
     auto& p=*list[std::clamp(i,0,n-1)];
-    auto* texture=prepare(r,p,livery,fitW>0);
+    const bool vehicle=mobileVehicle(code/64);
+    auto* texture=prepare(r,p,livery,fitW>0,vehicle);
     if (!texture) return false;
     int w=0,h=0; qoiSize(p.image,w,h);
     SDL_FRect dst{x+p.x,y+p.y,w/p.scale,h/p.scale};
     if (fitW>0) {
         const float k=std::min(fitW/dst.w,fitH/dst.h);
         dst={x-dst.w*k*.5f,y-dst.h*k*.5f,dst.w*k,dst.h*k};
+    }
+    if (vehicle && !glow && fitW<=0 && buildFade==1 && !p.native[livery].empty() &&
+        p.native[livery].size()==std::size_t(int(dst.w)*int(dst.h))) {
+        if (VehicleBatch::draw(r,dst,p.native[livery].data())) {
+            ++nativeDraws;
+            return true;
+        }
     }
     glowing(r,texture,dst,glow);
     return true;

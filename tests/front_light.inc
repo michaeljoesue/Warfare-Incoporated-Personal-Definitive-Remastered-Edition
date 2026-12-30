@@ -405,17 +405,26 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     {
         lens::Materials clips;
         clips.scan(assets);
-        auto start=clips.assembly(b::hq,0,1,0,false,0.f);
-        auto end=clips.assembly(b::hq,0,1,2,false,1.f);
-        check(start && end && start!=end && clips.assembly(b::hq,0,1,0,true,1.f)==end &&
-              clips.assembly(b::hq,0,1,0,true,.01f)==start,"R5 reverse at the same height");
-        const auto damaged=clips.assembly(b::generator,1,2,0,true,1.f);
-        check(damaged && damaged->name.ends_with("/sell-0-0.wi7") &&
-              !clips.assembly(b::generator,0,2,0,true,1.f) &&
-              !clips.assembly(b::generator,1,2,0,false,1.f) &&
-              !clips.assembly(b::generator,1,3,0,true,1.f),"R5 damage, direction and sale isolation");
-        check(!clips.assembly(b::hrc,0,3,0,false,.7f) && clips.errors==1 &&
-              !clips.assembly(b::hrc,0,3,0,false,.3f) && clips.errors==1,"R5 incomplete clip rejected once");
+        auto start=clips.assembly(b::hq,1,0,false,0.f);
+        auto end=clips.assembly(b::hq,1,2,false,1.f);
+        check(start && end && start!=end && clips.assembly(b::hq,1,0,true,1.f)==end &&
+              clips.assembly(b::hq,1,0,true,.01f)==start,"R5 reverse at the same height");
+        check(!clips.assembly(b::generator,2,0,true,1.f),"ignore a damaged-only sale track");
+        check(!clips.assembly(b::hrc,3,0,false,.7f) && clips.errors==1 &&
+              !clips.assembly(b::hrc,3,0,false,.3f) && clips.errors==1,"R5 incomplete clip rejected once");
+    }
+    const auto normalRear=rear.parent_path()/"normal";
+    packed(normalRear/"idle-0.wi7",2,20,0,"");
+    packed(normalRear/"sell-0-0.wi7",2,100,0,"");
+    packed(normalRear/"sell-1-0.wi7",2,90,0,"");
+    timeline(normalRear,"WI-R5 0 2");
+    {
+        lens::Materials clips;
+        clips.scan(assets);
+        const auto salePose=clips.assembly(b::generator,2,0,true,1.f);
+        check(salePose && salePose->name.ends_with("normal/sell-0-0.wi7") &&
+              !clips.assembly(b::generator,2,0,false,1.f) &&
+              !clips.assembly(b::generator,3,0,true,1.f),"normal sale only, same direction");
     }
     w.fog=0;w.light={1,0};w.team[0].credits=0;
     const int id=w.spawn(0,b::hq,b::cell(3,3),1);
@@ -462,13 +471,16 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
         w.ticks=35; f.draw(r);
         const auto high=swatch(crane,0);
         check(high>low,"R5 two distinct poses reach the window");
+        crane.hp=1;
+        f.draw(r);
+        check(swatch(crane,0)==high,"R5 damage cannot switch the rising clip");
         crane.transition=-1; w.ticks=10; f.draw(r);
         check(swatch(crane,0)==high,"R5 sale starts near the operating pose");
         w.ticks=40; f.draw(r);
         check(swatch(crane,0)==low,"R5 sale retracts to the base");
-        crane.transition=0; w.ticks=0; f.draw(r);
+        crane.hp=crane.def().hp; crane.transition=0; w.ticks=0; f.draw(r);
         check(fx.counts().assemblyPoses==0 && w==*snapshot,"R5 returns to the live material");
-        std::printf("R5 material=ok reverse=ok damaged=ok fallback=ok\n");
+        std::printf("R5 material=ok reverse=ok sale=normal-only damaged-track=ignored fallback=ok\n");
     }
     // Paid tick 80 selects working pose 192. A loss of income suppresses
     // the arc, but particles already airborne finish their short trajectory.
@@ -588,11 +600,19 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     // just as combat does. Otherwise every ruined building turns to zero.
     v.tab=3;v.choose(lens::damage);
     const int site=crane.pos;
-    crane.hp=1;v.apply(site);v.clearTool();v.tab=0;
+    crane.hp=51;
+    check(w.sell(id),"sandbox sale starts");
+    v.rules=b::Rules::structures;
+    v.apply(site);
+    check(crane.hp==51,"legacy damage brush ignores seller");
+    v.rules=b::currentRules;
+    v.apply(site);
+    check(crane.hp==1 && crane.selling() && !crane.damagedAppearance(),"damage brush reaches seller");
+    v.apply(site);v.clearTool();v.tab=0;
     check(!w.at(site) && !w.effects.empty() && w.effects.back().damage==b::destroyed &&
           w.effects.back().facing==1,"sandbox wreck orientation");
     for (const auto& path:created) fs::remove(path);
-    for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear})
+    for (const auto& folder:{yard/"parts/fans",yard/"parts/arm",door/"parts/lintel",rear,normalRear})
         for (auto dir=folder;dir!=assets/"relight" && fs::is_empty(dir);dir=dir.parent_path()) fs::remove(dir);
     std::printf("T07.1 WI7B packed=ok WI7R=ok mechanical=ok foreground=ok rear=ok\n");
     // Only the four known fixture files remain.
@@ -604,15 +624,127 @@ static void materialCheck(SDL_Renderer* r,const std::filesystem::path& root,bool
     fs::remove(assets/"relight");fs::remove(assets);
     std::printf("T07 swatches driver=%s dxil=%d accepted=2 rejected=2 day=%u night=%u\n",SDL_GetRendererName(r),int(gpu),day,dark);
 }
+
+// Exercise the same menu, placement, money, production and recording paths
+// as a new match. No free placements, edits to the map or injected credits.
+// This is a continuous one-frame-per-tick run, not a 60 Hz frame benchmark.
+static void reviewBattle(SDL_Renderer* r,const std::filesystem::path& root,int map,int ticks,std::unique_ptr<FieldResources>& prepared) {
+    namespace b=wi::basin;
+    Front game(root);
+    game.prepared=std::move(prepared);
+    game.fit(r); game.fixedSeed=7;
+    choose(game,0); choose(game,0); choose(game,1+map); choose(game,0);
+    check(game.page==Page::field && game.field && game.field->match.setup.map==map,"review lobby");
+    auto& v=*game.field;
+    auto& w=v.world;
+    const auto activeCount=[&] {
+        return int(std::count_if(w.all.begin(),w.all.end(),[](const auto& a){return a.alive();}));
+    };
+    check(!v.match.free() && activeCount()==w.sides(),"review single bases");
+    for (int side=0;side<w.sides();++side) check(w.first(side,b::hq)!=0,"missing starting base");
+    const auto tab=[&](int i) {click(game,1100.f+86*i,103);};
+    const auto item=[&](int i) {click(game,1135.f+172*(i%2),158.f+58*(i/2));};
+    const int home=w.get(w.first(0,b::hq))->pos;
+    const auto place=[&](int kind,int slot) {
+        const int facing=b::rotatable(kind)?0:-1;
+        int best=-1,score=100000;
+        for (int p=0;p<b::tiles;++p) {
+            const int dx=b::col(p)-b::col(home),dy=b::row(p)-b::row(home);
+            const int d=dx*dx+dy*dy;
+            if (d>144 || d>=score || !w.near(0,p,kind,facing) || !w.fits(kind,p,0,facing)) continue;
+            const auto point=v.toScreen({v.px(p)+16.f,v.py(p)+16.f});
+            if (v.locate(point.x,point.y)==p) {best=p;score=d;}
+        }
+        if (best<0) return;
+        tab(0);item(slot);
+        const auto point=v.toScreen({v.px(best)+16.f,v.py(best)+16.f});
+        check(v.tool==kind,"battle select plan");
+        click(game,point.x,point.y);
+        check(w.at(best) && !w.finished(0),"battle place");
+    };
+    // Keep the camera on the natural route to the processor and exits.
+    const int kinds[]{b::generator,b::processor,b::hrc,b::vts,b::generator};
+    const int slots[]{0,1,2,3,0};
+    int longest=0,blocked=0,observed=0,peak=0,frames=0,orders=0,skirmishes=0;
+    std::vector<double> framesMs;
+    key(game,SDLK_SPACE);
+    const auto began=SDL_GetTicksNS();
+    while (w.ticks<ticks && !w.result) {
+        const int now=w.ticks;
+        if (now%10==0) {
+            const int i=w.team[0].builtCount;
+            if (i<int(std::size(kinds)) && w.first(0,b::hq)) {
+                if (w.finished(0)) place(kinds[i],slots[i]);
+                else if (!w.building(0) && !w.requirement(0,kinds[i])) {tab(0);item(slots[i]);}
+            }
+            if (i>=4 && now%100==0 && w.team[0].credits>600 && orders<60) {
+                const bool car=orders%3==1 && w.first(0,b::vts);
+                if (const auto* factory=w.get(w.first(0,car?b::vts:b::hrc));factory && factory->n<2) {
+                    tab(1);item(car?3:0);++orders;
+                }
+            }
+        }
+        const auto start=SDL_GetTicksNS();
+        game.tick(24);
+        check(w.ticks==now+1,"battle clock");
+        game.draw(r);
+        check(b::ui::YardSample::present(r) && !v.lighting7.rejected(),"battle present");
+        framesMs.push_back((SDL_GetTicksNS()-start)/1e6);
+        ++frames;
+        peak=std::max(peak,activeCount());
+        for (const auto& a:w.all) if (a.alive()) {
+            if (a.exitFrom>=0) ++observed;
+            if (a.exitBlocked()) ++blocked;
+            if (b::portable(a.kind)) longest=std::max(longest,a.wait);
+        }
+        if (!w.effects.empty()) ++skirmishes;
+        if (w.ticks==750 || w.ticks%3000==0) {
+            check(w.safe() && game.save(0),"battle snapshot");
+            Front restore(root);
+            check(restore.load(0,false) && restore.field->match==v.match,"battle restore");
+            std::printf("BATTLE CHECK map=%d tick=%d buildings=%d trained=%d delivered=%d actors=%d\n",
+                map,w.ticks,w.team[0].builtCount,w.team[0].trained,w.team[0].delivered,activeCount());
+        }
+    }
+    const auto elapsed=SDL_GetTicksNS()-began;
+    check(w.safe() && frames==w.ticks && frames>=750 && v.beginReplay(),"battle end");
+    for (int at:{w.ticks-1,w.ticks/3}) {
+        v.jumpTo(at);
+        while (v.seekGoal>=0) v.pumpSeek();
+        check(v.playback && v.playback->world.ticks==at,"battle rewind");
+    }
+    while (v.playback) v.replayTick();
+    check(v.replayOk,"battle replay mismatch");
+    const auto peakFrame=std::max_element(framesMs.begin(),framesMs.end());
+    std::printf("BATTLE COLD map=%d first=%.3f slowestTick=%d over33=%d\n",map,framesMs.front(),
+        int(peakFrame-framesMs.begin())+1,int(std::count_if(framesMs.begin(),framesMs.end(),[](double ms){return ms>100./3;})));
+    std::sort(framesMs.begin(),framesMs.end());
+    const auto& team=w.team[0];
+    std::printf("BATTLE RUN map=%d frames=%d seconds=%.3f result=%d built=%d trained=%d delivered=%d kills=%d lost=%d peak=%d exitTicks=%d blockedTicks=%d wait=%d fxFrames=%d p95=%.3f p99=%.3f max=%.3f replay=ok\n",
+        map,frames,elapsed/1e9,w.result,team.builtCount,team.trained,team.delivered,team.kills,team.lost,peak,observed,blocked,longest,skirmishes,
+        framesMs[(frames*95-1)/100],framesMs[(frames*99-1)/100],framesMs.back());
+    check(team.builtCount>=3 && team.delivered>0 && team.trained>0 && observed>0,"battle economy or dispatch");
+    game.leave();
+    prepared=std::move(game.prepared);
+}
+
 // The real Sandbox and production queues, with a separate output folder
 // per run. Capture and timing are intentionally disjoint.
-void reviewStations(SDL_Renderer* r,bool gpu) {
+void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> prepared) {
     namespace b=wi::basin;
     namespace lens=wi::basin::ui;
     const auto dir=std::filesystem::path("Stations-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(dir),"station folder");
     SDL_SetRenderVSync(r,0);
-    Front f(dir);choose(f,0);choose(f,3);
+    if (const auto* request=SDL_getenv("WI_R5_BATTLE")) {
+        for (int map=0;map<b::fields;++map) {
+            const auto folder=dir/("battle-"+std::to_string(map));
+            check(std::filesystem::create_directory(folder),"battle folder");
+            reviewBattle(r,folder,map,std::clamp(SDL_atoi(request),3000,90000),prepared);
+        }
+        return;
+    }
+    Front f(dir);f.prepared=std::move(prepared);choose(f,0);choose(f,3);
     auto& v=*f.field;auto& w=v.world;auto& lighting=v.lighting7;
     v.art.load(r);v.reset(2);v.x=1050;v.y=99;w.fog=0;
     const auto camera=[&](int x,int y,float zoom) {
@@ -949,6 +1081,45 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
         check(hit.viewMask[site+1]==(lens::YardSample::expanded()?16:0),"intact reused for damage");
     }
     restore();
+    if (lens::YardSample::expanded()) {
+        // HQ deploys separately. Exercise the three buildable sites, then
+        // sell all four while damaged. Compare actual T06 material indices.
+        for (int facing=0;facing<4;++facing) {
+            restore();
+            const auto suffix="-"+std::to_string(facing);
+            for (int id:{yard,power,bar,works}) {
+                auto& actor=*w.get(id);
+                actor.facing=facing;
+                actor.hp=actor.def().hp/3;
+                if (id!=yard) actor.transition=1;
+            }
+            for (int i=0;i<b::buildUp-1;++i) w.step();
+            const auto rising=snapshot("r5-rise"+suffix);
+            for (int i=0;i<4;++i)
+                check(rising.viewMask[i]==(1<<(facing+(i?0:4))),"rising site borrowed damage material");
+            w.step();
+            const auto builtView=snapshot("r5-complete"+suffix);
+            for (int mask:builtView.viewMask) check(mask==(1<<(4+facing)),"completion did not read HP");
+            for (int id:{yard,power,bar,works}) check(w.sell(id),"damaged sale command");
+            w.step();
+            const auto saleView=snapshot("r5-sale"+suffix);
+            for (int mask:saleView.viewMask) check(mask==(1<<facing),"sale borrowed damage material");
+            check(!saleView.liveSparks && !saleView.damageTails,"damage sources persisted into sale");
+            for (int id:{yard,power,bar,works}) {
+                auto& actor=*w.get(id);
+                actor.hp=1;
+                w.effects.push_back({b::cyclops,1,actor.pos,actor.pos,w.ticks,w.ticks+1,w.ticks+5,id,b::shot});
+            }
+            w.step();
+            check(!w.get(power) && !w.get(yard) && !w.get(bar) && !w.get(works) &&
+                  w.team[1].kills==4 && w.team[0].credits==20000,"four sales interrupted");
+            for (int i=0;i<36;++i) w.step();
+            const auto debris=snapshot("r5-wreck"+suffix);
+            for (int mask:debris.viewMask) check(mask==(1<<(8+facing)),"missing ordinary rotated wreck");
+        }
+        restore();
+        std::printf("R5 views=4 directions=4 rise=intact completed=damaged sale=intact wreck=normal\n");
+    }
     if (lens::YardSample::expanded() && SDL_getenv("WI_R3_MATRIX")) {
         const int actors[]{yard,power,bar,works};
         // Use the actual map damage command. An invalid turn or an old
@@ -1202,6 +1373,11 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             const float top=v.toMap(lens::ox,lens::oy).y;
             const auto text=lens::readyTextY(v.py(actor->pos)+16,y,float(w.ticks-actor->born),top);
             check(text>=top && (text+8<=y-29+.001f || text>=y+19),"vehicle label crossed moving bar");
+            const float bx=v.px(w.get(id)->pos),end=bx+w.get(id)->def().w*32.f;
+            const float left=v.toMap(lens::ox,lens::oy).x,right=v.toMap(lens::ox+v.mapW(),lens::oy).x;
+            const float pad=v.px(actor->pos)+16;
+            const float x=lens::readyTextX(pad,true,bx,end,left,right);
+            check(x>=left && x+40<=right && (x+40<=bx || x>=end),"vehicle label on factory roof");
         };
         checkSignal();
         check(leaving.ambientCrossings==1,"departure was not shaded independently");
@@ -1250,7 +1426,7 @@ void reviewStations(SDL_Renderer* r,bool gpu) {
             }
             snapshot("film/"+std::to_string(n));
         }
-    } else if (gpu) for (int z:{100,150,200}) {
+    } else if (gpu || SDL_getenv("WI_SITES_TIMING")) for (int z:{100,150,200}) {
         struct Cost { int index;double total,draw; lens::Relight::Counts sample; };
         std::vector<Cost> profile;
         profile.reserve(144);
@@ -1729,7 +1905,7 @@ void reviewYard(SDL_Renderer* r,bool gpu) {
             }
             // Separate simultaneous and staggered starts: one build queue per side.
             // Keep simulation outside the timed draw, exactly as above.
-            if (gpu) for (int spacing:{0,7}) for (int count:{2,4}) {
+            if (gpu || SDL_getenv("WI_SITES_TIMING")) for (int spacing:{0,7}) for (int count:{2,4}) {
                 v.reset(2);v.cam={0,0,1.5f};v.subTick=0;w.fog=0;
                 f.prefs.lighting=lens::LightMode::shadows;
                 w.light={0,4,-300};

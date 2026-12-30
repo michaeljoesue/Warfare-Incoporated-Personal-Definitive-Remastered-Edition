@@ -50,6 +50,8 @@ struct Relight {
     LightMode mode=LightMode::dynamic;
     std::deque<TrackMark> marks;
     void advance(const World&);
+    void discardTimeline();
+    void prepare(SDL_Renderer*,const std::filesystem::path& audio);
     void begin(SDL_Renderer*,const View&,const DayLighting&);
     void ground(SDL_Renderer*,const View&) const;
     void sparks(SDL_Renderer*,const View&) const;

@@ -42,7 +42,7 @@ constexpr float lampLevel(float darkness) {
 struct Lighting {
     struct Buffer;
     std::shared_ptr<Buffer> buffer;
-    void paint(SDL_Renderer*,const View&,Atmosphere,const std::function<void()>& foreground={});
+    void paint(SDL_Renderer*,const View&,Atmosphere,const std::function<void()>& foreground={},SDL_Rect crossing={});
 };
 // Independent tracks follow simulation age, including the interpolated fraction.
 // The door pulse is six samples at 30 Hz, followed by four eight-frame gaps.
@@ -58,5 +58,8 @@ struct NightMask {
     std::shared_ptr<SDL_Texture> texture;
     SDL_FRect bounds;
     float opacity=1;
+    // Aliased ownership keeps the source alive for this pass only.
+    std::shared_ptr<const std::vector<SDL_Color>> plane{};
+    int cols=0,rows=0;
 };
 }

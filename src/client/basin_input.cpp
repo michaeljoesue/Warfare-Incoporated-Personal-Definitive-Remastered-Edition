@@ -151,7 +151,7 @@ void View::respond(const Actor& a,const char* what) {
 void View::watch() {
     for (const auto& e:world.effects) if (e.due==world.ticks && (e.damage==shot || e.damage==forced) && e.side!=side) {
         const auto* hit=world.get(world.at(e.dest));
-        if (!hit || hit->transition || hit->side!=side) continue;
+        if (!hit || legacyProtection(*hit,rules) || hit->side!=side) continue;
         // One warning per incident. A quiet spell starts a new one.
         auto& alert=alerts[side];
         const bool fresh=alert.cell<0 || world.ticks-alert.tick>375 || span(alert.cell,e.dest)>12;
@@ -218,8 +218,7 @@ bool View::restore(bool backup) {
     return true;
 }
 void View::recordFromHere() {
-    lighting7.marks.clear();
-    lighting7.scene.reset(); // discard cached positions and dying effects from another timeline
+    lighting7.discardTimeline();
     // A load starts a new timeline. Do not reuse the previous alert cooldown.
     alerts={}; voices.clear();
     tape.clear(); checkpoints.clear(); overflow=replayOk=autoSaved=false;
@@ -392,7 +391,7 @@ void View::apply(int p) {
     }
     if (tool==damage) {
         if (auto* a=world.get(world.at(p))) {
-            if (a->transition) { tell("STRUCTURE PROTECTED"); return; }
+            if (legacyProtection(*a,rules)) return;
             if (a->hp<=50) {
                 // DAMAGE previews a destroyed structure. ERASE stays a clean
                 // map edit. Neither tool awards credit for a combat kill.

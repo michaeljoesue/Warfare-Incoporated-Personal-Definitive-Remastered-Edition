@@ -2,7 +2,7 @@
 
 Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，以 HostileTakeover 的玩法为基础。公开程序可用内置画面运行。私人素材版从程序旁读取本机资源。
 
-**T07 主线已接入 R5 建起和售卖规则，四栋沿用 T06 材质**　[文档目录](docs/README.md) · [开发进度](docs/roadmap.md) · [开发日志](docs/devlog.md) · [四栋建筑评审与待办](docs/t07-r1d-residuals.md) · [分版测试记录](docs/ACME-T07-AUDIT.md)
+**T07 R5 · 规则 9 · [#95](docs/devlog.md#r5-d25) · 四栋 T06**　[文档目录](docs/README.md) · [开发进度](docs/roadmap.md) · [开发日志](docs/devlog.md) · [当前残题](docs/t07-r1d-residuals.md#open) · [分版测试记录](docs/ACME-T07-AUDIT.md)
 
 ## 开始游戏
 
@@ -25,9 +25,9 @@ Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，�
 
 [R2 基线](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已有统一受光与六页画面设置。公开程序使用内置画面。配齐本机运行库后可从 **OPTIONS → DISPLAY → T07** 选择 FOUR，进入四栋建筑模式。仅有初期四份样件的旧包使用 0° 完好态，其他方向、受损和废墟回退。
 
-[R3](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 加入昼夜与四向预览。[#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 已将四栋 T06 的读取与实景光照合入主线。使用配齐本机运行库的评审包，双击 `wi_front.exe`，确认标题含 `T06 T06 T06 T06` 和 `4 directions / 3 states`。局内按 **Ctrl+F8** 对照。[实测步骤](docs/t07-feature-switches.md) · [T06 复验](docs/t07-r3-review.md#pr92) · [R3 六项未结工作](docs/t07-r1d-residuals.md#open) · [素材清单](docs/t07-next-rendering-and-art.md)
+[R3](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/89) 加入昼夜与四向预览。[#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 已将四栋 T06 的读取与实景光照合入主线。使用配齐本机运行库的评审包，双击 `wi_front.exe`，确认标题含 `T06 T06 T06 T06` 和 `4 directions / 3 states`。局内按 **Ctrl+F8** 对照。[实测步骤](docs/t07-feature-switches.md) · [T06 复验](docs/t07-r3-review.md#pr92) · [R3 复测与边界](docs/t07-r1d-residuals.md#r5-95) · [素材清单](docs/t07-next-rendering-and-art.md)
 
-[R5 建起与售卖](docs/devlog.md#r5-94)各持续 4 秒，全程无敌。建起时不能卖，售卖结束后退款并释放占地。当前四栋用成品淡入淡出，正式动作和性能复验见[本轮残题](docs/t07-r1d-residuals.md#r5-94)。
+[R5 建起与售卖](docs/devlog.md#r5-d25)各持续 4 秒，均能受击。两段只用正常动画。建起时禁售，完工按剩余 HP 显示。售卖成功才退款，中途击毁立即坍塌。当前四栋用成品淡入淡出，制作与并发复验见[正式动作待办](docs/t07-r1d-residuals.md#assets)。
 
 ## 开发和打包
 

@@ -68,6 +68,12 @@ bool Front::save(int i) {
     slot=i; return true;
 }
 void Front::enter() {
+    if (prepared) {
+        field->art=std::move(prepared->art);
+        field->ground=std::move(prepared->terrain);
+        field->lighting7.scene=std::move(prepared->lights.scene);
+        prepared.reset();
+    }
     review.options.resetSession();hasReference=false;capture=0;lastFrame=0;frameTimes.clear();
     field->bindings=prefs.key;
     field->biome=field->match.free() || field->match.setup.legacy?biome:basin::ui::Biome(field->match.setup.map);
@@ -78,6 +84,15 @@ void Front::enter() {
 void Front::leave() {
     review.options.resetSession();
     hasReference=false; capture=0; lastFrame=0; frameTimes.clear();
+    if (field && basin::ui::Relight::specialists && field->art.tried &&
+        !field->art.badFiles() && !SDL_getenv("WI_LAZY_FIELD")) {
+        field->lighting7.discardTimeline();
+        field->art.nightMasks.clear();
+        prepared=std::make_unique<FieldResources>();
+        prepared->art=std::move(field->art);
+        prepared->terrain=std::move(field->ground);
+        prepared->lights.scene=std::move(field->lighting7.scene);
+    }
     field.reset();
     page=Page::home; focus=0; stack.clear(); until=0;
 }
@@ -237,6 +252,7 @@ void Front::handleFieldRequest() {
 }
 void Front::event(const SDL_Event& e) {
     if (e.type==SDL_EVENT_QUIT) { running=false; return; }
+    if (e.type==SDL_EVENT_RENDER_DEVICE_RESET) prepared.reset();
     if (e.type==SDL_EVENT_RENDER_DEVICE_RESET && field) {
         field->art=basin::ui::Art{};
         field->lighting={};

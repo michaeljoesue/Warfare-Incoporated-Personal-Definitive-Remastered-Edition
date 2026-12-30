@@ -2,6 +2,7 @@
 #include "wi/match.hpp"
 #include <SDL3/SDL.h>
 #include <memory>
+#include <algorithm>
 #include <vector>
 #include <map>
 #include "hd_library.hpp"
@@ -44,6 +45,20 @@ inline float readyTextY(float pad,float vehicle,float age,float top) {
     const float below=pad+21.f+age*.7f;
     return below>vehicle+21.f?below:vehicle+21.f;
 }
+// At the north edge the vertical fallback points back into the roof.
+// Keep the whole five-character caption outside the near side of the
+// factory whenever that side is on screen. Do not move the release ring.
+inline float readyTextX(float pad,bool below,float bayLeft,float bayRight,float left,float right) {
+    constexpr float text=40.f,margin=5.f;
+    float x=pad-12;
+    if (below && x<bayRight+margin && x+text>bayLeft-margin) {
+        const float west=bayLeft-margin-text,east=bayRight+margin;
+        const bool nearWest=pad<(bayLeft+bayRight)*.5f;
+        if (west>=left && (nearWest || east+text>right)) x=west;
+        else if (east+text<=right) x=east;
+    }
+    return std::clamp(x,left,std::max(left,right-text));
+}
 constexpr int panel=1072,miniX=1081,miniY=448,miniScale=2;
 inline constexpr const char* fieldTabs[]{"BUILD","TRAIN","SPAWN","TOOLS"};
 constexpr int fieldTabCount=int(std::size(fieldTabs)),fieldTabWidth=344/fieldTabCount;
@@ -80,6 +95,7 @@ struct Art {
     struct Region {
         std::shared_ptr<SDL_Texture> texture;
         SDL_FRect src{};
+        std::shared_ptr<const std::vector<SDL_Color>> native{};
         explicit operator bool() const { return bool(texture); }
     };
     struct Layer {

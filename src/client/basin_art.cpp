@@ -1,6 +1,7 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
 #include "sequence.hpp"
+#include "software_field.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -77,7 +78,7 @@ public:
         return true;
     }
 };
-bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,Pages& pages,bool keyed=false) {
+bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,Pages& pages,bool keyed=false,bool vehicle=false) {
     const auto raw=bytes(file,262144);
     if (raw.size()<33) return false;
     const bool bmp=keyed && raw.size()>=54 && raw.starts_with("BM") && file.extension()==".bmp";
@@ -108,6 +109,15 @@ bool texture(SDL_Renderer* r,const fs::path& file,Art::Frame& f,Pages& pages,boo
     });
     auto upload=[&](Art::Region& target) {
         if (SDL_strcmp(SDL_GetRendererName(r),"gpu")==0 && pages.store(s.get(),target)) return true;
+        // Small binary-alpha vehicle strips only. A non-native zoom, an
+        // HD replacement or even one translucent pixel keeps the SDL path.
+        if (vehicle && w<=64 && h<=64 && SDL_strcmp(SDL_GetRendererName(r),"software")==0) {
+            auto native=std::make_shared<std::vector<SDL_Color>>(w*h);
+            for (int y=0;y<h;++y)
+                std::memcpy(native->data()+y*w,static_cast<const Uint8*>(s->pixels)+y*s->pitch,4*w);
+            if (std::none_of(native->begin(),native->end(),[](auto p){return p.a && p.a!=255;}))
+                target.native=std::move(native);
+        }
         target.texture.reset(SDL_CreateTextureFromSurface(r,s.get()),SDL_DestroyTexture);
         return target && SDL_SetTextureBlendMode(target.texture.get(),SDL_BLENDMODE_BLEND) &&
                SDL_SetTextureScaleMode(target.texture.get(),SDL_SCALEMODE_NEAREST);
@@ -250,7 +260,7 @@ void Art::loadFrom(SDL_Renderer* r,const fs::path& dir) {
                         if (right<=f.x || bottom<=f.y) { problem(stem+".txt"); continue; }
                         f.w=right-f.x; f.h=bottom-f.y;
                         const auto frameName=stem+"_"+std::to_string(i)+"_"+std::to_string(j)+".png";
-                        if (texture(r,classic/frameName,f,pages)) ++loaded;
+                        if (texture(r,classic/frameName,f,pages,false,mobileVehicle(k))) ++loaded;
                         else unreadable(classic,frameName);
                     }
                 }
@@ -296,6 +306,7 @@ int Art::length(int k,int strip) const {
     return total;
 }
 static void drawRegion(SDL_Renderer* r,SDL_Texture* texture,const SDL_FRect* src,const SDL_FRect& where,bool glow) {
+    VehicleBatch::flush();
     // Added over itself the picture flares up in its own shape.
     SDL_BlendMode plain=SDL_BLENDMODE_BLEND;
     // The SDL software renderer clamps texture color multipliers to 1.
@@ -370,6 +381,9 @@ bool Art::show(SDL_Renderer* r,int k,int strip,int frame,float x,float y,int sid
     if (sharp && hd.draw(r,code(k,strip),std::max(0,frame)+part,int(seq.size()),ticks+beat,x,y,side,harmed,closing,w,h,glow)) return true;
     auto dye=[&](const auto& layer,const SDL_FRect& bounds) {
         const auto& region=layer.colors[side]?layer.colors[side]:layer.image;
+        if (region.native && !icon && !glow && buildFade==1 && f.zoom==1) {
+            if (VehicleBatch::draw(r,bounds,region.native->data())) return;
+        }
         drawRegion(r,region.texture.get(),region.src.w?&region.src:nullptr,bounds,glow);
     };
     dye(f,dst);
@@ -453,7 +467,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int k=a.kind;
     const int side=a.ready()?w.banner[a.side]:int(sitePaint);
     const bool walking=a.next>=0;
-    harmed=a.ready() && a.hp*2<a.def().hp; closing=false;
+    harmed=a.ready() && a.damagedAppearance(); closing=false;
     if (k==hrc) return barracks.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
         BarracksClock::at(w,a,beat),darkness,!shortage[a.side],glow,false,&nightMasks);
     if (k==hq || k==generator) return false; // View already tried the T07 package.

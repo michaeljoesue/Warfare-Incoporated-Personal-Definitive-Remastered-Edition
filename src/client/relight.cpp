@@ -2,6 +2,7 @@
 #include "scene_space.hpp"
 #include "yard_sample.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -58,8 +59,9 @@ Tex7 falloff(SDL_Renderer* r,SDL_BlendMode blend,bool cone=false) {
 struct BeamStamp {
     Tex7 texture;
     SDL_FRect bounds{};
+    std::vector<Uint8> alpha;
     static constexpr int headings=128,reach=65;
-    void draw(SDL_Renderer* r,int index,float x,float y,float radius,float gain) {
+    void draw(SDL_Renderer* r,int index,float x,float y,float radius,float gain,SoftwareField* field) {
         if (!texture) {
             const float angle=index*(6.283185307f/headings);
             const float dx=std::sin(angle),dy=-std::cos(angle);
@@ -79,11 +81,17 @@ struct BeamStamp {
             Tex7 t(SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,w,h),SDL_DestroyTexture);
             if (!t || !SDL_UpdateTexture(t.get(),nullptr,pixels.data()+top*n+left,4*n) ||
                 !SDL_SetTextureBlendMode(t.get(),SDL_BLENDMODE_ADD)) return;
+            alpha.resize(w*h);
+            for (int j=0;j<h;++j) for (int i=0;i<w;++i) alpha[j*w+i]=pixels[(top+j)*n+left+i].a;
             bounds={float(left-reach),float(top-reach),float(w),float(h)};
             texture=std::move(t);
         }
         const float z=radius/reach;
         SDL_FRect dest{x+z*bounds.x,y+z*bounds.y,z*bounds.w,z*bounds.h};
+        if (field) {
+            field->queue(dest,alpha.data(),int(bounds.w),int(bounds.h),{255,235,184,Uint8(255*sat(gain))},true);
+            return;
+        }
         SDL_SetTextureAlphaModFloat(texture.get(),gain);
         SDL_RenderTexture(r,texture.get(),nullptr,&dest);
     }
@@ -102,9 +110,24 @@ float clearance(const View& v,float x,float y,float radius) {
     }
     return radius;
 }
+const Uint8* softMask() {
+    static const auto opacity=[] {
+        std::array<Uint8,64*64> values{};
+        for (int i=0;i<64*64;++i) values[i]=Uint8(255*attenuation(
+            square((i%64-31.5f)/32)+square((i/64-31.5f)/32)));
+        return values;
+    }();
+    return opacity.data();
+}
 void puff(SDL_Renderer* r,const Tex7& tex,SDL_FPoint base,float x,float y,
-          float radius,SDL_Color tint,float strength,float aspect=1) {
+          float radius,SDL_Color tint,float strength,float aspect=1,SoftwareField* direct=nullptr,bool add=false) {
     if (!tex || radius<.5f || strength<.004f) return;
+    if (direct) {
+        tint.a=Uint8(255*sat(strength));
+        direct->queue({base.x+x-radius,base.y+y-radius*aspect,2*radius,2*radius*aspect},
+                      softMask(),64,64,tint,add);
+        return;
+    }
     SDL_SetTextureColorMod(tex.get(),tint.r,tint.g,tint.b);
     SDL_SetTextureAlphaModFloat(tex.get(),sat(strength));
     SDL_FRect dest{base.x+x-radius,base.y+y-radius*aspect,2*radius,2*radius*aspect};
@@ -318,7 +341,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
     // Combine walls before drawing. Keep the old per-pixel depth test as
     // an independent oracle for doors, partial map clips and moving units.
     const float foot=p.y-base.y+(a.kind<eagle?5.f:8.f);
-    const auto limit=[&](int y){
+    const auto obstructionHeight=[&](int y){
         return std::clamp((foot-y-.5f)/space::lift,0.f,a.kind<eagle?17.f:19.f)+1;
     };
     constexpr int stride=2*reach+1;
@@ -326,7 +349,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
     bool masked=false;
     if (scene->directDepth) {
         for (int y=0;y<box.h;++y) for (int x=0;x<box.w;++x)
-            for (const auto& s:scene->sites) if (s.fade>.5f && s.at(wx+x,wy+y)>limit(wy+y)) {
+            for (const auto& s:scene->sites) if (s.fade>.5f && s.at(wx+x,wy+y)>obstructionHeight(wy+y)) {
                 hidden[y*stride+x]=1;
                 masked=true;
                 break;
@@ -341,7 +364,7 @@ bool Relight::unit(SDL_Renderer* r,const View& v,const Actor& a,const std::funct
             auto* out=hidden.data()+(y-wy)*stride+(x0-wx);
             // Stored heights are offset by one. Compare integer heights
             // against the floor of the same nonnegative row threshold.
-            const int threshold=int(limit(y))+1;
+            const int threshold=int(obstructionHeight(y))+1;
             int any=0;
             for (int x=0;x<x1-x0;++x) {
                 const int occluded=in[x]>threshold;
@@ -430,10 +453,25 @@ void Relight::advance(const World& w) {
         record(col(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).w:1),row(e.dest)*32.f+16*(ruin?footprint(e.kind,e.facing).h:1),0,0,true);
     }
 }
-void Relight::begin(SDL_Renderer* r,const View& v,const DayLighting& frame) {
+void Relight::discardTimeline() {
+    marks.clear();
+    // Retain immutable files/decoded surfaces only. Never reuse light
+    // positions, emission tails, unit IDs, depth or dirty masks after load.
+    auto previous=std::move(scene);
+    if (!previous || previous.use_count()!=1 || previous->bank.root.empty() ||
+        previous->bank.errors || !previous->halo || !specialists || SDL_getenv("WI_LAZY_FIELD")) return;
+    auto* renderer=SDL_GetRendererFromTexture(previous->halo.get());
+    if (!renderer) return;
+    scene=std::make_shared<Scene>(renderer);
+    scene->bank=std::move(previous->bank);
+}
+void Relight::prepare(SDL_Renderer* r,const std::filesystem::path& audio) {
     if (!scene) scene=std::make_shared<Scene>(r);
+    if (scene->bank.root.empty() && !audio.empty()) scene->bank.scan(audio.parent_path());
+}
+void Relight::begin(SDL_Renderer* r,const View& v,const DayLighting& frame) {
+    prepare(r,v.art.audio);
     auto& s=*scene;
-    if (s.bank.root.empty() && !v.art.audio.empty()) s.bank.scan(v.art.audio.parent_path());
     if (!yardB && !s.study && yardStudy!=YardStudy::disabled && !v.art.audio.empty()) {
         s.study=std::make_unique<Materials>();
         s.study->scan(v.art.audio.parent_path()/"r1");
@@ -636,9 +674,11 @@ void Relight::Scene::cast(SDL_Renderer* r,const View& v) {
             alpha=std::max(alpha,Uint8(std::max(contact,castLight)*fade));
         }
     }
-    SDL_UnlockTexture(shadow.get());
     const SDL_FRect dest{base.x+left,base.y+top,float(w*resolution),float(h*resolution)};
-    SDL_RenderTexture(r,shadow.get(),nullptr,&dest);
+    SoftwareField native;
+    const bool drawn=!pipeline->pass && native.acquire(r) && native.blit(dest,w,h,buf,pitch,1.f);
+    SDL_UnlockTexture(shadow.get());
+    if (!drawn) SDL_RenderTexture(r,shadow.get(),nullptr,&dest);
 }
 void Relight::ground(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
@@ -649,6 +689,8 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
     }
     const auto base=v.base(),lo=v.toMap(ox,oy),hi=v.toMap(ox+v.mapW(),oy+v.mapH());
     scene->environment(r,v);
+    SoftwareField floor;
+    auto* direct=!scene->pipeline->pass && (!marks.empty() || scene->night>0) && floor.acquire(r)?&floor:nullptr;
     // Directional vehicle lights belong on the ground, behind sprites.
     // Do not synthesize light pools at buildings without authored sockets.
     if (options.on(R2::Headlights) && scene->night>0 && scene->headlight) {
@@ -669,20 +711,26 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
             if (!scene->pipeline->pass) {
                 constexpr int n=BeamStamp::headings;
                 const int index=(int(std::round(face*n/8))+n)%n;
-                scene->beams[index].draw(r,index,x,y,radius,scene->night*.83f);
+                scene->beams[index].draw(r,index,x,y,radius,scene->night*.83f,direct);
                 continue;
             }
             const SDL_FRect dest{x-radius,y-radius,2*radius,2*radius};
             SDL_RenderTextureRotated(r,beam,nullptr,&dest,45*face-90,nullptr,SDL_FLIP_NONE);
         }
     }
+    if (direct) direct->submit();
     const SDL_Color color=v.biome==Biome::snow?SDL_Color{70,100,131,255}:SDL_Color{42,27,14,255};
     auto& tread=scene->tread;
     auto& drifts=scene->drifts;
     tread.clear();drifts.clear();
     const bool batch=scene->pipeline->pass!=nullptr;
+    const bool nativeLines=direct && direct->scale==1;
     auto flush=[&] {
         if (!tread.empty()) wi::ui::require(SDL_RenderGeometry(r,nullptr,tread.data(),int(tread.size()),nullptr,0));
+        if (direct && !direct->stamps.empty()) {
+            wi::ui::require(SDL_FlushRenderer(r));
+            direct->submit();
+        }
         for (const auto& d:drifts) puff(r,scene->soft,base,d.x,d.y,d.radius,d.tint,d.gain);
         tread.clear();drifts.clear();
     };
@@ -697,11 +745,17 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
             if (!options.on(R2::Crater)) continue;
             flush();
             puff(r,scene->soft,base,m.x,m.y,16,{15,11,8,255},.88f*f,.76f);
+            if (nativeLines) wi::ui::require(SDL_FlushRenderer(r));
         } else {
-            if (!batch) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
+            // SDL's diagonal strokes do not have the single-pixel
+            // coverage of its horizontal/vertical segments.
+            const bool axis=nativeLines && (m.dx==0 || m.dy==0);
+            if (!batch && !axis) SDL_SetRenderDrawColor(r,color.r,color.g,color.b,Uint8(84*f));
             if (options.on(R2::Tracks)) for (float d:{-5.f,5.f}) {
                 const float u=x+d*m.dy,t=y-d*m.dx;
-                if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
+                if (axis) direct->track(int(u-4*m.dx),int(t-4*m.dy),int(u+4*m.dx),int(t+4*m.dy),
+                                               {color.r,color.g,color.b,Uint8(84*f)});
+                else if (!batch) SDL_RenderLine(r,u-4*m.dx,t-4*m.dy,u+4*m.dx,t+4*m.dy);
                 else {
                     // Keep the two wheel paths at native width. Paint
                     // airborne dust over the tread, retaining crater order.
@@ -719,7 +773,13 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
                 const float t=m.y+age*(.15f*std::cos(scene->seconds*.19f)-space::lift);
                 const float radius=clearance(v,u,t,6+age);
                 if (batch) drifts.push_back({u,t,radius,(1-age*.1f)*.42f,dirt});
-                else puff(r,scene->soft,base,u,t,radius,dirt,(1-age*.1f)*.42f);
+                else if (direct && scene->soft && radius>=.5f) {
+                    // As on the GPU, dust lies over the treads deposited
+                    // since the previous crater. Craters flush both layers.
+                    const float gain=(1-age*.1f)*.42f;
+                    if (gain>=.004f) direct->queue({base.x+u-radius,base.y+t-radius,2*radius,2*radius},
+                        softMask(),64,64,{dirt.r,dirt.g,dirt.b,Uint8(255*gain)},false);
+                } else puff(r,scene->soft,base,u,t,radius,dirt,(1-age*.1f)*.42f);
             }
         }
     }
@@ -727,10 +787,12 @@ void Relight::ground(SDL_Renderer* r,const View& v) const {
 }
 void Relight::spill(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
+    SoftwareField layer;
+    auto* direct=!scene->pipeline->pass && layer.acquire(r)?&layer:nullptr;
     auto glow=[&](const Beam& b,float scale) {
         const SDL_Color c{Uint8(sat(b.r)*255),Uint8(sat(b.g)*255),Uint8(sat(b.b)*255),255};
-        puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale);
-        puff(r,scene->halo,v.base(),b.x,b.y,b.radius*.26f,c,b.gain*.48f);
+        puff(r,scene->halo,v.base(),b.x,b.y,b.radius,c,b.gain*scale,1,direct,true);
+        puff(r,scene->halo,v.base(),b.x,b.y,b.radius*.26f,c,b.gain*.48f,1,direct,true);
     };
     if (options.on(R2::Flashes)) for (const auto& f:scene->flashes) if (!f.otherOnly) glow(f.light,.34f+.34f*scene->night);
     if (options.on(R2::Bloom)) for (const auto& b:scene->fixtures) {
@@ -739,13 +801,14 @@ void Relight::spill(SDL_Renderer* r,const View& v) const {
         wide.gain*=.22f;
         glow(wide,.33f);
     }
-    if (!options.on(R2::Lens)) return;
+    if (!options.on(R2::Lens)) {layer.submit();return;}
     // Lens scatter is drawn after the structures. It does not illuminate
     // terrain, trigger another emitter or inherit the sprite alpha edge.
     for (const auto& light:scene->lenses) {
         const SDL_Color tint{Uint8(light.r*255),Uint8(light.g*255),Uint8(light.b*255),255};
-        puff(r,scene->halo,v.base(),light.x,light.y,light.radius,tint,light.gain);
+        puff(r,scene->halo,v.base(),light.x,light.y,light.radius,tint,light.gain,1,direct,true);
     }
+    layer.submit();
 }
 // Particle positions are functions of simulation time. A stopped emitter
 // retains only its last short tail, never a live simulation-side component.
@@ -756,6 +819,8 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     const float windX=.44f+.23f*std::sin(seconds*.27f),windY=.15f*std::cos(seconds*.19f);
     const bool far=v.scale()<.85f;
     const int budget=far?160:512;
+    SoftwareField layer;
+    auto* direct=!pipeline->pass && layer.acquire(r)?&layer:nullptr;
     auto particle=[&](float x,float y,float z,float size,SDL_Color color,float alpha,bool hot=false) {
         if (stats.particles>=budget || alpha<.005f || x+base.x<lo.x-size || x+base.x>hi.x+size ||
             y+base.y<lo.y-size || y+base.y>hi.y+size) return;
@@ -792,7 +857,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             for (const auto& beam:fixtures) scatter(beam);
             color.r=Uint8(std::min(red,255.f));color.g=Uint8(std::min(green,255.f));color.b=Uint8(std::min(blue,255.f));
         }
-        puff(r,hot?halo:soft,base,x,y,size,color,alpha);
+        puff(r,hot?halo:soft,base,x,y,size,color,alpha,1,direct,hot);
         ++stats.particles;
     };
     auto plume=[&](const Source& src,int stop) {
@@ -808,7 +873,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
         const int last=std::min(stop,w.ticks);
         const bool measured=Relight::yardB && p.type==4 && src.owner &&
                             w.get(src.owner) && w.get(src.owner)->kind==hq && w.get(src.owner)->facing<=0 &&
-                            w.get(src.owner)->hp*2>=w.get(src.owner)->def().hp;
+                            !w.get(src.owner)->damagedAppearance();
         // The measured contact already has a lens and a material response.
         // Keep a small incandescent tip without adding a second broad flare.
         if (measured && last==w.ticks) {
@@ -898,6 +963,12 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
             }
             continue;
         }
+        // A wound may predate the sell command. Do not draw its fallback
+        // plume over a normal sale, a replacement site or a wreck.
+        if (!ruin) {
+            const auto* owner=w.get(w.at(pos));
+            if (!owner || owner->transition || owner->born>e.start || owner->kind!=e.kind) continue;
+        }
         if (!ruin && std::any_of(sources.begin(),sources.end(),[&](const Source& s){
             const auto* a=w.get(s.owner);
             return s.fx.type==2 && a && a->pos==pos;
@@ -921,6 +992,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     std::erase_if(cooling,[&](const Source& tail) {
         const auto* a=w.get(tail.owner);
         return !a || !a->alive() || a->born!=tail.born || w.ticks-tail.stop>26 ||
+               (a->transition && (tail.fx.type==2 || tail.fx.type==3)) ||
                !w.seen(v.side,*a) || !w.visible(v.side,at(tail.fx.x,tail.fx.y));
     });
     for (const auto& s:sources) if (s.fx.type!=6) {
@@ -938,6 +1010,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
         if (t.fx.type==2 || t.fx.type==3) ++stats.damageTails;
         plume(t,t.stop);
     }
+    layer.submit();
 }
 void Relight::sparks(SDL_Renderer* r,const View& v) const {
     if (!scene) return;
@@ -964,7 +1037,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // site, but cannot own a light, cast, door, particle or production state.
     const auto& w=v.world;
     const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
-    const int state=ruin?2:int(2*a.hp<a.def().hp);
+    const int state=ruin?2:int(a.damagedAppearance());
     const int siteIndex=a.kind==generator?0:a.kind==hrc?1:a.kind==vts?2:-1;
     // A legacy factory has a different footprint/exit convention. Never
     // project it into a modern gate by interpreting -1 as north.
@@ -1179,7 +1252,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Read the selected pose in both survey and paint. Whole poses supply
     // height, contact, masks and sockets together. Preview stays complete.
     const auto assembly=!preview && !ruin && a.transition?
-        scene->bank.assembly(a.kind,state,a.facing,tier,a.selling(),placement(w,a,v.subTick)):Materials::Frame{};
+        scene->bank.assembly(a.kind,a.facing,tier,a.selling(),placement(w,a,v.subTick)):Materials::Frame{};
     const bool candidate=!assembly && yardStudy!=YardStudy::disabled && scene->study && !preview &&
                          a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
     auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};
@@ -1582,7 +1655,14 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         catch (const std::runtime_error&) { ++scene->bank.errors; }
         catch (...) { if (bound) SDL_SetGPURenderState(r,nullptr); throw; }
         if (bound) SDL_SetGPURenderState(r,nullptr);
-        if (ok && !preview) v.art.nightMasks.push_back({layer->silhouette,layer->window(dest),opacity});
+        if (ok && !preview) {
+            auto& mask=v.art.nightMasks.emplace_back(NightMask{layer->silhouette,layer->window(dest),opacity});
+            if (!bound && layer->atlas.size()==std::size_t(4*layer->rect.w*layer->rect.h)) {
+                mask.plane=std::shared_ptr<const std::vector<SDL_Color>>(layer,&layer->atlas);
+                mask.cols=layer->rect.w;
+                mask.rows=layer->rect.h;
+            }
+        }
         return ok;
     };
     for (const auto& layer:body) {

@@ -1,6 +1,6 @@
 # 游戏与开发文档
 
-**T07 当前进度**　[#94 建起和售卖](devlog.md#r5-94)已合入主线。正式动作、并发开销与两项工程复查见[R5 残题](t07-r1d-residuals.md#r5-94)。四栋沿用[T06 实测版本](t07-r3-review.md#pr92)的在役材质，继续跟踪[R3 六项工作](t07-r1d-residuals.md#open)。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
+**T07 R5 · [#95 规则 9](devlog.md#r5-d25)**　四栋沿用 T06 在役材质。建起和售卖期间可受击，正式结构动画仍需素材。[当前残题](t07-r1d-residuals.md#open) · [D25 实机结果](t07-r1d-residuals.md#d25) · [项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
 
 ## T07 从哪里读
 
@@ -8,12 +8,12 @@
 | --- | --- |
 | 从第一次录像提问到今天，为什么重启、每轮交付了什么 | [开发日志](devlog.md) |
 | 怎样实现目标、R0–R6 各做什么、怎样累计验收 | [路线图与验收要求](t07-restart-roadmap.md#stages) |
-| 已有哪些功能、测到了哪一步、还剩哪些问题 | [当前实测和残课题](t07-r1d-residuals.md) |
+| 已有哪些功能、测到了哪一步、还剩哪些问题 | [现行功能](t07-r1d-residuals.md#implemented) · [待办和复验条件](t07-r1d-residuals.md#open) |
 | 哪些母版已有、游戏读到了哪些、下一批谁来补 | [四栋素材核查与交接](t07-next-rendering-and-art.md) · [分版审查](ACME-T07-AUDIT.md) |
 | 如何打开、关闭和复现画面差异 | [实机设置与测试](t07-feature-switches.md) |
 | 旧灯光问题是否解决，真实建造怎样做 | [L 与 O 编号对照](t07-lighting-topics.md) · [R5 规则与发电厂小样](t07-generator-and-environment.md) |
 
-四栋定稿与早期双楼都用过 T01 这个版本名。请按建筑、制作号、输入清单和实际命中核对。旧报告里的待办只表示该轮情况，后续进展统一查[当前残题](t07-r1d-residuals.md#open)。
+四栋定稿与早期双楼都用过 T01 这个版本名。请按建筑、制作号、输入清单和实际命中核对。旧报告的待办只表示当时状态。
 
 ## 试玩与排查
 
@@ -36,7 +36,7 @@
 | 立项至 T06.8 | [档案索引](archive/README.md) · [中期总结](midterm-T06.8.md) · [早期开发日志](devlog-early.md) |
 | 遭遇战与回放 | [地图、生产、交通与旧版回归日志](devlog-skirmish.md) |
 | 首轮 T07 | [开发日志](devlog-t07.md) · [T07–7.2 接口与出口](t07-0-2-acceptance.md) · [T07.3–6 引擎验证](t07-3-6-acceptance.md) · [T01 双楼初评](t07-t01-in-game-review.md) · [T07.14](t07-14-in-game-review.md) · [T07.18](t07-18-in-game-review.md) |
-| 文档追溯 | [#75 后排查](documentation-audit-pr75.md) |
+| 文档追溯 | [#75 后排查](documentation-audit-pr75.md) · [旧写实路线的主题去向](t07-realism-roadmap.md) · [全库核对](markdown-inventory.md) |
 
 以[路线图与交稿审查](t07-restart-roadmap.md#stages)确定工作范围。#83 的 R1-C 文件名和命令沿用实验编号，下表按实际验证对象归类。
 
@@ -50,3 +50,6 @@
 | R1-D | [四栋同场与换版复查](t07-r1d-review.md) | 画质、录像、性能、包体，含 #87 新四栋 T01 |
 | R2 | [统一受光与车队](t07-r2-review.md) | 三种地表、人车、邻楼与百车第 116 帧 |
 | R3 | [T06 四栋实测](t07-r3-review.md#pr92) · [T04 两轮负荷](t07-r3-review.md#pr91) · [现行验收表](t07-r1d-residuals.md#views) | 实景方向、损毁门板、四向三态、出车与慢帧 |
+| R4 | [环境素材待办](t07-next-rendering-and-art.md) | 临时地表仍在用，正式环境与旧单位材质待补 |
+| R5 | [规则与接口](t07-generator-and-environment.md) · [工程复测](t07-r1d-residuals.md#r5-95) · [D25](t07-r1d-residuals.md#d25) | 已验证真实受击、售卖结算、坍塌与回放。正式动作及并发开销待测 |
+| R6 提案 | [整局评审条件](t07-restart-roadmap.md) · [车队基准](modern.md) | 同机画质判断、跨版本兼容和整局体验分开记录 |

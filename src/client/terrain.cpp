@@ -55,12 +55,27 @@ Soil mixBed(Soil a,Soil b,int weight) {
             lerp(a.rough,b.rough),lerp(a.ao,b.ao),lerp(a.mask,b.mask)};
 }
 constexpr int wrap(int v) { return v&(swatch-1); }
+// No SDL calls or shared accumulators in the tile/normal kernels.
+template<class Fn> static void parallel(int count,Fn fn) {
+#ifdef _MSC_VER
+    if (count>=64) {
+        std::array<int,64> bands{};
+        for (int i=0;i<64;++i) bands[i]=i;
+        std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int b) {
+            for (int i=count*b/64;i<count*(b+1)/64;++i) fn(i);
+        });
+        return;
+    }
+#endif
+    for (int i=0;i<count;++i) fn(i);
+}
 std::vector<Soil> material(Biome biome,unsigned config) {
     const bool rich=!(config&1),brush=!(config&2);
     const auto& p=palettes[int(biome)];
     std::vector<Soil> field(swatch*swatch);
     auto at=[&](int x,int y)->Soil& {return field[wrap(y)*swatch+wrap(x)];};
-    for (int y=0;y<swatch;++y) for (int x=0;x<swatch;++x) {
+    parallel(swatch,[&](int y) {
+      for (int x=0;x<swatch;++x) {
         const auto r=seed(x,y);
         const int grain=int(r%31)-15;
         const float broad=noise(x,y,128),mid=noise(x,y,32),fine=noise(x,y,8);
@@ -116,7 +131,8 @@ std::vector<Soil> material(Biome biome,unsigned config) {
             t.z+=gravel*.002f+drift*.31f;
             t.rough=Uint8(std::min(249,int(t.rough)+gravel/6));
         }
-    }
+      }
+    });
     if (!brush) return field;
     if (biome==Biome::grass) {
         // Small clumps share a root but vary in lean, length and pigmentation.
@@ -250,9 +266,9 @@ Soil road(Soil c,const Palette& p,const Neighbours& near,const DiagonalRoad& dia
     if (apron) dist=(l && r)?std::abs(y):(u && d)?std::abs(x):std::min(std::abs(x),std::abs(y));
     if (wear) {
         // Eroded verges, intermittent twin wheel paths and a broken median.
-        const float d=dist+.018f*wear;
-        const int path=clamp(int(215-std::abs(d-5.6f)*70)+noiseValue*3);
-        const int cover=apron?246:clamp(int((14.2f-d)*39)+noiseValue*4+wear);
+        const float wornDistance=dist+.018f*wear;
+        const int path=clamp(int(215-std::abs(wornDistance-5.6f)*70)+noiseValue*3);
+        const int cover=apron?246:clamp(int((14.2f-wornDistance)*39)+noiseValue*4+wear);
         const int exposure=clamp(185+path/2+wear/3+noiseValue*2);
         const Color base=blend(c.base,blend(p.road,p.track,path*2/3),exposure);
         return mixBed(c,{shade(base,noiseValue+wear/7+7),.62f-.0023f*path+.009f*noiseValue+.003f*wear,
@@ -432,20 +448,6 @@ struct Terrain::Layer {
     unsigned active=0;
     bool masked=false;
     static constexpr int span=width*edge,rows=height*edge;
-    // No SDL calls or shared accumulators in the tile/normal kernels.
-    template<class Fn> static void parallel(int count,Fn fn) {
-#ifdef _MSC_VER
-        if (count>=64) {
-            std::array<int,64> bands{};
-            for (int i=0;i<64;++i) bands[i]=i;
-            std::for_each(std::execution::par,bands.begin(),bands.end(),[&](int b) {
-                for (int i=count*b/64;i<count*(b+1)/64;++i) fn(i);
-            });
-            return;
-        }
-#endif
-        for (int i=0;i<count;++i) fn(i);
-    }
     bool write(const SDL_Rect& rect,const Color* pixels) {
         void* data=nullptr;
         int pitch=0;
@@ -486,27 +488,31 @@ struct Terrain::Layer {
                 SDL_Rect rect{0,2*rows,swatch+2,swatch+2};
                 upload.resize(rect.w*rect.h);
                 auto at=[&](int x,int y)->const Soil& {return grain[wrap(y)*swatch+wrap(x)];};
-                for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
+                parallel(rect.h,[&](int j) {
+                  for (int i=0;i<rect.w;++i) {
                     const int x=i-1,y=j-1;
                     const auto& a=at(x,y);
                     auto info=relief(a,at(x-1,y).z,at(x+1,y).z,at(x,y-1).z,at(x,y+1).z);
                     const int contrast=int(a.base>>8&255)-int(at(x-2,y+2).base>>8&255);
                     const int value=clamp(128+int(seed(wrap(x),wrap(y))%37)-18+contrast);
                     upload[j*rect.w+i]=(info&0xffffff00u)|Uint32(value);
-                }
+                  }
+                });
                 if (!write(rect,upload.data())) {
                     texture.reset();return false;
                 }
                 // A second periodic bank supplies independent water flow
                 // directions. Its scales share no prescribed bright crests.
                 rect.x=rect.w;
-                for (int j=0;j<rect.h;++j) for (int i=0;i<rect.w;++i) {
+                parallel(rect.h,[&](int j) {
+                  for (int i=0;i<rect.w;++i) {
                     const int x=wrap(i-1),y=wrap(j-1);
                     auto wave=[&](int u,int v) {
                         return int(.44f*noise(u,v,16)+.33f*noise(u,v,8)+.23f*noise(u,v,4));
                     };
                     upload[j*rect.w+i]=rgb(wave(x,y),wave(wrap(x+171),wrap(y+79)),int(noise(x,y,32)));
-                }
+                  }
+                });
                 if (!write(rect,upload.data())) {
                     texture.reset();return false;
                 }
@@ -520,7 +526,9 @@ struct Terrain::Layer {
         const int stride=(right-left+1)*edge;
         // Stream horizontal strips. Even a complete biome switch needs
         // only a few rows of transient height samples, not a second map.
-        constexpr int chunk=6;
+        // Repaint fewer halo rows and submit fewer full-width transfers.
+        // Small edits still use only the affected rectangle.
+        constexpr int chunk=16;
         for (int top=y0;top<=y1;top+=chunk) {
             const int end=std::min(y1,top+chunk-1);
             const int from=std::max(0,top-1),to=std::min(height-1,end+1);
@@ -564,6 +572,13 @@ struct Terrain::Layer {
         return true;
     }
 };
+void Terrain::prime(SDL_Renderer* r,bool packed) {
+    // Reuse the material, texture allocation and neutral base. refresh()
+    // still compares every tile of the actual map, including bridges.
+    auto layer=std::make_shared<Layer>();
+    if (layer->refresh(r,*std::make_unique<World>(),Biome::grass,packed,0))
+        layers[int(Biome::grass)]=std::move(layer);
+}
 bool Terrain::draw(SDL_Renderer* r,const World& world,const SDL_FRect& bounds,Biome biome,SDL_FRect visible,bool packed,unsigned config) {
     auto& layer=layers.at(int(biome));
     if (!layer) layer=std::make_shared<Layer>();

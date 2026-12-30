@@ -1,7 +1,9 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 namespace wi::basin::ui {
 namespace {
 using wi::ui::Canvas;
@@ -117,7 +119,7 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
     const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
     const int blink=yard?crane.blink:gen.blink,cool=yard?crane.cool:gen.cool;
     const float beacon=live?night*GeneratorClock::beacon(blink):0;
-    const float door=power && (yard || a.hp*2>=a.def().hp)?GeneratorClock::entrance(cool):0;
+    const float door=power && (yard || !a.damagedAppearance())?GeneratorClock::entrance(cool):0;
     const float w=a.def().w*32.f,h=a.def().h*32.f;
     if (yard) {
         for (int i=0;i<3;++i) fan(c,x+29+i*35,y+24,10,-crane.fan*.20943951f);
@@ -281,7 +283,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     if (local && !relit && a.id==v.struck && SDL_GetTicks()<v.struckUntil) {
         v.art.glow=true; v.art.draw(c.r,a,w,x,y); v.art.glow=false;
     }
-    if (!local) fallback(c,v,a,x,y,color);
+    if (!local) { VehicleBatch::flush();fallback(c,v,a,x,y,color); }
     if (!relit && a.facing>=0 && rotatable(a.kind)) {
         // The retained flat sprites have one view. Mark the actual door
         // even if no directional material has been installed yet.
@@ -311,7 +313,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
     if (!relit && !a.selling() && a.kind==vts && a.n && w.powered(a)) {
         for (int i=0;i<4;++i) c.box(x+28+i*11,y+5,8,3,(w.ticks/3)%4==i?gold:ink);
     }
-    if (!local && a.ready() && a.hp*2<a.def().hp && !portable(a.kind) && a.kind!=wall) {
+    if (!local && a.ready() && a.damagedAppearance() && !portable(a.kind) && a.kind!=wall) {
         for (int i=0;i<3;++i) {
             float t=float((w.ticks+i*7)%21);
             c.box(mid+.3f*t,y-t,3+t*.4f,3+t*.4f,i%2?0x766862:0x474449);
@@ -417,15 +419,22 @@ void effects(Canvas& c,const View& v,Pass pass) {
             const Color tint=e.damage==salvaged?gold:factionColor[v.world.banner[e.side]];
             outline(c,x-16-pad,y-16-pad,d.w*32+pad*2,d.h*32+pad*2,tint);
             const char* label[]{"READY","CAPTURED","DEPLOYED","SOLD"};
-            float line=y-31-pulse;
+            float line=y-31-pulse,labelX=x-12;
             if (e.damage==built) {
                 // Signals outlive the occupant. Only follow the original
                 // recruit while it still occupies this visible apron.
                 const auto* a=v.world.get(v.world.at(e.origin));
-                if (a && a->kind==e.kind && a->side==e.side && a->born==e.start && a->exitFrom>=0)
-                    line=readyTextY(y,v.point(*a).y,pulse,v.toMap(ox,oy).y);
+                if (a && a->kind==e.kind && a->side==e.side && a->born==e.start && a->exitFrom>=0) {
+                    const auto top=v.toMap(ox,oy);
+                    line=readyTextY(y,v.point(*a).y,pulse,top.y);
+                    if (a->exitFacing>=0) {
+                        const float bay=v.px(a->exitFrom);
+                        labelX=readyTextX(x,line>y,bay,bay+tile*footprint(vts,a->exitFacing).w,
+                                          top.x,v.toMap(ox+v.mapW(),oy).x);
+                    }
+                }
             }
-            c.label(x-12,line,label[e.damage-built],tint);
+            c.label(labelX,line,label[e.damage-built],tint);
             continue;
         }
         const int age=time-e.due;
@@ -513,7 +522,7 @@ void effects(Canvas& c,const View& v,Pass pass) {
 }
 // A unit only travels two minimap pixels per cell. Distribute its square
 // across neighbouring pixels by coverage so a fraction of a pixel is visible.
-void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
+void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density,const SoftwareField* pixels) {
     const float x=std::clamp(at.x-miniScale*.5f,float(miniX),float(miniX+(width-1)*miniScale));
     const float y=std::clamp(at.y-miniScale*.5f,float(miniY),float(miniY+(height-1)*miniScale));
     // Work in physical pixels. At fractional UI sizes two logical pixel
@@ -530,8 +539,19 @@ void movingMarker(Canvas& c,SDL_FPoint at,Color tint,float density) {
     for (auto u:xs) for (auto v:ys) {
         const float a=u.weight*v.weight;
         if (a<=0) continue;
-        c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,
-              tint,Uint8(std::lround(a*255)));
+        const auto weight=Uint8(std::lround(a*255));
+        if (pixels) {
+            // At density 1 every subspan is one physical pixel. Reuse
+            // the same fractional centre, weights and actor draw order.
+            const SDL_Point p{int(u.first),int(v.first)};
+            if (SDL_PointInRect(&p,&pixels->clip)) {
+                auto& old=pixels->rowAt(p.y)[p.x];
+                const auto blend=[&](int shift) {
+                    return ((((old>>shift)&255)*(255-weight))/255+(((tint>>shift)&255)*weight)/255)<<shift;
+                };
+                old=blend(16)|blend(8)|blend(0);
+            }
+        } else c.box(u.first/density-c.offsetX(),v.first/density,u.length/density,v.length/density,tint,weight);
     }
 }
 void control(Canvas& c,View& v,Actor* a) {
@@ -570,8 +590,8 @@ void control(Canvas& c,View& v,Actor* a) {
         for (int i=0;i<w.sides();++i) {
             const bool out=!w.active(i) || (w.sides()==2 && w.result && w.result!=i+1);
             const auto color=out?muted:factionColor[v.world.banner[i]];
-            c.box(1282+34*i,28,22,6,color);
-            c.label(1282+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
+            c.box(1282.f+34*i,28,22,6,color);
+            c.label(1282.f+34*i,46,out?"OUT":i?(w.allied(0,i)?"ALY":"AI"+to_string(i)):"YOU",paper);
         }
     } else if (!v.spectator) button(c,1272,20,144,48,std::string(factionName(w,v.side))+" F2",factionColor[v.world.banner[v.side]],ink,2);
     if (!review) for (int j=0;j<fieldTabCount;++j)
@@ -608,20 +628,45 @@ void control(Canvas& c,View& v,Actor* a) {
         c.label(1256,391,"BUILD, THEN PLACE",muted);
         c.label(1256,411,"3 TILES   TOWER 4",gold);
     }
-    for (int p=0;p<tiles;++p) {
-        const int x=miniX+2*col(p), y=miniY+2*row(p);
+    const auto tone=[&](int p) -> Color {
         const Color ground=v.ground.color(v.biome,p);
-        const auto tone=!w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
+        return !w.known(v.side,p)?ink:!w.visible(v.side,p)?(ground&0xfefefe)>>1:
             w.ore[p]?light:ground;
-        c.box(float(x),float(y),2,2,tone);
+    };
+    // At whole-pixel scale contiguous opaque ground cells share a fill.
+    // Keep fractional edge rounding and moving marker coverage untouched.
+    const bool whole=std::floor(v.screen.density)==v.screen.density;
+    // The opaque base is exactly two physical pixels per field cell at
+    // native scale. Keep moving markers on their fractional coverage path.
+    SoftwareField radar;
+    const SDL_Rect miniBounds{int(miniX+c.offsetX()),miniY,2*width,2*height};
+    bool direct=false;
+    if (v.screen.density==1 && !SDL_strcmp(SDL_GetRendererName(c.r),"software") &&
+        !SDL_RenderClipEnabled(c.r)) {
+        wi::ui::require(SDL_SetRenderClipRect(c.r,&miniBounds));
+        direct=radar.acquire(c.r) && radar.scale==1 && radar.clip.x==miniBounds.x && radar.clip.y==miniBounds.y &&
+               radar.clip.w==miniBounds.w && radar.clip.h==miniBounds.h;
+        wi::ui::require(SDL_SetRenderClipRect(c.r,nullptr));
+    }
+    for (int p=0;p<tiles;) {
+        const auto color=tone(p);
+        int end=p+1;
+        if (whole) while (end<tiles && col(end) && tone(end)==color) ++end;
+        if (direct) {
+            const int x=miniBounds.x+2*col(p),y=miniBounds.y+2*row(p);
+            std::fill_n(radar.rowAt(y)+x,2*(end-p),color);
+            std::fill_n(radar.rowAt(y+1)+x,2*(end-p),color);
+        } else c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*(end-p),2,color);
+        p=end;
     }
     for (const auto& b:w.all) if (b.alive() && !portable(b.kind) && w.seen(v.side,b)) {
         const int p=b.pos;
         c.box(float(miniX+2*col(p)),float(miniY+2*row(p)),2.f*b.def().w,2.f*b.def().h,
               factionColor[v.world.banner[b.side]]);
     }
+    if (direct) wi::ui::require(SDL_FlushRenderer(c.r));
     for (const auto& b:w.all) if (b.alive() && portable(b.kind) && w.seen(v.side,b))
-        movingMarker(c,v.radarPoint(b),factionColor[v.world.banner[b.side]],v.screen.density);
+        movingMarker(c,v.radarPoint(b),factionColor[v.world.banner[b.side]],v.screen.density,direct?&radar:nullptr);
     const float z=v.scale();
     outline(c,miniX+v.cam.x/16,miniY+v.cam.y/16,std::min(2.f*width,v.mapW()/z/16)-1,std::min(2.f*height,v.mapH()/z/16)-1,paper);
     c.label(1223,454,"ZOOM   "+to_string(int(std::lround(v.cam.zoom*100)))+"%",gold);
@@ -647,7 +692,8 @@ void control(Canvas& c,View& v,Actor* a) {
         if (owner->transition) {
             const int tenths=(owner->remaining(w.ticks)*8+9)/10;
             c.label(1086,662,std::string(owner->selling()?"SELLING":"BUILDING")+"   "+
-                    to_string(tenths/10)+"."+to_string(tenths%10)+" S   /   INVULNERABLE",gold);
+                    to_string(tenths/10)+"."+to_string(tenths%10)+" S   /   "+
+                    (legacyProtection(*owner,v.rules)?"INVULNERABLE":"VULNERABLE"),gold);
             c.label(1086,689,owner->selling()?"REFUND ON COMPLETION":"SELL LOCKED UNTIL COMPLETE",muted);
         } else if (owner->n && owner->kind==hq) {
             const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);
@@ -847,7 +893,20 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         replayOverlay(r);
         return;
     }
+    // The diagnostic run drains each pass. Benchmark runs must leave this
+    // off so that SDL can keep its normal command batching.
+    const bool trace=SDL_getenv("WI_PROFILE_PASSES")!=nullptr;
+    Uint64 previousPass=trace?SDL_GetTicksNS():0;
+    auto pass=[&](const char* name) {
+        if (!trace) return;
+        wi::ui::require(SDL_FlushRenderer(r));
+        const auto now=SDL_GetTicksNS();
+        std::printf(" %s=%.3f",name,(now-previousPass)/1e6);
+        previousPass=SDL_GetTicksNS();
+    };
+    if (trace) std::printf("PASSES tick=%d",world.ticks);
     if (showArt) art.load(r);
+    pass("art");
     Canvas c(r,screen.density);
     c.color(ink); wi::ui::require(SDL_RenderClear(r));
     auto* a=spectator?nullptr:focus();
@@ -863,10 +922,14 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     const SDL_Rect clip{int(corner.x),int(corner.y),int(extent.x)+2,int(extent.y)+2};
     wi::ui::require(SDL_SetRenderClipRect(r,&clip));
     lighting7.begin(r,*this,solarFrame);
+    pass("begin");
     const auto shroud=terrain(c,*this);
+    pass("terrain");
     lighting7.ground(r,*this);
+    pass("ground");
     scars(c,*this);
     effects(c,*this,Pass::ground);
+    pass("scars");
     // Whatever stands further south covers what is behind it.
     std::vector<std::pair<float,const Actor*>> order;
     for (const auto& b:world.all)
@@ -900,8 +963,12 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     // A relit door is depth-clipped, not a two-layer flat sprite. Its
     // silhouette must not exempt a departing sprite from the night tint.
     std::vector<int> departures;
+    VehicleBatch vehicles(r,showArt && order.size()>=12 && !lighting7.gpu());
     for (std::size_t i=0;i<order.size();++i) if (!deferred[i]) {
-        if (!paired[i]) { painted[i]=drawBody(c,*this,*order[i].second); continue; }
+        const auto& actor=*order[i].second;
+        vehicles.accept(mobileVehicle(actor.kind) && actor.id!=struck && actor.exitFrom<0 &&
+                        !(actor.kind==bullpup && actor.timer));
+        if (!paired[i]) { painted[i]=drawBody(c,*this,actor); continue; }
         const int j=paired[i]-1;
         bool rendered=false;
         auto cross=[&] {
@@ -912,18 +979,41 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         painted[i]=drawBody(c,*this,*order[i].second,cross);
         if (!rendered) cross();
     }
+    vehicles.finish();
+    pass("bodies");
     // Ruins and living buildings have authored night materials. Smoke,
     // shots and blasts in front of them must not inherit their cutouts.
-    if (world.effects.empty() && departures.empty()) lighting.paint(r,*this,skyNow);
-    else lighting.paint(r,*this,skyNow,[&]{
-        for (int j:departures) painted[j]=drawBody(c,*this,*order[j].second);
-        if (!world.effects.empty()) effects(c,*this,Pass::lit);
+    const bool lit=std::any_of(world.effects.begin(),world.effects.end(),[&](const auto& e) {
+        return e.start<=world.ticks && e.damage<built && e.damage!=wounded;
     });
+    if (!lit && departures.empty()) lighting.paint(r,*this,skyNow);
+    else {
+        // READY and other signal boxes belong to the later HUD pass.
+        // A lone depth-tested recruit needs no full-map alpha copy. Use
+        // a generous guard outside the 44-unit door clip on every side.
+        SDL_Rect crossing{};
+        if (!lit && !lighting7.gpu()) for (int j:departures) {
+            const auto p=point(*order[j].second);
+            const SDL_Rect box{int(p.x)-96,int(p.y)-96,193,193};
+            if (!crossing.w) crossing=box;
+            else {
+                SDL_Rect both{};
+                wi::ui::require(SDL_GetRectUnion(&crossing,&box,&both));
+                crossing=both;
+            }
+        }
+        lighting.paint(r,*this,skyNow,[&]{
+            for (int j:departures) painted[j]=drawBody(c,*this,*order[j].second);
+            if (lit) effects(c,*this,Pass::lit);
+        },crossing);
+    }
+    pass("sky");
     lighting7.spill(r,*this);
     lighting7.sparks(r,*this);
     effects(c,*this,Pass::signals);
     art.nightMasks.clear();
     for (const auto& span:shroud) c.box(span.x,span.y,span.w,span.h,0x101d24);
+    pass("fx");
     const int hovered=pick(x,y);
     for (std::size_t i=0;i<order.size();++i) {
         const auto& actor=*order[i].second;
@@ -958,12 +1048,15 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
     wi::ui::require(SDL_SetRenderClipRect(r,nullptr));
     c.magnify(1);
     control(c,*this,a);
+    pass("ui");
+    if (trace) std::printf("\n");
     if (Relight::yardB) {
         const auto counts=lighting7.counts();
         const int yards=counts.studyYards;
         if (Relight::specialists) {
-            c.box(ox+8,oy+8,290,21,ink);
-            c.label(ox+14,oy+14,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            // Use the gap between the command bar and the map. The review
+            // counter must never hide a north-facing exit or health strip.
+            c.label(ox,oy-13,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);

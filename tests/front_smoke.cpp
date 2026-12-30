@@ -427,7 +427,7 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     for (int i=0;i<3600 && v.playback;++i) f.tick();
     check(v.paused && v.replayOk && !v.playback && w==later,"non-destructive replay");
     std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
-    // Drive the actual UI and recorded input to the last protected tick.
+    // Drive the actual UI and recorded input to the last tick before settlement.
     // Replay must reconstruct the pending seller, including its original exit.
     {
         const int factoryId=w.at(spot);
@@ -1229,8 +1229,8 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
     const int yard=start.world.first(1,b::hq);
     check(yard && !start.world.order(yard,b::generator),"old AI queue");
     start.world.get(yard)->enabled=0;
-    const auto before=b::encode(start);
     auto writeFixture=[&](const b::Match& last,int revision) {
+        const auto before=b::encode(start);
         const auto after=b::encode(last);
         const auto tag=revision?std::to_string(revision)+" ":"";
         const auto body="1 4 0 400 0 1\n"+tag+"0 0 "+std::to_string(before.size())+" "+
@@ -1266,6 +1266,33 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
                   mismatch.message.starts_with("REPLAY RULES MISMATCH"),"never accept a different endpoint");
         }
     }
+    // Identical initial frame and incoming round. Only revision 8 protects
+    // the sale. Check seeking into the hit as well as the complete archive.
+    auto& map=start.world;
+    int site=0;
+    for (int p=0;p<b::tiles && !site;++p)
+        if (map.fits(b::generator,p,0,0)) site=map.spawn(0,b::generator,p,0);
+    check(site && map.sell(site),"record damaged sale");
+    auto& actor=*map.get(site);
+    actor.hp=1;
+    map.effects.push_back({b::cyclops,1,actor.pos,actor.pos,0,12,16,site,b::shot});
+    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites}) {
+        auto last=start;
+        for (int i=0;i<400;++i) last.step(revision);
+        writeFixture(last,int(revision));
+        b::ui::View archive(root);
+        check(archive.loadReplay(path) && archive.beginReplay() && archive.rules==revision,"site replay revision");
+        for (int tick:{30,10,12}) {
+            archive.jumpTo(tick);
+            while (archive.seekGoal>=0) archive.pumpSeek();
+            check(archive.playback && archive.playback->world.ticks==tick &&
+                  bool(archive.playback->world.get(site))==(tick<12 || revision==b::Rules::structures),
+                  "sale survives only in legacy tape");
+        }
+        while (archive.playback) archive.replayTick();
+        check(archive.replayOk && archive.match==last,"sale outcome matches recording");
+    }
+    std::printf("R5 replay=8+9 seek=before+after hit=verified\n");
     check(std::filesystem::remove(path),"legacy fixture cleanup");
     std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
 }
@@ -1576,6 +1603,7 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
                 }
             }
             std::vector<double> ms;
+            const auto startNative=v.art.hd.nativeDraws;
             for (int i=0;i<144;++i) {
                 const double tick=i*12.5/60;
                 while (w.ticks<int(tick)) v.step();
@@ -1601,6 +1629,8 @@ void reviewRendering(SDL_Window* window,SDL_Renderer* r,bool gpu) {
             f.draw(r);
             if (n==0 || n==500) save("load-"+std::to_string(width)+"-"+std::to_string(n));
             check(w.safe() && (!n || w.legs),"night scene safety");
+            std::printf("HD VEHICLE count=%d nativeDraws=%llu\n",n,
+                        static_cast<unsigned long long>(v.art.hd.nativeDraws-startNative));
             std::sort(ms.begin(),ms.end());
             std::printf("NIGHT LOAD %dx%d vehicles=%d frames=120 median_ms=%.3f p95_ms=%.3f max_ms=%.3f p99_ms=%.3f\n",
                         width,height,n,(ms[59]+ms[60])/2,ms[113],ms.back(),ms[118]);
@@ -2444,7 +2474,7 @@ static void stabilityCheck(const std::filesystem::path& root) {
     const auto originalMatch=v.match;
     for (bool backup:{false,true}) {
         const auto slotPath=path/(backup?"match-1.sav.bak":"match-1.sav");
-        const auto mod=backup?SDL_KMOD_SHIFT:SDL_KMOD_NONE;
+        const auto mod=SDL_Keymod(backup?SDL_KMOD_SHIFT:SDL_KMOD_NONE);
         key(f,SDLK_F9,mod);
         check(v.message=="NO SAVED GAME IN SLOT 1","empty quick slot");
         std::ofstream(slotPath)<<"MATCH-5 0\nbroken";
@@ -2576,21 +2606,44 @@ void smoke(SDL_Renderer* r) {
     check(bool(previewWindow),"test window");
     f.window=previewWindow.get();
     // Every row of the display page takes effect at once.
-    int width=0,height=0;
-    SDL_Rect room{};
-    check(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&room),"display bounds");
+    // Read the monitor independently of Front::desk. Hidden windows use
+    // the real desktop scale too. Window units need not be device pixels.
+    auto available=[&] {
+        SDL_Rect bounds{};
+        const auto display=SDL_GetDisplayForWindow(f.window);
+        check(display && SDL_GetDisplayUsableBounds(display,&bounds),"display bounds");
+        const float density=SDL_GetWindowPixelDensity(f.window);
+        const float scale=SDL_GetWindowDisplayScale(f.window);
+        check(density>0 && scale>0,"display scale");
+        const float grow=std::max(1.f,scale/density);
+        return Desk{grow,bounds.w,bounds.h-int(32*grow)};
+    };
     auto shaped=[&](int mode) {
-        return SDL_SyncWindow(f.window) && SDL_GetWindowSize(f.window,&width,&height) &&
-            width==std::min(sizes[mode][0],room.w) && height==std::min(sizes[mode][1],room.h-32);
+        int width=0,height=0,pw=0,ph=0;
+        if (!SDL_SyncWindow(f.window) || !SDL_GetWindowSize(f.window,&width,&height) ||
+            !SDL_GetWindowSizeInPixels(f.window,&pw,&ph)) return false;
+        const auto d=available();
+        const int x=std::min(int(sizes[mode][0]*d.grow),d.w);
+        const int y=std::min(int(sizes[mode][1]*d.grow),d.h);
+        std::printf("DISPLAY driver=%s mode=%d scale=%.2f request=%dx%d actual=%dx%d pixels=%dx%d\n",
+                    SDL_GetCurrentVideoDriver(),mode,d.grow,x,y,width,height,pw,ph);
+        return !(SDL_GetWindowFlags(f.window)&SDL_WINDOW_FULLSCREEN) &&
+               width==x && height==y && pw>0 && ph>0;
     };
     f.prefs.video=3; check(f.showWindow() && shaped(3),"window size");
     choose(f,0); SDL_SyncWindow(f.window);
     check(Front(root).prefs.full && (SDL_GetWindowFlags(f.window)&SDL_WINDOW_FULLSCREEN),"full screen");
     choose(f,0);
     check(!Front(root).prefs.full && shaped(3),"back to the same window");
-    // The test screen has room for the smallest only.
-    choose(f,0); choose(f,1);
-    check(!f.prefs.full && Front(root).prefs.video==0 && shaped(0),"a window size leaves full screen");
+    choose(f,0);
+    const auto desktopRoom=available();
+    const int expectedMode=sizes[4][0]*desktopRoom.grow<=desktopRoom.w &&
+                           sizes[4][1]*desktopRoom.grow<=desktopRoom.h?4:0;
+    choose(f,1);
+    check(!f.prefs.full && Front(root).prefs.video==expectedMode && shaped(expectedMode),"a window size leaves full screen");
+    check(nextSize(3,{1,1024,736})==0 && nextSize(3,{1.5f,3840,2040})==4 &&
+          nextSize(3,{1.5f,3840,1499})==0 && nextSize(3,{1.5f,2399,2040})==0,
+          "window cycle checks scaled width and height");
     auto largest=[](Desk d) { int mode=0; while (const int n=nextSize(mode,d)) mode=n; return windowSize(mode,d); };
     using Size=std::array<int,2>;
     check(largest({1,1920,1000})==Size{1600,1000} && largest({1,2560,1360})==Size{1920,1080},"HD and QHD screens");

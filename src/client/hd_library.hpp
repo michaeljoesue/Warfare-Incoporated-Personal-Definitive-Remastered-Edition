@@ -14,6 +14,9 @@
 // manifest and one .hdp pack per unit or building. Pictures are decoded when
 // first seen, tinted for their side and averaged down to the window's size.
 namespace wi::basin::ui {
+constexpr bool mobileVehicle(int kind) { return kind>=eagle && portable(kind); }
+static_assert(!mobileVehicle(raider) && mobileVehicle(eagle) && mobileVehicle(dominion) &&
+              !mobileVehicle(hrc));
 enum Livery { westPaint,eastPaint,goldPaint,violetPaint,sitePaint=paintEnd,liveries };
 using Shade=std::array<Uint8,3>;
 // Five shades from bright to dark, as the original palette stores them.
@@ -39,6 +42,9 @@ class HdLibrary {
         float x=0,y=0,scale=1;
         std::string_view image,team;
         std::array<std::shared_ptr<SDL_Texture>,liveries> ready{};
+        // Native-resolution software copies share the texture's livery,
+        // picture and lifetime. Only small vehicle strips opt in.
+        std::array<std::vector<SDL_Color>,liveries> native{};
         // A menu icon must not repurpose a zoomed actor's texture.
         std::array<std::shared_ptr<SDL_Texture>,liveries> icons{};
     };
@@ -51,9 +57,10 @@ class HdLibrary {
     std::map<int,Strip> strips;
     std::map<std::string,std::map<std::string,std::shared_ptr<Picture>>> packs;
     bool open(const std::filesystem::path& dir,const std::string& name);
-    SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery,bool icon);
+    SDL_Texture* prepare(SDL_Renderer*,Picture&,int livery,bool icon,bool vehicle);
 public:
     int packsRead=0,pictures=0,broken=0;
+    Uint64 nativeDraws=0;
     using Resolver=std::function<int(const std::string& document,const std::string& strip)>;
     void load(const std::filesystem::path& dir,const Resolver& code);
     void clear() { *this={}; }

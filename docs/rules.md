@@ -1,6 +1,6 @@
 # 66 项历史规则对照 · T06.8 基线
 
-> 生产相关条目的后续变化见[已付款未出门与退款](barracks-dispatch.md)和[四向出口](t07-0-2-acceptance.md)。下表保留当时的 66 项口径。
+> 本页保留当时的 66 项口径。现行条目请查[生产和退款](barracks-dispatch.md)、[四向出口](t07-0-2-acceptance.md)及[建起和售卖](t07-generator-and-environment.md)。
 
 2026-12-23 的比较覆盖 HostileTakeover、OpenD2K Modern、C&C Remastered 和 OpenRA。以下均按表中指定版本解读。最后一列保留当时的设计建议，已删除的单位与建筑不会因此恢复。
 

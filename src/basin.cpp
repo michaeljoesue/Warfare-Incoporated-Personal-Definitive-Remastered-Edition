@@ -917,7 +917,7 @@ void World::alarm(Actor& a,int assailant) {
         std::max(std::abs(col(b.pos)-col(a.pos)),std::abs(row(b.pos)-row(a.pos)))<=4) answer(b);
 }
 
-void World::impacts() {
+void World::impacts(Rules rules) {
     std::erase_if(effects,[&](auto& e){return e.end<=ticks;});
     // Everything that lands in an update does so at once.
     std::array<int,limit> damage{};
@@ -925,7 +925,7 @@ void World::impacts() {
     std::array<int,limit> attacker{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
-        if (i<0 || all[i].transition || (allied(all[i].side,e.side) && (e.damage!=forced || all[i].side!=e.side))) continue;
+        if (i<0 || legacyProtection(all[i],rules) || (allied(all[i].side,e.side) && (e.damage!=forced || all[i].side!=e.side))) continue;
         if (all[i].side!=e.side) {
             hostile[i]=e.from?e.from:-1;
             attacker[i]=e.side; // The shooter may already be dead when its shell lands.
@@ -939,7 +939,7 @@ void World::impacts() {
         if (left) {
             const bool sound=a.hp*2>=a.def().hp;
             a.hp=left;
-            if (sound && left*2<a.def().hp && !portable(a.kind)) {
+            if (sound && a.damagedAppearance() && !portable(a.kind)) {
                 signal(a,wounded);
                 if (!effects.empty() && effects.back().damage==wounded) effects.back().end=ticks+wreck;
             }
@@ -1110,7 +1110,7 @@ void World::step(Rules rules) {
     // A turret leads the hull towards the destination.
     for (auto& a:all) if (a.alive() && a.next>=0 && turreted(a.kind))
         if (const int p=requests[&a-all.data()].goal;p>=0) aim(a,p);
-    impacts();
+    impacts(rules);
     route(requests,rules); requests.clear();
     for (auto& a:all) if (a.next<0) { a.motion={}; a.credit=0; }
     settle(rules);

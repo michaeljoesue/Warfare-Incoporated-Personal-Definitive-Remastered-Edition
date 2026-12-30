@@ -1,5 +1,6 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
+#include "software_field.hpp"
 #include "relight.hpp"
 #include <algorithm>
 #include <cmath>
@@ -112,7 +113,7 @@ Uint8 byte(float x) { return Uint8(std::clamp(x,0.f,255.f)); }
 // sources, moving lights, shadows and particles belong exclusively to Relight.
 struct Lighting::Buffer {
     std::shared_ptr<SDL_Texture> screenLayer;
-    void finish(SDL_Renderer* r,const View& v,Atmosphere s,const std::function<void()>& foreground) {
+    void finish(SDL_Renderer* r,const View& v,Atmosphere s,const std::function<void()>& foreground,SDL_Rect crossing) {
         const auto& masks=v.art.nightMasks;
         {
             int widthPx=0,heightPx=0;
@@ -155,18 +156,29 @@ struct Lighting::Buffer {
             }
             composite(mode);
         };
-        layer(skyColor,SDL_BLENDMODE_MOD);
-        layer({byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255},SDL_BLENDMODE_ADD);
+        const SDL_Color haze{byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255};
+        SoftwareField field;
+        if (SDL_getenv("WI_MASK_PASS") || !field.acquire(r) || !field.sky(masks,skyColor,haze)) {
+            layer(skyColor,SDL_BLENDMODE_MOD);
+            layer(haze,SDL_BLENDMODE_ADD);
+        }
         if (foreground) {
             beginLayer({0,0,0,0});
             foreground();
             require(SDL_SetTextureColorMod(screenLayer.get(),skyColor.r,skyColor.g,skyColor.b));
-            composite(SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+            require(SDL_SetRenderTarget(r,target));
+            SDL_Rect original{},visible{};
+            if (crossing.w && !SDL_getenv("WI_MASK_PASS") && SDL_RenderClipEnabled(r) &&
+                SDL_GetRenderClipRect(r,&original) && SDL_GetRectIntersection(&original,&crossing,&visible)) {
+                require(SDL_SetRenderClipRect(r,&visible));
+                composite(SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+                require(SDL_SetRenderClipRect(r,&original));
+            } else composite(SDL_BLENDMODE_BLEND_PREMULTIPLIED);
             require(SDL_SetTextureColorMod(screenLayer.get(),255,255,255));
         }
     }
 };
-void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::function<void()>& foreground) {
+void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::function<void()>& foreground,SDL_Rect crossing) {
     if (s.darkness<=0) {
         if (foreground) foreground();
         return;
@@ -174,7 +186,12 @@ void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::funct
     // With no material cutouts or foreground, each layer is a constant.
     // Submit the same multiply and add inside the map clip, avoiding two
     // full-screen target switches and two intermediate texture samples.
-    if (v.art.nightMasks.empty() && !foreground && v.lighting7.gpu() && !SDL_getenv("WI_MASK_PASS")) {
+    if (v.art.nightMasks.empty() && !foreground && !SDL_getenv("WI_MASK_PASS") &&
+        (v.lighting7.gpu() || !SDL_strcmp(SDL_GetRendererName(r),"software"))) {
+        SoftwareField sw;
+        if (!v.lighting7.gpu() && sw.acquire(r) &&
+            sw.sky(v.art.nightMasks,{byte(s.red),byte(s.green),byte(s.blue),255},
+                                    {byte(s.hazeR),byte(s.hazeG),byte(s.hazeB),255})) return;
         SDL_BlendMode previous{};
         Uint8 red,green,blue,alpha;
         require(SDL_GetRenderDrawBlendMode(r,&previous));
@@ -190,6 +207,6 @@ void Lighting::paint(SDL_Renderer* r,const View& v,Atmosphere s,const std::funct
         return;
     }
     if (!buffer) buffer=std::make_shared<Buffer>();
-    buffer->finish(r,v,s,foreground);
+    buffer->finish(r,v,s,foreground,crossing);
 }
 }

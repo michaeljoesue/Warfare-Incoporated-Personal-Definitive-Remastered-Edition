@@ -30,7 +30,22 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
     const auto ready=SDL_GetTicksNS();
     const auto pipeline=basin::ui::Pipeline::acquire(r.get());
     const auto compiled=SDL_GetTicksNS();
+    std::unique_ptr<FieldResources> prepared;
     if (assets.valid()) {
+        // Decode the common roster, read the material index and prepare
+        // unedited ground while the independent FOUR reader works. SDL
+        // resources stay on this thread and die before their renderer.
+        if (basin::ui::Relight::specialists && !SDL_getenv("WI_LAZY_FIELD")) {
+            prepared=std::make_unique<FieldResources>();
+            const auto start=SDL_GetTicksNS();
+            prepared->art.load(r.get());
+            const auto sprites=SDL_GetTicksNS();
+            prepared->lights.prepare(r.get(),prepared->art.audio);
+            const auto materials=SDL_GetTicksNS();
+            prepared->terrain.prime(r.get(),pipeline->pass!=nullptr);
+            if (test) std::printf("PREPARE sprites=%.3f index=%.3f ground=%.3f\n",
+                (sprites-start)/1e6,(materials-sprites)/1e6,(SDL_GetTicksNS()-materials)/1e6);
+        }
         assets.get();
         const auto title=std::string("WI  /  Copper Crossing    ")+
             (basin::ui::Relight::yardC?"R1-C Hybrid":"R1-B")+"   Construction Yard "+
@@ -46,7 +61,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
 #ifdef WI_FRONT_TEST
     if (groundTest) {reviewGround(r.get(),accelerated);return 0;}
     if (yardTest) {
-        if (basin::ui::Relight::specialists) reviewStations(r.get(),accelerated);
+        if (basin::ui::Relight::specialists) reviewStations(r.get(),accelerated,std::move(prepared));
         else reviewYard(r.get(),accelerated);
         return 0;
     }
@@ -134,6 +149,7 @@ int run(bool test,bool audit,bool review,bool rendering,bool accelerated,bool li
             !art.rejected && !art.missing &&
             mixer.filePlays && w.team[0].delivered==1000 && w.safe()?0:2;
     }
+    front.prepared=std::move(prepared);
     front.window=window.get();
     if (!front.showWindow()) {
         front.prefs.full=false;

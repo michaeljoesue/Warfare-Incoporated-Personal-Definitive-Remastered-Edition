@@ -1,4 +1,5 @@
 #include "surface_light.hpp"
+#include "software_field.hpp"
 #include "structure_art.hpp"
 #include <algorithm>
 #include <cmath>
@@ -567,8 +568,11 @@ bool SurfaceFrame::draw(SDL_Renderer* r,const SDL_FRect& dst,const LightArgs& ar
         saved->prior=args;
         saved->lights=std::move(bins);
     }
+    SoftwareField field;
+    const bool drawn=w*h>=32768 && field.acquire(r) && field.blit(region,w,h,out,pitch,opacity);
     SDL_UnlockTexture(software.get());
-    return SDL_SetTextureAlphaModFloat(software.get(),opacity) && SDL_RenderTexture(r,software.get(),nullptr,&region);
+    return drawn || (SDL_SetTextureAlphaModFloat(software.get(),opacity) &&
+                     SDL_RenderTexture(r,software.get(),nullptr,&region));
 }
 bool Materials::Bank::load(const fs::path& dir,const std::string& prefix,std::map<std::string,std::string>& aliases) {
     std::ifstream index(dir/"frames.idx");
@@ -621,11 +625,11 @@ void Materials::scan(const fs::path& base) {
         }
     }
 }
-Materials::Frame Materials::assembly(int kind,int state,int facing,int tier,bool sale,float height) {
-    if (kind<hrc || kind>=count || !mounted[kind] || state<0 || state>1 ||
-        (kind==vts && facing<0)) return {};
+Materials::Frame Materials::assembly(int kind,int facing,int tier,bool sale,float builtFraction) {
+    if (kind<hrc || kind>=count || !mounted[kind] || (kind==vts && facing<0)) return {};
+    // Assembly poses only exist in the normal set, even for a damaged sale.
     const std::string dir=std::string(slotName(kind))+"/"+
-        (facing>0?"angle-"+std::to_string(90*facing)+"/":"")+(state?"damaged/":"normal/");
+        (facing>0?"angle-"+std::to_string(90*facing)+"/":"")+"normal/";
     auto [it,fresh]=clips.try_emplace(dir);
     auto& clip=it->second;
     if (fresh) {
@@ -660,9 +664,9 @@ Materials::Frame Materials::assembly(int kind,int state,int facing,int tier,bool
     const bool separate=sale && clip.sale;
     int& samples=separate?clip.sale:clip.frames;
     if (!samples) return {};
-    const float t=unit(separate?1.f-height:height);
+    const float t=unit(separate?1.f-builtFraction:builtFraction);
     const int sample=std::min(samples-1,int(t*samples));
-    auto layer=get(kind,state,(separate?"sell-":"build-")+std::to_string(sample),tier,facing);
+    auto layer=get(kind,0,(separate?"sell-":"build-")+std::to_string(sample),tier,facing);
     if (!layer || !layer->parts.empty()) {
         if (layer) ++errors;
         samples=0;
