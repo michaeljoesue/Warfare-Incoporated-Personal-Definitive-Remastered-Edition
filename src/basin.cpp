@@ -12,7 +12,7 @@ int facing16(int a,int b) {
 }
 int dist(int a,int b) { return atlas::square(col(a)-col(b))+atlas::square(row(a)-row(b)); }
 bool capturable(const Actor& a) {
-    return a.ready() && !portable(a.kind) && a.kind!=wall && a.kind!=gatling && a.kind!=rocket;
+    return a.ready() && !a.transition && !portable(a.kind) && a.kind!=wall && a.kind!=gatling && a.kind!=rocket;
 }
 int source(int k) {
     if (k<=raider) return hrc;
@@ -106,7 +106,7 @@ int World::first(int side,int k) const {
 }
 int World::producer(int side,int k,int preferred,Rules rules) const {
     int best=0,backlog=std::numeric_limits<int>::max();
-    for (const auto& a:all) if (a.ready() && a.side==side && a.kind==source(k)) {
+    for (const auto& a:all) if (a.operating() && a.side==side && a.kind==source(k)) {
         if (a.id==preferred) return a.id;
         int load=a.n;
         if (a.kind==hrc || (a.kind==vts && (a.facing>=0 || rules>=Rules::clearance))) {
@@ -192,12 +192,12 @@ bool World::paint(int p,int amount) {
 }
 const char* World::order(int id,int k,int pos) {
     auto* a=get(id);
-    if (!a || !a->ready() || k<0 || k>=count || source(k)!=a->kind) return "SELECT PRODUCER";
+    if (!a || !a->operating() || k<0 || k>=count || source(k)!=a->kind) return "SELECT PRODUCER";
     (void)pos;
     if (a->kind==hq) {
         // One building at a time for the whole side, as in OpenD2K. Picking
         // the building on hold resumes it.
-        for (auto& b:all) if (b.ready() && b.side==a->side && b.kind==hq && b.n) {
+        for (auto& b:all) if (b.operating() && b.side==a->side && b.kind==hq && b.n) {
             if (b.queue[0]==k && !b.enabled) { b.enabled=1; return nullptr; }
             return b.work>=duration(b.queue[0])*100?"PLACE IT FIRST":"YARD BUSY";
         }
@@ -217,7 +217,7 @@ void World::book(int side,int amount,bool refund) {
 }
 bool World::cancel(int id) {
     auto* a=get(id);
-    if (!a || !a->n) return false;
+    if (!a || a->selling() || !a->n) return false;
     a->repeat=-1;
     // A yard's first cancel holds an unfinished building, the second gives
     // back what was paid.
@@ -232,7 +232,7 @@ bool World::cancel(int id) {
 }
 int World::hold(int side,int k) {
     if (k<0 || k>=count || !factory(source(k))) return 0;
-    auto making=[&](const Actor& b) { return b.ready() && b.side==side && factory(b.kind) && b.n; };
+    auto making=[&](const Actor& b) { return b.operating() && b.side==side && factory(b.kind) && b.n; };
     bool held=false;
     for (auto& b:all) if (making(b) && b.queue[0]==k && b.enabled) { b.enabled=0; held=true; }
     if (held) return 1;
@@ -250,20 +250,20 @@ int World::hold(int side,int k) {
 }
 bool World::resume(int side,int k) {
     bool resumed=false;
-    for (auto& b:all) if (b.ready() && b.side==side && factory(b.kind) && b.n && b.queue[0]==k && !b.enabled) {
+    for (auto& b:all) if (b.operating() && b.side==side && factory(b.kind) && b.n && b.queue[0]==k && !b.enabled) {
         b.enabled=1; resumed=true;
     }
     return resumed;
 }
 int World::building(int side) const {
-    for (const auto& a:all) if (a.ready() && a.side==side && a.kind==hq && a.n) return a.id;
+    for (const auto& a:all) if (a.operating() && a.side==side && a.kind==hq && a.n) return a.id;
     return 0;
 }
 bool World::finished(int side) const {
     const auto* a=get(building(side));
     return a && a->work>=duration(a->queue[0])*100;
 }
-const char* World::place(int side,int p,int facing) {
+const char* World::place(int side,int p,int facing,Rules rules) {
     auto* a=get(building(side));
     if (!a || !finished(side)) return "NOTHING TO PLACE";
     const int k=a->queue[0];
@@ -273,7 +273,8 @@ const char* World::place(int side,int p,int facing) {
     if (!id) return "FIELD FULL";
     auto* b=get(id);
     ++team[side].builtCount;
-    if (effects.size()<limit*3) effects.push_back({k,side,p,p,ticks,ticks,ticks+buildUp,0,placed,0,facing});
+    if (rules>=Rules::structures) b->transition=ticks+1;
+    else if (effects.size()<limit*3) effects.push_back({k,side,p,p,ticks,ticks,ticks+legacyFade,0,placed,0,facing});
     if (k==processor && !release(*b,bullpup)) b->freeMiner=1;
     finish(*a);
     return nullptr;
@@ -307,16 +308,26 @@ bool World::erase(int id) {
     if (!a) return false;
     retire(*a); return true;
 }
-bool World::sell(int id) {
+bool World::sell(int id,Rules rules) {
     auto* a=get(id);
-    if (!a || !a->ready() || portable(a->kind) || a->kind==wall) return false;
-    const int refund=a->def().price/2,side=a->side;
-    while (a->n) cancel(id);
-    // A paid recruit is no longer in the queue, but has not joined the
-    // field yet. Only voluntary sale refunds it, never capture or combat.
-    if (a->recruit>=0) book(side,cost(a->recruit),true);
-    signal(*a,salvaged); retire(*a); team[side].credits+=refund; ++team[side].lost;
+    if (!a || !a->canSell()) return false;
+    if (rules<Rules::structures) { completeSale(*a); return true; }
+    // Freeze the paid head and the undelivered recruit in their existing
+    // validated slots. Do not cancel (and credit) anything before removal.
+    a->transition=-(ticks+1);
+    a->repair=0; a->repeat=-1;
+    if (a->n) a->enabled=0;
+    a->yard={}; a->lightTick=a->cancelTick=-1;
+    a->lightFrom=a->fadingLane=0;
     return true;
+}
+void World::completeSale(Actor& a) {
+    const int refund=a.def().price/2,side=a.side;
+    // Only a voluntary sale refunds paid recruits still behind the door.
+    // Retain the order of credits and storage forfeiture for old replays.
+    if (a.n) book(side,a.paid,true);
+    if (a.recruit>=0) book(side,cost(a.recruit),true);
+    signal(a,salvaged); retire(a); team[side].credits+=refund; ++team[side].lost;
 }
 bool World::canSettle(int id,int p) const {
     return valid(p) && col(p)+spec[hq].w<=width && row(p)+spec[hq].h<=height && fits(hq,p,id);
@@ -537,7 +548,7 @@ bool World::blockedRally(const Actor& barracks,int dest) const {
 }
 const char* World::direct(int id,int dest,bool append,bool attackMove) {
     auto* a=get(id);
-    if (!a || !a->ready() || !valid(dest) || rock[dest]) return "INVALID ORDER";
+    if (!a || !a->operating() || !valid(dest) || rock[dest]) return "INVALID ORDER";
     if (factory(a->kind)) {
         if (blockedRally(*a,dest)) return "RALLY BLOCKED   /   CHOOSE OPEN GROUND";
         a->rally=dest; return nullptr;
@@ -571,7 +582,7 @@ const char* World::direct(int id,int dest,bool append,bool attackMove) {
     }
     if (!portable(a->kind)) return "SELECT MOBILE UNIT";
     if (a->kind==bullpup) {
-        if (b && b->kind==processor && b->ready()) {
+        if (b && b->kind==processor && b->operating()) {
             stop(*a); a->home=b->id; a->action=a->cargo?haul:seek; return nullptr;
         }
         if (ore[dest]) return give(seek);
@@ -693,7 +704,7 @@ int World::findOre(const Actor& a) const {
 }
 int World::findPlant(const Actor& a,int skip) const {
     int best=0,cost=1<<30;
-    for (const auto& b:all) if (b.ready() && b.kind==processor && b.side==a.side) {
+    for (const auto& b:all) if (b.operating() && b.kind==processor && b.side==a.side) {
         const int door=offset(b.pos,1,2);
         int n=std::max(std::abs(col(door)-col(a.pos)),std::abs(row(door)-row(a.pos)));
         for (const auto& c:all) if (c.alive() && c.id!=a.id && c.home==b.id && c.kind==bullpup && c.action==haul) n+=8;
@@ -715,7 +726,7 @@ void World::gather(Actor& a) {
             if (a.goal<0) {
                 if (a.cargo) { a.action=haul; a.home=0; return; }
                 // Nothing to do, but not on somebody's doorstep.
-                for (const auto& b:all) if (b.ready() && b.kind==processor) {
+                for (const auto& b:all) if (b.operating() && b.kind==processor) {
                     const int pad=offset(b.pos,1,2);
                     if (!valid(pad) || span(a.pos,pad)>3) continue;
                     // Once on its way out it goes all the way.
@@ -752,7 +763,7 @@ void World::gather(Actor& a) {
         return;
     }
     auto* home=get(a.home);
-    if (!home || home->side!=a.side || home->kind!=processor || !home->ready()) {
+    if (!home || home->side!=a.side || home->kind!=processor || !home->operating()) {
         a.ticket=a.service=0;
         // Throttle repeated searches when no pad is connected.
         if (!a.home && a.wait && ticks%25!=a.id%25) return;
@@ -828,7 +839,7 @@ void World::gather(Actor& a) {
 }
 bool World::fireAt(int id,int dest) {
     auto* a=get(id);
-    if (!a || !valid(dest) || !a->ready() || !a->def().period || a->kind==raider ||
+    if (!a || !valid(dest) || !a->operating() || !a->def().period || a->kind==raider ||
         (!portable(a->kind) && span(a->pos,dest)>a->def().range)) return false;
     stop(*a);
     a->action=barrage; a->goal=dest;
@@ -914,7 +925,7 @@ void World::impacts() {
     std::array<int,limit> attacker{};
     for (auto& e:effects) if ((e.damage==shot || e.damage==forced) && e.due==ticks) {
         const int i=index(e.target?e.target:at(e.dest));
-        if (i<0 || (allied(all[i].side,e.side) && (e.damage!=forced || all[i].side!=e.side))) continue;
+        if (i<0 || all[i].transition || (allied(all[i].side,e.side) && (e.damage!=forced || all[i].side!=e.side))) continue;
         if (all[i].side!=e.side) {
             hostile[i]=e.from?e.from:-1;
             attacker[i]=e.side; // The shooter may already be dead when its shell lands.
@@ -1060,6 +1071,12 @@ void World::regrow() {
 void World::step(Rules rules) {
     if (ticks>=10000000) return;
     ++ticks;
+    // [start, start + 50). Expire before commands, production, fire and
+    // routing see this tick. The footprint and apron survive up to here.
+    for (auto& a:all) if (a.transition && a.remaining(ticks)<=0) {
+        if (a.selling()) completeSale(a);
+        else a.transition=0;
+    }
     if (regrowth && ticks%(regrowth==1?1250:2500)==0) regrow();
     transit=0;
     for (auto& a:all) if (a.alive() && a.next>=0) {
@@ -1082,8 +1099,8 @@ void World::step(Rules rules) {
     requests.resize(limit);
     const int before=serial;
     // Production has priority over orders issued by this tick's new arrivals.
-    for (auto& a:all) if (a.ready() && !portable(a.kind)) produce(a,rules);
-    for (auto& a:all) if (a.ready() && a.id<before && (portable(a.kind)||a.def().range)) {
+    for (auto& a:all) if (a.operating() && !portable(a.kind)) produce(a,rules);
+    for (auto& a:all) if (a.operating() && a.id<before && (portable(a.kind)||a.def().range)) {
         if (a.exitFrom>=0) {
             if (ticks-a.born<a.crossing()) continue;
             a.exitFrom=a.exitFacing=-1;

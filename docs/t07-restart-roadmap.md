@@ -33,7 +33,7 @@
 | R2 | 建筑与环境统一受光，升级临时地表，加入局内开关，复查邻楼、雾边、人车与大负载 | [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) 已合入。受光回归可复查。时段光向和饱和度继续由 R3 修正 |
 | **R3** | 四栋进入同一局，四向 × 三态 × 三档 × 八色。验证摆放、损毁切换、生产操作、出入口和回退 | #89、#91、[#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 已合并。[T06 复验](t07-r3-review.md#pr92)记录新旧光向、连续画面与负荷。[整局评审和持续性能](t07-r1d-residuals.md#open)继续跟踪 |
 | R4 | 扩展真实地表、植被、矿区、旧单位和战斗受光。检查读取、上传、显存和画质分档 | 现有临时地表、轮迹、弹坑和人车受光可作起点。仍缺正式素材和持续交火、采矿、补兵并行的实战长测 |
-| R5 | [发电厂真实装配](t07-generator-and-environment.md)、损伤、修复、摧毁和遗迹演变 | 原 T07.19 的后续提案。先确认施工时序和第一组姿态。三张状态图不代表有完整过程 |
+| R5 | [建筑建起与售卖](t07-generator-and-environment.md)各 4 秒，均全程无敌。保留既有战损表现，无需独立破坏动画 | 按 D21–D23 先试发电厂。验证建起禁售、售卖满 50 刻才退款并释放占地，以及受击、存读和回放 |
 | R6 提案 | 原 T07.20 的整局复核与竞品评审 | 三张遭遇战地图、沙盒、新旧素材混用、旧档与回放、整局性能和同机视觉对照。未通过项单列 |
 
 ## R3 实施与回归顺序

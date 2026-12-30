@@ -414,11 +414,11 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         auto& placed=*scene.get(scene.at(spot));
         check(b::ui::placement(scene,placed,0)==0,"new building starts transparent");
         scene.ticks+=b::buildUp/2;
-        check(std::abs(b::ui::placement(scene,placed,.5f)-.5f)<.0001f,"halfway through placement");
-        ++placed.born;
-        check(b::ui::placement(scene,placed,0)==1,"replacement does not inherit fade");
-        --placed.born;
-        scene.ticks+=b::buildUp-b::buildUp/2;
+        check(std::abs(b::ui::placement(scene,placed,0)-.5f)<.0001f,"halfway through placement");
+        check(b::ui::placement(scene,placed,.5f)>.5f,"interpolated placement");
+        auto replacement=placed; replacement.transition=0; ++replacement.born;
+        check(b::ui::placement(scene,replacement,0)==1,"replacement does not inherit fade");
+        for (int i=0;i<b::buildUp/2;++i) scene.step();
         check(b::ui::placement(scene,placed,0)==1,"finished building is opaque");
     }
     key(f,SDLK_F6); const auto later=w;
@@ -1416,6 +1416,15 @@ static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,
     key(f,SDLK_R); check(!w.get(gen)->repair,"repair shortcut");
     v.selected={gen,tower}; click(f,1300,782);
     check(w.get(gen) && w.get(tower),"no sale of mixed selection");
+    v.selected={gen};
+    const int beforeSale=w.team[0].credits;
+    click(f,1300,782);
+    check(w.get(gen) && w.get(gen)->selling() && !allowed(V::sellOrder) && !allowed(V::repairOrder) &&
+          w.team[0].credits==beforeSale,"pending sale from SELL button");
+    show("selling");
+    for (int i=0;i<b::sellDown/2;++i) w.step();
+    check(b::ui::placement(w,*w.get(gen),0)==.5f,"reverse presentation");
+    show("selling-half");
     key(f,SDLK_F1); show("help"); key(f,SDLK_ESCAPE);
     std::printf("CONTROLS eligibility=ok FMD=separate mixed=ok repair=ok tabs=4\n");
 }

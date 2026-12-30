@@ -634,7 +634,12 @@ void control(Canvas& c,View& v,Actor* a) {
                 (a->repair?"  REPAIRING":""),factionColor[v.world.banner[a->side]]);
         if (w.blockedRally(*a,a->rally)) c.label(1290,637,"RALLY BLOCKED",red);
         const Actor* owner=a;
-        if (owner->n && owner->kind==hq) {
+        if (owner->transition) {
+            const int tenths=(owner->remaining(w.ticks)*8+9)/10;
+            c.label(1086,662,std::string(owner->selling()?"SELLING":"BUILDING")+"   "+
+                    to_string(tenths/10)+"."+to_string(tenths%10)+" S   /   INVULNERABLE",gold);
+            c.label(1086,689,owner->selling()?"REFUND ON COMPLETION":"SELL LOCKED UNTIL COMPLETE",muted);
+        } else if (owner->n && owner->kind==hq) {
             const int k=owner->queue[0],full=duration(k)*100,step=w.constructionPace(owner->side);
             const int next=int(std::int64_t(cost(k))*std::min(full,owner->work+step)/full)-owner->paid;
             const std::string label=owner->work>=full?"READY TO PLACE":!owner->enabled?"ON HOLD":
