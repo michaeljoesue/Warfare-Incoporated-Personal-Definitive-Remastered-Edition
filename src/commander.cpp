@@ -163,8 +163,12 @@ int Commander::place(const World& w,int kind,int facing) const {
 }
 void Commander::build(World& w,Rules rules) {
     auto& s=w.team[side];
-    for (auto& a:w.all) if (a.ready() && a.side==side && !portable(a.kind) && a.kind!=wall)
+    for (auto& a:w.all) if (a.operating() && a.side==side && !portable(a.kind) && a.kind!=wall)
         if (!a.repair && a.hp*10<a.def().hp*8 && s.credits>300) a.repair=1;
+    // Await the existing sale rather than selling another building every
+    // time the economy is sampled before the first refund arrives.
+    if (rules>=Rules::structures && std::any_of(w.all.begin(),w.all.end(),
+        [&](const Actor& a){return a.side==side && a.selling();})) return;
     auto* yard=w.get(w.first(side,hq));
     if (!yard) return;
     const bool plant=w.first(side,processor)!=0;
@@ -191,7 +195,7 @@ void Commander::build(World& w,Rules rules) {
             for (int k:{gatling,rocket,warehouse}) if (const int id=w.first(side,k)) {
                 // Selling a store also forfeits its share of the balance.
                 if (k==warehouse && s.credits/std::max(1,w.grid(side).depots)>=cost(k)/2) continue;
-                w.sell(id); break;
+                if (w.sell(id,rules)) break;
             }
         }
     }
@@ -203,7 +207,7 @@ void Commander::build(World& w,Rules rules) {
             int facing=rules>=Rules::facings && rotatable(kind)?0:-1;
             int p=place(w,kind,facing);
             while (factory(kind) && facing>=0 && facing<3 && !valid(p)) p=place(w,kind,++facing);
-            if (!valid(p) || w.place(side,p,facing)) w.cancel(busy);
+            if (!valid(p) || w.place(side,p,facing,rules)) w.cancel(busy);
         }
         return;
     }
@@ -229,7 +233,7 @@ void Commander::build(World& w,Rules rules) {
     // Broke, and without a truck or anything to mine: sell what does not
     // earn, and make soldiers of it.
     if (!lostIncome && dry(w) && s.credits<300) for (int k:{warehouse,gatling,rocket})
-        if (const int id=w.first(side,k)) { w.sell(id); break; }
+        if (const int id=w.first(side,k)) { if (w.sell(id,rules)) break; }
     if (want<0) return;
     if (want!=generator && g.power<g.load-spec[want].watts) want=generator;
     // An operating VTS normally calls for a military reserve. Without a
@@ -272,7 +276,7 @@ void Commander::train(World& w,Rules rules) {
     for (auto& a:w.all) if (a.alive() && a.side==side && a.kind==bullpup && a.action==idle) a.action=a.cargo?haul:seek;
     const int rally=front(w);
     const bool poor=(!w.first(side,vts) || !plants) && !dry(w);
-    for (auto& a:w.all) if (a.ready() && a.side==side) {
+    for (auto& a:w.all) if (a.operating() && a.side==side) {
         if (!factory(a.kind)) continue;
         if (valid(rally) && a.rally!=rally) w.direct(a.id,rally);
         if (a.n>1) continue;
@@ -427,7 +431,7 @@ void Commander::think(World& w,Rules rules) {
     // player who switched to this side. It never holds anything itself, so
     // everything held goes back to work.
     if (rules>=Rules::campaigns)
-        for (auto& a:w.all) if (a.ready() && a.side==side && a.n && !a.enabled && (a.kind==hq || factory(a.kind))) a.enabled=1;
+        for (auto& a:w.all) if (a.operating() && a.side==side && a.n && !a.enabled && (a.kind==hq || factory(a.kind))) a.enabled=1;
     observe(w);
     if (builds) {
         build(w,rules); train(w,rules); guardBase(w);

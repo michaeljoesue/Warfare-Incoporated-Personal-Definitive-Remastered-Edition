@@ -14,7 +14,7 @@ std::uint32_t digest(const std::string& s) {
     for (unsigned char c:s) v=(v^c)*16777619u;
     return v;
 }
-template<class W,class F> void fields(W& w,bool oriented,bool transition,F visit) {
+template<class W,class F> void fields(W& w,bool oriented,bool transition,bool structures,F visit) {
     visit(w.ticks,w.serial,w.regrowth);
     for (auto& b:w.team) visit(b.credits,b.delivered,b.spent);
     for (auto& b:w.team) visit(b.trained,b.builtCount,b.kills,b.lost,b.captured);
@@ -55,6 +55,7 @@ template<class W,class F> void fields(W& w,bool oriented,bool transition,F visit
         else visit(a.dispatch,a.recruit,a.exitFrom);
         if (oriented) visit(a.facing,a.exitFacing,a.cancelTick);
         if (transition) visit(a.lightTick,a.lightFrom,a.fadingLane);
+        if (structures) visit(a.transition);
         for (auto& v:a.route) visit(v);
         for (auto& v:a.queue) visit(v);
         visit(a.press,a.turret,a.lock,a.alarm,a.avoid);
@@ -108,6 +109,15 @@ bool sane(const World& w) {
     std::set<int> ids;
     std::array<bool,tiles> used{};
     for (const auto& a:w.all) if (a.id) {
+        if (a.transition) {
+            // Bound the signed timestamp before decoding it (including INT_MIN).
+            if (a.transition< -w.ticks-1 || a.transition>w.ticks+1 ||
+                a.transitionStart()<a.born || a.remaining(w.ticks)<=0 ||
+                a.kind<hrc || a.kind>=count || a.kind==wall) return false;
+            if (a.selling()) {
+                if (a.repair || a.repeat!=-1 || (a.n && a.enabled) || a.lightTick!=-1 || a.cancelTick!=-1) return false;
+            } else if (!constructible(a.kind) || a.transitionStart()!=a.born) return false;
+        }
         if (a.kind==hq) {
             const auto& cycle=a.yard;
             if (cycle.delay<0 || cycle.delay>100 || cycle.delay>a.work/100 ||
@@ -211,7 +221,7 @@ bool sane(const World& w) {
     // One building under way per side.
     for (int side=0;side<w.sides();++side) {
         int yards=0;
-        for (const auto& a:w.all) yards+=int(a.id && a.side==side && a.kind==hq && a.n);
+        for (const auto& a:w.all) yards+=int(a.id && a.side==side && a.kind==hq && !a.selling() && a.n);
         if (yards>1) return false;
     }
     return w.safe();
@@ -230,26 +240,30 @@ std::string encode(const World& w) {
     const bool transition=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a) {
         return a.id && a.lightTick>=0;
     });
-    fields(w,oriented,transition,[&](auto... x){ ((out<<x<<' '),...); });
+    const bool structures=std::any_of(w.all.begin(),w.all.end(),[](const Actor& a) {
+        return a.id && a.transition;
+    });
+    fields(w,oriented || structures,transition || structures,structures,[&](auto... x){ ((out<<x<<' '),...); });
     out<<w.light.start<<' '<<w.light.minutes<<' '<<w.light.origin<<' '<<!w.land.empty()<<' ';
     if (!w.land.empty()) out<<w.land;
     const auto data=out.str();
-    return (transition?"BASIN-15 ":oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))+"\n"+data;
+    return (structures?"BASIN-16 ":transition?"BASIN-15 ":oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))+"\n"+data;
 }
 bool decode(const std::string& bytes,World& out) {
     const auto pos=bytes.find('\n');
     if (bytes.size()>byteLimit || pos>32) return false;
     const auto data=bytes.substr(pos+1);
-    const bool transition=bytes.starts_with("BASIN-15 ");
+    const bool structures=bytes.starts_with("BASIN-16 ");
+    const bool transition=structures || bytes.starts_with("BASIN-15 ");
     const bool oriented=transition || bytes.starts_with("BASIN-14 ");
-    if (bytes.substr(0,pos)!=(transition?"BASIN-15 ":oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))) return false;
+    if (bytes.substr(0,pos)!=(structures?"BASIN-16 ":transition?"BASIN-15 ":oriented?"BASIN-14 ":"BASIN-13 ")+std::to_string(digest(data))) return false;
     World w;
     std::istringstream in(data);
     in.imbue(std::locale::classic());
     int sides=0;
     if (!(in>>sides) || (sides<2 || sides>maxSides)) return false;
     w.team.resize(std::size_t(sides));
-    fields(w,oriented,transition,[&](auto&... x){ ((in>>x),...); });
+    fields(w,oriented,transition,structures,[&](auto&... x){ ((in>>x),...); });
     bool hasLand=false;
     if (!(in>>w.light.start>>w.light.minutes>>w.light.origin>>hasLand) || !w.light.validAt(w.ticks)) return false;
     if (hasLand) {
@@ -267,7 +281,7 @@ bool incompatibleSave(const std::filesystem::path& file) {
     char header[17]{};
     if (!in.getline(header,sizeof(header),' ')) return false;
     const std::string version(header);
-    return (version.starts_with("BASIN-") && version!="BASIN-13" && version!="BASIN-14" && version!="BASIN-15") ||
+    return (version.starts_with("BASIN-") && version!="BASIN-13" && version!="BASIN-14" && version!="BASIN-15" && version!="BASIN-16") ||
            (version.starts_with("MATCH-") && version!="MATCH-4" && version!="MATCH-5");
 }
 bool read(const std::filesystem::path& file,World& w) {

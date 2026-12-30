@@ -151,7 +151,7 @@ void View::respond(const Actor& a,const char* what) {
 void View::watch() {
     for (const auto& e:world.effects) if (e.due==world.ticks && (e.damage==shot || e.damage==forced) && e.side!=side) {
         const auto* hit=world.get(world.at(e.dest));
-        if (!hit || hit->side!=side) continue;
+        if (!hit || hit->transition || hit->side!=side) continue;
         // One warning per incident. A quiet spell starts a new one.
         auto& alert=alerts[side];
         const bool fresh=alert.cell<0 || world.ticks-alert.tick>375 || span(alert.cell,e.dest)>12;
@@ -282,7 +282,7 @@ std::vector<Item> View::items() {
         if (tab==1) {
             int queued=0,pending=0;
             bool blocked=false,head=false,running=false,funded=false;
-            for (const auto& b:world.all) if (b.ready() && b.side==side && factory(b.kind)) {
+            for (const auto& b:world.all) if (b.operating() && b.side==side && factory(b.kind)) {
                 if (b.recruit==k) { ++pending; blocked|=b.exitBlocked(); }
                 for (int i=0;i<b.n;++i) queued+=b.queue[i]==k;
                 if (!b.n || b.queue[0]!=k) continue;
@@ -379,7 +379,7 @@ void View::apply(int p) {
         respond(*a,"Move"); tool=-1; tell("DEPLOYING THERE"); return;
     }
     if (!brush) {
-        if (const auto* error=world.place(side,p,placementFacing())) { tell(error); return; }
+        if (const auto* error=world.place(side,p,placementFacing(),rules)) { tell(error); return; }
         selected={world.at(p)}; tool=-1; tell("BUILDING PLACED"); return;
     }
     if (tool<count) {
@@ -392,6 +392,7 @@ void View::apply(int p) {
     }
     if (tool==damage) {
         if (auto* a=world.get(world.at(p))) {
+            if (a->transition) { tell("STRUCTURE PROTECTED"); return; }
             if (a->hp<=50) {
                 // DAMAGE previews a destroyed structure. ERASE stays a clean
                 // map edit. Neither tool awards credit for a combat kill.
@@ -449,12 +450,12 @@ bool View::canCommand(Command which,const Actor* a) const {
     if (which==swapSide) return match.free();
     if (which==saveOrder || which==loadOrder || which==loadBackup) return !spectator;
     if (which==guide) return true;
-    if (!a) return false;
+    if (!a || a->selling()) return false;
     const bool structure=selected.size()==1 && !portable(a->kind) && a->kind!=wall;
     switch (which) {
         case stopOrder: return portable(a->kind) || tower(a->kind);
         case repairOrder: return structure && a->hp<a->def().hp;
-        case sellOrder: return structure;
+        case sellOrder: return structure && a->canSell();
         case cancelOrder: return a->n>0;
         case deployOrder: return selected.size()==1 && a->kind==dominion;
         case mineOrder: case advanceOrder: case fireMode:
@@ -514,8 +515,9 @@ void View::command(Command which) {
     }
     if (which==sellOrder) {
         const int refund=a->def().price/2+a->paid+(a->recruit>=0?cost(a->recruit):0);
-        if (world.sell(a->id)) tell("SOLD   /   "+std::to_string(refund)+" CR RETURNED");
-        else tell("CANNOT SELL");
+        if (!world.sell(a->id,rules)) tell("CANNOT SELL");
+        else if (rules>=Rules::structures) tell("SELLING   /   REFUND ON COMPLETION");
+        else tell("SOLD   /   "+std::to_string(refund)+" CR RETURNED");
     }
     if (which==cancelOrder) {
         const bool holding=a->kind==hq && a->n && a->enabled && a->work<duration(a->queue[0])*100;
@@ -691,7 +693,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             else if (const auto* err=world.order(a->id,a->last)) tell(err);
             else tell("ORDER REPEATED");
         }
-        if (code==SDLK_C && focus() && factory(focus()->kind)) {
+        if (code==SDLK_C && focus() && !focus()->selling() && factory(focus()->kind)) {
             auto* a=focus();
             if (a->repeat>=0) { a->repeat=-1; tell("REPEAT OFF"); }
             else if (a->n) { a->repeat=a->queue[a->n-1]; tell("REPEAT "+std::string(spec[a->repeat].name)); }
@@ -764,7 +766,7 @@ void View::process(const SDL_Event& e,SDL_Keymod modifiers) {
             const int before=world.team[side].credits;
             const int k=list[n].k,result=world.hold(side,k);
             if (!result) {
-                for (const auto& b:world.all) if (b.ready() && b.side==side && b.recruit==k) {
+                for (const auto& b:world.all) if (b.operating() && b.side==side && b.recruit==k) {
                     tell(waitingMessage(b)); return;
                 }
                 tell("NOT IN PRODUCTION"); return;

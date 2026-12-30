@@ -125,9 +125,21 @@ void replaceProcessor() {
         m.survey(); w.settle();
         m.cpu.think(w);
         const int funds=balance+(sale?cost(gatling)/2:0);
+        if (sale) {
+            const int towerId=w.first(1,gatling);
+            check(towerId && w.get(towerId)->selling() && w.team[1].credits==balance,"no advance on sale");
+            Match selling;
+            check(decode(encode(m),selling) && selling==m,"save AI sale");
+            for (int elapsed=1;elapsed<=sellDown;++elapsed) {
+                m.step(); selling.step();
+                check(selling==m && bool(w.get(towerId))==(elapsed<sellDown),"AI sale boundary");
+                check(w.team[1].credits+w.team[1].spent==(elapsed<sellDown?balance:funds),"no early or duplicate AI refund");
+            }
+            for (int i=0;i<100 && !w.building(1);++i) m.step();
+        }
         const auto* yard=w.get(w.building(1));
         std::cout<<"REBUILD vts="<<vehicles<<" cash="<<balance<<" start="<<bool(yard)<<std::endl;
-        check(yard && yard->queue[0]==processor && w.team[1].credits==funds,"start replacement with available cash");
+        check(yard && yard->queue[0]==processor && w.team[1].credits+w.team[1].spent==funds,"start replacement with available cash");
         Match resumed;
         for (int i=1;i<=2000 && !w.team[1].delivered;++i) {
             m.step();

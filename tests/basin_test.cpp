@@ -129,6 +129,66 @@ void waterways() {
     }
     std::cout<<"WATER river=blocked bridge=guard+tank+miner save=continued\n";
 }
+void structureClock() {
+    static_assert(buildUp==50 && sellDown==50);
+    World w;
+    const int yard=w.spawn(0,hq,cell(3,9)),p=cell(1,6);
+    check(yard && !w.order(yard,generator),"order at yard");
+    run(w,duration(generator));
+    auto old=w;
+    check(!old.place(0,p,0,Rules::clearance) && !old.get(old.at(p))->transition &&
+          old.effects.back().end-old.ticks==25,"old visual timing");
+    const int legacy=old.at(p);
+    check(old.sell(legacy,Rules::clearance) && !old.at(p) && old.team[0].credits==4625,"old immediate refund");
+    check(!w.place(0,p,0),"place for invulnerability");
+    const int id=w.at(p);
+    auto impact=[&](int wait,int event) {
+        const int when=w.ticks+wait;
+        w.effects.push_back({cyclops,1,p,p,w.ticks,when,when+1,id,event});
+    };
+    check(w.get(id)->remaining(w.ticks)==50 && !w.sell(id) && !w.fits(generator,p),"protected on placement");
+    w.effects.clear(); // never use the optional FX pool as the clock
+    check(encode(w).starts_with("BASIN-16 "),"phase encoding");
+    impact(1,shot); run(w,48);
+    impact(1,forced); impact(2,shot);
+    w.step();
+    check(!w.sell(id) && w.get(id)->hp==spec[generator].hp && w.get(id)->remaining(w.ticks)==1,"last protected tick");
+    resume(w,2); w.step();
+    check(w.get(id) && w.get(id)->hp<spec[generator].hp && !w.get(id)->transition,"incoming shot hits on completion");
+    const int hp=w.get(id)->hp,balance=w.team[0].credits;
+    check(w.sell(id) && !w.sell(id) && w.team[0].credits==balance && !w.team[0].lost,"sale starts once");
+    impact(1,shot); run(w,48); impact(1,forced); w.step();
+    check(w.at(p)==id && !w.fits(generator,p) && !w.sell(id) && w.get(id)->hp==hp &&
+          !w.team[0].lost && w.team[0].credits==balance,"still protected and occupied");
+    resume(w,3);
+    auto bad=w;
+    bad.get(id)->transition=-(w.ticks-sellDown+1);
+    check(!decode(encode(bad),old),"expired sale rejected");
+    w.step();
+    check(!w.at(p) && w.fits(generator,p) && w.team[0].lost==1 && w.team[0].credits==balance+375 &&
+          !w.sell(id) && !w.team[1].kills,"release and credit on tick 50");
+    check(w.spawn(0,generator,p) && w.get(w.at(p))->canSell(),"same-site replacement has its own clock");
+    run(w,50);
+    check(w.team[0].credits==balance+375 && w.at(p)!=id,"no duplicate refund");
+    for (int kind:{hrc,vts}) for (int facing=0;facing<4;++facing) {
+        World gate;
+        const int origin=cell(18,18),owner=gate.spawn(0,kind,origin,facing);
+        const int unit=kind==hrc?guard:eagle;
+        check(owner && gate.spawn(0,generator,cell(5,5)) && !gate.order(owner,unit),"sale gate setup");
+        run(gate,duration(unit));
+        check(gate.get(owner)->recruit==unit && gate.sell(owner),"sale at paid gate");
+        const int paid=gate.team[0].credits;
+        run(gate,sellDown-1);
+        const auto exit=apron(kind,origin,facing);
+        for (int q:exit) check(!gate.fits(wall,q),"apron locked until sale ends");
+        check(gate.at(origin)==owner && !gate.team[0].trained && gate.team[0].credits==paid,"no early dispatch or refund");
+        resume(gate,2); gate.step();
+        for (int q:exit) check(gate.fits(wall,q),"apron released with footprint");
+        check(gate.fits(kind,origin,0,facing) && gate.team[0].credits==5000+cost(kind)/2 &&
+              !gate.team[0].spent && !gate.team[0].trained,"paid gate refunded on sale");
+    }
+    std::cout<<"R5 build=50 sale=50 protected=ok legacy=ok boundary=ok resume=ok\n";
+}
 void building() {
     // Hash every length-prefixed exit path against T48's private map.
     std::uint32_t signature=2166136261u;
@@ -452,8 +512,11 @@ void paidRecruits() {
             check(!w.order(bar,k) && !w.order(bar,trooper),"sale orders");
             run(w,t);
             const int delivered=int(t==207),charged=delivered*cost(k);
-            check(w.sell(bar) && !w.sell(bar),"only one sale");
-            run(w,40);
+            const int balance=w.team[0].credits;
+            check(w.sell(bar) && !w.sell(bar) && !w.cancel(bar) && w.order(bar,k),"only one sale");
+            run(w,sellDown-1);
+            check(w.get(bar) && w.team[0].credits==balance && w.team[0].trained==delivered,"undelivered frozen");
+            resume(w,2); w.step();
             check(w.team[0].trained==delivered && w.team[0].credits==5500-charged &&
                   w.team[0].spent==charged,"refund exactly the undelivered orders");
         }
@@ -1125,14 +1188,16 @@ void originalRules() {
     check(f.visible(0,cell(5,5)),"explored ground"); f.fog=1; check(!f.visible(0,cell(5,5)) && f.known(0,cell(5,5)),"modern fog");
     // Selling, like losing, counts against the owner.
     World m; const int home=m.spawn(0,generator,cell(5,5));
-    check(m.sell(home) && m.team[0].lost==1 && m.team[0].credits==5375,"sale");
+    check(m.sell(home) && !m.team[0].lost && m.team[0].credits==5000,"sale pending");
+    run(m,sellDown);
+    check(!m.get(home) && m.team[0].lost==1 && m.team[0].credits==5375,"sale");
     std::cout<<"RULES range=ok power=ok reach=ok targets=ok response=ok heal=ok settle=ok fog=ok sale=ok\n";
 }
 }
 int main() {
     const std::pair<const char*,void(*)()> cases[]{
 #define CASE(x) {#x,x}
-        CASE(stability),CASE(solarClock),CASE(waterways),CASE(building),CASE(barracksDoor),CASE(rotatedFactories),CASE(gateClearance),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
+        CASE(stability),CASE(solarClock),CASE(waterways),CASE(structureClock),CASE(building),CASE(barracksDoor),CASE(rotatedFactories),CASE(gateClearance),CASE(paidRecruits),CASE(barracksQueues),CASE(industry),CASE(mining),CASE(combat),CASE(exceptions),CASE(saves),
         CASE(commandChain),CASE(assignedMine),CASE(cruise),CASE(unitHold),CASE(layoutSymmetry),
         CASE(independentClocks),CASE(duel),CASE(integrated),CASE(crossing),CASE(finalDelivery),CASE(pace),
         CASE(liveLoad),CASE(originalRules),CASE(standAside),CASE(fleetIncome),CASE(columns),CASE(parade)

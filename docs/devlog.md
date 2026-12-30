@@ -1,10 +1,17 @@
 # 开发日志
 
-**截至 2026-12-30，R3 四栋 T06 已合入 main，T04 保留作对照。性能与画面仍分项跟踪。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [完成项与残题](t07-r1d-residuals.md) · [素材清单](t07-next-rendering-and-art.md)
+**2026-12-30 · 主线已接入建筑建起和售卖规则。** [项目进度](roadmap.md) · [T07 路线与要求](t07-restart-roadmap.md#stages) · [R5 实测与残题](t07-r1d-residuals.md#r5-94) · [R3 未结工作](t07-r1d-residuals.md#open) · [素材清单](t07-next-rendering-and-art.md)
 
-从[四栋 T06 合并记录](#r3-92)查本版变化，从[残题表](t07-r1d-residuals.md#open)查下一步。旧测量按程序版本保留。
+<a id="r5-94"></a>
 
-**目前离目标还差什么**　四栋已接入四向和三态。正式环境与单位材质、真实装配与连续破坏仍未完成。完整对战的动态画质待评。
+## 2026-12-30 · R5 建起和售卖规则合入主线
+
+[#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 接续 #93，按[决定 D21–D23](../quality/DECISIONS.md)统一沙盒、遭遇战与电脑行为。游戏实测对应 [64fe5300](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/commit/64fe530076ade7b2b70b4e36f89349db61e0ad2a)，其后的合并整理只改 Markdown。[规则、车队与 Windows 检查](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/actions/runs/52687182180)通过。
+
+- **建起**　BUILD 生产完毕后从成功落地起算。1× 下 4 秒共 50 刻，全程无敌，禁售且不预排售卖。立即接入电力与科技。订单生产、沙盒 SPAWN 和总部展开沿用原时序。
+- **售卖**　另计 50 刻，期间无敌，停止训练和放行，保留占地、出口预留、电网与仓容。结束时一次退款并释放占地及预留格，包含按原规则应退的已付队列款和未出门单位款。两段均禁止接管。
+- **恢复**　进行中的阶段保存为 BASIN-16，可读 BASIN-13 至 15。Replay 规则 8 使用新计时，旧录像按原规则播放。第 49 刻存读、回放及结算边界已测。
+- **画面**　[动作序列接口](t07-generator-and-environment.md)已用合成帧验证。当前[四栋 T06](#r3-92)使用成品渐显、渐隐、占地角标和选中倒计时。正式结构动画待美术交接，保留既有战损和废墟，不新增独立破坏动画。
 
 <a id="r3-92"></a>
 

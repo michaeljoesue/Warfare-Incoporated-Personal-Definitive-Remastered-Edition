@@ -61,6 +61,7 @@ struct Relight {
     bool depthDoor(const Actor&) const;
     bool unit(SDL_Renderer*,const View&,const Actor&,const std::function<bool()>& draw) const;
     struct Counts {
+        int assemblyPoses=0;
         int sites=0,contacts=0,shade=0,particles=0,clipped=0,decodes=0,casters=0,prefetched=0,intervals=0,bounces=0,blends=0;
         // Subcounts identify accepted SITE emitters and directed socket fallbacks.
         int arcs=0,explicitArcs=0,steered=0,reusedRays=0;

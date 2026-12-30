@@ -1,6 +1,6 @@
 # 项目开发总表
 
-2026-12-30　·　**T07 · R3 四栋 T06 已接入，高负载与视觉评审继续**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
+2026-12-30　·　**T07 · R5 建起与售卖规则已接入，四栋 T06 画面与负载继续评审**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
 
 [路线与验收](t07-restart-roadmap.md#stages)说明各阶段任务。[实测与残题](t07-r1d-residuals.md)区分已合并、分支可测和待评审。[素材交接](t07-next-rendering-and-art.md)按母版、转换和游戏实际覆盖分别记录。
 
@@ -24,7 +24,8 @@
 | R0–R1 · #83–87 | 回退包、临时地表、混合光照、四栋专项和定稿 T01 复验 | [阶段证据](README.md) · [转换工具](relight-tools.md)。四栋新材质限 0° 完好态 |
 | R2 · [#88](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/88) | 统一地表、建筑与人车局部受光，六页设置、错峰施工和上传优化 | 已合入 main。[实机操作](t07-feature-switches.md)需区分普通画面和带四栋素材的入口 |
 | R3 · #89、#91 | 四栋 T04 四向三态、摆放预览、备用焊接、尾迹、材质与光路复用、出车提示避让 | [历史同包复验](t07-r3-review.md#pr91) |
-| R3 · [#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) | 四栋母版 T06，实景日照、建造厂晨昏反射和发电厂受损门板 | 已合并。[T06 复验](t07-r3-review.md#pr92)覆盖八色、三档、出门与车流。跟踪[当前六项工作](t07-r1d-residuals.md#open) |
+| R3 · [#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) | 四栋母版 T06，实景日照、建造厂晨昏反射和发电厂受损门板 | 已合并。[T06 复验](t07-r3-review.md#pr92)覆盖八色、三档、出门与车流。跟踪[R3 六项工作](t07-r1d-residuals.md#open) |
+| R5 · [#94](devlog.md#r5-94) | 建起和售卖各 50 刻，全程无敌。建起禁售，售卖结束时结算和腾地。存读与回放沿用模拟时钟 | 规则和合成序列已测。[正式动画与其余待办](t07-r1d-residuals.md#r5-94) |
 
 <a id="pc"></a>
 

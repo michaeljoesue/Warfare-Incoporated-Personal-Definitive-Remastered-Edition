@@ -121,10 +121,9 @@ constexpr int capacity(int k) { return k==processor?3000:k==warehouse?5000:0; }
 constexpr int cost(int k) { return spec[k].price; }
 constexpr int duration(int k) { return spec[k].duration; }
 enum Activity { idle,travel,attack,seek,haul,sweep,guarding,barrage,defend,escort,patrol,settling };
-// placed marks a building put down from the yard. It fades in over buildUp
-// updates, standing in for OpenD2K's build-up animation.
+// placed remains the legacy visual cue. Rules 8 use the actor clock instead.
 enum Event { destroyed,shot,forced,built,taken,expanded,salvaged,wounded,placed };
-constexpr int buildUp=25;
+constexpr int legacyFade=25,buildUp=50,sellDown=50; // 80 ms per simulation tick
 struct Effect {
     int kind,side,origin,dest,start,due,end,target,damage;
     int from=0,facing=-1;
@@ -237,6 +236,15 @@ struct Actor {
     }
     bool alive() const { return id>0 && hp>0; }
     bool ready() const { return alive(); }
+    // Signed (start tick + 1). Zero is the normal operating state. This
+    // belongs to the actor, not the bounded list of transient effects.
+    int transition=0;
+    bool selling() const { return transition<0; }
+    bool operating() const { return ready() && !selling(); }
+    int transitionStart() const { return (selling()?-transition:transition)-1; }
+    int transitionTicks() const { return selling()?sellDown:buildUp; }
+    int remaining(int now) const { return transition?transitionTicks()-(now-transitionStart()):0; }
+    bool canSell() const { return ready() && !transition && !portable(kind) && kind!=wall; }
     const Spec& def() const { return footprint(kind,facing); }
     bool covers(int p) const;
     int range(int p) const;
@@ -286,8 +294,8 @@ struct Daylight {
 };
 // Playback chooses the rules of the recording. A normal game, including a
 // resumed save, always uses current rules. Values are stable on disk in V2.
-enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7 };
-inline constexpr Rules currentRules=Rules::clearance;
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8 };
+inline constexpr Rules currentRules=Rules::structures;
 struct World {
     Daylight light;
     int ticks=0,serial=1,regrowth=0;
@@ -348,7 +356,7 @@ struct World {
     int constructionPace(int side) const;
     int building(int side) const;
     bool finished(int side) const;
-    const char* place(int side,int pos,int facing=-1);
+    const char* place(int side,int pos,int facing=-1,Rules rules=currentRules);
     bool fits(int kind,int pos,int ignore=0,int facing=-1) const;
     bool near(int side,int pos,int kind,int facing=-1) const;
     int spawn(int side,int kind,int pos,int facing=-1);
@@ -361,7 +369,7 @@ struct World {
     int hold(int side,int kind);
     // Takes a held unit off hold. False when none of that kind is held.
     bool resume(int side,int kind);
-    bool sell(int id);
+    bool sell(int id,Rules rules=currentRules);
     bool deploy(int id,int at=-1);
     // Drive to a chosen site and unfold there. at is the HQ's north-west tile.
     const char* settleAt(int id,int at,int facing=-1);
@@ -382,6 +390,7 @@ struct World {
 private:
     void signal(const Actor& a,int event);
     void retire(Actor& a,bool take=false,int owner=0);
+    void completeSale(Actor& a);
     void produce(Actor& a,Rules rules);
     void move(Actor& a,int to,int range,int object=0);
     std::vector<atlas::Request> requests;

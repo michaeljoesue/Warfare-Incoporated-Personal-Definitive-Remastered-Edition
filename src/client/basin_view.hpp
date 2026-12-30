@@ -53,11 +53,15 @@ inline int mapCell(float x,float y) {
 }
 inline constexpr Uint32 factionColor[]{0x63e4c6,0xff8172,0xffcf48,0xc88bff,
     palette[0],palette[1],palette[2],palette[3],palette[4],palette[5],palette[6],palette[7]};
-// How far a just-placed building has faded in, 0 to 1. A stand-in for
-// OpenD2K's build-up animation until one is made.
+// Simulation progress is shared by the material, shadow and fallback passes.
+// Old saves and replay revisions 1-7 retain their original visual-only cue.
 inline float placement(const World& w,const Actor& a,float subTick) {
+    if (a.transition) {
+        const float t=std::clamp((float(w.ticks-a.transitionStart())+subTick)/a.transitionTicks(),0.f,1.f);
+        return a.selling()?1.f-t:t;
+    }
     for (const auto& e:w.effects) if (e.damage==placed && e.start==a.born && e.kind==a.kind && e.origin==a.pos && e.side==a.side)
-        return std::clamp((float(w.ticks-e.start)+subTick)/float(buildUp),0.f,1.f);
+        return std::clamp((float(w.ticks-e.start)+subTick)/float(e.end-e.start),0.f,1.f);
     return 1;
 }
 // A building's own recording for Select, Damaged, Destroyed, Repair or

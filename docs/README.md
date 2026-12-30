@@ -1,6 +1,6 @@
 # 游戏与开发文档
 
-**T07 当前进度**　R3 四栋 T06 已随 [#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) 合入主线。要核对实景方向和受损门板，先看[T06 复验](t07-r3-review.md#pr92)。下一步按[六项未结工作](t07-r1d-residuals.md#open)复查慢帧、持续实战和画面。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
+**T07 当前进度**　[#94 建起和售卖](devlog.md#r5-94)已合入主线。正式动作、并发开销与两项工程复查见[R5 残题](t07-r1d-residuals.md#r5-94)。四栋沿用[T06 实测版本](t07-r3-review.md#pr92)的在役材质，继续跟踪[R3 六项工作](t07-r1d-residuals.md#open)。[项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
 
 ## T07 从哪里读
 
@@ -11,7 +11,7 @@
 | 已有哪些功能、测到了哪一步、还剩哪些问题 | [当前实测和残课题](t07-r1d-residuals.md) |
 | 哪些母版已有、游戏读到了哪些、下一批谁来补 | [四栋素材核查与交接](t07-next-rendering-and-art.md) · [分版审查](ACME-T07-AUDIT.md) |
 | 如何打开、关闭和复现画面差异 | [实机设置与测试](t07-feature-switches.md) |
-| 旧灯光问题是否解决，真实建造怎样做 | [L 与 O 编号对照](t07-lighting-topics.md) · [R5 发电厂小样提案](t07-generator-and-environment.md) |
+| 旧灯光问题是否解决，真实建造怎样做 | [L 与 O 编号对照](t07-lighting-topics.md) · [R5 规则与发电厂小样](t07-generator-and-environment.md) |
 
 四栋定稿与早期双楼都用过 T01 这个版本名。请按建筑、制作号、输入清单和实际命中核对。旧报告里的待办只表示该轮情况，后续进展统一查[当前残题](t07-r1d-residuals.md#open)。
 

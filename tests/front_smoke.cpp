@@ -414,11 +414,11 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         auto& placed=*scene.get(scene.at(spot));
         check(b::ui::placement(scene,placed,0)==0,"new building starts transparent");
         scene.ticks+=b::buildUp/2;
-        check(std::abs(b::ui::placement(scene,placed,.5f)-.5f)<.0001f,"halfway through placement");
-        ++placed.born;
-        check(b::ui::placement(scene,placed,0)==1,"replacement does not inherit fade");
-        --placed.born;
-        scene.ticks+=b::buildUp-b::buildUp/2;
+        check(std::abs(b::ui::placement(scene,placed,0)-.5f)<.0001f,"halfway through placement");
+        check(b::ui::placement(scene,placed,.5f)>.5f,"interpolated placement");
+        auto replacement=placed; replacement.transition=0; ++replacement.born;
+        check(b::ui::placement(scene,replacement,0)==1,"replacement does not inherit fade");
+        for (int i=0;i<b::buildUp/2;++i) scene.step();
         check(b::ui::placement(scene,placed,0)==1,"finished building is opaque");
     }
     key(f,SDLK_F6); const auto later=w;
@@ -427,6 +427,29 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
     for (int i=0;i<3600 && v.playback;++i) f.tick();
     check(v.paused && v.replayOk && !v.playback && w==later,"non-destructive replay");
     std::printf("FIELD replay=ok unchanged=ok clock=%d\n",w.ticks);
+    // Drive the actual UI and recorded input to the last protected tick.
+    // Replay must reconstruct the pending seller, including its original exit.
+    {
+        const int factoryId=w.at(spot);
+        check(v.focus() && v.focus()->id==factoryId,"new site remains selected");
+        auto step=[&](int ticks) { for (int i=0;i<ticks;++i) key(f,SDLK_PERIOD); };
+        step(49);
+        click(f,1300,782);
+        check(!w.get(factoryId)->selling() && !v.canCommand(b::ui::View::sellOrder,v.focus()),"SELL disabled during build");
+        step(1);
+        check(w.get(factoryId)->canSell(),"no queued sale at completion");
+        click(f,1300,782); step(49);
+        check(w.at(spot)==factoryId && w.get(factoryId)->selling() && w.get(factoryId)->remaining(w.ticks)==1,
+              "SELL retained for full countdown");
+        const auto pending=std::make_unique<b::World>(w);
+        key(f,SDLK_F5);
+        check(bool(v.playback),"pending replay starts");
+        for (int i=0;i<4600 && v.playback;++i) f.tick();
+        check(v.paused && v.replayOk && !v.playback && w==*pending,"pending sale replay exact");
+        step(1);
+        check(!w.at(spot) && !w.get(factoryId),"release on last step");
+        std::printf("R5 window=ok lock=ok sell=ok replay=ok release=ok\n");
+    }
     key(f,SDLK_F9,SDL_KMOD_SHIFT); check(w==saved && v.paused,"sandbox backup");
     key(f,SDLK_F9); check(w==later && v.paused,"sandbox load");
     {
@@ -1416,6 +1439,15 @@ static void fieldCommandCheck(SDL_Renderer* r,const std::filesystem::path& root,
     key(f,SDLK_R); check(!w.get(gen)->repair,"repair shortcut");
     v.selected={gen,tower}; click(f,1300,782);
     check(w.get(gen) && w.get(tower),"no sale of mixed selection");
+    v.selected={gen};
+    const int beforeSale=w.team[0].credits;
+    click(f,1300,782);
+    check(w.get(gen) && w.get(gen)->selling() && !allowed(V::sellOrder) && !allowed(V::repairOrder) &&
+          w.team[0].credits==beforeSale,"pending sale from SELL button");
+    show("selling");
+    for (int i=0;i<b::sellDown/2;++i) w.step();
+    check(b::ui::placement(w,*w.get(gen),0)==.5f,"reverse presentation");
+    show("selling-half");
     key(f,SDLK_F1); show("help"); key(f,SDLK_ESCAPE);
     std::printf("CONTROLS eligibility=ok FMD=separate mixed=ok repair=ok tabs=4\n");
 }

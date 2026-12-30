@@ -1176,7 +1176,11 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     args.lod[2]=sat(.94f/std::max(.5f,zoom)-.23f);
     // The optional sample lives alongside the original bank. An absent
     // pose falls through to the complete shipping layers as one unit.
-    const bool candidate=yardStudy!=YardStudy::disabled && scene->study && !preview &&
+    // Read the selected pose in both survey and paint. Whole poses supply
+    // height, contact, masks and sockets together. Preview stays complete.
+    const auto assembly=!preview && !ruin && a.transition?
+        scene->bank.assembly(a.kind,state,a.facing,tier,a.selling(),placement(w,a,v.subTick)):Materials::Frame{};
+    const bool candidate=!assembly && yardStudy!=YardStudy::disabled && scene->study && !preview &&
                          a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
     auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};
     const bool study=modern || bool(studyFrame);
@@ -1238,7 +1242,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         body=std::move(ready->second.body);front=std::move(ready->second.front);
         scene->pending.erase(ready);
     } else {
-        auto frame=studyFrame?studyFrame:get(pose,"",tier);
+        auto frame=assembly?assembly:studyFrame?studyFrame:get(pose,"",tier);
         if (!frame) return false;
         // Hold all decoded layers until the pass finishes, even across LRU eviction.
         body.push_back(frame);
@@ -1298,7 +1302,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (scene->surveying) {
         const auto base=v.base();
         const float px=cx-base.x,py=cy-base.y;
-        const float fade=placement(w,a,v.subTick);
+        const float progress=placement(w,a,v.subTick);
+        const float fade=assembly?1.f:progress;
+        if (assembly) ++scene->stats.assemblyPoses;
         scene->indices[a.id]=scene->sites.size();
         auto& site=scene->sites.emplace_back();
         site.start(*frame,a.id,px,py,fade);
@@ -1328,9 +1334,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             if (fx.type==3) ++scene->stats.liveSparks;
             if (fx.type==2) fx.gain*=sat(1.5f-2.f*a.hp/a.def().hp);
             if (fx.type==5) {
-                if (fade>=1) return;
+                if (progress>=1) return;
                 // The final deployment pulse can also signal frame removal.
-                fx.gain*=fade<.22f?1.f:fade>.8f?1.35f:.28f;
+                fx.gain*=progress<.22f?1.f:progress>.8f?1.35f:.28f;
             }
             if (fx.type==6) return; // resolved on the wreck, not on the live structure
             fx.gain*=fx.type==5?1.f:fade;
@@ -1393,7 +1399,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 }
             }
         }
-        if (fade<1 && !site.edge.empty()) {
+        if (progress<1 && !site.edge.empty()) {
             for (int i=0;i<4;++i) {
                 const auto p=site.edge[site.edge.size()*i/4];
                 emit({5,p.x-px,p.y-py,1,0,0,1,.75f});
@@ -1468,6 +1474,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         add(light,-.74f);
         ++scene->stats.neighbors;
     }
+    const float materialOpacity=assembly?1.f:buildFade;
     const auto first=scene->fixtures.size();
     for (const auto* stack:{&body,&front}) for (const auto& layer:*stack)
     for (const auto& socket:layer->sockets) {
@@ -1493,7 +1500,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             // Recheck the actual outer radius, including the last texel.
             auto lens=b;
             lens.radius=clearance(v,b.x,b.y,code==2?13.f:18.f);
-            lens.gain=(code==2?.40f:modern?.11f:.23f)*sat(gain)*buildFade;
+            lens.gain=(code==2?.40f:modern?.11f:.23f)*sat(gain)*materialOpacity;
             if ((modern || special) && yardC) {
                 const float coverage=sat(lens.radius/(code==2?13.f:18.f));
                 lens.gain*=coverage*coverage*(3.f-2.f*coverage);
@@ -1513,7 +1520,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         // Entrance light belongs to the material, not to the surrounding lawn.
         if (!preview && socket.ground && socket.group!=3 &&
             (special || socket.group<8 || frame->circuits[socket.group-8].trigger!=3) && b.radius>0) {
-            b.radius*=.72f;b.gain=std::min(1.f,gain)*buildFade;
+            b.radius*=.72f;b.gain=std::min(1.f,gain)*materialOpacity;
             scene->fixtures.push_back(b);
         }
     }
@@ -1524,12 +1531,12 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         // Suppress only after socket, neighbour and particle evaluation.
         gate[2]=gate[3]=gate[4]=0;
     }
-    const float opacity=preview?.55f:buildFade;
+    const float opacity=preview?.55f:materialOpacity;
     bool drew=false;
     auto paint=[&](const Materials::Frame& layer) {
         args.layout[0]=float(layer->n);
         Materials::Frame lower;
-        if (tier && blend<1 && layer->n<=1024) {
+        if (!assembly && tier && blend<1 && layer->n<=1024) {
             std::string partName,action=pose;
             const auto pos=layer->name.find("/parts/");
             if (pos!=std::string::npos) {
@@ -1612,7 +1619,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // Spend at most one warm-frame slot on a predictable future layer.
     // Keep texture creation on the render thread. Never drive game time,
     // stall a visible frame waiting for a worker or prefetch loose PNGs.
-    if (!study && !special && !ruin && !scene->bank.decodes && !scene->stats.prefetched &&
+    if (!assembly && !study && !special && !ruin && !scene->bank.decodes && !scene->stats.prefetched &&
         scene->bank.banks.contains(a.kind)) {
         for (const auto& part:frame->parts) {
             std::string next;
