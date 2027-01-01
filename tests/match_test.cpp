@@ -49,7 +49,8 @@ int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=
                 " unit="+std::to_string(stalled.id)+" action="+std::to_string(stalled.action)+" nearby";
             for (const auto& nearby:m.world.all) if (nearby.alive() && span(stalled.pos,nearby.pos)<=2)
                 line+=" "+std::to_string(nearby.side)+"/"+std::to_string(nearby.kind)+"@"+std::to_string(col(nearby.pos))+","+
-                      std::to_string(row(nearby.pos))+"="+std::to_string(nearby.wait);
+                      std::to_string(row(nearby.pos))+"="+std::to_string(nearby.wait)+
+                      "/action"+std::to_string(nearby.action)+"/goal"+std::to_string(nearby.goal);
             std::cout<<line<<std::endl;
         }
         if (m.world.ticks%1000==0) {
@@ -198,6 +199,26 @@ void checkColumn(Match& m,const char* label) {
         const auto* a=w.get(id);
         check(a->action==idle && a->next<0 && span(a->pos,goal)<=4,"column did not reach its destination");
     }
+}
+void turretLane() {
+    // The Glacier bend has two rock faces. Ore restricts construction
+    // without blocking movement. Leave precisely one place to build.
+    for (auto rule:{Rules::vulnerableSites,Rules::isolatedSites}) for (bool bend:{true,false}) {
+        auto w=World::start(2);
+        const int id=w.spawn(1,hq,cell(9,46)),plot=cell(14,44);
+        check(id && w.spawn(1,generator,cell(7,46)),"tower base");
+        auto* yard=w.get(id);
+        yard->queue[0]=gatling; yard->n=1;
+        yard->work=100*duration(gatling); yard->paid=cost(gatling);
+        std::fill(w.ore.begin(),w.ore.end(),30);
+        w.ore[plot]=0;
+        w.rock[cell(13,43)]=1;
+        if (bend) w.rock[cell(14,42)]=1;
+        Commander ai; ai.builds=true; ai.side=1;
+        ai.think(w,rule);
+        check(bool(w.at(plot))==(!bend || rule==Rules::vulnerableSites),"turret sealed the turn or rejected open land");
+    }
+    std::cout<<"TOWER corner=clear old=unchanged open=allowed\n";
 }
 void mapTraffic() {
     // At the north-west pass both columns funnel through (16,21).
@@ -572,6 +593,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); turretLane(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

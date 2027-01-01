@@ -66,7 +66,7 @@ private:
     void train(World& w,Rules rules);
     void guardBase(World& w);
     void campaign(World& w,Rules rules);
-    int place(const World& w,int kind,int facing=-1) const;
+    int place(const World& w,int kind,int facing,Rules rules) const;
     int choose(const World& w,int factory);
     int home(const World& w) const;
     int front(const World& w) const;

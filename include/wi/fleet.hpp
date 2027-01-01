@@ -45,8 +45,6 @@ struct Request {
     bool turned=false;
     Point to{};
     Timing motion{};
-    // A miner still travelling towards ore may yield in an emergency.
-    bool seekingOre=false;
 };
 struct Pullout {
     int member=-1;

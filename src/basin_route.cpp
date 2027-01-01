@@ -138,13 +138,6 @@ void World::route(const std::vector<atlas::Request>& intents,Rules rules) {
         // go to step aside on request.
         r.soft=a.exitFrom<0 && r.goal<0 && a.next<0 && (a.action==idle ||
             (a.action==haul && a.ticket && !a.service) || (a.action==seek && a.goal<0));
-        if (rules>=Rules::isolatedSites && a.action==seek && !a.timer && a.next<0 && a.exitFrom<0) {
-            // A truck standing ON its seam has to step off before it can
-            // gather. If boxed in, allow Atlas to move the vacancy through
-            // this truck. A working or unloading truck stays put.
-            if (r.goal<0 && a.wait>0 && a.pos==a.goal) r.soft=true;
-            r.seekingOre=r.goal>=0 && r.reach==1 && a.wait>0;
-        }
         r.waypoint=a.stops>0 || a.action==patrol;
         if (a.next>=0) {
             r.motion=a.motion; r.to=a.to;

@@ -103,7 +103,7 @@ void Commander::observe(const World& w) {
         if (std::none_of(known.begin(),known.end(),[&](auto& c){return c.id==a.id;})) known.push_back({a.pos,a.kind,a.id});
     }
 }
-int Commander::place(const World& w,int kind,int facing) const {
+int Commander::place(const World& w,int kind,int facing,Rules rules) const {
     const int at=home(w);
     if (at<0) return -1;
     // 1 blocks a footprint, 2 only spoils the lane we like to leave around it.
@@ -116,6 +116,32 @@ int Commander::place(const World& w,int kind,int facing) const {
         for (int y=0;y<under;++y) for (int x=0;x<a.def().w;++x) if (const int p=offset(a.pos,x,y);valid(p)) map[p]=1;
         if (a.side==side && a.ready() && !tower(a.kind)) base.push_back(&a);
     }
+    // A turret on the bend of a rock face can leave only one way out
+    // of the adjoining lane. A single truck then locks a whole column.
+    // Test the permanent layout, not ore, aprons, mobile units or fogged
+    // opponents. A diagonal cannot escape across two blocked corners.
+    const bool protectLanes=tower(kind) && rules>=Rules::isolatedSites;
+    std::vector<int> solid;
+    if (protectLanes) {
+        solid=w.rock;
+        for (const auto& a:w.all) if (a.alive() && a.side==side && !portable(a.kind))
+            for (int y=0;y<a.def().h;++y) for (int x=0;x<a.def().w;++x)
+                solid[offset(a.pos,x,y)]=1;
+    }
+    const auto pinches=[&](int p) {
+        constexpr int dx[]{0,1,0,-1},dy[]{-1,0,1,0};
+        for (int d=0;d<4;++d) {
+            const int q=offset(p,dx[d],dy[d]);
+            if (!valid(q) || solid[q]) continue;
+            int freeSides=0;
+            for (int k=0;k<4;++k) {
+                const int r=offset(q,dx[k],dy[k]);
+                if (valid(r) && r!=p && !solid[r]) ++freeSides;
+            }
+            if (freeSides<2) return true;
+        }
+        return false;
+    };
     int anchor=at;
     const int to=guess(w);
     if (kind==processor) {
@@ -148,7 +174,7 @@ int Commander::place(const World& w,int kind,int facing) const {
             const bool under=i>=0 && j>=0 && i<wide && j<high;
             if (const char v=map[offset(p,i,j)]) { if (under) { open=false; break; } ++tight; }
         }
-        if (!open) continue;
+        if (!open || (protectLanes && pinches(p))) continue;
         const int cx=x+wide/2,cy=y+high/2;
         int n=4*(std::abs(cx-col(anchor))+std::abs(cy-row(anchor)))+(tower(kind)?tight:tight*60);
         // Quiet buildings keep away from the front.
@@ -209,8 +235,8 @@ void Commander::build(World& w,Rules rules) {
         if (w.finished(side)) {
             const int kind=w.get(busy)->queue[0];
             int facing=rules>=Rules::facings && rotatable(kind)?0:-1;
-            int p=place(w,kind,facing);
-            while (factory(kind) && facing>=0 && facing<3 && !valid(p)) p=place(w,kind,++facing);
+            int p=place(w,kind,facing,rules);
+            while (factory(kind) && facing>=0 && facing<3 && !valid(p)) p=place(w,kind,++facing,rules);
             if (!valid(p) || w.place(side,p,facing,rules)) w.cancel(busy);
         }
         return;
@@ -248,7 +274,7 @@ void Commander::build(World& w,Rules rules) {
     if (w.requirement(side,want)) return;
     const int facing=rules>=Rules::facings && rotatable(want)?0:-1;
     for (int f=facing;f<=(facing>=0 && factory(want)?3:facing);++f)
-        if (valid(place(w,want,f))) { w.order(yard->id,want); break; }
+        if (valid(place(w,want,f,rules))) { w.order(yard->id,want); break; }
 }
 int Commander::choose(const World& w,int where) {
     const int men=200+infantry,cars=250+vehicles;
