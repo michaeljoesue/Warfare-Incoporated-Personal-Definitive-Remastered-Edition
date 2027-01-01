@@ -376,7 +376,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
             const float u=x+dx*(widthPx-2),v0=y+dy*(heightPx-2);
             c.box(u-6*dx,v0,8,2,tint); c.box(u,v0-6*dy,2,8,tint);
         }
-        if (a.selling()) return;
+        if (a.selling() || !a.connected()) return;
     }
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,y+strips.training,widthPx-4,a.work,duration(a.queue[0]),gold);
@@ -735,7 +735,7 @@ void control(Canvas& c,View& v,Actor* a) {
             else if (a->service) state=a->service<dockIn?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
             c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
             const auto& d=a->def();
-            std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
+            std::string line="POWER "+to_string(a->connected()?d.watts:0)+"   STORE "+to_string(capacity(a->kind));
             if (portable(a->kind) || d.range) line="RNG "+to_string(d.range)+"  HIT "+to_string(burstHit(a->kind,guard))+"/"+to_string(burstHit(a->kind,eagle))+"/"+to_string(burstHit(a->kind,hq))+"  MOVE "+to_string(d.speed);
             c.label(1086,692,line,muted);
         }

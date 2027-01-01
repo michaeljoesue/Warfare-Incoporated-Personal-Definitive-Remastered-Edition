@@ -171,6 +171,10 @@ void Commander::build(World& w,Rules rules) {
         [&](const Actor& a){return a.side==side && a.selling();})) return;
     auto* yard=w.get(w.first(side,hq));
     if (!yard) return;
+    // The included miner is delivered at handoff. Do not liquidate assets
+    // or order a duplicate replacement while it is still being assembled.
+    if (rules>=Rules::isolatedSites && std::any_of(w.all.begin(),w.all.end(),
+        [&](const Actor& a){return a.side==side && a.transition>0 && a.freeMiner;})) return;
     const bool plant=w.first(side,processor)!=0;
     const bool lostIncome=!plant || !w.first(side,bullpup);
     // A side without income cannot wait forever for an unfinished optional
@@ -263,7 +267,7 @@ void Commander::train(World& w,Rules rules) {
     const auto& style=styles[level];
     int trucks=0,plants=0,army=0,factories=0;
     for (const auto& a:w.all) if (a.alive() && a.side==side) {
-        if (a.kind==bullpup) ++trucks;
+        if (a.kind==bullpup || (rules>=Rules::isolatedSites && a.freeMiner && a.transition>0)) ++trucks;
         if (a.kind==processor) ++plants;
         if (armed(a)) ++army;
         if (a.kind==vts || a.kind==hrc) {

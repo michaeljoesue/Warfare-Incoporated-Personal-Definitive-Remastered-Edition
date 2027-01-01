@@ -635,6 +635,9 @@ void barracksQueues() {
             run(w,duration(k));
             check(!w.place(0,k==generator?offset(p,-1,-2):offset(p,-3,0)),"map placement");
         }
+        const int school=w.first(0,hrc);
+        check(school && w.order(school,guard),"cannot train before commissioning");
+        run(w,buildUp);
         train(w,12);
         Match copy;
         check(decode(encode(m),copy) && copy==m,"map training save");
@@ -854,7 +857,7 @@ void integrated() {
         check(!s.place(0,where),"placed");
     };
     raise(generator,cell(1,6)); raise(processor,cell(4,6)); raise(hrc,cell(8,8));
-    run(s,2); int f=s.first(0,hrc);
+    run(s,buildUp); int f=s.first(0,hrc);
     check(!s.order(f,guard) && !s.direct(f,cell(13,10)),"rally");
     run(s,500);
     check(s.first(0,guard) && s.get(s.first(0,guard))->pos==cell(13,10) && s.receipts>0,"economy chain");

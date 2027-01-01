@@ -28,6 +28,8 @@ struct YardSample {
     inline static std::shared_ptr<Data> data;
     inline static std::array<std::shared_ptr<Data>,3> buildings{};
     static bool expanded();
+    Materials::Frame lastAssembly;
+    Materials::Frame assembly(int index,int facing,int tier,float fraction);
     static const char* coverage() {
         return expanded()?"   4 directions / 3 states":"   0 degrees / normal";
     }

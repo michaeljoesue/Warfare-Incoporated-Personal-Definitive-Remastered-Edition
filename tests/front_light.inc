@@ -1093,7 +1093,14 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
                 actor.hp=actor.def().hp/3;
                 if (id!=yard) actor.transition=1;
             }
-            for (int i=0;i<b::buildUp-1;++i) w.step();
+            const bool articulated=std::string_view(lens::Relight::yardVersion)=="T10";
+            for (int i=0;i<b::buildUp-1;++i) {
+                w.step();
+                if (articulated && (i==9 || i==24 || i==39)) {
+                    const auto sample=snapshot("t10-build-"+std::to_string(i+1)+suffix);
+                    check(sample.assemblyPoses==3,"three buildable sites must use structural tracks");
+                }
+            }
             const auto rising=snapshot("r5-rise"+suffix);
             for (int i=0;i<4;++i)
                 check(rising.viewMask[i]==(1<<(facing+(i?0:4))),"rising site borrowed damage material");
@@ -1104,6 +1111,17 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
             w.step();
             const auto saleView=snapshot("r5-sale"+suffix);
             for (int mask:saleView.viewMask) check(mask==(1<<facing),"sale borrowed damage material");
+            if (articulated) {
+                check(saleView.assemblyPoses==4,"all four sales must use structural tracks");
+                for (int i=2;i<=40;++i) {
+                    w.step();
+                    if (i==10 || i==25 || i==40) {
+                        const auto snap=snapshot("t10-sale-"+std::to_string(i)+suffix);
+                        check(snap.assemblyPoses==4 && !snap.arcs && !snap.vents && !snap.exhaust,
+                              "isolated sellers cannot run machinery");
+                    }
+                }
+            }
             check(!saleView.liveSparks && !saleView.damageTails,"damage sources persisted into sale");
             for (int id:{yard,power,bar,works}) {
                 auto& actor=*w.get(id);

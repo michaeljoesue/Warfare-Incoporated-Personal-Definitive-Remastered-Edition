@@ -18,7 +18,7 @@ def glb(q):
  model=json.loads(raw[20:20+size])
  def get(id):
   a=model['accessors'][id];v=model['bufferViews'][a['bufferView']]
-  n={'VEC3':3,'SCALAR':1}[a['type']]
+  n={'VEC3':3,'VEC4':4,'SCALAR':1}[a['type']]
   dtype={5123:'<u2',5125:'<u4',5126:'<f4'}[a['componentType']]
   require(not v.get('buffer') and 'byteStride' not in v and 'sparse' not in a,'interleaved GLB')
   return np.frombuffer(raw,dtype,a['count']*n,28+size+v.get('byteOffset',0)+a.get('byteOffset',0)).reshape(-1,n)

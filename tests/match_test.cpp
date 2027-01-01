@@ -102,7 +102,7 @@ void recovery() {
     Commander ai; ai.builds=true; ai.level=2;
     ai.think(w);
     check(!w.building(1) && w.team[1].credits==100,"stalled job not refunded");
-    for (int i=0;i<800 && !w.first(1,processor);++i) { w.step(); ai.think(w); }
+    for (int i=0;i<800 && !w.first(1,bullpup);++i) { w.step(); ai.think(w); }
     check(w.first(1,processor) && w.first(1,bullpup) && w.team[1].lost>0 && w.safe(),"economy not restarted");
     std::cout<<"ECONOMY stalled=refunded rebuilt=processor+truck\n";
 }

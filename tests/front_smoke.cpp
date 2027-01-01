@@ -534,7 +534,9 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         check(w.ticks-start>=b::buildUp && wi::basin::ui::placement(w,*w.get(g),0)==1.f,"placement fades in");
     }
     item(1); key(f,SDLK_SPACE); for (int i=0;i<1620 && !w.finished(0);++i) f.tick(); key(f,SDLK_SPACE);
-    item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<10;++i) f.tick(); key(f,SDLK_SPACE);
+    item(1); point(4,6);
+    check(w.first(0,b::processor) && !w.first(0,b::bullpup),"miner held during assembly");
+    key(f,SDLK_SPACE); for (int i=0;i<600 && !w.first(0,b::bullpup);++i) f.tick(); key(f,SDLK_SPACE);
     check(w.first(0,b::processor) && w.first(0,b::bullpup)!=0,"built miner");
     panelTab(3); item(0); point(10,10); point(10,10,true);
     check(w.ore[b::cell(10,10)]==50,"place ore");
