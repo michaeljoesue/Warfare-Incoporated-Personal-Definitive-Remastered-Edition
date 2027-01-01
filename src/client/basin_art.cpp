@@ -468,6 +468,9 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
     const int side=a.ready()?w.banner[a.side]:int(sitePaint);
     const bool walking=a.next>=0;
     harmed=a.ready() && a.damagedAppearance(); closing=false;
+    // Classic sheets bake the battery-powered reader into the dark frame.
+    // Use the unlit built-in quarters throughout an isolated transition.
+    if (k==hrc && !a.connected()) return false;
     if (k==hrc) return barracks.draw(r,x,y,w.banner[a.side],a.ready()?int(harmed):3,
         BarracksClock::at(w,a,beat),darkness,!shortage[a.side],glow,false,&nightMasks);
     if (k==hq || k==generator) return false; // View already tried the T07 package.
@@ -549,7 +552,7 @@ bool Art::draw(SDL_Renderer* r,const Actor& a,const World& w,float x,float y) co
         const auto seat=mount(k,strip);
         barrel(3+a.turret,x+seat.x,y+seat.y);
     }
-    if (k==processor && a.ready()) {
+    if (k==processor && a.operating()) {
         const auto* truck=w.get(w.docked(a.id));
         int door=0;
         if (truck) {

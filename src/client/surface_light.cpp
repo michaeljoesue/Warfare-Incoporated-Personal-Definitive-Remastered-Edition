@@ -430,12 +430,15 @@ bool SurfaceFrame::prepare(SDL_Renderer* r,bool gpu) {
             throw std::runtime_error("material window upload failed");
         return tex;
     };
+    if (refreshProjection && image && !SDL_UpdateTexture(image.get(),nullptr,atlas.data(),8*w)) return false;
     if (gpu && !image) image=upload(2*w,2*h,atlas.data());
-    if (!silhouette) {
+    if (!silhouette || refreshProjection) {
         material::Image alpha(w*h);
         for (int y=0;y<h;++y) for (int x=0;x<w;++x)
             alpha[y*w+x]={255,255,255,atlas[2*y*w+x].a};
-        silhouette=upload(w,h,alpha.data());
+        if (!silhouette) silhouette=upload(w,h,alpha.data());
+        else if (!SDL_UpdateTexture(silhouette.get(),nullptr,alpha.data(),4*w)) return false;
+        refreshProjection=false;
     }
     return silhouette && (!gpu || image);
 }

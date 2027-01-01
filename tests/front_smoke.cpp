@@ -534,7 +534,9 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         check(w.ticks-start>=b::buildUp && wi::basin::ui::placement(w,*w.get(g),0)==1.f,"placement fades in");
     }
     item(1); key(f,SDLK_SPACE); for (int i=0;i<1620 && !w.finished(0);++i) f.tick(); key(f,SDLK_SPACE);
-    item(1); point(4,6); key(f,SDLK_SPACE); for (int i=0;i<10;++i) f.tick(); key(f,SDLK_SPACE);
+    item(1); point(4,6);
+    check(w.first(0,b::processor) && !w.first(0,b::bullpup),"miner held during assembly");
+    key(f,SDLK_SPACE); for (int i=0;i<600 && !w.first(0,b::bullpup);++i) f.tick(); key(f,SDLK_SPACE);
     check(w.first(0,b::processor) && w.first(0,b::bullpup)!=0,"built miner");
     panelTab(3); item(0); point(10,10); point(10,10,true);
     check(w.ore[b::cell(10,10)]==50,"place ore");
@@ -647,6 +649,9 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         const int placed=w.at(b::cell(x0,y0));
         check(placed && w.get(placed)->kind==kind && !w.building(0),"placed in match");
         if (b::factory(kind)) check(w.get(placed)->facing==1,"quarter turn before replay");
+        check(!w.get(placed)->operating(),"construction initially offline in match");
+        advanceBy(b::buildUp);
+        check(w.get(placed) && w.get(placed)->operating(),"online before issuing next order");
     };
     build(0,b::generator,1,6);
     build(1,b::processor,4,6);
@@ -1276,8 +1281,9 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
     auto& actor=*map.get(site);
     actor.hp=1;
     map.effects.push_back({b::cyclops,1,actor.pos,actor.pos,0,12,16,site,b::shot});
-    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites}) {
+    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites,b::Rules::isolatedSites,b::Rules::commanders}) {
         auto last=start;
+        last.world.get(site)->legacyConnection=revision<b::Rules::isolatedSites;
         for (int i=0;i<400;++i) last.step(revision);
         writeFixture(last,int(revision));
         b::ui::View archive(root);
@@ -1285,6 +1291,8 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
         for (int tick:{30,10,12}) {
             archive.jumpTo(tick);
             while (archive.seekGoal>=0) archive.pumpSeek();
+            if (tick==10) check(archive.playback && archive.playback->world.get(site) &&
+                archive.playback->world.get(site)->connected()==(revision<b::Rules::isolatedSites),"old grid after seek");
             check(archive.playback && archive.playback->world.ticks==tick &&
                   bool(archive.playback->world.get(site))==(tick<12 || revision==b::Rules::structures),
                   "sale survives only in legacy tape");
@@ -1292,7 +1300,7 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
         while (archive.playback) archive.replayTick();
         check(archive.replayOk && archive.match==last,"sale outcome matches recording");
     }
-    std::printf("R5 replay=8+9 seek=before+after hit=verified\n");
+    std::printf("R5 replay=8+9+10+11 seek=before+after hit=verified\n");
     check(std::filesystem::remove(path),"legacy fixture cleanup");
     std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
 }
@@ -1925,6 +1933,8 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;
     shot("placement");
     v.apply(b::cell(1,6));
+    check(!w.grid(0).power,"isolated plant");
+    for (int i=0;i<b::buildUp;++i) v.step();
     check(w.grid(0).power==40,"generator output");
     shot("finished");
     v.reset(2); w.light={3,0}; v.cam={0,0,1.5f};
@@ -2543,6 +2553,11 @@ static void nightSignalCheck(SDL_Renderer* r,const std::filesystem::path& root) 
 }
 #include "front_light.inc"
 void smoke(SDL_Renderer* r) {
+    using Caption=basin::ui::YardSample;
+    check(Caption::stationLabel("T10 T10 T10 T10")=="R5  T10" &&
+          Caption::stationLabel("T06 T06 T06 T06")=="R5  T06" &&
+          Caption::stationLabel("T71 T69 T65 T34")=="R5  T71 T69 T65 T34","station version label");
+    check(Caption::windowTitle()=="WI  /  Copper Crossing    T07 R5","base window title");
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     materialCheck(r,root/"relight",false);

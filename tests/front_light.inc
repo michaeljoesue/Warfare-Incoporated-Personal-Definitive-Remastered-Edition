@@ -736,6 +736,28 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
     const auto dir=std::filesystem::path("Stations-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(dir),"station folder");
     SDL_SetRenderVSync(r,0);
+    if (SDL_getenv("WI_R5_LABELS")) {
+        Front panel(dir);
+        panel.window=SDL_GetRenderWindow(r);
+        check(panel.window!=nullptr,"FOUR title window");
+        const std::string first=SDL_GetWindowTitle(panel.window);
+        check(first==lens::YardSample::windowTitle() && first.find("R5   ")!=std::string::npos &&
+              first.find(lens::Relight::stationVersions)!=std::string::npos,"startup station title");
+        panel.openPanel();
+        SDL_Event enter{};enter.type=SDL_EVENT_KEY_DOWN;enter.key.key=SDLK_RETURN;
+        for (const char* expected:{"R1-C Hybrid","R1-B Hybrid","R1-B Realtime","T07 R5","R5   "}) {
+            panel.panelEvent(enter);
+            const std::string caption=SDL_GetWindowTitle(panel.window);
+            check(caption.find(expected)!=std::string::npos && caption==lens::YardSample::windowTitle(),
+                  "building source title");
+            std::printf("SITE TITLE %s\n",caption.c_str());
+        }
+        check(lens::Relight::specialists && SDL_GetWindowTitle(panel.window)==first,"FOUR title roundtrip");
+    }
+    if (SDL_getenv("WI_R5_BAKE")) {
+        lens::YardSample::bakeProjections("poses");
+        return;
+    }
     if (const auto* request=SDL_getenv("WI_R5_BATTLE")) {
         for (int map=0;map<b::fields;++map) {
             const auto folder=dir/("battle-"+std::to_string(map));
@@ -1065,6 +1087,66 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
         f.review.options.toggle(O::Lights);snapshot("R2/hidden-off");f.review.options={};
         restore();
     }
+    // Exercise adjacent samples as well as the handoff. Keep PNG readback
+    // outside the timers. The starting yard never goes through BUILD.
+    if (SDL_getenv("WI_R5_SEQUENCE") && lens::YardSample::expanded() &&
+        std::string_view(lens::Relight::yardVersion)=="T10") {
+        for (int mode=0;mode<3;++mode) {
+            restore();
+            const std::string name=mode==0?"single":mode==1?"build":"sell";
+            w.light={mode==2?2:1,0};
+            const int moving=mode==0?1:mode==1?3:4;
+            for (int id:{yard,power,bar,works}) {
+                if (mode==2) check(w.sell(id),"start simultaneous sales");
+                else if (id==power || (mode==1 && id!=yard)) w.get(id)->transition=w.ticks+1;
+            }
+            std::vector<double> elapsed;
+            int groupedFrames=0;
+            // Opt-in readback for comparisons, never used for timing.
+            const bool readback=SDL_getenv("WI_R5_PIXELS")!=nullptr;
+            for (int n=0;n<=240;++n) {
+                const int step=n*50/240;
+                while (w.ticks<step) w.step();
+                v.subTick=float(n*50%240)/240.f;
+                const auto begin=SDL_GetTicksNS();
+                f.draw(r);
+                if (readback) {
+                    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixels(
+                        SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+                    check(pixels && pixels->w==1440 && pixels->h==900,"assembly readback");
+                    Uint32 signature=0;
+                    for (int row=0;row<pixels->h;++row)
+                        signature=SDL_crc32(signature,static_cast<const Uint8*>(pixels->pixels)+row*pixels->pitch,
+                                            pixels->w*SDL_BYTESPERPIXEL(pixels->format));
+                    std::printf("R5 PIXEL %s %d %08x\n",name.c_str(),n,unsigned(signature));
+                }
+                check(lens::YardSample::present(r) && !lighting.rejected(),"continuous assembly present");
+                const double ms=(SDL_GetTicksNS()-begin)/1e6;
+                const auto c=lighting.counts();
+                if (n<240 && c.grouped>=moving) ++groupedFrames;
+                check(c.assemblyPoses==(n<240?moving:0),"continuous assembly handoff");
+                if (n<240) {
+                    elapsed.push_back(ms);
+                    if (mode==2) check(!c.warning && !c.reader && !c.jamb && !c.beacon &&
+                        !c.arcs && !c.vents && !c.exhaust && !c.pools,"active circuit during sale");
+                }
+                if (n==0 || n==48 || n==120 || n==192 || n==239 || n==240)
+                    snapshot("sequence-"+name+"-"+std::to_string(n));
+            }
+            const auto grid=w.grid(0);
+            check(grid.power==(mode==2?0:40) && grid.load==(mode==2?0:20),"assembly endpoint power");
+            std::printf("R5 UPLOAD mode=%s grouped=%d\n",name.c_str(),groupedFrames);
+            if (mode==2 && SDL_getenv("WI_R3_EXPECT_GROUPS")) check(groupedFrames>0,"no shared assembly upload");
+            if (readback) continue;
+            const double initialFrame=elapsed.front();
+            std::sort(elapsed.begin(),elapsed.end());
+            std::printf("R5 SEQUENCE mode=%s sites=%d frames=240 first=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
+                name.c_str(),moving,initialFrame,elapsed[227],elapsed[237],elapsed.back(),
+                int(std::count_if(elapsed.begin(),elapsed.end(),[](double ms){return ms>100./3;})));
+        }
+        restore();
+        return;
+    }
     for (int phase=0;phase<4;++phase) {
         w.light={phase,0};
         const auto c=snapshot("period-"+std::to_string(phase));
@@ -1083,7 +1165,7 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
     restore();
     if (lens::YardSample::expanded()) {
         // HQ deploys separately. Exercise the three buildable sites, then
-        // sell all four while damaged. Compare actual T06 material indices.
+        // sell all four while damaged. Compare actual material indices.
         for (int facing=0;facing<4;++facing) {
             restore();
             const auto suffix="-"+std::to_string(facing);
@@ -1093,17 +1175,39 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
                 actor.hp=actor.def().hp/3;
                 if (id!=yard) actor.transition=1;
             }
-            for (int i=0;i<b::buildUp-1;++i) w.step();
+            const bool articulated=std::string_view(lens::Relight::yardVersion)=="T10";
+            for (int i=0;i<b::buildUp-1;++i) {
+                w.step();
+                if (articulated && (i==9 || i==24 || i==39)) {
+                    const auto sample=snapshot("t10-build-"+std::to_string(i+1)+suffix);
+                    check(sample.assemblyPoses==3,"three buildable sites must use structural tracks");
+                }
+            }
             const auto rising=snapshot("r5-rise"+suffix);
+            if (articulated) check(!w.grid(0).load && !w.grid(0).power,"sites connected early");
             for (int i=0;i<4;++i)
                 check(rising.viewMask[i]==(1<<(facing+(i?0:4))),"rising site borrowed damage material");
             w.step();
             const auto builtView=snapshot("r5-complete"+suffix);
+            if (articulated) check(w.grid(0).load==20 && w.grid(0).power==40,"commissioning grid");
             for (int mask:builtView.viewMask) check(mask==(1<<(4+facing)),"completion did not read HP");
             for (int id:{yard,power,bar,works}) check(w.sell(id),"damaged sale command");
             w.step();
             const auto saleView=snapshot("r5-sale"+suffix);
             for (int mask:saleView.viewMask) check(mask==(1<<facing),"sale borrowed damage material");
+            if (articulated) {
+                check(!w.grid(0).load && !w.grid(0).power,"sale still on grid");
+                check(saleView.assemblyPoses==4,"all four sales must use structural tracks");
+                for (int i=2;i<=40;++i) {
+                    w.step();
+                    if (i==10 || i==25 || i==40) {
+                        const auto snap=snapshot("t10-sale-"+std::to_string(i)+suffix);
+                        check(snap.assemblyPoses==4 && !snap.arcs && !snap.vents && !snap.exhaust &&
+                              !snap.warning && !snap.reader && !snap.beacon && !snap.jamb && !snap.pools,
+                              "isolated sellers cannot run machinery");
+                    }
+                }
+            }
             check(!saleView.liveSparks && !saleView.damageTails,"damage sources persisted into sale");
             for (int id:{yard,power,bar,works}) {
                 auto& actor=*w.get(id);

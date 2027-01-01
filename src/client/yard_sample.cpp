@@ -20,6 +20,7 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#include <compressapi.h>
 #endif
 
 namespace wi::basin::ui {
@@ -56,6 +57,17 @@ constexpr Specimen fieldSites[]{
     {"Barracks-T06",2167672,"47e5e210fdac1445d643208bf9372820953856c3a96f8ea197c1b056d7245aa4"},
     {"WarFactory-T06",5308399,"43bca46f10ce087b2c7b2842debd74b043a2c303e7d3eb5e6f2230b24272bcc0"}
 };
+constexpr Specimen latestSites[]{
+    {"Generator-T10",1555052,"324e5a8eb8d4f08414c1a9daefac7083f59ba43ebbb24f0f3c5b869946c0b636"},
+    {"Barracks-T10",2159031,"e0cd93c1328d6574cf684ccb503b9badc7b318cd1969da81ffb07334764e3078"},
+    {"WarFactory-T10",5307625,"6b22bdd502676d1bd4d960830864bc8d27a0fb0e4d6e647c4e90e0f77521633a"}
+};
+constexpr Specimen assemblyFiles[]{
+    {"ConstructionYard-T10",1862793,"75b4da739f0b11f33543ba560e551cb629af727c1e9ab02bee6fc77966c30a45"},
+    {"Generator-T10",1435472,"6c614fce50bd93b0fa7400614d90894d3f38d2ed5201d4c25149f06b309e4e72"},
+    {"Barracks-T10",2076036,"4369178973787327b7416e3770487e77f0722a7f5e40eb2cc37339cb6fe86c34"},
+    {"WarFactory-T10",4373455,"48fadf7e901894767746ccc61729366641ad794316816ea13ff22b720f9e4a90"}
+};
 struct Study {
     Specimen yard;
     const char* version;
@@ -66,6 +78,8 @@ struct Study {
     bool integrated() const {return !catalog.empty() && stations!=approvedSites;}
 };
 constexpr Study studies[]{
+    {{"ConstructionYard-T10",43642470,"ccf2bce9dfffb20ba213d6089c6b600b3cc81b8870e68c0e25fa727be912600f"},"T10",latestSites,"T10 T10 T10 T10",
+        "8f9663c65a46a5444eb84492b159974bb0f7b231486ed33ff371cc5c0fee79df",SunPath::northUp},
     {{"ConstructionYard-T06",43642423,"bf94788c35252da60ea2c607b582e9f979ec6247232001e183d1a23ace34c12b"},"T06",fieldSites,"T06 T06 T06 T06",
         "bddfa68669bf8c4a41cb143fca6dc54e8a354ab47d34a6311b9712d3f974871c",SunPath::northUp},
     {{"ConstructionYard-T04",43637854,"652aa1ad463a2d97d4653a09cdfd6739e029050b3ce89e105e269803811946de"},"T04",integratedSites,"T04 T04 T04 T04",
@@ -1087,7 +1101,29 @@ Views loadViews(const std::filesystem::path& dir,const Study& study) {
 }
 }
 
+#include "assembly_rig.inc"
+
 bool YardSample::expanded() {return bool(views[1]);}
+
+std::string YardSample::stationLabel(std::string_view versions) {
+    // Suppress only repeated versions. Mixed sets must still identify all four.
+    const auto first=versions.substr(0,versions.find(' '));
+    for (auto rest=versions;;) {
+        const auto end=rest.find(' ');
+        if (rest.substr(0,end)!=first) return string(stage)+"  "+string(versions);
+        if (end==std::string_view::npos) return string(stage)+"  "+string(first);
+        rest.remove_prefix(end+1);
+    }
+}
+
+std::string YardSample::windowTitle() {
+    const string prefix="WI  /  Copper Crossing    ";
+    if (!Relight::yardB || std::string_view(Relight::yardVersion)=="unloaded") return prefix+"T07 "+stage;
+    if (Relight::specialists) return prefix+stage+"   "+Relight::stationVersions+coverage();
+    const char* mode=Relight::yardC?"R1-C Hybrid":
+        Relight::yardStudy==YardStudy::hybrid?"R1-B Hybrid":"R1-B Realtime";
+    return prefix+mode+"   Construction Yard "+Relight::yardVersion+"   0 degrees / normal";
+}
 
 void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
@@ -1107,8 +1143,22 @@ void YardSample::mount(const std::filesystem::path& path) {
     }
     // Publish only once every requested bank has passed integrity and readback.
     auto nextViews=Relight::specialists?loadViews(path.parent_path()/"views",study):Views{};
+    decltype(rigs) nextRigs{};
+    if (Relight::specialists && study.stations==latestSites) {
+        for (int i=0;i<4;++i) {
+            const auto& desc=assemblyFiles[i];
+            const Bank rig(path.parent_path()/(string(desc.asset)+"-assembly.r1a"),&desc);
+            nextRigs[i]=std::make_unique<AssemblyRig>(rig);
+        }
+        std::printf("R5 T10 verified assembly rigs=4 samples=241\n");
+    }
+#ifdef _WIN32
+    projectionRoot=path.parent_path()/"poses";
+    projections={};unavailable={};
+#endif
+    rigs=std::move(nextRigs);
     views=std::move(nextViews);
-    if (expanded()) std::printf("R3 four directions, three states: 48 views ready\n");
+    if (expanded()) std::printf("%s four directions, three states: 48 views ready\n",stage);
     data=std::move(nextYard);
     buildings=std::move(nextSites);
     Relight::integratedCircuits=study.integrated();

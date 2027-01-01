@@ -145,9 +145,9 @@ class ProfileTests(unittest.TestCase):
             return [dict(building=n+"-"+v) for n,v in zip(labels,versions)]
         legacy = ("T71", "T69", "T65", "T34")
         current = ("T01",)*4
-        for editions in (current,legacy,("T04",)*4,("T06",)*4):
+        for editions in (current,legacy,("T04",)*4,("T06",)*4,("T10",)*4):
             self.assertEqual(site_editions(group(editions)), editions)
-        for versions in (current[:2], ("T04",)+current[1:], ("T01",)+legacy[1:], ("T06",)*3+("T04",), ("T02",)*4):
+        for versions in (current[:2], ("T04",)+current[1:], ("T01",)+legacy[1:], ("T06",)*3+("T04",), ("T10",)*3+("T06",), ("T02",)*4):
             with self.assertRaisesRegex(ValueError,"mixed"):
                 site_editions(group(versions))
         with self.assertRaises(ValueError):

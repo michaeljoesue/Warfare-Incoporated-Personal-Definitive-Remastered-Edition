@@ -991,7 +991,7 @@ void Relight::Scene::particles(SDL_Renderer* r,const View& v) {
     // most one terminal sample per nozzle, even across repeated pause draws.
     std::erase_if(cooling,[&](const Source& tail) {
         const auto* a=w.get(tail.owner);
-        return !a || !a->alive() || a->born!=tail.born || w.ticks-tail.stop>26 ||
+        return !a || !a->alive() || !a->connected() || a->born!=tail.born || w.ticks-tail.stop>26 ||
                (a->transition && (tail.fx.type==2 || tail.fx.type==3)) ||
                !w.seen(v.side,*a) || !w.visible(v.side,at(tail.fx.x,tail.fx.y));
     });
@@ -1036,7 +1036,8 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // The placement ghost uses the same material and footprint as a placed
     // site, but cannot own a light, cast, door, particle or production state.
     const auto& w=v.world;
-    const bool ruin=!a.alive(),powered=!ruin && !v.art.shortage[a.side];
+    const bool isolated=!preview && !a.connected();
+    const bool ruin=!a.alive(),powered=!isolated && !ruin && !v.art.shortage[a.side];
     const int state=ruin?2:int(a.damagedAppearance());
     const int siteIndex=a.kind==generator?0:a.kind==hrc?1:a.kind==vts?2:-1;
     // A legacy factory has a different footprint/exit convention. Never
@@ -1047,7 +1048,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const bool modern=yardB && (!preview || specialists) && a.kind==hq && supported;
     const bool special=specialists && siteIndex>=0 && supported && (a.facing>=0 || a.kind==generator);
     if (!modern && !special && !scene->bank.mounted[a.kind]) return false;
-    const double age=std::max(0.,w.ticks-a.born+double(v.subTick));
+    const double age=isolated?0.:std::max(0.,w.ticks-a.born+double(v.subTick));
     const GeneratorClock clock(age);
     const int sample=options.on(R2::Rotors)?int(std::fmod(age,25.)*4.8+2e-6)%120:0;
     LightArgs args{};
@@ -1073,7 +1074,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     gate[1]=powered?night:0;
     const float doorPulse=GeneratorClock::entrance(clock.cool);
     bool stalled=false;
-    if (!ruin && a.kind!=hrc && a.kind!=vts) {
+    if (!ruin && !isolated && a.kind!=hrc && a.kind!=vts) {
         gate[2]=night*GeneratorClock::beacon(clock.blink);
         if (powered && (a.kind!=generator || !state || special) && clock.cool<GeneratorClock::coolPulse)
             gate[3]=doorPulse;
@@ -1083,7 +1084,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (!ruin && a.kind==generator) pose="rotor-"+std::to_string(sample);
     if (!ruin && a.kind==hq) {
         const auto yc=YardClock::at(w,a,v.subTick);
-        const bool work=a.yard.ready>=0 || (a.n && a.work<duration(a.queue[0])*100);
+        const bool work=!isolated && (a.yard.ready>=0 || (a.n && a.work<duration(a.queue[0])*100));
         pose=work?"work-"+std::to_string(yc.work*2+yc.half):"idle-"+std::to_string(sample%60);
         stalled=work && yc.stalled;
         if (work && !stalled) paidFrame=yc.work*2+yc.half;
@@ -1095,7 +1096,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 args.lod[3]=yardProbe.oldFilter?0.f:1.f;
                 for (int i=0;i<5;++i) if (!(yardProbe.circuits & (1u<<i))) gate[i]=0;
             }
-            if (scene->surveying) {
+            if (scene->surveying && !isolated) {
                 scene->stats.beacon=gate[2];scene->stats.entrance=gate[3];
                 scene->stats.rotor=sample%60;scene->stats.work=workPose;
             }
@@ -1104,7 +1105,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     }
     if (!ruin && factory(a.kind) && a.n)
         stalled=!a.enabled || !a.canPayTraining(w.team[a.side].credits);
-    if (!ruin && a.kind==hrc) {
+    if (!ruin && !isolated && a.kind==hrc) {
         const auto bc=BarracksClock::at(w,a,v.subTick);
         gate[5]=bc.reader();
         if (bc.frame>=0) {
@@ -1115,7 +1116,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             gate[7]=powered?bc.opening():0.f;
         }
     }
-    if (!ruin && a.kind==vts) {
+    if (!ruin && !isolated && a.kind==vts) {
         pose="idle-"+std::to_string(sample%60);
         if (a.dispatch) {
             const double frameTime=a.dispatch-1+(a.exitBlocked()?0.:double(v.subTick));
@@ -1139,7 +1140,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (special && !ruin) {
         args.lod[3]=1;
         Counts ghostMetrics;
-        auto& metrics=preview?ghostMetrics:scene->stats;
+        // Diagnostics report the operating sites only. Preview and
+        // isolation suppress the actual emitters after the pose pass.
+        auto& metrics=(preview || isolated)?ghostMetrics:scene->stats;
         rotor=a.kind==hrc?0:sample%60;
         if (a.kind==generator) {
             metrics.turbine=rotor;
@@ -1251,8 +1254,18 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     // pose falls through to the complete shipping layers as one unit.
     // Read the selected pose in both survey and paint. Whole poses supply
     // height, contact, masks and sockets together. Preview stays complete.
-    const auto assembly=!preview && !ruin && a.transition?
-        scene->bank.assembly(a.kind,a.facing,tier,a.selling(),placement(w,a,v.subTick)):Materials::Frame{};
+    Materials::Frame assembly;
+    if (!preview && !ruin && a.transition) {
+        const float fraction=placement(w,a,v.subTick);
+        if (special || modern) {
+            auto& rig=modern?scene->sample:scene->stations[siteIndex];
+            const auto it=scene->pending.find(a.id);
+            if (!scene->surveying && it!=scene->pending.end() &&
+                it->second.body.front()->name.starts_with("R5/")) assembly=it->second.body.front();
+            else assembly=rig.assembly(siteIndex+1,facing,tier,fraction,a.id,scene->collect);
+        }
+        if (!assembly) assembly=scene->bank.assembly(a.kind,a.facing,tier,a.selling(),fraction);
+    }
     const bool candidate=!assembly && yardStudy!=YardStudy::disabled && scene->study && !preview &&
                          a.kind==hq && !state && a.facing<=0 && scene->study->banks.contains(hq);
     auto studyFrame=candidate?scene->study->get(hq,0,pose,tier,0):Materials::Frame{};
@@ -1368,9 +1381,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         if (!options.on(R2::Factory)) gate[8]=gate[9]=gate[11]=gate[13]=gate[14]=0;
         if (!options.on(R2::Sill)) gate[10]=gate[12]=0;
     }
-    if (!options.on(R2::Lights)) std::fill_n(gate,32,0.f);
+    if (isolated || !options.on(R2::Lights)) std::fill_n(gate,32,0.f);
     // Reserved for first-bounce data. It is not a powered lamp.
-    if (current && a.kind==hq) gate[31]=-1.f;
+    if (!isolated && current && a.kind==hq) gate[31]=-1.f;
     const float cx=x+a.def().w*16+frame->shiftX,cy=y+a.def().h*16+frame->shiftY;
     if (scene->surveying) {
         const auto base=v.base();
@@ -1389,7 +1402,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
         auto emit=[&](SurfaceFrame::Emitter fx,ArcSource source=ArcSource::emitter) {
             fx.x+=px;fx.y+=py;
             const unsigned seed=space::mix(unsigned(a.id)*37+which++);
-            if (fx.gain<=0 || !w.visible(v.side,at(fx.x,fx.y))) return;
+            if (isolated || fx.gain<=0 || !w.visible(v.side,at(fx.x,fx.y))) return;
             if (fx.type==4) {
                 if (!gate[4]) return;
                 hasArc=true;
@@ -1472,7 +1485,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 }
             }
         }
-        if (progress<1 && !site.edge.empty()) {
+        if (!isolated && progress<1 && !site.edge.empty()) {
             for (int i=0;i<4;++i) {
                 const auto p=site.edge[site.edge.size()*i/4];
                 emit({5,p.x-px,p.y-py,1,0,0,1,.75f});

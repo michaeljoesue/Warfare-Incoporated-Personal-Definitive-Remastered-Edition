@@ -1,6 +1,6 @@
 # 建造厂历史问题 · #83 的 R0 至 R1-B
 
-> **历史快照**　后续定稿、R2 与 R3 的状态见[实测和残题](t07-r1d-residuals.md#open)。本文保存 #83 当时的版本、失败样例与编号，便于复查百车第 116 帧、300% 双厂和四厂错峰。
+> **历史快照**　后续定稿、R2 至 R5 的状态见[实测和残题](t07-r1d-residuals.md#open)。E07 的破坏动画提案已被 [D22 与 T10 现行范围](t07-generator-and-environment.md)取代。本文保存 #83 当时的版本、失败样例与编号，便于复查百车第 116 帧、300% 双厂和四厂错峰。
 
 2026-12-27　[重启路线图](t07-restart-roadmap.md) · [建造厂首轮](t07-r1c-hybrid.md) · [第二轮实测](t07-r1c-lighting.md) · [开发日志](devlog.md) · [错误登记](../quality/ERROR-REGISTER.md)
 

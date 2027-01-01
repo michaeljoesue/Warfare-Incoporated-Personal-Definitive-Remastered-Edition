@@ -1,6 +1,7 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
 #include "software_field.hpp"
+#include "yard_sample.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -113,7 +114,7 @@ void fan(Canvas& c,float x,float y,float radius,float angle) {
     c.box(x-2,y-2,4,4,slate);
 }
 void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
-    const bool yard=a.kind==hq,live=a.ready(),power=live && !v.art.shortage[a.side];
+    const bool yard=a.kind==hq,live=a.ready() && a.connected(),power=live && !v.art.shortage[a.side];
     const float night=lampLevel(v.art.darkness);
     const GeneratorClock gen(live?v.world.ticks-a.born+double(v.subTick):0.);
     const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
@@ -143,8 +144,8 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
     }
 }
 void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
-    const auto clock=BarracksClock::at(v.world,a,v.subTick);
-    const bool power=a.ready() && !v.art.shortage[a.side];
+    const auto clock=a.connected()?BarracksClock::at(v.world,a,v.subTick):BarracksClock{};
+    const bool power=a.ready() && a.connected() && !v.art.shortage[a.side];
     const float night=lampLevel(v.art.darkness);
     for (int i:{7,63}) {
         c.box(x+i,y+13,26,58,0x34484e);
@@ -160,7 +161,7 @@ void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
         c.box(x+61-shutter,y+61,shutter,18,muted);
     }
     fixture(c,v,x+39,y+56,22,3,gold,power?night:0);
-    fixture(c,v,x+33,y+70,4,6,0x80eeff,a.ready()?clock.reader():0);
+    fixture(c,v,x+33,y+70,4,6,0x80eeff,a.ready() && a.connected()?clock.reader():0);
 }
 void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color) {
     const float clock=v.world.ticks+v.subTick;
@@ -292,7 +293,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
               y+widthPx*.5f+dy[a.facing]*(widthPx*.5f-8)-4,8,8,gold);
     }
     buildFade=1; c.opacity=1;
-    if (a.kind==processor && a.ready() && !local) {
+    if (a.kind==processor && a.operating() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
             const bool leaving=!truck->cargo && truck->service>=dockIn;
             const float far=leaving?30.f+2*(truck->service-dockIn):80.f-2*truck->service;
@@ -376,7 +377,7 @@ void indicators(Canvas& c,const View& v,const Actor& a,bool local,bool showHealt
             const float u=x+dx*(widthPx-2),v0=y+dy*(heightPx-2);
             c.box(u-6*dx,v0,8,2,tint); c.box(u,v0-6*dy,2,8,tint);
         }
-        if (a.selling()) return;
+        if (a.selling() || !a.connected()) return;
     }
     // The yard shows no bar. Its building appears when placed.
     if (a.n && a.kind!=hq) meter(c,x+2,y+strips.training,widthPx-4,a.work,duration(a.queue[0]),gold);
@@ -735,7 +736,7 @@ void control(Canvas& c,View& v,Actor* a) {
             else if (a->service) state=a->service<dockIn?"DOCKING":a->cargo?"UNLOADING":"DEPARTING";
             c.label(1086,662,state+(a->kind==bullpup?"   LOAD "+to_string(a->cargo)+"/100":""),gold);
             const auto& d=a->def();
-            std::string line="POWER "+to_string(d.watts)+"   STORE "+to_string(capacity(a->kind));
+            std::string line="POWER "+to_string(a->connected()?d.watts:0)+"   STORE "+to_string(capacity(a->kind));
             if (portable(a->kind) || d.range) line="RNG "+to_string(d.range)+"  HIT "+to_string(burstHit(a->kind,guard))+"/"+to_string(burstHit(a->kind,eagle))+"/"+to_string(burstHit(a->kind,hq))+"  MOVE "+to_string(d.speed);
             c.label(1086,692,line,muted);
         }
@@ -1056,7 +1057,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         if (Relight::specialists) {
             // Use the gap between the command bar and the map. The review
             // counter must never hide a north-facing exit or health strip.
-            c.label(ox,oy-13,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            c.label(ox,oy-13,YardSample::stationLabel(Relight::stationVersions)+"   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);

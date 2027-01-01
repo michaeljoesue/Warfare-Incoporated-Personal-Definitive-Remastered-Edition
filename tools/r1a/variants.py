@@ -115,7 +115,7 @@ def export(folder, record, ix, spec, i, angle, state, target, proxies):
                     xy = (proj[:,:3] @ row[:3] + proj[:,3] - view['anchor']) * unit
                     z = row[2] * np.linalg.norm(proj[0,:3]) * unit
                     effects.append(dict(kind=kind, point=[*xy, z], gain=row[3] if kind==2 else .65))
-        if ix['asset'].endswith(('-T04', '-T06')):
+        if ix['asset'].endswith(('-T04', '-T06', '-T10')):
             from integration import destruction, returns
             if i == 0:
                 returns(w,ix,actual,state,angle)
@@ -132,7 +132,7 @@ def build(root, lock, output, review=None):
     records = doc(lock)
     items = records['buildings']
     editions = site_editions(items)
-    require(editions in (('T01',)*4,('T04',)*4,('T06',)*4), 'unsupported edition')
+    require(editions in (('T01',)*4,('T04',)*4,('T06',)*4,('T10',)*4), 'unsupported edition')
     page = review_page(root, editions, review)
     require(digest(page) == records['reviewSha256'], 'review changed')
     active = review_items(root, page, editions)
@@ -175,6 +175,6 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     for field in ('root', 'lock', 'output'):
         p.add_argument(field, type=Path)
-    p.add_argument('--review', choices=('ACME-4-Review.html','ACME-4-Review-T01.html','ACME-T06-Review.html'))
+    p.add_argument('--review', choices=('ACME-4-Review.html','ACME-4-Review-T01.html','ACME-T06-Review.html','ACME-T10-Review.html'))
     a = p.parse_args()
     build(a.root.resolve(), a.lock.resolve(), a.output.resolve(), a.review)

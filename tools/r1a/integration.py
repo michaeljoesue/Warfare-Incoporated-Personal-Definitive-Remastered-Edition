@@ -31,10 +31,10 @@ def plate(path, shape):
     return np.frombuffer(data, 'u1').reshape(shape)
 
 
-def field_lighting(lighting):
+def field_lighting(lighting, assembly=False):
     field = lighting['terrainPreview']
     require(field['northUp'] and field['eastRight'] and
-            field['plateFolders'] == ['Site', 'Cycles', 'Site', 'Cycles'] and
+            field['plateFolders'] == (['Cycles']*4 if assembly else ['Site', 'Cycles', 'Site', 'Cycles']) and
             set(field['directions']) == {'Dawn', 'Noon', 'Dusk', 'Night'},
             'unknown field lighting')
     return field
@@ -69,7 +69,7 @@ def fallen_access(shell, model):
 
 
 def returns(writer, ix, role, state='Normal', angle=0):
-    if not ix['asset'].endswith(('-T04', '-T06')):
+    if not ix['asset'].endswith(('-T04', '-T06', '-T10')):
         return
     config = contract(ix, role)
     root = role('integration').parents[2]

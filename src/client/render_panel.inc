@@ -125,12 +125,8 @@ void Front::panelEvent(const SDL_Event& e) {
             renderNote="PACK MISSING OR INVALID   /   UNCHANGED";
             if (!studyNumber() && switchStudy(2)) renderNote="YARD ONLY   /   FOUR PACK UNAVAILABLE";
         } else renderNote="ACTIVE FOR THIS RUN";
-        if (window) {
-            const auto title=std::string("WI  /  Copper Crossing    R3   ")+
-                (Relight::specialists?Relight::stationVersions:Relight::yardB?Relight::yardVersion:"Base");
-            const auto caption=Relight::specialists?title+basin::ui::YardSample::coverage():title;
-            SDL_SetWindowTitle(window,caption.c_str());
-        }
+        if (window && !SDL_SetWindowTitle(window,basin::ui::YardSample::windowTitle().c_str()))
+            renderNote="WINDOW TITLE UPDATE FAILED";
     } else if (id==Shadows) review.shadows=basin::ui::nextLighting(review.shadows);
     else if (id==Quality) o.tier=(o.tier+1)%4;
     else if (id==Guide) o.guides=!o.guides;

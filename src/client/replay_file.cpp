@@ -201,6 +201,10 @@ bool View::loadReplay(const fs::path& path) {
         }
         in>>std::ws;
         if (!in.eof()) return false;
+        if (Rules(revision)<Rules::isolatedSites) {
+            for (auto* state:{origin.get(),&last})
+                for (auto& actor:state->world.all) actor.legacyConnection=actor.transition!=0;
+        }
         anchor=std::move(origin); match=std::move(last); fromFile=true;
         initialSide=firstSide; initialSelection=std::move(selection); tape=std::move(commands);
         biome=Biome(h.theme); rules=Rules(revision); unversioned=legacy;

@@ -47,7 +47,7 @@ def check_controls(root, lock, bundle):
                 reject(lambda: check_levels(bank, None), "pivot")
             bank.meta, bank.arrays = meta, arrays
     folder, _, frozen, _ = sources(root, lock)
-    if frozen["building"] in ("ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06"):
+    if frozen["building"] in ("ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06", "ConstructionYard-T10"):
         from rig import validated_proxy
         from convert import file_under
         roles = json.loads(file_under(folder,"Master/Relight/Index.json").read_text("utf-8-sig"))["roles"]

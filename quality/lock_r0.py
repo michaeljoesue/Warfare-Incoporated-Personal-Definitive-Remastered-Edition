@@ -108,6 +108,8 @@ def light_tests(folder, size):
 
 def review_page(root, versions, override=None):
     name = 'ACME-T06-Review.html' if tuple(versions) == ('T06',)*4 else 'ACME-4-Review.html'
+    if tuple(versions) == ('T10',)*4:
+        name = 'ACME-T10-Review.html'
     if override is not None:
         require(override == name or (tuple(versions) == ('T01',)*4 and
                                      override == 'ACME-4-Review-T01.html'), 'wrong review edition')
@@ -116,6 +118,25 @@ def review_page(root, versions, override=None):
 
 
 def review_items(root, page, versions):
+    if tuple(versions) == ('T10',)*4:
+        info = audit.doc(file_under(root, 'structure-docs/data/review-T10.json'))
+        require(info['edition'] == 'T10' and info['overview'] == page.name and
+                info['overviewSha256'] == audit.digest(page), 'wrong T10 review')
+        items = []
+        for slot, b in zip(audit.SLOTS, info['assets'], strict=True):
+            name = slot[0] + '-T10'
+            path = slot[1] + '/' + name
+            require(b['root'] == path and b['asset'] == name and b['review'] == path + '/Review.html',
+                    'wrong T10 selection')
+            inv = path + ('/' if slot[0] == 'WarFactory' else '/Master/') + 'SHA256SUMS.txt'
+            require(b['manifest'] == inv and audit.digest(file_under(root, inv)) == b['manifestSha256'],
+                    'wrong T10 inventory')
+            plan = audit.doc(file_under(root/path, 'Master/Placement.json'))
+            field = audit.doc(file_under(root/path, 'Master/Lighting.json'))['terrainPreview']
+            require(plan['version'] == name and field['northUp'] and field['eastRight'] and
+                    field['plateFolders'] == ['Cycles']*4, 'wrong T10 placement or lighting')
+            items.append(dict(ver='T10', path=path, plan=plan))
+        return items
     if tuple(versions) != ('T06',)*4:
         return select(audit.read(page), versions)
     # This review constructs its cards in the browser. Read its signed-off
@@ -157,7 +178,8 @@ def capture(root, versions):
         idx = audit.doc(folder / 'Master/Relight/Index.json')
         placement(item, spec, idx)
         require(audit.doc(file_under(folder, idx['roles']['timeline']))['fps'] == idx['tickHz'], 'timeline fps')
-        for rel in [*idx['roles'].values(), 'Review.html', 'T07.html', 'Material.html', 'Compare.html']:
+        pages = ['T10.html'] if version == 'T10' else ['T07.html', 'Compare.html']
+        for rel in [*idx['roles'].values(), 'Review.html', 'Material.html', *pages]:
             file_under(folder, rel)
         result.update(inventory=audit.digest(inv), plan=item['plan'], coverage=layers(folder, idx))
         if slot[0] in ('ConstructionYard', 'Generator'):

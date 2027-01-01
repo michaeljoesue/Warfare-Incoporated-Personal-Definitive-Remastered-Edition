@@ -16,6 +16,7 @@ $prefix='--r1c-sites-'
 # Match the active yard selected by the engine, even if files from
 # another generation also exist. The loader still validates all digests.
 $versions=switch ((Get-FileHash -LiteralPath "$bin/assets/r1b/yard.r1a").Hash) {
+    'ccf2bce9dfffb20ba213d6089c6b600b3cc81b8870e68c0e25fa727be912600f' {'T10','T10','T10'}
     'bf94788c35252da60ea2c607b582e9f979ec6247232001e183d1a23ace34c12b' {'T06','T06','T06'}
     '652aa1ad463a2d97d4653a09cdfd6739e029050b3ce89e105e269803811946de' {'T04','T04','T04'}
     '34dbffd32ec7c67c0ccc6b26bc11cc84f8a11ef79876bab5731723ae52d685bd' {'T01','T01','T01'}
@@ -81,7 +82,7 @@ function Invoke-YardReview([string]$dir,[string]$file,[string]$arg,[string]$expe
     foreach ($asset in "Generator-$($versions[0])","Barracks-$($versions[1])","WarFactory-$($versions[2])") {
         if (!($result -match "^R1-C loaded $asset 0 Normal ")) {throw "Missing $asset evidence"}
     }
-    if ($versions[0] -in 'T04','T06' -and !($result -match "^$($versions[0]) production, cancel, damage and emergency circuits OK")) {
+    if ($versions[0] -in 'T04','T06','T10' -and !($result -match "^$($versions[0]) production, cancel, damage and emergency circuits OK")) {
         throw "Missing $($versions[0]) circuit checks"
     }
     if (!($result -match '^STATIONS verified ')) {throw 'Missing live queue checks'}
