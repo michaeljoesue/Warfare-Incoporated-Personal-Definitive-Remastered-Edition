@@ -28,8 +28,10 @@ struct YardSample {
     inline static std::shared_ptr<Data> data;
     inline static std::array<std::shared_ptr<Data>,3> buildings{};
     static bool expanded();
-    Materials::Frame lastAssembly;
-    Materials::Frame assembly(int index,int facing,int tier,float fraction);
+    struct Cursor { Materials::Frame frame; int actor=0,view=-1,sample=0; };
+    std::list<Cursor> slots;
+    Materials::Frame assembly(int index,int facing,int tier,float fraction,int actor);
+    static void bakeProjections(const std::filesystem::path& folder);
     static const char* coverage() {
         return expanded()?"   4 directions / 3 states":"   0 degrees / normal";
     }

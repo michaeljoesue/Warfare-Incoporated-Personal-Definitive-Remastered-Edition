@@ -103,19 +103,238 @@ struct AssemblyRig {
         return result;
     }
 };
+// Only projection is cached. The frame still goes through material shading,
+// occlusion, team colour, daylight and the current world shadow pass.
+// XOR patches work in either direction. Each 30th pose is also a seek point.
+#ifdef _WIN32
+struct ProjectionFile {
+    struct Entry { Uint32 at=0,bytes=0,raw=0; char digest[64]{}; };
+    std::array<Entry,249> entries{};
+    std::ifstream stream;
+    DECOMPRESSOR_HANDLE decoder{};
+    string packed,plain;
+    static string file(int k) { return "view-"+std::to_string(k)+".r5"; }
+    static string tag(int k) {
+        return "WI-R5-projection-1/"+std::to_string(k)+"/"+string(assemblyFiles[k/12].sha)+"/"+
+               string(studies[0].catalog)+"/"+string(studies[0].yard.sha)+"/"+string(k<12?studies[0].yard.sha:latestSites[k/12-1].sha);
+    }
+    explicit ProjectionFile(const std::filesystem::path& folder,int k) {
+        const string signature=tag(k);
+        stream.open(folder/file(k),std::ios::binary|std::ios::ate);
+        const auto length=std::streamoff(stream.tellg());
+        string prefix(signature.size(),' ');
+        need(length>0 && length<1024ll*1024*1024 &&
+             stream.seekg(0).read(prefix.data(),prefix.size()) && prefix==signature &&
+             stream.read(reinterpret_cast<char*>(entries.data()),sizeof(entries)),"projection header");
+        auto at=std::streamoff(stream.tellg());
+        auto validate=[&](int i) {
+            const auto& e=entries[i];
+            need(e.at==at && e.bytes<=(48u<<20) && e.raw<=(48u<<20) &&
+                 e.raw>=e.bytes && e.raw>=4 && !(e.raw%4),"projection index");
+            at+=e.bytes;
+        };
+        for (int i=1;i<=240;++i) {
+            validate(i);
+            if (!(i%30)) validate(240+i/30);
+        }
+        need(length==at && CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF,nullptr,&decoder),"projection length");
+    }
+    ~ProjectionFile() { if (decoder) CloseDecompressor(decoder); }
+    static Uint32 word(const void* ptr) {
+        Uint32 x; std::memcpy(&x,ptr,4);return x;
+    }
+    // Pack only changed runs. Split large spans to keep each header in
+    // one word. Atlas and caster layout are exactly the verified rig's.
+    static string patch(const F& to,const F& from) {
+        string bytes;
+        auto put=[&](Uint32 v) {bytes.append(reinterpret_cast<const char*>(&v),4);};
+        auto plane=[&](const auto& a,const auto& b) {
+            const auto* p=reinterpret_cast<const unsigned char*>(a.data());
+            const auto* q=reinterpret_cast<const unsigned char*>(b.data());
+            const size_t n=a.size()*sizeof(a[0]);
+            need(n%2==0 && n<=(1u<<26) && a.size()==b.size(),"projection shape");
+            for (size_t i=0;i+4<=n;) {
+                if (i+64<=n && !std::memcmp(p+i,q+i,64)) {i+=64;continue;}
+                if (word(p+i)==word(q+i)) {i+=4;continue;}
+                const size_t header=bytes.size(),first=i;
+                put(0);
+                do {
+                    put(word(p+i)^word(q+i));
+                    i+=4;
+                } while (i+4<=n && i-first<255*4 && word(p+i)!=word(q+i));
+                const auto v=Uint32((first/4)<<8)|Uint32((i-first)/4);
+                std::memcpy(bytes.data()+header,&v,4);
+            }
+            put(0);
+            if (n%4) put(Uint32(p[n-2]^q[n-2])|(Uint32(p[n-1]^q[n-1])<<8));
+        };
+        plane(to.atlas,from.atlas);
+        plane(to.columns,from.columns);
+        return bytes;
+    }
+    void apply(F& f,int index) {
+        const auto& e=entries.at(index);
+        packed.resize(e.bytes);
+        need(bool(stream.seekg(e.at).read(packed.data(),e.bytes)),"projection read");
+        need(archiveDigest(packed)==std::string_view(e.digest,64),"projection digest");
+        if (e.bytes==e.raw) plain.swap(packed);
+        else {
+            plain.resize(e.raw);
+            SIZE_T size=0;
+            need(Decompress(decoder,packed.data(),packed.size(),plain.data(),plain.size(),&size) &&
+                 size==e.raw,"projection decompression");
+        }
+        size_t cursor=0;
+        auto take=[&]() {
+            if (cursor+4>plain.size()) throw std::runtime_error("projection data");
+            cursor+=4;return word(plain.data()+cursor-4);
+        };
+        auto plane=[&](auto& a) {
+            auto* p=reinterpret_cast<unsigned char*>(a.data());
+            const size_t n=a.size()*sizeof(a[0]);
+            size_t last=0;
+            while (const auto header=take()) {
+                const size_t off=(header>>8)*4,len=(header&255)*4;
+                if (!len || off<last || off+len>n || cursor+len>plain.size())
+                    throw std::runtime_error("projection run");
+                for (size_t j=0;j<len;j+=4) {
+                    const auto value=word(p+off+j)^word(plain.data()+cursor+j);
+                    std::memcpy(p+off+j,&value,4);
+                }
+                cursor+=len;last=off+len;
+            }
+            if (n%4) {
+                const auto v=take();
+                p[n-2]^=Uint8(v);p[n-1]^=Uint8(v>>8);
+            }
+        };
+        plane(f.atlas);plane(f.columns);
+        need(cursor==plain.size(),"projection trailing data");
+    }
+    void seek(F& f,int at,int target) {
+        const int key=std::min(240,30*((target+15)/30));
+        if (at<0 || std::abs(at-target)>std::abs(key-target)+1) {
+            std::fill(f.atlas.begin(),f.atlas.end(),SDL_Color{});
+            std::fill(f.columns.begin(),f.columns.end(),F::Caster{});
+            if (key) apply(f,240+key/30);
+            at=key;
+        }
+        while (at<target) apply(f,++at);
+        while (at>target) apply(f,at--);
+    }
+    static void bake(const std::filesystem::path& folder,int k,const AssemblyRig& rig,const YardSample::Data& model) {
+        std::array<Entry,249> table{};
+        const auto path=folder/file(k);
+        need(!std::filesystem::exists(path),"projection already exists");
+        std::ofstream dst(path,std::ios::binary);
+        dst<<tag(k);
+        const auto header=dst.tellp();
+        dst.write(reinterpret_cast<const char*>(table.data()),sizeof(table));
+        struct Compressor {
+            COMPRESSOR_HANDLE api{};
+            ~Compressor() {if(api) CloseCompressor(api);}
+        } codec;
+        need(CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF,nullptr,&codec.api)!=0,"projection compression");
+        string output;
+        auto emit=[&](int i,string raw) {
+            auto& e=table[i];
+            e.raw=Uint32(raw.size());
+            output.resize(raw.size());
+            SIZE_T used=0;
+            if (raw.size()>64 && Compress(codec.api,raw.data(),raw.size(),output.data(),output.size(),&used)
+                && used<raw.size()) {output.resize(used);output.swap(raw);}
+            const auto digest=archiveDigest(raw);
+            std::memcpy(e.digest,digest.data(),64);
+            e.at=Uint32(std::streamoff(dst.tellp()));
+            e.bytes=Uint32(raw.size());
+            need(bool(dst.write(raw.data(),raw.size())),"write projection");
+        };
+        const auto empty=rig.draw(model,k%3,0);
+        auto last=empty;
+        for (int i=1;i<=240;++i) {
+            auto frame=rig.draw(model,k%3,i);
+            emit(i,patch(*frame,*last));
+            if (!(i%30)) emit(240+i/30,patch(*frame,*empty));
+            last=std::move(frame);
+        }
+        const auto size=std::streamoff(dst.tellp());
+        dst.seekp(header).write(reinterpret_cast<const char*>(table.data()),sizeof(table));
+        dst.close();
+        need(bool(dst),"finish projection");
+        ProjectionFile fileCheck(folder,k);
+        auto decoded=rig.draw(model,k%3,0);
+        int at=0;
+        for (int n:{1,29,30,46,109,121,219,240,239,235,161,58,3,0}) {
+            fileCheck.seek(*decoded,at,n);
+            const auto truth=rig.draw(model,k%3,n);
+            need(!std::memcmp(decoded->atlas.data(),truth->atlas.data(),truth->atlas.size()*sizeof(SDL_Color)) &&
+                 !std::memcmp(decoded->columns.data(),truth->columns.data(),truth->columns.size()*sizeof(F::Caster)),
+                 "projection roundtrip");
+            at=n;
+        }
+        std::printf("R5 PROJECTION view=%d bytes=%lld checks=14\n",k,static_cast<long long>(size));
+        std::fflush(stdout);
+    }
+};
+std::filesystem::path projectionRoot;
+std::array<std::unique_ptr<ProjectionFile>,48> projections;
+std::array<bool,48> unavailable{};
+#endif
 std::array<std::unique_ptr<AssemblyRig>,4> rigs;
 }
 
-Materials::Frame YardSample::assembly(int index,int facing,int tier,float fraction) {
+void YardSample::bakeProjections(const std::filesystem::path& folder) {
+#ifdef _WIN32
+    need(expanded() && rigs[0] && std::filesystem::create_directory(folder),"new T10 cache folder required");
+    // Start with the default facing, then complete the other three.
+    for (int a=0;a<4;++a) for (int t:{1,0,2}) for (int i=0;i<4;++i) {
+        const auto& model=a?views.at(12*i+a):(i?buildings.at(i-1):data);
+        ProjectionFile::bake(folder,i*12+a*3+t,*rigs.at(i),*model);
+    }
+#else
+    (void)folder;need(false,"T10 cache requires Windows");
+#endif
+}
+
+Materials::Frame YardSample::assembly(int index,int facing,int tier,float fraction,int actor) {
     const auto& rig=rigs.at(index);
     if (!rig) return {};
     const int sample=std::clamp(int(std::round(240*fraction)),0,240);
     const auto& model=facing?views.at(12*index+facing):(index?buildings.at(index-1):data);
+    const int k=index*12+facing*3+tier;
     const string key="R5/"+std::to_string(index)+"/"+std::to_string(facing)+"/"+
         std::to_string(tier)+"/"+std::to_string(sample);
-    if (!lastAssembly || lastAssembly->name!=key) {
-        lastAssembly=rig->draw(*model,tier,sample);
-        lastAssembly->name=key;
-    }
-    return lastAssembly;
+    auto pos=std::find_if(slots.begin(),slots.end(),[&](const auto& v) {return v.actor==actor;});
+    if (pos!=slots.end()) slots.splice(slots.begin(),slots,pos);
+    else slots.emplace_front();
+    while (slots.size()>3) slots.pop_back();
+    auto& cursor=slots.front();
+    auto& frame=cursor.frame;
+    if (frame && frame->name==key) return frame;
+#ifdef _WIN32
+    const bool required=SDL_getenv("WI_R5_REQUIRE")!=nullptr;
+    if (!unavailable[k] && !SDL_getenv("WI_R5_REFERENCE")) {
+        try {
+            auto& file=projections[k];
+            if (!file) file=std::make_unique<ProjectionFile>(projectionRoot,k);
+            // A pending scene can still be drawing its own snapshot.
+            if (cursor.view!=k || !frame || frame.use_count()!=1) {
+                frame=rig->draw(*model,tier,0);
+                cursor.sample=0;
+            }
+            file->seek(*frame,cursor.sample,sample);
+            frame->refreshProjection=true;
+        } catch (const std::runtime_error& ex) {
+            projections[k].reset();unavailable[k]=true;frame.reset();
+            std::fprintf(stderr,"R5 view %d, using geometry (%s)\n",k,ex.what());
+        }
+    } else frame.reset();
+    if (required && !frame) need(false,"required T10 projection not available");
+#else
+    frame.reset();
+#endif
+    if (!frame) frame=rig->draw(*model,tier,sample);
+    frame->name=key;
+    cursor.view=k;cursor.sample=sample;cursor.actor=actor;
+    return frame;
 }

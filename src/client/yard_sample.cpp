@@ -20,6 +20,7 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#include <compressapi.h>
 #endif
 
 namespace wi::basin::ui {
@@ -1131,6 +1132,10 @@ void YardSample::mount(const std::filesystem::path& path) {
         }
         std::printf("R5 T10 verified assembly rigs=4 samples=241\n");
     }
+#ifdef _WIN32
+    projectionRoot=path.parent_path()/"poses";
+    projections={};unavailable={};
+#endif
     rigs=std::move(nextRigs);
     views=std::move(nextViews);
     if (expanded()) std::printf("R3 four directions, three states: 48 views ready\n");

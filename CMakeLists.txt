@@ -36,7 +36,7 @@ if(WI_BUILD_CLIENT)
   # Compile the pixel shader on the build host. No compiler or loose shader
   # files are needed in the portable game.
   if(WIN32)
-    target_link_libraries(wi_front PRIVATE bcrypt)
+    target_link_libraries(wi_front PRIVATE bcrypt cabinet)
     file(GLOB WI_KIT_BINS "C:/Program Files (x86)/Windows Kits/10/bin/*/x64")
     list(SORT WI_KIT_BINS COMPARE NATURAL ORDER DESCENDING)
     find_program(WI_DXC dxc HINTS ${WI_KIT_BINS} REQUIRED)

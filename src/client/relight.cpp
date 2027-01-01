@@ -1262,7 +1262,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             const auto it=scene->pending.find(a.id);
             if (!scene->surveying && it!=scene->pending.end() &&
                 it->second.body.front()->name.starts_with("R5/")) assembly=it->second.body.front();
-            else assembly=rig.assembly(siteIndex+1,facing,tier,fraction);
+            else assembly=rig.assembly(siteIndex+1,facing,tier,fraction,a.id);
         }
         if (!assembly) assembly=scene->bank.assembly(a.kind,a.facing,tier,a.selling(),fraction);
     }

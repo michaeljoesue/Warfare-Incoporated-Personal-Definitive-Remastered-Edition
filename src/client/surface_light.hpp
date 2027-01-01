@@ -66,7 +66,7 @@ struct SurfaceFrame {
     std::vector<SDL_Color> atlas;
     Tex7 image,silhouette,software,pair;
     struct LitRows;
-    bool recycledShell=false;
+    bool recycledShell=false,refreshProjection=false;
     std::string mate;
     std::size_t pairBytes=0;
     struct Caster { Uint8 low,high; };

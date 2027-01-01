@@ -736,6 +736,10 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
     const auto dir=std::filesystem::path("Stations-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(dir),"station folder");
     SDL_SetRenderVSync(r,0);
+    if (SDL_getenv("WI_R5_BAKE")) {
+        lens::YardSample::bakeProjections("poses");
+        return;
+    }
     if (const auto* request=SDL_getenv("WI_R5_BATTLE")) {
         for (int map=0;map<b::fields;++map) {
             const auto folder=dir/("battle-"+std::to_string(map));
@@ -1099,10 +1103,10 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
             }
             const auto grid=w.grid(0);
             check(grid.power==(mode==2?0:40) && grid.load==(mode==2?0:20),"assembly endpoint power");
-            const double cold=elapsed.front();
+            const double initialFrame=elapsed.front();
             std::sort(elapsed.begin(),elapsed.end());
             std::printf("R5 SEQUENCE mode=%s sites=%d frames=240 first=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
-                name.c_str(),moving,cold,elapsed[227],elapsed[237],elapsed.back(),
+                name.c_str(),moving,initialFrame,elapsed[227],elapsed[237],elapsed.back(),
                 int(std::count_if(elapsed.begin(),elapsed.end(),[](double ms){return ms>100./3;})));
         }
         restore();
