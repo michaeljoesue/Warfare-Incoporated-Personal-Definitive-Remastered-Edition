@@ -172,7 +172,22 @@ struct ProjectionFile {
         plane(to.columns,from.columns);
         return bytes;
     }
-    void apply(F& f,int index) {
+    // Track every modified texel (including erasures) in one plane's
+    // coordinates. A seek through a key frame clears the entire atlas.
+    struct Bounds {
+        int left=4096,top=4096,right=0,bottom=0;
+        void add(int n,int first,int length) {
+            const int y=first/(2*n);
+            int x=first-y*(2*n);
+            if (x>=n) x-=n;
+            if (x+length>n) { full(n);return; }
+            const int row=y>=n?y-n:y;
+            left=std::min(left,x);top=std::min(top,row);
+            right=std::max(right,x+length);bottom=std::max(bottom,row+1);
+        }
+        void full(int n) {left=top=0;right=bottom=n;}
+    };
+    void apply(F& f,int index,Bounds& dirty) {
         const auto& e=entries.at(index);
         packed.resize(e.bytes);
         need(bool(stream.seekg(e.at).read(packed.data(),e.bytes)),"projection read");
@@ -189,7 +204,7 @@ struct ProjectionFile {
             if (cursor+4>plain.size()) throw std::runtime_error("projection data");
             cursor+=4;return word(plain.data()+cursor-4);
         };
-        auto plane=[&](auto& a) {
+        auto plane=[&](auto& a,bool materialPlane) {
             auto* p=reinterpret_cast<unsigned char*>(a.data());
             const size_t n=a.size()*sizeof(a[0]);
             size_t last=0;
@@ -197,6 +212,7 @@ struct ProjectionFile {
                 const size_t off=(header>>8)*4,len=(header&255)*4;
                 if (!len || off<last || off+len>n || cursor+len>plain.size())
                     throw std::runtime_error("projection run");
+                if (materialPlane) dirty.add(f.n,int(off/4),int(len/4));
                 for (size_t j=0;j<len;j+=4) {
                     const auto value=word(p+off+j)^word(plain.data()+cursor+j);
                     std::memcpy(p+off+j,&value,4);
@@ -208,19 +224,23 @@ struct ProjectionFile {
                 p[n-2]^=Uint8(v);p[n-1]^=Uint8(v>>8);
             }
         };
-        plane(f.atlas);plane(f.columns);
+        plane(f.atlas,true);plane(f.columns,false);
         need(cursor==plain.size(),"projection trailing data");
     }
-    void seek(F& f,int at,int target) {
+    SDL_Rect seek(F& f,int at,int target) {
+        Bounds dirty;
         const int key=std::min(240,30*((target+15)/30));
         if (at<0 || std::abs(at-target)>std::abs(key-target)+1) {
             std::fill(f.atlas.begin(),f.atlas.end(),SDL_Color{});
             std::fill(f.columns.begin(),f.columns.end(),F::Caster{});
-            if (key) apply(f,240+key/30);
+            dirty.full(f.n);
+            if (key) apply(f,240+key/30,dirty);
             at=key;
         }
-        while (at<target) apply(f,++at);
-        while (at>target) apply(f,at--);
+        while (at<target) apply(f,++at,dirty);
+        while (at>target) apply(f,at--,dirty);
+        if (!dirty.right) return {};
+        return {dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top};
     }
     static void bake(const std::filesystem::path& folder,int k,const AssemblyRig& rig,const YardSample::Data& model) {
         std::array<Entry,249> table{};
@@ -296,7 +316,7 @@ void YardSample::bakeProjections(const std::filesystem::path& folder) {
 #endif
 }
 
-Materials::Frame YardSample::assembly(int index,int facing,int tier,float fraction,int actor) {
+Materials::Frame YardSample::assembly(int index,int facing,int tier,float fraction,int actor,Uploads* pending) {
     const auto& rig=rigs.at(index);
     if (!rig) return {};
     const int sample=std::clamp(int(std::round(240*fraction)),0,240);
@@ -310,6 +330,11 @@ Materials::Frame YardSample::assembly(int index,int facing,int tier,float fracti
     while (slots.size()>3) slots.pop_back();
     auto& cursor=slots.front();
     auto& frame=cursor.frame;
+    const bool available=cursor.used!=submitted && pending && pending->size()<maxUpdates;
+    cursor.used=submitted;
+#ifndef _WIN32
+    (void)available;
+#endif
     if (frame && frame->name==key) return frame;
 #ifdef _WIN32
     const bool required=SDL_getenv("WI_R5_REQUIRE")!=nullptr;
@@ -322,8 +347,17 @@ Materials::Frame YardSample::assembly(int index,int facing,int tier,float fracti
                 frame=rig->draw(*model,tier,0);
                 cursor.sample=0;
             }
-            file->seek(*frame,cursor.sample,sample);
-            frame->refreshProjection=true;
+            const auto rect=file->seek(*frame,cursor.sample,sample);
+            // Only enqueue a texture from an earlier presentation. The
+            // standard path also handles software and pending full uploads.
+            if (available && frame->image && frame->silhouette && !frame->refreshProjection &&
+                frame->rect.w==frame->n && frame->rect.h==frame->n) {
+                if (rect.w) {
+                    Changes delta{};
+                    delta.metal[0]=delta.coverage[0]=rect;
+                    pending->push_back({frame,{},delta});
+                }
+            } else frame->refreshProjection=true;
         } catch (const std::runtime_error& ex) {
             projections[k].reset();unavailable[k]=true;frame.reset();
             std::fprintf(stderr,"R5 view %d, using geometry (%s)\n",k,ex.what());

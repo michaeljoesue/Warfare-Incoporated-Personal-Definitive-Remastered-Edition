@@ -1083,15 +1083,29 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
                 else if (id==power || (mode==1 && id!=yard)) w.get(id)->transition=w.ticks+1;
             }
             std::vector<double> elapsed;
+            int groupedFrames=0;
+            // Opt-in readback for comparisons, never used for timing.
+            const bool readback=SDL_getenv("WI_R5_PIXELS")!=nullptr;
             for (int n=0;n<=240;++n) {
                 const int step=n*50/240;
                 while (w.ticks<step) w.step();
                 v.subTick=float(n*50%240)/240.f;
                 const auto begin=SDL_GetTicksNS();
                 f.draw(r);
+                if (readback) {
+                    std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixels(
+                        SDL_RenderReadPixels(r,nullptr),SDL_DestroySurface);
+                    check(pixels && pixels->w==1440 && pixels->h==900,"assembly readback");
+                    Uint32 signature=0;
+                    for (int row=0;row<pixels->h;++row)
+                        signature=SDL_crc32(signature,static_cast<const Uint8*>(pixels->pixels)+row*pixels->pitch,
+                                            pixels->w*SDL_BYTESPERPIXEL(pixels->format));
+                    std::printf("R5 PIXEL %s %d %08x\n",name.c_str(),n,unsigned(signature));
+                }
                 check(lens::YardSample::present(r) && !lighting.rejected(),"continuous assembly present");
                 const double ms=(SDL_GetTicksNS()-begin)/1e6;
                 const auto c=lighting.counts();
+                if (n<240 && c.grouped>=moving) ++groupedFrames;
                 check(c.assemblyPoses==(n<240?moving:0),"continuous assembly handoff");
                 if (n<240) {
                     elapsed.push_back(ms);
@@ -1103,6 +1117,9 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
             }
             const auto grid=w.grid(0);
             check(grid.power==(mode==2?0:40) && grid.load==(mode==2?0:20),"assembly endpoint power");
+            std::printf("R5 UPLOAD mode=%s grouped=%d\n",name.c_str(),groupedFrames);
+            if (mode==2 && SDL_getenv("WI_R3_EXPECT_GROUPS")) check(groupedFrames>0,"no shared assembly upload");
+            if (readback) continue;
             const double initialFrame=elapsed.front();
             std::sort(elapsed.begin(),elapsed.end());
             std::printf("R5 SEQUENCE mode=%s sites=%d frames=240 first=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
