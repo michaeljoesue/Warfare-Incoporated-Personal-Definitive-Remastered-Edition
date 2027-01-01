@@ -122,7 +122,10 @@ int World::producer(int side,int k,int preferred,Rules rules) const {
 Grid World::grid(int side) const {
     Grid g;
     for (const auto& a:all) if (a.ready() && a.side==side) {
-        g.power+=std::max(0,a.def().watts); g.load+=std::max(0,-a.def().watts);
+        if (a.connected()) {
+            g.power+=std::max(0,a.def().watts);
+            g.load+=std::max(0,-a.def().watts);
+        }
         g.storage+=capacity(a.kind); g.depots+=int(capacity(a.kind)>0);
         if (portable(a.kind)) ++g.mobiles; else ++g.structures;
     }
@@ -130,6 +133,7 @@ Grid World::grid(int side) const {
 }
 bool World::powered(const Actor& a) const {
     // Towers guide themselves. They only need the power to run.
+    if (!a.connected()) return false;
     if (tower(a.kind)) return !grid(a.side).brownout();
     return true;
 }
@@ -273,9 +277,12 @@ const char* World::place(int side,int p,int facing,Rules rules) {
     if (!id) return "FIELD FULL";
     auto* b=get(id);
     ++team[side].builtCount;
-    if (rules>=Rules::structures) b->transition=ticks+1;
+    if (rules>=Rules::structures) {
+        b->transition=ticks+1;
+        b->legacyConnection=rules<Rules::isolatedSites;
+    }
     else if (effects.size()<limit*3) effects.push_back({k,side,p,p,ticks,ticks,ticks+legacyFade,0,placed,0,facing});
-    if (k==processor && !release(*b,bullpup)) b->freeMiner=1;
+    if (k==processor && (!b->connected() || !release(*b,bullpup,rules))) b->freeMiner=1;
     finish(*a);
     return nullptr;
 }
@@ -314,6 +321,7 @@ bool World::sell(int id,Rules rules) {
     if (rules<Rules::structures) { completeSale(*a); return true; }
     // Freeze the paid head and the undelivered recruit in their existing
     // validated slots. Do not cancel (and credit) anything before removal.
+    a->legacyConnection=rules<Rules::isolatedSites;
     a->transition=-(ticks+1);
     a->repair=0; a->repeat=-1;
     if (a->n) a->enabled=0;
@@ -1075,7 +1083,7 @@ void World::step(Rules rules) {
     // routing see this tick. The footprint and apron survive up to here.
     for (auto& a:all) if (a.transition && a.remaining(ticks)<=0) {
         if (a.selling()) completeSale(a);
-        else a.transition=0;
+        else { a.transition=0; a.legacyConnection=false; }
     }
     if (regrowth && ticks%(regrowth==1?1250:2500)==0) regrow();
     transit=0;

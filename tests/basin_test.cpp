@@ -140,7 +140,24 @@ void structureClock() {
           old.effects.back().end-old.ticks==25,"old visual timing");
     const int legacy=old.at(p);
     check(old.sell(legacy,Rules::clearance) && !old.at(p) && old.team[0].credits==4625,"old immediate refund");
+    auto prior=w;
+    check(!prior.place(0,p,0,Rules::vulnerableSites) && prior.grid(0).power==40,"old immediate connection");
+    for (int i=0;i<buildUp;++i) prior.step(Rules::vulnerableSites);
+    check(prior.sell(prior.at(p),Rules::vulnerableSites) && prior.grid(0).power==40,"old sale power");
     check(!w.place(0,p,0),"place for exposure");
+    check(w.grid(0).power==0,"new site isolated");
+    for (int k:{hrc,vts,rocket}) {
+        World load;
+        const int f=load.spawn(0,k,cell(18,18));
+        check(f!=0,"test load");
+        load.get(f)->transition=1;
+        run(load,buildUp-1);
+        check(!load.grid(0).load && !load.get(f)->operating(),"load remains offline until handoff");
+        load.step();
+        check(load.grid(0).load==10 && load.get(f)->operating(),"load connected");
+        check(load.sell(f) && !load.grid(0).load && load.at(cell(18,18))==f,"sale disconnects but occupies");
+        resume(load,4);
+    }
     const int id=w.at(p);
     auto impact=[&](int wait,int event) {
         const int when=w.ticks+wait;
@@ -190,15 +207,15 @@ void structureClock() {
     run(w,47);
     impact(1,forced); impact(1,shot);
     w.step();
-    check(!w.sell(id) && w.get(id)->hp==56 && !w.get(id)->damagedAppearance() &&
+    check(!w.grid(0).power && !w.sell(id) && w.get(id)->hp==56 && !w.get(id)->damagedAppearance() &&
           w.get(id)->remaining(w.ticks)==1,"last build tick retains normal pose");
     check(std::none_of(w.effects.begin(),w.effects.end(),[](const Effect& e){return e.damage==wounded;}),
           "no damage plume during construction");
     resume(w,2); w.step();
-    check(w.get(id)->hp==56 && w.get(id)->damagedAppearance() && !w.get(id)->transition,
+    check(w.grid(0).power==40 && w.get(id)->hp==56 && w.get(id)->damagedAppearance() && !w.get(id)->transition,
           "completed material follows actual HP");
     const int balance=w.team[0].credits;
-    check(w.sell(id) && !w.sell(id) && w.team[0].credits==balance && !w.team[0].lost &&
+    check(w.sell(id) && !w.grid(0).power && !w.sell(id) && w.team[0].credits==balance && !w.team[0].lost &&
           !w.get(id)->damagedAppearance(),"damaged sale starts once with normal pose");
     impact(1,shot);
     old=w;
@@ -285,7 +302,7 @@ void building() {
     check(w.get(id)->yard.pose==180 && w.get(id)->yard.ready==w.ticks,"generator withdrawal");
     resume(w,52);
     check(w.place(0,cell(4,3)) && w.place(0,cell(3,9)) && w.finished(0),"placement rules");
-    check(!w.place(0,cell(1,6)) && w.grid(0).power==40 && !w.building(0),"placed");
+    check(!w.place(0,cell(1,6)) && !w.grid(0).power && !w.building(0),"placed");
     check(!w.order(id,processor),"processor");
     run(w,25);
     check(w.get(id)->yard.pose==180 && w.get(id)->work==2500,"return does not block production");
@@ -294,9 +311,12 @@ void building() {
     check(w.get(id)->yard.ready==-1 && w.get(id)->yard.delay==48,"next pickup after return");
     resume(w,5);
     run(w,137); check(!w.place(0,cell(4,6)),"place processor");
+    check(!w.first(0,bullpup),"miner waits for commissioning");
+    run(w,buildUp);
     check(w.grid(0).storage==3000 && w.first(0,bullpup),"processor gift");
     check(!w.order(id,warehouse),"storage");
     run(w,187); check(!w.place(0,cell(1,12)),"place warehouse");
+    run(w,buildUp);
     check(w.grid(0).storage==8000,"capacity");
     check(!w.requirement(0,vts) && !w.requirement(0,rocket) && !w.requirement(0,gatling),"towers need only power");
     const int tower=w.spawn(0,rocket,cell(8,12));

@@ -1276,8 +1276,9 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
     auto& actor=*map.get(site);
     actor.hp=1;
     map.effects.push_back({b::cyclops,1,actor.pos,actor.pos,0,12,16,site,b::shot});
-    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites}) {
+    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites,b::Rules::isolatedSites}) {
         auto last=start;
+        last.world.get(site)->legacyConnection=revision<b::Rules::isolatedSites;
         for (int i=0;i<400;++i) last.step(revision);
         writeFixture(last,int(revision));
         b::ui::View archive(root);
@@ -1285,6 +1286,8 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
         for (int tick:{30,10,12}) {
             archive.jumpTo(tick);
             while (archive.seekGoal>=0) archive.pumpSeek();
+            if (tick==10) check(archive.playback && archive.playback->world.get(site) &&
+                archive.playback->world.get(site)->connected()==(revision<b::Rules::isolatedSites),"old grid after seek");
             check(archive.playback && archive.playback->world.ticks==tick &&
                   bool(archive.playback->world.get(site))==(tick<12 || revision==b::Rules::structures),
                   "sale survives only in legacy tape");
@@ -1292,7 +1295,7 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
         while (archive.playback) archive.replayTick();
         check(archive.replayOk && archive.match==last,"sale outcome matches recording");
     }
-    std::printf("R5 replay=8+9 seek=before+after hit=verified\n");
+    std::printf("R5 replay=8+9+10 seek=before+after hit=verified\n");
     check(std::filesystem::remove(path),"legacy fixture cleanup");
     std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
 }
@@ -1925,6 +1928,8 @@ static void daylightCheck(SDL_Renderer* r,const std::filesystem::path& root,cons
     v.y=v.toScreen({0,v.py(b::cell(1,6))+12}).y;
     shot("placement");
     v.apply(b::cell(1,6));
+    check(!w.grid(0).power,"isolated plant");
+    for (int i=0;i<b::buildUp;++i) v.step();
     check(w.grid(0).power==40,"generator output");
     shot("finished");
     v.reset(2); w.light={3,0}; v.cam={0,0,1.5f};

@@ -25,7 +25,7 @@ def sources(root, lock):
     require(digest(page) == registry["reviewSha256"], "the active review differs from R0")
     item = review_items(root, page, versions)[0]
     locked = registry["buildings"][0]
-    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06"), "unknown yard study")
+    require(not locked["issues"] and locked["building"] in ("ConstructionYard-T69", "ConstructionYard-T71", "ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06", "ConstructionYard-T10"), "unknown yard study")
     folder = root/item["path"]
     require(folder.resolve() == folder, "redirected source")
     inv = file_under(folder, "Master/SHA256SUMS.txt")
@@ -67,9 +67,9 @@ def build(root, lock, output):
     basis = json_constant(read(source("Preview/Projection.js")), "basis=")[0]
     lighting = doc(role("lighting"))
     sun = lighting["sun"]
-    if index["asset"] == "ConstructionYard-T06":
+    if index["asset"].endswith(("-T06", "-T10")):
         from integration import field_lighting
-        sun = field_lighting(lighting)["directions"]
+        sun = field_lighting(lighting, index["asset"].endswith("-T10"))["directions"]
     clocks = {k: timeline[k] for k in ("fan", "beacon", "entrance", "weld", "fps", "idle")}
     clocks["work"] = {k: timeline["work"][k] for k in ("start", "weld", "finish")}
     manifest = dict(asset=index["asset"], identity=frozen["inventory"], review=review_hash,
@@ -83,7 +83,7 @@ def build(root, lock, output):
                     depth="greater is farther", referenceOnly=["off", "glossy"],
                     rig=pack_rig(view, timeline, table, site, contacts, renderer, basis))
     node_map = doc(role("channels"))
-    if index["asset"] in ("ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06"):
+    if index["asset"] in ("ConstructionYard-T01", "ConstructionYard-T04", "ConstructionYard-T06", "ConstructionYard-T10"):
         from proxy_table import resolve
         from rig import validated_proxy
         # Preserve the original strict release pins before deriving any new binding.

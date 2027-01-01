@@ -239,11 +239,15 @@ struct Actor {
     // Signed (start tick + 1). Zero is the normal operating state. This
     // belongs to the actor, not the bounded list of transient effects.
     int transition=0;
+    // Replay context only. Saves resume with current rules. Both replay
+    // endpoints reconstruct this bit from the tape revision, never the art.
+    bool legacyConnection=false;
+    bool connected() const { return !transition || legacyConnection; }
     bool selling() const { return transition<0; }
     // HP and meters stay live. Both directions use the intact material until
     // completion. Death is handled separately by the existing wreck event.
     bool damagedAppearance() const { return !transition && hp*2<def().hp; }
-    bool operating() const { return ready() && !selling(); }
+    bool operating() const { return ready() && connected() && !selling(); }
     int transitionStart() const { return (selling()?-transition:transition)-1; }
     int transitionTicks() const { return selling()?sellDown:buildUp; }
     int remaining(int now) const { return transition?transitionTicks()-(now-transitionStart()):0; }
@@ -297,8 +301,8 @@ struct Daylight {
 };
 // Playback chooses the rules of the recording. A normal game, including a
 // resumed save, always uses current rules. Values are stable on disk in V2.
-enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8, vulnerableSites=9 };
-inline constexpr Rules currentRules=Rules::vulnerableSites;
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8, vulnerableSites=9, isolatedSites=10 };
+inline constexpr Rules currentRules=Rules::isolatedSites;
 inline bool legacyProtection(const Actor& a,Rules rules) {
     return rules==Rules::structures && a.transition!=0;
 }
