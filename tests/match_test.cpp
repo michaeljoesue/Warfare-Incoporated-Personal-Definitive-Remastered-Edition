@@ -167,6 +167,22 @@ void commanderRules() {
         check(std::any_of(stuck.begin(),stuck.end(),[&](int id){return w.get(id)->action==travel;}),
               "computer never freed its own exit");
     }
+    {
+        World w;
+        const int start=cell(10,10), dest=cell(24,18);
+        const int id=w.spawn(1,guard,start);
+        check(id && !w.direct(id,dest,false,true),"regroup fixture");
+        w.get(id)->wait=380;
+        auto legacy=w;
+        cpu().think(legacy,Rules::isolatedSites);
+        check(!legacy.get(id)->stops && legacy.get(id)->goal==dest,"legacy reroute");
+        cpu().think(w);
+        const auto* unit=w.get(id);
+        check(unit->wait==380 && unit->stops==1 && unit->route[0]==dest &&
+              unit->orders[0]==sweep && span(unit->goal,start)==4,"reroute lost intent or hid wait");
+        for (int i=0;i<40;++i) w.step();
+        check(w.get(id) && w.get(id)->pos!=start && !w.get(id)->wait,"reroute did not move");
+    }
     std::cout<<"AI11 deployment=ok legacy=ok takeover=ok fog=ok ally=ok power=ok paid=ok exit=ok\n";
 }
 void specialOrders() {

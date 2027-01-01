@@ -7,12 +7,12 @@ namespace {
 int far(int a,int b) { return std::max(std::abs(col(a)-col(b)),std::abs(row(a)-row(b))); }
 // Free tiles within three of p, at most 49. A crowd meets where this is high,
 // not in a gap between rocks where it would block itself.
-int room(const World& w,int p) {
+int room(const World& w,int p,int viewer=-1) {
     int n=0;
     for (int y=-3;y<=3;++y) for (int x=-3;x<=3;++x) {
         const int q=offset(p,x,y);
         if (!valid(q) || w.rock[q]) continue;
-        const auto* b=w.get(w.at(q));
+        const auto* b=viewer>=0 && !w.visible(viewer,q)?nullptr:w.get(w.at(q));
         n+=!b || portable(b->kind);
     }
     return n;
@@ -35,6 +35,26 @@ void advance(World& w,int id,int to) {
             w.direct(id,p,false,true); return;
         }
     }
+}
+// A stalled advance can keep asking for the same firing position at a
+// corner. Ask Atlas for an open flank outside the arrival radius, then resume the original advance.
+// Preserve accumulated pressure until the unit actually starts moving.
+void regroup(World& w,Actor& a) {
+    if (!armed(a) || a.exitFrom>=0 || a.next>=0 || a.stops || a.wait<375 ||
+        (a.action!=travel && a.action!=sweep) || !valid(a.goal) || a.delay) return;
+    int best=-1,score=-10000;
+    for (int y=-4;y<=4;++y) for (int x=-4;x<=4;++x) {
+        const int p=offset(a.pos,x,y);
+        if (!valid(p) || span(a.pos,p)!=4 || w.rock[p] || p==a.goal) continue;
+        if (w.visible(a.side,p) && (w.at(p) || w.ore[p])) continue;
+        const int value=room(w,p,a.side)-2*far(p,a.goal);
+        if (value>score) { score=value; best=p; }
+    }
+    const int dest=a.goal,waited=a.wait;
+    const bool engage=a.action==sweep;
+    if (best<0 || w.direct(a.id,best)) return;
+    a.wait=waited;
+    w.direct(a.id,dest,true,engage);
 }
 constexpr Style styles[levels]{{38,14,3750,2400,1,1,4},{20,28,2600,1500,2,3,6},{10,48,1900,800,3,5,8}};
 // The army it keeps. Money in the bank and a long war both raise it, by up
@@ -150,8 +170,8 @@ void freeBay(World& w,const Actor& f,int post) {
     // Atlas already handles idle units. Release only this commander's
     // stationary guards, never a crossing, miner, other team or combatant.
     if (!f.operating() || !(f.exitBlocked() || f.freeMiner)) return;
-    const auto pads=apron(f.kind,f.pos,f.facing,true);
-    for (int p:pads) {
+    const auto lanes=apron(f.kind,f.pos,f.facing,true);
+    for (int p:lanes) {
         const auto* b=w.get(w.at(p));
         if (!b || b->side!=f.side || !armed(*b) || b->exitFrom>=0 || b->next>=0 ||
             (b->action!=guarding && b->action!=defend && b->action!=idle)) continue;
@@ -375,9 +395,9 @@ void Commander::build(World& w,Rules rules) {
                 for (int turn=0;turn<4;++turn) {
                     const int site=turn?place(w,kind,turn,rules):p;
                     if (!valid(site)) continue;
-                    const auto pads=apron(kind,site,turn);
+                    const auto lanes=apron(kind,site,turn);
                     int score=0;
-                    for (int q:pads) score+=room(w,q)-3*far(q,rally)-(w.ore[q]?16:0);
+                    for (int q:lanes) score+=room(w,q)-3*far(q,rally)-(w.ore[q]?16:0);
                     if (score>best) {best=score;p=site;facing=turn;}
                 }
             } else while (factory(kind) && facing>=0 && facing<3 && !valid(p)) p=place(w,kind,++facing,rules);
@@ -676,5 +696,6 @@ void Commander::think(World& w,Rules rules) {
         if (scout && w.ticks>style.first+2000) { if (w.get(scout)) scout=0; if (!scout) scout=w.serial; }
     }
     campaign(w,rules);
+    if (rules>=Rules::commanders) for (auto& a:w.all) if (a.side==side && a.wait>=375) regroup(w,a);
 }
 }
