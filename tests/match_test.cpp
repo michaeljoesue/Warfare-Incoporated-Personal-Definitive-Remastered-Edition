@@ -183,6 +183,25 @@ void commanderRules() {
         for (int i=0;i<40;++i) w.step();
         check(w.get(id) && w.get(id)->pos!=start && !w.get(id)->wait,"reroute did not move");
     }
+    {
+        World w;
+        const int start=cell(30,8);
+        const int unit=w.spawn(1,raider,start);
+        const int school=w.spawn(0,hrc,cell(12,10),0);
+        check(unit && school && !w.direct(unit,cell(12,10)),"raider reroute fixture");
+        w.get(unit)->wait=380;
+        auto ai=cpu();
+        ai.think(w);
+        const auto* a=w.get(unit);
+        check(a && a->action==travel && a->wait==380 && a->stops==1 &&
+              a->orders[0]==attack && a->refs[0]==school,"blocked takeover lost target");
+        bool moved=false;
+        for (int i=0;i<400 && w.get(unit);++i) {
+            w.step();ai.think(w);
+            if (const auto* actor=w.get(unit);actor && actor->pos!=start) moved=true;
+        }
+        check(moved && w.team[1].captured==1,"regrouped raider never completed its order");
+    }
     std::cout<<"AI11 deployment=ok legacy=ok takeover=ok fog=ok ally=ok power=ok paid=ok exit=ok\n";
 }
 void specialOrders() {
@@ -423,7 +442,12 @@ void extendedCampaigns() {
             m.step();
             if (field.active(0) && !field.result) lead.think(field);
             for (const auto& u:field.all) if (u.alive()) {
-                if (portable(u.kind)) peak=std::max(peak,u.wait);
+                if (portable(u.kind) && u.wait>peak) {
+                    peak=u.wait;
+                    if (peak==450) std::cout<<"CAMPAIGN BLOCK seed="<<s.seed<<" tick="<<field.ticks
+                        <<" unit="<<u.id<<" kind="<<u.kind<<" action="<<u.action<<" at="<<col(u.pos)
+                        <<","<<row(u.pos)<<" goal="<<u.goal<<" target="<<u.target<<std::endl;
+                }
                 if (factory(u.kind) && u.facing>=0) rotations|=1<<u.facing;
 
             }
@@ -750,6 +774,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); commanderRules(); specialOrders(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); turretLane(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); extendedCampaigns(); } }
+    try { lobby(); commanderRules(); specialOrders(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); turretLane(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); extendedCampaigns(); ladder(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }

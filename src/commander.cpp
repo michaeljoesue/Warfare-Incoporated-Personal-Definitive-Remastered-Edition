@@ -40,17 +40,23 @@ void advance(World& w,int id,int to) {
 // corner. Ask Atlas for an open flank outside the arrival radius, then resume the original advance.
 // Preserve accumulated pressure until the unit actually starts moving.
 void regroup(World& w,Actor& a) {
-    if (!armed(a) || a.exitFrom>=0 || a.next>=0 || a.stops || a.wait<375 ||
-        (a.action!=travel && a.action!=sweep) || !valid(a.goal) || a.delay) return;
+    if ((!armed(a) && a.kind!=raider) || a.exitFrom>=0 || a.next>=0 || a.stops || a.wait<375 || a.delay) return;
+    int dest=a.goal;
+    if (a.action==attack) {
+        const auto* target=w.get(a.target);
+        if (!target || !w.seen(a.side,*target) || w.allied(a.side,target->side) ||
+            target->range(a.pos)<=std::max(1,a.def().range)) return;
+        dest=target->pos;
+    } else if ((a.action!=travel && a.action!=sweep) || !valid(dest)) return;
     int best=-1,score=-10000;
     for (int y=-4;y<=4;++y) for (int x=-4;x<=4;++x) {
         const int p=offset(a.pos,x,y);
-        if (!valid(p) || span(a.pos,p)!=4 || w.rock[p] || p==a.goal) continue;
+        if (!valid(p) || span(a.pos,p)!=4 || w.rock[p] || p==dest) continue;
         if (w.visible(a.side,p) && (w.at(p) || w.ore[p])) continue;
-        const int value=room(w,p,a.side)-2*far(p,a.goal);
+        const int value=room(w,p,a.side)-2*far(p,dest);
         if (value>score) { score=value; best=p; }
     }
-    const int dest=a.goal,waited=a.wait;
+    const int waited=a.wait;
     const bool engage=a.action==sweep;
     if (best<0 || w.direct(a.id,best)) return;
     a.wait=waited;
@@ -210,7 +216,7 @@ void Commander::specialists(World& w) {
                     if (!w.settleAt(a.id,p,0)) {placed=true;break;}
                 }
             if (!placed && a.action==idle) advance(w,a.id,front(w));
-        } else if (a.kind==raider && a.action!=attack) {
+        } else if (a.kind==raider && a.action!=attack && !a.stops) {
             if (const auto* targetSite=captureGoal(w,side,a.pos)) {
                 if (a.action!=travel || a.goal!=targetSite->pos) w.direct(a.id,targetSite->pos);
             } else if (a.action==idle && !known.empty()) {
