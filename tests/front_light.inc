@@ -1083,7 +1083,7 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
     restore();
     if (lens::YardSample::expanded()) {
         // HQ deploys separately. Exercise the three buildable sites, then
-        // sell all four while damaged. Compare actual T06 material indices.
+        // sell all four while damaged. Compare actual material indices.
         for (int facing=0;facing<4;++facing) {
             restore();
             const auto suffix="-"+std::to_string(facing);
@@ -1102,16 +1102,19 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
                 }
             }
             const auto rising=snapshot("r5-rise"+suffix);
+            if (articulated) check(!w.grid(0).load && !w.grid(0).power,"sites connected early");
             for (int i=0;i<4;++i)
                 check(rising.viewMask[i]==(1<<(facing+(i?0:4))),"rising site borrowed damage material");
             w.step();
             const auto builtView=snapshot("r5-complete"+suffix);
+            if (articulated) check(w.grid(0).load==20 && w.grid(0).power==40,"commissioning grid");
             for (int mask:builtView.viewMask) check(mask==(1<<(4+facing)),"completion did not read HP");
             for (int id:{yard,power,bar,works}) check(w.sell(id),"damaged sale command");
             w.step();
             const auto saleView=snapshot("r5-sale"+suffix);
             for (int mask:saleView.viewMask) check(mask==(1<<facing),"sale borrowed damage material");
             if (articulated) {
+                check(!w.grid(0).load && !w.grid(0).power,"sale still on grid");
                 check(saleView.assemblyPoses==4,"all four sales must use structural tracks");
                 for (int i=2;i<=40;++i) {
                     w.step();

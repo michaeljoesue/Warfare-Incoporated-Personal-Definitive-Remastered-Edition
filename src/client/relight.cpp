@@ -1048,7 +1048,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     const bool modern=yardB && (!preview || specialists) && a.kind==hq && supported;
     const bool special=specialists && siteIndex>=0 && supported && (a.facing>=0 || a.kind==generator);
     if (!modern && !special && !scene->bank.mounted[a.kind]) return false;
-    const double age=std::max(0.,w.ticks-a.born+double(v.subTick));
+    const double age=isolated?0.:std::max(0.,w.ticks-a.born+double(v.subTick));
     const GeneratorClock clock(age);
     const int sample=options.on(R2::Rotors)?int(std::fmod(age,25.)*4.8+2e-6)%120:0;
     LightArgs args{};
@@ -1084,7 +1084,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (!ruin && a.kind==generator) pose="rotor-"+std::to_string(sample);
     if (!ruin && a.kind==hq) {
         const auto yc=YardClock::at(w,a,v.subTick);
-        const bool work=a.yard.ready>=0 || (a.n && a.work<duration(a.queue[0])*100);
+        const bool work=!isolated && (a.yard.ready>=0 || (a.n && a.work<duration(a.queue[0])*100));
         pose=work?"work-"+std::to_string(yc.work*2+yc.half):"idle-"+std::to_string(sample%60);
         stalled=work && yc.stalled;
         if (work && !stalled) paidFrame=yc.work*2+yc.half;
@@ -1105,7 +1105,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     }
     if (!ruin && factory(a.kind) && a.n)
         stalled=!a.enabled || !a.canPayTraining(w.team[a.side].credits);
-    if (!ruin && a.kind==hrc) {
+    if (!ruin && !isolated && a.kind==hrc) {
         const auto bc=BarracksClock::at(w,a,v.subTick);
         gate[5]=bc.reader();
         if (bc.frame>=0) {
@@ -1116,7 +1116,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
             gate[7]=powered?bc.opening():0.f;
         }
     }
-    if (!ruin && a.kind==vts) {
+    if (!ruin && !isolated && a.kind==vts) {
         pose="idle-"+std::to_string(sample%60);
         if (a.dispatch) {
             const double frameTime=a.dispatch-1+(a.exitBlocked()?0.:double(v.subTick));

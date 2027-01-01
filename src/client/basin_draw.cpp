@@ -113,7 +113,7 @@ void fan(Canvas& c,float x,float y,float radius,float angle) {
     c.box(x-2,y-2,4,4,slate);
 }
 void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
-    const bool yard=a.kind==hq,live=a.ready(),power=live && !v.art.shortage[a.side];
+    const bool yard=a.kind==hq,live=a.ready() && a.connected(),power=live && !v.art.shortage[a.side];
     const float night=lampLevel(v.art.darkness);
     const GeneratorClock gen(live?v.world.ticks-a.born+double(v.subTick):0.);
     const YardClock crane=yard && live?YardClock::at(v.world,a,v.subTick):YardClock{};
@@ -143,8 +143,8 @@ void machinery(Canvas& c,const View& v,const Actor& a,float x,float y) {
     }
 }
 void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
-    const auto clock=BarracksClock::at(v.world,a,v.subTick);
-    const bool power=a.ready() && !v.art.shortage[a.side];
+    const auto clock=a.connected()?BarracksClock::at(v.world,a,v.subTick):BarracksClock{};
+    const bool power=a.ready() && a.connected() && !v.art.shortage[a.side];
     const float night=lampLevel(v.art.darkness);
     for (int i:{7,63}) {
         c.box(x+i,y+13,26,58,0x34484e);
@@ -160,7 +160,7 @@ void quarters(Canvas& c,const View& v,const Actor& a,float x,float y) {
         c.box(x+61-shutter,y+61,shutter,18,muted);
     }
     fixture(c,v,x+39,y+56,22,3,gold,power?night:0);
-    fixture(c,v,x+33,y+70,4,6,0x80eeff,a.ready()?clock.reader():0);
+    fixture(c,v,x+33,y+70,4,6,0x80eeff,a.ready() && a.connected()?clock.reader():0);
 }
 void fallback(Canvas& c,const View& v,const Actor& a,float x,float y,Color color) {
     const float clock=v.world.ticks+v.subTick;
@@ -292,7 +292,7 @@ bool drawBodyRaw(Canvas& c,const View& v,const Actor& a,const std::function<void
               y+widthPx*.5f+dy[a.facing]*(widthPx*.5f-8)-4,8,8,gold);
     }
     buildFade=1; c.opacity=1;
-    if (a.kind==processor && a.ready() && !local) {
+    if (a.kind==processor && a.operating() && !local) {
         if (const auto* truck=w.get(w.docked(a.id));truck && truck->service) {
             const bool leaving=!truck->cargo && truck->service>=dockIn;
             const float far=leaving?30.f+2*(truck->service-dockIn):80.f-2*truck->service;

@@ -1,5 +1,13 @@
 # 开发日志
 
+<a id="r5-t10"></a>
+
+## 2027-01-01 · [#96 草稿](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/96) · T10 四栋和规则 10
+
+- [四栋入口](t07-feature-switches.md)读取同批的四向三态和四份装配库。母版锁定后单独生成几何、材质与 241 个姿态，按模拟刻和刻内时间选样。起建和回收共享正常结构，灯、工作机构和排烟在过渡期停用。公开版沿用内置画面。
+- [规则 10](t07-generator-and-environment.md)使建筑在建起完成前和开始售卖后退出电网，停止生产和放行。加工厂赠车等到完工。规则 9 录像仍按原并网时点重演。第 49 刻受击、完工按 HP 分态、售卖成功才结算和击毁不退款继续适用。
+- 首轮检查发现原测试在兵营未完工时训练、加工厂落地时就查找矿车。改为分别检查停机和完工两侧，电脑也会等待在建加工厂的赠车。对照[验收与残题](t07-r1d-residuals.md#open)区分母版校验、转换读回和实机结果。
+
 **2026-12-30 · T07 R5 · [#95](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/95) · 规则 9**　[当前残题](t07-r1d-residuals.md#open) · [实测](t07-r1d-residuals.md#d25) · [项目进度](roadmap.md) · [路线与要求](t07-restart-roadmap.md#stages) · [素材交接](t07-next-rendering-and-art.md)
 
 按日期与合并次序倒排。后续改变规则时，旧记录保留当时适用的版本。

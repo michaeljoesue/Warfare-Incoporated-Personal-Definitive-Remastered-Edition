@@ -1,6 +1,6 @@
 # 项目开发总表
 
-2026-12-30　·　**T07 · R5 规则 9 已接入，四栋 T06 画面与负载继续评审**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
+2027-01-01　·　**T07 · R5 规则 10，四栋 T10 草稿验证**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
 
 [路线与验收](t07-restart-roadmap.md#stages)说明各阶段任务。[实测与残题](t07-r1d-residuals.md)区分已合并、分支可测和待评审。[素材交接](t07-next-rendering-and-art.md)按母版、转换和游戏实际覆盖分别记录。
 
@@ -27,6 +27,7 @@
 | R3 · [#92](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/92) | 四栋母版 T06，实景日照、建造厂晨昏反射和发电厂受损门板 | 已合并。[T06 复验](t07-r3-review.md#pr92)覆盖八色、三档、出门与车流。[既有素材复验](t07-r1d-residuals.md#r5-95) |
 | R4 · 环境 | 临时三地表、接地、弹坑和人车受光已有基础 | [正式环境与代表单位](t07-r1d-residuals.md#assets)待补。R5 规则已先行接入 |
 | R5 · [D25](devlog.md#r5-d25) | 建起和售卖各 50 刻，均可受击，只用正常动画。建起禁售，完工按 HP 分态。售卖成功才退款，途中击毁直接坍塌。存读与回放沿用模拟时钟 | [#95 实机与回放](t07-r1d-residuals.md#d25) · [正式动画待办](t07-r1d-residuals.md#assets) |
+| R5 · [#96](devlog.md#r5-t10) | 四栋 T10、装配与逆放、停机并网、旧版回放 | 四向与多楼同场复查 |
 
 <a id="pc"></a>
 
