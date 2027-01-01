@@ -127,7 +127,7 @@ def main():
         changed = names("diff", "--name-only", "--no-renames", "-z", ref,
                         *(["HEAD"] if args.ci else []), "--")
     docs = {f: (ROOT / f).read_text("utf-8-sig") for f in sorted(files)
-            if f == "README.md" or (f.startswith("docs/") and f.endswith((".md", ".txt")))}
+            if f.lower().endswith(".md") or (f.startswith("docs/") and f.endswith(".txt"))}
     errors = validate(files, docs, changed, untracked, args.package)
     if errors:
         for message in errors:

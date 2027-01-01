@@ -1,8 +1,8 @@
 # T07 R5 建筑建起与售卖动画 · 发电厂小样
 
-**[#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 接入计时和序列接口，[#95](devlog.md#r5-d25)更新受击与选帧。** [实测](t07-r1d-residuals.md#d25) · [正式动作待办](t07-r1d-residuals.md#assets) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
+**[#94](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/94) 接入计时和序列接口，[#95](devlog.md#r5-d25)更新受击与选帧，[#96](devlog.md#r5-t10)接入四栋 T10 的结构动作和过渡停机。** [实测](t07-r1d-residuals.md#r5-96) · [待评](t07-r1d-residuals.md#open) · [母版交付边界](t07-next-rendering-and-art.md) · [原方案和历史尺寸测量](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/blob/fcbf63dfeb7e6dd7451b7782ead0e0179245b533/docs/t07-generator-and-environment.md)
 
-**2026-12-30 · [决定 D21–D23、D25](../quality/DECISIONS.md)**　采用类似《红色警戒 2》的建起与售卖表现，沿用本作建筑、材质和 T07 动态光影。两段各 4 秒，均可受击和被摧毁。不制作独立破坏动画，保留现有受损、废墟和战斗特效。围架、工程车和撤场不列为交稿要求。
+**2027-01-01 · [决定 D21–D23、D25、D27](../quality/DECISIONS.md)**　采用类似《红色警戒 2》的建起与售卖表现，沿用本作建筑、材质和 T07 动态光影。两段各 4 秒，均可受击和被摧毁。不制作独立破坏动画，保留现有受损、废墟和战斗特效。围架、工程车和撤场不列为交稿要求。
 
 ## 已定规则
 
@@ -31,13 +31,13 @@
 
 ## 运行时接口与缺图回退
 
-以下约定仅用于转换完成的可选游戏数据。母版保持独立，不要求美术直接输出 WI7。没有序列时使用正常成品材质正向淡入、反向淡出。选择面板显示状态与时间，建筑四角标出实际占地。沙盒直接放置、初始基地和移动总部展开沿用各自行为。
+以下 WI-R5 约定仅用于其他建筑的可选序列。FOUR 入口的 T10 必需装配库缺失时会报错，缺可选投影缓存时改用实时几何。母版保持独立，不要求美术直接输出 WI7。没有序列时使用正常成品材质正向淡入、反向淡出。选择面板显示状态与时间，建筑四角标出实际占地。沙盒直接放置、初始基地和移动总部展开沿用各自行为。
 
 - 读取 `assets/relight/<建筑>/<方向>/normal/assembly.txt`。建筑目录为 `generator`、`yard`、`barracks`、`warfactory`、`processor`、`warehouse`、`gatling`、`rocket`。0° 省略方向目录，其余使用 `angle-90`、`angle-180`、`angle-270`。建起与售卖均只读取当前方向的 `normal`。忽略 `damaged` 下的动作，损毁在役材质仍保留。
 - 文件一行 `WI-R5 6 0` 表示六帧结构姿态、回收反向复用。第二个数非零时优先读独立售卖序列，按售卖进度正序播放。各序列可有 2 至 240 个姿态，0 表示未提供。不能同时为 0。时间始终由模拟决定。
 - 例子为 `assets/relight/generator/normal/build-0-0.wi7` 至 `build-5-0.wi7`。文件名为 `build-序号-档位.wi7` 或 `sell-序号-档位.wi7`，序号从 0 起。沿用已有材质读取器，支持各档、别名和同楼型的索引库。索引库存在时需把帧列入该库，说明文件仍单独存放。
 - 每个姿态使用一份完整受光表面，带对应高度、覆盖、锚点和挂点。静态结构与活动件在该姿态内合成，不再引用子层。保持一致的画布与落点。引擎用同一姿态处理投影、遮挡、受光与绘制。序列缺号时整段回退，损坏帧解码失败后停用对应序列。
-- 在 BUILD 生产并放置发电厂，暂停后用句点单步。检查第 49 刻仍禁售、第 50 刻开放 SELL。出售后第 49 刻仍占地，下一刻退款并释放。用 F6、F9 和 F5 分别检查存档、读档和回放。未交付实物前，仅可验证规则与回退，不能签收正式动画。
+- 在 BUILD 生产并放置发电厂，暂停后用句点单步。检查第 49 刻仍禁售、第 50 刻开放 SELL。出售后第 49 刻仍占地，下一刻退款并释放。用 F6、F9 和 F5 分别检查存档、读档和回放。普通入口可验证规则与回退。核对 T10 结构动作时必须使用经过校验的 FOUR 运行库。
 
 ## 历史首件设计
 

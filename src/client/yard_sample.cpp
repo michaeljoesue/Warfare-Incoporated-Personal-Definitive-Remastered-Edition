@@ -1105,6 +1105,26 @@ Views loadViews(const std::filesystem::path& dir,const Study& study) {
 
 bool YardSample::expanded() {return bool(views[1]);}
 
+std::string YardSample::stationLabel(std::string_view versions) {
+    // Suppress only repeated versions. Mixed sets must still identify all four.
+    const auto first=versions.substr(0,versions.find(' '));
+    for (auto rest=versions;;) {
+        const auto end=rest.find(' ');
+        if (rest.substr(0,end)!=first) return string(stage)+"  "+string(versions);
+        if (end==std::string_view::npos) return string(stage)+"  "+string(first);
+        rest.remove_prefix(end+1);
+    }
+}
+
+std::string YardSample::windowTitle() {
+    const string prefix="WI  /  Copper Crossing    ";
+    if (!Relight::yardB || std::string_view(Relight::yardVersion)=="unloaded") return prefix+"T07 "+stage;
+    if (Relight::specialists) return prefix+stage+"   "+Relight::stationVersions+coverage();
+    const char* mode=Relight::yardC?"R1-C Hybrid":
+        Relight::yardStudy==YardStudy::hybrid?"R1-B Hybrid":"R1-B Realtime";
+    return prefix+mode+"   Construction Yard "+Relight::yardVersion+"   0 degrees / normal";
+}
+
 void YardSample::mount(const std::filesystem::path& path) {
     const auto start=SDL_GetTicksNS();
     const Bank bank(path);
@@ -1138,7 +1158,7 @@ void YardSample::mount(const std::filesystem::path& path) {
 #endif
     rigs=std::move(nextRigs);
     views=std::move(nextViews);
-    if (expanded()) std::printf("R3 four directions, three states: 48 views ready\n");
+    if (expanded()) std::printf("%s four directions, three states: 48 views ready\n",stage);
     data=std::move(nextYard);
     buildings=std::move(nextSites);
     Relight::integratedCircuits=study.integrated();

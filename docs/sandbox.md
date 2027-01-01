@@ -2,7 +2,7 @@
 
 [操作说明](sandbox.txt) · [车队与 OpenD2K Modern 的对照](modern.md) · [T07 现行规则与实测范围](t07-r1d-residuals.md)
 
-普通入口保留原操作。使用[四栋 T10 评审包](t07-feature-switches.md)时，先核对标题和 FOUR 来源。左上角 Y、G、B、W 分别显示新建造厂、发电厂、兵营和战车工厂的绘制数量。四向、完好、受损与废墟均需本批完整视图库。旧车厂沿用其原始占格。
+普通入口保留原操作。使用[四栋 T10 评审包](t07-feature-switches.md)时，先核对标题和 FOUR 来源。战场上沿显示 `R5  T10`。Y、G、B、W 分别显示新建造厂、发电厂、兵营和战车工厂的绘制数量。四向、完好、受损与废墟均需本批完整视图库。旧车厂沿用其原始占格。
 
 运行 **wi_front.exe → PLAY → SANDBOX / FREE PLAY**。两个阵营都由你指挥，共用一个时钟，没有战略 AI。默认有两座预置基地。TOOLS 页可改为双方各一座建造厂的开局或空白地图。
 
@@ -45,7 +45,7 @@
 | 矿脉 | 从相邻矿格蔓延，恢复到 60% 为止 | 同上 |
 | 电力 | 缺电时工厂半速，炮塔停火。建造厂不需要电 | [Player.cpp](https://github.com/michaeljoesue/hostile-takeover-remake-ver./blob/cc5a9952d9c0f41738d921b34b1ab94aaa70210f/game/Player.cpp) |
 | 建造 | 建造厂先完成生产订单再选址，每方同时只造一座。放置范围为建筑三格内、炮塔四格内，炮塔不延伸基地。建造速度不随建造厂数量和电力变化。第一次取消暂停，第二次退还已付款项。建造厂被毁时已付款项不退 | [OpenD2K production.cpp](https://github.com/OpenD2K/opend2k) |
-| 建起与售卖 | BUILD 放置后 50 刻内禁售。SELL 需另等 50 刻，存活到结算才退款。两段都停机并退出电网，能受击，只播正常动画，完工按剩余生命显示。中途击毁立即坍塌并释放占地和出口 | [D25 规则](t07-generator-and-environment.md) |
+| 建起与售卖 | BUILD 放置后 50 刻内禁售。SELL 需另等 50 刻，存活到结算才退款。两段都停机并退出电网，能受击，只播正常动画，完工按剩余生命显示。中途击毁立即坍塌并释放占地和出口 | [受击与并网](t07-generator-and-environment.md) |
 | 其他 | Dominion 到达指定位置再展开。初始基地、SPAWN 和总部展开沿用各自行为 | [模拟](../src/basin.cpp) |
 
 移动统一使用 [Atlas](modern.md)，包含矿车。原版机制与本项目扩展的逐项差异见[历史对照](rules.md)。

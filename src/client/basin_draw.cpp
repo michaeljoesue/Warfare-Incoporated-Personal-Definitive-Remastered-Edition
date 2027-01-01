@@ -1,6 +1,7 @@
 #include "basin_view.hpp"
 #include "canvas.hpp"
 #include "software_field.hpp"
+#include "yard_sample.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1056,7 +1057,7 @@ void View::draw(SDL_Renderer* r,bool alwaysBars) {
         if (Relight::specialists) {
             // Use the gap between the command bar and the map. The review
             // counter must never hide a north-facing exit or health strip.
-            c.label(ox,oy-13,"R3   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
+            c.label(ox,oy-13,YardSample::stationLabel(Relight::stationVersions)+"   Y "+to_string(yards)+"  G "+to_string(counts.station[0])+
                     "  B "+to_string(counts.station[1])+"  W "+to_string(counts.station[2]),paper,1);
         } else {
             c.box(ox+8,oy+8,260,21,ink);

@@ -2,6 +2,7 @@
 #include "surface_light.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace wi::basin::ui {
 // Fractional translation in atlas texels. Floor keeps the footprint
@@ -28,6 +29,9 @@ struct YardSample {
     inline static std::shared_ptr<Data> data;
     inline static std::array<std::shared_ptr<Data>,3> buildings{};
     static bool expanded();
+    static constexpr const char* stage="R5";
+    static std::string windowTitle();
+    static std::string stationLabel(std::string_view versions);
     struct Cursor { Materials::Frame frame; int actor=0,view=-1,sample=0; Uint64 used=0; };
     std::list<Cursor> slots;
     static void bakeProjections(const std::filesystem::path& folder);

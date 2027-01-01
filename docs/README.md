@@ -1,6 +1,6 @@
 # 游戏与开发文档
 
-**T07 R5 · [#96 规则 11](devlog.md#r5-t10)**　T10 四栋采用结构装配。建起和售卖期间可受击并退出电网。[当前残题](t07-r1d-residuals.md#open) · [D25 实机结果](t07-r1d-residuals.md#d25) · [项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
+**T07 R5 · [#96 规则 11](devlog.md#r5-t10)**　T10 四栋采用结构装配。建起和售卖期间可受击并退出电网。[当前残题](t07-r1d-residuals.md#open) · [四栋和遭遇战复验](t07-r1d-residuals.md#r5-96) · [项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
 
 ## T07 从哪里读
 
@@ -11,7 +11,7 @@
 | 已有哪些功能、测到了哪一步、还剩哪些问题 | [现行功能](t07-r1d-residuals.md#implemented) · [待办和复验条件](t07-r1d-residuals.md#open) |
 | 哪些母版已有、游戏读到了哪些、下一批谁来补 | [四栋素材核查与交接](t07-next-rendering-and-art.md) · [分版审查](ACME-T07-AUDIT.md) |
 | 如何打开、关闭和复现画面差异 | [实机设置与测试](t07-feature-switches.md) |
-| 旧灯光问题是否解决，真实建造怎样做 | [L 与 O 编号对照](t07-lighting-topics.md) · [R5 规则与发电厂小样](t07-generator-and-environment.md) |
+| 旧灯光问题是否解决，真实建造怎样做 | [L 与 O 编号对照](t07-lighting-topics.md) · [R5 规则与四栋装配](t07-generator-and-environment.md) |
 
 四栋定稿与早期双楼都用过 T01 这个版本名。请按建筑、制作号、输入清单和实际命中核对。旧报告的待办只表示当时状态。
 
@@ -51,5 +51,5 @@
 | R2 | [统一受光与车队](t07-r2-review.md) | 三种地表、人车、邻楼与百车第 116 帧 |
 | R3 | [T06 四栋实测](t07-r3-review.md#pr92) · [T04 两轮负荷](t07-r3-review.md#pr91) · [现行验收表](t07-r1d-residuals.md#views) | 实景方向、损毁门板、四向三态、出车与慢帧 |
 | R4 | [环境素材待办](t07-next-rendering-and-art.md) | 临时地表仍在用，正式环境与旧单位材质待补 |
-| R5 | [规则与接口](t07-generator-and-environment.md) · [工程复测](t07-r1d-residuals.md#r5-95) · [D25](t07-r1d-residuals.md#d25) | 已验证真实受击、售卖结算、坍塌与回放。正式动作及并发开销待测 |
+| R5 | [规则与接口](t07-generator-and-environment.md) · [T10 实测](t07-r1d-residuals.md#r5-96) · [D25 受击](t07-r1d-residuals.md#d25) | 已核对四向装配、断电、受击、售卖结算、坍塌、并发开销和规则 11 录像。保留入局和实战慢帧 |
 | R6 提案 | [整局评审条件](t07-restart-roadmap.md) · [车队基准](modern.md) | 同机画质判断、跨版本兼容和整局体验分开记录 |

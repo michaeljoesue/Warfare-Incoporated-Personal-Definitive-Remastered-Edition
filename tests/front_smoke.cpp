@@ -2553,6 +2553,11 @@ static void nightSignalCheck(SDL_Renderer* r,const std::filesystem::path& root) 
 }
 #include "front_light.inc"
 void smoke(SDL_Renderer* r) {
+    using Caption=basin::ui::YardSample;
+    check(Caption::stationLabel("T10 T10 T10 T10")=="R5  T10" &&
+          Caption::stationLabel("T06 T06 T06 T06")=="R5  T06" &&
+          Caption::stationLabel("T71 T69 T65 T34")=="R5  T71 T69 T65 T34","station version label");
+    check(Caption::windowTitle()=="WI  /  Copper Crossing    T07 R5","base window title");
     const auto root=std::filesystem::path("sandbox-trial-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(root),"isolated data");
     materialCheck(r,root/"relight",false);

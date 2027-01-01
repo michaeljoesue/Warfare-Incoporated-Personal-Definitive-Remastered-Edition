@@ -736,6 +736,24 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
     const auto dir=std::filesystem::path("Stations-"+std::to_string(SDL_GetPerformanceCounter()));
     check(std::filesystem::create_directory(dir),"station folder");
     SDL_SetRenderVSync(r,0);
+    if (SDL_getenv("WI_R5_LABELS")) {
+        Front panel(dir);
+        panel.window=SDL_GetRenderWindow(r);
+        check(panel.window!=nullptr,"FOUR title window");
+        const std::string first=SDL_GetWindowTitle(panel.window);
+        check(first==lens::YardSample::windowTitle() && first.find("R5   ")!=std::string::npos &&
+              first.find(lens::Relight::stationVersions)!=std::string::npos,"startup station title");
+        panel.openPanel();
+        SDL_Event enter{};enter.type=SDL_EVENT_KEY_DOWN;enter.key.key=SDLK_RETURN;
+        for (const char* expected:{"R1-C Hybrid","R1-B Hybrid","R1-B Realtime","T07 R5","R5   "}) {
+            panel.panelEvent(enter);
+            const std::string caption=SDL_GetWindowTitle(panel.window);
+            check(caption.find(expected)!=std::string::npos && caption==lens::YardSample::windowTitle(),
+                  "building source title");
+            std::printf("SITE TITLE %s\n",caption.c_str());
+        }
+        check(lens::Relight::specialists && SDL_GetWindowTitle(panel.window)==first,"FOUR title roundtrip");
+    }
     if (SDL_getenv("WI_R5_BAKE")) {
         lens::YardSample::bakeProjections("poses");
         return;
