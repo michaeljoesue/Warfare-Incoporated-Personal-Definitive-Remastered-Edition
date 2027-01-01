@@ -1065,6 +1065,49 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
         f.review.options.toggle(O::Lights);snapshot("R2/hidden-off");f.review.options={};
         restore();
     }
+    // Exercise adjacent samples as well as the handoff. Keep PNG readback
+    // outside the timers. The starting yard never goes through BUILD.
+    if (SDL_getenv("WI_R5_SEQUENCE") && lens::YardSample::expanded() &&
+        std::string_view(lens::Relight::yardVersion)=="T10") {
+        for (int mode=0;mode<3;++mode) {
+            restore();
+            const std::string name=mode==0?"single":mode==1?"build":"sell";
+            w.light={mode==2?2:1,0};
+            const int moving=mode==0?1:mode==1?3:4;
+            for (int id:{yard,power,bar,works}) {
+                if (mode==2) check(w.sell(id),"start simultaneous sales");
+                else if (id==power || (mode==1 && id!=yard)) w.get(id)->transition=w.ticks+1;
+            }
+            std::vector<double> elapsed;
+            for (int n=0;n<=240;++n) {
+                const int step=n*50/240;
+                while (w.ticks<step) w.step();
+                v.subTick=float(n*50%240)/240.f;
+                const auto begin=SDL_GetTicksNS();
+                f.draw(r);
+                check(lens::YardSample::present(r) && !lighting.rejected(),"continuous assembly present");
+                const double ms=(SDL_GetTicksNS()-begin)/1e6;
+                const auto c=lighting.counts();
+                check(c.assemblyPoses==(n<240?moving:0),"continuous assembly handoff");
+                if (n<240) {
+                    elapsed.push_back(ms);
+                    if (mode==2) check(!c.warning && !c.reader && !c.jamb && !c.beacon &&
+                        !c.arcs && !c.vents && !c.exhaust && !c.pools,"active circuit during sale");
+                }
+                if (n==0 || n==48 || n==120 || n==192 || n==239 || n==240)
+                    snapshot("sequence-"+name+"-"+std::to_string(n));
+            }
+            const auto grid=w.grid(0);
+            check(grid.power==(mode==2?0:40) && grid.load==(mode==2?0:20),"assembly endpoint power");
+            const double cold=elapsed.front();
+            std::sort(elapsed.begin(),elapsed.end());
+            std::printf("R5 SEQUENCE mode=%s sites=%d frames=240 first=%.3f p95=%.3f p99=%.3f max=%.3f over33=%d\n",
+                name.c_str(),moving,cold,elapsed[227],elapsed[237],elapsed.back(),
+                int(std::count_if(elapsed.begin(),elapsed.end(),[](double ms){return ms>100./3;})));
+        }
+        restore();
+        return;
+    }
     for (int phase=0;phase<4;++phase) {
         w.light={phase,0};
         const auto c=snapshot("period-"+std::to_string(phase));
@@ -1120,7 +1163,8 @@ void reviewStations(SDL_Renderer* r,bool gpu,std::unique_ptr<FieldResources> pre
                     w.step();
                     if (i==10 || i==25 || i==40) {
                         const auto snap=snapshot("t10-sale-"+std::to_string(i)+suffix);
-                        check(snap.assemblyPoses==4 && !snap.arcs && !snap.vents && !snap.exhaust,
+                        check(snap.assemblyPoses==4 && !snap.arcs && !snap.vents && !snap.exhaust &&
+                              !snap.warning && !snap.reader && !snap.beacon && !snap.jamb && !snap.pools,
                               "isolated sellers cannot run machinery");
                     }
                 }

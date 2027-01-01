@@ -10,6 +10,8 @@ T10 使用 ACME-T10-Review.html 与 structure-docs/data/review-T10.json。锁定
 
 使用同一份锁执行 `python -B tools/r1a/assembly.py ROOT LOCK OUTPUT`。输入为母版根目录和锁文件，输出为未占用的新目录。按建造厂、发电厂、兵营、车厂顺序，把 assembly-0 到 assembly-3 下的 yard.r1a 以各自的 `建筑名-T10-assembly.r1a` 放到本机 assets/r1b，保留原在役库。导出器核对每个装配组、正反时序和材料，生成供光照器使用的几何与矩阵。检查四份摘要和游戏启动时的 `R5 T10 verified assembly rigs=4 samples=241`。旧 T06 套件独立使用。
 
+单独设置 `WI_R5_SEQUENCE=1` 后用 `--r1c-sites-gpu` 或 `--r1c-sites-software` 运行，分别测单栋、三栋同建和四栋同售。每段在 240 个采样点检查动作和电路，第 241 次核对交接。截图读回单独进行。复查完清除该变量，再运行正常的四向和生产检查。
+
 ## 新检出先做什么
 
 从仓库根目录运行。下列三个测试使用 Python 3.10 以上、NumPy 和 Pillow，本次使用 Python 3.12。测试只生成临时数据，无需游戏、母版、显卡、OpenEXR 或本机校准表。

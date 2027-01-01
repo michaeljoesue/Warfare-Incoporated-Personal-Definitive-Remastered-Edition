@@ -1074,7 +1074,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     gate[1]=powered?night:0;
     const float doorPulse=GeneratorClock::entrance(clock.cool);
     bool stalled=false;
-    if (!ruin && a.kind!=hrc && a.kind!=vts) {
+    if (!ruin && !isolated && a.kind!=hrc && a.kind!=vts) {
         gate[2]=night*GeneratorClock::beacon(clock.blink);
         if (powered && (a.kind!=generator || !state || special) && clock.cool<GeneratorClock::coolPulse)
             gate[3]=doorPulse;
@@ -1096,7 +1096,7 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
                 args.lod[3]=yardProbe.oldFilter?0.f:1.f;
                 for (int i=0;i<5;++i) if (!(yardProbe.circuits & (1u<<i))) gate[i]=0;
             }
-            if (scene->surveying) {
+            if (scene->surveying && !isolated) {
                 scene->stats.beacon=gate[2];scene->stats.entrance=gate[3];
                 scene->stats.rotor=sample%60;scene->stats.work=workPose;
             }
@@ -1140,7 +1140,9 @@ bool Relight::object(SDL_Renderer* r,const View& v,const Actor& a,float x,float 
     if (special && !ruin) {
         args.lod[3]=1;
         Counts ghostMetrics;
-        auto& metrics=preview?ghostMetrics:scene->stats;
+        // Diagnostics report the operating sites only. Preview and
+        // isolation suppress the actual emitters after the pose pass.
+        auto& metrics=(preview || isolated)?ghostMetrics:scene->stats;
         rotor=a.kind==hrc?0:sample%60;
         if (a.kind==generator) {
             metrics.turbine=rotor;
