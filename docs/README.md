@@ -1,6 +1,6 @@
 # 游戏与开发文档
 
-**T07 R5 · [#96 规则 10](devlog.md#r5-t10)**　T10 四栋采用结构装配。建起和售卖期间可受击并退出电网。[当前残题](t07-r1d-residuals.md#open) · [D25 实机结果](t07-r1d-residuals.md#d25) · [项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
+**T07 R5 · [#96 规则 11](devlog.md#r5-t10)**　T10 四栋采用结构装配。建起和售卖期间可受击并退出电网。[当前残题](t07-r1d-residuals.md#open) · [D25 实机结果](t07-r1d-residuals.md#d25) · [项目首页与下载](../README.md) · [累计进度与 PC 体验](roadmap.md) · [全库文档核对表](markdown-inventory.md)
 
 ## T07 从哪里读
 

@@ -2,8 +2,9 @@
 
 <a id="r5-t10"></a>
 
-## 2027-01-01 · [#96 草稿](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/96) · T10 四栋和规则 10
+## 2027-01-01 · [#96 草稿](https://github.com/michaeljoesue/Warfare-Incoporated-Personal-Definitive-Remastered-Edition/pull/96) · T10 四栋与规则 11
 
+- [遭遇战电脑](devlog-skirmish.md)沿用 T03 和本局的资金、出入口、科技及战争迷雾。规则 11 更新决策，普通存档按新版续玩，录像 10 及更早维持原行为。
 - [四栋入口](t07-feature-switches.md)读取同批的四向三态和四份装配库。母版锁定后单独生成几何、材质与 241 个姿态，按模拟刻和刻内时间选样。起建和回收共享正常结构，灯、工作机构和排烟在过渡期停用。公开版沿用内置画面。
 - [规则 10](t07-generator-and-environment.md)使建筑在建起完成前和开始售卖后退出电网，停止生产和放行。加工厂赠车等到完工。规则 9 录像仍按原并网时点重演。第 49 刻受击、完工按 HP 分态、售卖成功才结算和击毁不退款继续适用。
 - 首轮检查发现原测试在兵营未完工时训练、加工厂落地时就查找矿车。改为分别检查停机和完工两侧，电脑也会等待在建加工厂的赠车。对照[验收与残题](t07-r1d-residuals.md#open)区分母版校验、转换读回和实机结果。

@@ -2,7 +2,7 @@
 
 Windows 单人 2D 即时战略游戏，供个人使用。引擎独立实现，以 HostileTakeover 的玩法为基础。公开程序可用内置画面运行。私人素材版从程序旁读取本机资源。
 
-**T07 R5 · [规则 10 · #96 草稿](docs/devlog.md#r5-t10) · 四栋 T10**　[文档目录](docs/README.md) · [开发进度](docs/roadmap.md) · [开发日志](docs/devlog.md) · [当前残题](docs/t07-r1d-residuals.md#open) · [分版测试记录](docs/ACME-T07-AUDIT.md)
+**T07 R5 · [规则 11 · #96 草稿](docs/devlog.md#r5-t10) · 四栋 T10**　[文档目录](docs/README.md) · [开发进度](docs/roadmap.md) · [开发日志](docs/devlog.md) · [当前残题](docs/t07-r1d-residuals.md#open) · [分版测试记录](docs/ACME-T07-AUDIT.md)
 
 ## 开始游戏
 

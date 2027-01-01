@@ -1,6 +1,6 @@
 # 项目开发总表
 
-2027-01-01　·　**T07 · R5 规则 10，四栋 T10 草稿验证**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
+2027-01-01　·　**T07 · R5 规则 11，四栋 T10 草稿验证**　·　[返回目录](README.md)　·　[开发日志](devlog.md)
 
 [路线与验收](t07-restart-roadmap.md#stages)说明各阶段任务。[实测与残题](t07-r1d-residuals.md)区分已合并、分支可测和待评审。[素材交接](t07-next-rendering-and-art.md)按母版、转换和游戏实际覆盖分别记录。
 

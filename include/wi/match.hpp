@@ -64,7 +64,8 @@ private:
     void observe(const World& w);
     void build(World& w,Rules rules);
     void train(World& w,Rules rules);
-    void guardBase(World& w);
+    void specialists(World& w);
+    void guardBase(World& w,Rules rules);
     void campaign(World& w,Rules rules);
     int place(const World& w,int kind,int facing,Rules rules) const;
     int choose(const World& w,int factory);

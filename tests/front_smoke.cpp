@@ -1281,7 +1281,7 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
     auto& actor=*map.get(site);
     actor.hp=1;
     map.effects.push_back({b::cyclops,1,actor.pos,actor.pos,0,12,16,site,b::shot});
-    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites,b::Rules::isolatedSites}) {
+    for (auto revision:{b::Rules::structures,b::Rules::vulnerableSites,b::Rules::isolatedSites,b::Rules::commanders}) {
         auto last=start;
         last.world.get(site)->legacyConnection=revision<b::Rules::isolatedSites;
         for (int i=0;i<400;++i) last.step(revision);
@@ -1300,7 +1300,7 @@ static void legacyReplayCheck(const std::filesystem::path& root) {
         while (archive.playback) archive.replayTick();
         check(archive.replayOk && archive.match==last,"sale outcome matches recording");
     }
-    std::printf("R5 replay=8+9+10 seek=before+after hit=verified\n");
+    std::printf("R5 replay=8+9+10+11 seek=before+after hit=verified\n");
     check(std::filesystem::remove(path),"legacy fixture cleanup");
     std::printf("REPLAY V1 campaign+queue+vision=verified seek=ok mismatch=refused future=refused\n");
 }

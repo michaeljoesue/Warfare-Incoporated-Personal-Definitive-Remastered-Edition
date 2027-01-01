@@ -301,8 +301,8 @@ struct Daylight {
 };
 // Playback chooses the rules of the recording. A normal game, including a
 // resumed save, always uses current rules. Values are stable on disk in V2.
-enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8, vulnerableSites=9, isolatedSites=10 };
-inline constexpr Rules currentRules=Rules::isolatedSites;
+enum class Rules { original=1, campaigns=2, queues=3, vision=4, flow=5, facings=6, clearance=7, structures=8, vulnerableSites=9, isolatedSites=10, commanders=11 };
+inline constexpr Rules currentRules=Rules::commanders;
 inline bool legacyProtection(const Actor& a,Rules rules) {
     return rules==Rules::structures && a.transition!=0;
 }

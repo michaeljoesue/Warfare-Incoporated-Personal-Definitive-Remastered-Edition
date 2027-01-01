@@ -90,6 +90,104 @@ int duel(int map,int a,int b,int seed,int& longest,bool four=false,Traffic* log=
                                <<" players="<<(four?4:2)<<" duration="<<m.world.ticks<<" tick="<<atTick<<" seed="<<seed<<" wait="<<longest<<std::endl;
     return m.world.result;
 }
+void commanderRules() {
+    auto cpu=[] {Commander ai;ai.side=1;ai.builds=true;ai.level=1;return ai;};
+    {
+        World w;
+        const int id=w.spawn(1,dominion,cell(30,30));
+        auto legacy=w;
+        cpu().think(legacy,Rules::isolatedSites);
+        check(id && legacy.get(id)->action==idle,"old command rules");
+        cpu().think(w);
+        check(w.get(id)->action==settling,"reserve headquarters ignored");
+        w.step();
+        check(w.get(id) && w.get(id)->kind==hq,"reserve did not unfold");
+    }
+    {
+        World w;
+        const int school=w.spawn(0,hrc,cell(20,20),0);
+        const int specialist=w.spawn(1,raider,cell(19,21));
+        auto ai=cpu();
+        w.fog=2;
+        ai.think(w);
+        check(school && specialist && !w.get(specialist)->target,"invisible capture");
+        w.reveal();
+        w.get(school)->transition=1;
+        ai.think(w);
+        check(!w.get(specialist)->target,"captured assembly");
+        w.get(school)->transition=0;
+        ai.think(w);
+        check(w.get(specialist)->target==school,"no takeover order");
+        w.step();
+        check(w.team[1].captured==1 && !w.get(specialist) && w.get(school)->side==1,"takeover failed");
+    }
+    {
+        World w;
+        const int yard=w.spawn(1,hq,cell(10,10)),patrolUnit=w.spawn(1,guard,cell(8,11));
+        const int intruder=w.spawn(0,raider,cell(7,11));
+        check(yard && patrolUnit && intruder,"defence fixture");
+        w.alliance[0]=w.alliance[1]=1;
+        cpu().think(w);
+        check(!w.get(patrolUnit)->target,"ally attacked");
+        w.alliance[0]=0;
+        cpu().think(w);
+        check(w.get(patrolUnit)->target==intruder,"ignored visible takeover");
+    }
+    {
+        World w;
+        const int yard=w.spawn(1,hq,cell(12,12));
+        check(yard && w.spawn(1,generator,cell(12,9)) && w.spawn(1,processor,cell(18,12)) &&
+              w.spawn(1,hrc,cell(20,4),0) && w.spawn(1,bullpup,cell(22,12)),"grid fixture");
+        const int factoryId=w.spawn(1,vts,cell(5,12),0);
+        check(factoryId && w.spawn(1,rocket,cell(12,17)) && w.spawn(1,gatling,cell(14,17)) &&
+              w.grid(1).brownout(),"outage fixture");
+        cpu().think(w);
+        check(w.building(1)==yard && w.get(yard)->queue[0]==generator,"unplanned grid deficit");
+        auto* plant=w.get(factoryId);
+        plant->n=0;plant->queue={};plant->recruit=bullpup;plant->dispatch=1;
+        w.team[1].credits=0;
+        check(w.erase(w.first(1,bullpup)),"miner loss");
+        cpu().think(w);
+        check(!plant->n && !w.get(w.first(1,gatling))->selling(),"paid miner counted twice or scrapped reserves");
+    }
+    {
+        World w;
+        const int hall=w.spawn(1,hrc,cell(18,18),0);
+        auto* b=w.get(hall);
+        check(b!=nullptr,"paid exit fixture");
+        b->recruit=guard;b->dispatch=b->openAt()+1;
+        std::vector<int> stuck;
+        for (int p:apron(hrc,b->pos,0)) {
+            const int id=w.spawn(1,guard,p);
+            check(id!=0,"blocked apron");
+            w.get(id)->action=guarding;stuck.push_back(id);
+        }
+        check(w.dispatchLane(*b)<0,"blocked guard test");
+        cpu().think(w);
+        check(std::any_of(stuck.begin(),stuck.end(),[&](int id){return w.get(id)->action==travel;}),
+              "computer never freed its own exit");
+    }
+    std::cout<<"AI11 deployment=ok legacy=ok takeover=ok fog=ok ally=ok power=ok paid=ok exit=ok\n";
+}
+void specialOrders() {
+    // Give the computer an actual operating base, including the two miners
+    // expected at normal difficulty. Both specialists must be paid for.
+    World w;
+    const int yard=w.spawn(1,hq,cell(15,15)),school=w.spawn(1,hrc,cell(10,14),0);
+    const int works=w.spawn(1,vts,cell(22,16),0);
+    check(yard && school && works && w.spawn(1,generator,cell(10,10)) && w.spawn(1,processor,cell(18,10)) &&
+          w.spawn(1,bullpup,cell(23,10)) && w.spawn(1,bullpup,cell(24,10)) && w.spawn(0,hq,cell(43,40)),
+          "specialist production fixture");
+    for (int x=10;x<=12;++x) check(w.spawn(1,guard,cell(x,22)),"specialist support");
+    w.team[1].credits=10000;w.get(yard)->hp=200;
+    Commander ai;ai.builds=true;ai.level=1;
+    ai.think(w);
+    check(w.get(school)->queue[0]==raider && w.get(works)->queue[0]==dominion,"specialist procurement");
+    for (int n=0;n<280;++n) w.step();
+    check(w.first(1,raider) && w.first(1,dominion) && w.team[1].spent>=cost(raider)+cost(dominion),
+          "specialists bypassed payment or the gates");
+    std::cout<<"AI11 queue=raider+dominion price=paid dispatch=ok\n";
+}
 void recovery() {
     World w;
     const int yard=w.spawn(1,hq,cell(50,50));
@@ -286,6 +384,49 @@ void passEndurance() {
     }
     check(finished,"Glacier endurance battle did not finish");
     check(peak<500,"Glacier endurance queue regression");
+}
+void extendedCampaigns() {
+    // Everybody, including the local seat here, issues ordinary orders.
+    // Include an alliance and both extremes of the economy on the live maps.
+    for (int i=0;i<4;++i) {
+        const int map=i==0?0:i==1?1:2;
+        const bool team=i==1 || i==3;
+        Setup s{Mode::skirmish,map,2,i%2?10000:3000,1+i%2,17+i};
+        s.growth=i%3;
+        for (int j=0;j<s.capacity();++j) {
+            if (team) s.seats[j].team=1+j/2;
+            s.seats[j].skill=j==1?1:2;
+            s.seats[j].spawn=(j+1)%s.capacity();
+        }
+        auto m=Match::begin(s);
+        auto& field=m.world;
+        auto lead=west(2,s.seed);
+        int peak=0,captures=0,trained=0,delivered=0;
+        int rotations=0;
+        while (!field.result && field.ticks<75000) {
+            m.step();
+            if (field.active(0) && !field.result) lead.think(field);
+            for (const auto& u:field.all) if (u.alive()) {
+                if (portable(u.kind)) peak=std::max(peak,u.wait);
+                if (factory(u.kind) && u.facing>=0) rotations|=1<<u.facing;
+
+            }
+            if (!(field.ticks%2500)) {
+                Match copy;
+                check(field.safe() && decode(encode(m),copy) && copy==m,"campaign snapshot");
+            }
+        }
+        for (const auto& faction:field.team) {
+            trained+=faction.trained;delivered+=faction.delivered;captures+=faction.captured;
+            check(faction.credits>=0,"negative balance");
+        }
+        std::cout<<"CAMPAIGN map="<<map<<" seed="<<s.seed<<" team="<<team<<" funds="<<s.funds
+                 <<" growth="<<s.growth<<" ticks="<<field.ticks<<" result="<<field.result
+                 <<" trained="<<trained<<" delivered="<<delivered<<" rotations="<<rotations
+                 <<" captures="<<captures<<" peak="<<peak<<std::endl;
+        check(field.result && trained && delivered && rotations,"extended campaign stalled");
+        check(peak<500,"extended campaign queue regression");
+    }
 }
 void ladder() {
     int longest=0,battles=0,higher=0;
@@ -593,6 +734,6 @@ void heldProduction() {
 }
 int main(int argc,char**) {
 // Any argument leaves out the long games.
-    try { lobby(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); turretLane(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); } }
+    try { lobby(); commanderRules(); specialOrders(); recovery(); heldProduction(); fairStart(); glacierPasses(); replaceProcessor(); duelObjective(); freeForAll(); files(); traffic(); turretLane(); mapTraffic(); honest(); workshop(); unattended(); oldSaves(); if (argc==1) { historicalTraffic(); ladder(); extendedCampaigns(); } }
     catch (const std::exception& e) { std::cerr<<"MATCH "<<e.what()<<"\n"; return 1; }
 }
