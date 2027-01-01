@@ -702,7 +702,8 @@ bool Fleet::push(int i,int alternate) {
     auto canYield=[&](int c) {
         return relief(i) && (alternate>=0 || cars[c].wait>=patience) && !cars[c].moving() &&
                live[c].team==live[i].team && live[c].goal>=0 && !live[c].visitor &&
-               !live[c].reach && c!=yielding;
+               (!live[c].reach || (alternate>=0 && cars[i].wait>=trapped && live[c].seekingOre)) &&
+               c!=yielding;
     };
     auto displace=[&](int c) {
         // A lateral escape may only borrow space from willing friendlies.

@@ -649,6 +649,9 @@ static void sandboxCheck(SDL_Renderer* r,const std::filesystem::path& root,
         const int placed=w.at(b::cell(x0,y0));
         check(placed && w.get(placed)->kind==kind && !w.building(0),"placed in match");
         if (b::factory(kind)) check(w.get(placed)->facing==1,"quarter turn before replay");
+        check(!w.get(placed)->operating(),"construction initially offline in match");
+        advanceBy(b::buildUp);
+        check(w.get(placed) && w.get(placed)->operating(),"online before issuing next order");
     };
     build(0,b::generator,1,6);
     build(1,b::processor,4,6);
